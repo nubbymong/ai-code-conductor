@@ -65,7 +65,8 @@ export const CODEX_IDLE_ATTENTION_MS = 60_000
  *  - Stop: the turn ended; the session waits for the next prompt, marked
  *    after CODEX_IDLE_ATTENTION_MS as Claude's idle_prompt is ('idle');
  *  - UserPromptSubmit, PreToolUse, PostToolUse: the user or the agent is
- *    acting: clear, as for Claude;
+ *    acting: clear, as for Claude (but a PreToolUse of a question tool raises,
+ *    asksTheUser);
  *  - anything else: ignored.
  */
 export function codexAttentionForEvent(e: HookEvent): boolean | 'idle' | null {
@@ -79,6 +80,11 @@ export interface AttentionSourceOptions {
   /** Whether a session runs Codex (its events are Codex's, mapped by
    *  codexAttentionForEvent). Absent: every event maps as Claude's. */
   isCodexSession?: (sessionId: string) => boolean
+  /** #855: the tools by which the session's assistant asks the user a
+   *  question and waits for the answer (its package's
+   *  SessionProvider.questionTools); none where it tells of a question another
+   *  way, as Claude Code's Notification does. */
+  questionTools?: (sessionId: string) => readonly string[] | undefined
   /** Test seams. */
   push?: (sessionId: string, needsAttention: boolean) => void
   setTimer?: (cb: () => void, ms: number) => ReturnType<typeof setTimeout>
@@ -98,6 +104,16 @@ function approvalOf(e: HookEvent): { turn?: string; tool?: string } {
   const turn = payloadString(e, 'turn_id')
   const tool = typeof e.toolName === 'string' && e.toolName ? e.toolName : payloadString(e, 'tool_name')
   return { ...(turn ? { turn } : {}), ...(tool ? { tool } : {}) }
+}
+
+/** #855: the one mapping of a tool call to Needs you: the start of a call of a
+ *  tool by which the session's assistant asks the user a question
+ *  (opts.questionTools). Its end (PostToolUse) and the next prompt clear the
+ *  mark, as they clear any other. */
+function asksTheUser(e: HookEvent, opts: AttentionSourceOptions): boolean {
+  if (e.event !== 'PreToolUse') return false
+  const tool = approvalOf(e).tool
+  return tool !== undefined && opts.questionTools?.(e.sessionId)?.includes(tool) === true
 }
 
 /** P3.10 round 1 (V1): a PreToolUse may be the call the pending approval is
@@ -158,8 +174,9 @@ function followsItsOwnPre(open: CodexOpenCall | undefined, approval: { turn?: st
 export function routeAttentionEvent(e: HookEvent, opts: AttentionSourceOptions = {}): void {
   const push = opts.push ?? pushAttention
   const isCodex = opts.isCodexSession?.(e.sessionId) === true
+  const asks = asksTheUser(e, opts)
   if (!isCodex) {
-    const v = attentionForEvent(e)
+    const v = asks ? true : attentionForEvent(e)
     if (v !== null) push(e.sessionId, v)
     return
   }
@@ -184,17 +201,20 @@ export function routeAttentionEvent(e: HookEvent, opts: AttentionSourceOptions =
     hold(sid, 'idleMarks', clearCodexIdleAttention)
     const approval = codexPendingApprovals.get(sid)
     if (approval && !ofAnotherTurn(approval, e)) {
-      if (approval.awaitingOwnPre && mayBeTheApprovedCall(approval, e)) {
+      // A question is never the approved call (Codex asks no approval for it).
+      if (approval.awaitingOwnPre && !asks && mayBeTheApprovedCall(approval, e)) {
         // Its own call's PreToolUse, landing after the approval request: the
         // approval still waits, so the dot stays; its call is this one.
         approval.awaitingOwnPre = false
         if (callId) approval.callId = callId
       }
-      // Another call of the same turn while the approval waits: nothing clears.
+      // Another call of the same turn while the approval waits: nothing clears
+      // (a question beside it raises what is up already).
+      if (asks) push(sid, true)
       return
     }
     codexPendingApprovals.delete(sid)
-    push(sid, false)
+    push(sid, asks)
     return
   }
   if (e.event === 'PostToolUse') {

@@ -1366,3 +1366,69 @@ export function codexModelLine(slug: string | null, level: string | null, offere
   if (!isCodexModelId(slug) || !offered.slugs.includes(slug)) return null
   return levelOk ? `/model ${slug} --reasoning=${level}` : `/model ${slug}`
 }
+
+// ── background terminals (#857) ─────────────────────────────────────────────
+// The commands Codex keeps running in the background. Codex says their number
+// on a line of its own (codex-rs tui/src/bottom_pane/unified_exec_footer.rs,
+// the same at rust-v0.153.4, 0.155.1, 0.177.1 and 0.179.0),
+// "N background terminal(s) running . /ps to view . /stop to close", wholly dim:
+// while nothing runs, a row above the composer, two cells in and cut at the
+// pane's width; while a turn runs, in the status row after its elapsed time,
+// where a running hook's message may follow it. A row counts only when what it
+// says from the number on is that summary, or its start as Codex cuts it, and
+// none of that, the number included, is in normal weight.
+
+const BACKGROUND_WORDS = 'background terminal'
+const BULLET = String.fromCharCode(0x2022)
+const ELLIPSIS = String.fromCharCode(0x2026)
+/** The line of its own: two cells in, then what it says from the number on. */
+const BACKGROUND_IDLE_RE = new RegExp(`^  (([1-9]\\d{0,3}) ${BACKGROUND_WORDS}.*)$`)
+/** The status row: its header from the first cell, the elapsed time Codex
+ *  writes (with the interrupt key where it has one), then the summary. The
+ *  first such time is Codex's: what follows the summary gives no number. */
+const BACKGROUND_STATUS_RE = new RegExp(`^\\S.*?\\((?:\\d{1,4}h \\d\\dm \\d\\ds|\\d{1,4}m \\d\\ds|\\d{1,2}s)(?: ${BULLET} [^()]{1,40} to interrupt)?\\) ${MIDDLE_DOT} (([1-9]\\d{0,3}) ${BACKGROUND_WORDS}.*)$`)
+/** The rows Codex may draw between that line and its composer: the previews of
+ *  what waits to be sent and their wrapped rows, approvals and questions
+ *  waiting, the status row's details and tip, attached images, and the model
+ *  offer of a resumed conversation (from the first cell, its star and its
+ *  separator; rust-v0.179.0 tui/src/app/model_welcome.rs). Any other row is
+ *  the conversation, and the search stops there. */
+const BACKGROUND_BETWEEN_RE = new RegExp(`^(?:${BULLET} (?:Messages to be submitted|Queued follow-up inputs)| {2}(?:${String.fromCharCode(0x21b3)} |${String.fromCharCode(0x2514)} |! |\\? |\\[Image #\\d)| {4}| {2}(?:.*\\s)?immediately\\)$|${String.fromCharCode(0x2736)} .{1,80} ${MIDDLE_DOT} )`)
+/** How far above the composer the line is looked for. */
+const BACKGROUND_ROWS_ABOVE = 24
+
+/** The number one row says, or 0. */
+function backgroundRowCount(row: ScreenLine): number {
+  const status = BACKGROUND_STATUS_RE.exec(row.text)
+  const found = status ?? BACKGROUND_IDLE_RE.exec(row.text)
+  if (!found) return 0
+  const said = found[1]
+  // Somebody's words (not dim) say none: `typed` holds the cells that are not
+  // dim at the places `text` has them.
+  if (row.typed.slice(row.text.length - said.length).trim() !== '') return 0
+  const n = Number(found[2])
+  const summary = `${n} ${BACKGROUND_WORDS}${n === 1 ? '' : 's'} running ${MIDDLE_DOT} /ps to view ${MIDDLE_DOT} /stop to close`
+  if (said === summary) return n
+  // The status row: a hook's message after the whole summary, or the summary's
+  // start where Codex cut the row, with an ellipsis.
+  if (status) return said.startsWith(`${summary} ${MIDDLE_DOT} `) || (said.endsWith(ELLIPSIS) && summary.startsWith(said.slice(0, -1))) ? n : 0
+  // The line of its own: the summary's start, cut at the pane's edge.
+  if (!summary.startsWith(said)) return 0
+  return row.width !== undefined && row.text.length < row.width - 1 ? 0 : n
+}
+
+/** #857: how many commands Codex keeps running in the background, as its own
+ *  line above its composer says it; 0 when it says none, when the composer is
+ *  not on the screen, or when a narrow pane leaves no number to trust. */
+export function codexBackgroundTerminals(lines: readonly ScreenLine[] | null | undefined): number {
+  if (!lines) return 0
+  const rows = shownRows([...lines])
+  const composer = composerIndex(rows)
+  for (let k = composer - 1; k >= 0 && k >= composer - BACKGROUND_ROWS_ABOVE; k--) {
+    const row = codexRowLessStaleCells(rows[k])
+    const n = backgroundRowCount(row)
+    if (n > 0) return n
+    if (!BACKGROUND_BETWEEN_RE.test(row.text)) break
+  }
+  return 0
+}

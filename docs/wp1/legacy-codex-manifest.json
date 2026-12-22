@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-22T13:42:55.022Z",
-  "head": "08e2e4b22d8166d38f2aab46c10c58cd6e64d344",
-  "tree": "0eee891923b251094fe29ba4148c3cbdb7d2b0b5",
+  "generatedAt": "2026-12-22T13:49:48.722Z",
+  "head": "35f28a9e68aa2ff23aa5af6b54875a9c6e8633b1",
+  "tree": "8a185ec6c1a5e2670149d115e6d8623140d7d53c",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6168,
-  "excludedFileCount": 1132,
-  "scannedFileCount": 5036,
+  "trackedFileCount": 6173,
+  "excludedFileCount": 1133,
+  "scannedFileCount": 5040,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1337,
-  "pathDigest": "b82c1e7225ebaa5d96c07c738313be4f59d51a1340d65ad2b671f5048586b8b3",
+  "matchedPathCount": 1342,
+  "pathDigest": "f173bf2d30811ffb2c89434c5675779c5d1d280ded48c70d0094ee0094f43d61",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -1602,7 +1602,7 @@
         "P05",
         "P14"
       ],
-      "lineCount": 53
+      "lineCount": 54
     },
     {
       "path": "src/main/canvas-mcp-tool.ts",
@@ -2309,7 +2309,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 97
+      "lineCount": 100
     },
     {
       "path": "src/main/providers/codex/index.ts",
@@ -2320,7 +2320,7 @@
         "P09",
         "P14"
       ],
-      "lineCount": 426,
+      "lineCount": 428,
       "truncated": true
     },
     {
@@ -2605,7 +2605,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 84
+      "lineCount": 85
     },
     {
       "path": "src/main/pty-input-guard.ts",
@@ -3603,6 +3603,13 @@
       "lineCount": 3
     },
     {
+      "path": "src/renderer/lib/restartControl.ts",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 1
+    },
+    {
       "path": "src/renderer/lib/session-capabilities.ts",
       "predicates": [
         "P05",
@@ -3834,7 +3841,7 @@
         "P10",
         "P11"
       ],
-      "lineCount": 108
+      "lineCount": 109
     },
     {
       "path": "src/renderer/providers/core/descriptor.ts",
@@ -4111,7 +4118,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 304
+      "lineCount": 308
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -4156,7 +4163,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 272
+      "lineCount": 282
     },
     {
       "path": "src/shared/container-command.ts",
@@ -5283,9 +5290,10 @@
       "predicates": [
         "P01",
         "P04",
+        "P07",
         "P13"
       ],
-      "lineCount": 311
+      "lineCount": 355
     },
     {
       "path": "tests/integration/codex-right-press.test.ts",
@@ -5321,6 +5329,22 @@
         "P13"
       ],
       "lineCount": 3
+    },
+    {
+      "path": "tests/integration/codex-tool-stand-in.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "lineCount": 6
+    },
+    {
+      "path": "tests/integration/codex-tool-stand-in.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "lineCount": 9
     },
     {
       "path": "tests/live/remote-helper-device.live.ts",
@@ -5759,6 +5783,14 @@
         "P13"
       ],
       "lineCount": 44
+    },
+    {
+      "path": "tests/unit/main/attention-source-question.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 23
     },
     {
       "path": "tests/unit/main/canvas-always-on.test.ts",
@@ -8914,6 +8946,14 @@
         "P13"
       ],
       "lineCount": 50
+    },
+    {
+      "path": "tests/unit/renderer/codex-screen-background-terminals.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "lineCount": 22
     },
     {
       "path": "tests/unit/renderer/codex-screen-hooks-review.test.ts",

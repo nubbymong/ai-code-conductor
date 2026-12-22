@@ -1284,6 +1284,13 @@ export interface SessionProvider {
    *  letters and digits) of at most 64 characters, none twice. Absent, a
    *  session switched by its launch keeps its hooks as they are. */
   readonly heldHookKinds?: readonly string[]
+  /** Optional -- #855: the tools by which the CLI asks the user a question and
+   *  waits for the answer, as its hook events name them (Codex:
+   *  request_user_input). The start of such a call raises Needs you
+   *  (attention-source.ts); its end, or the next prompt, clears it. Absent: a
+   *  CLI that tells of a question another way (Claude Code, by its
+   *  Notification). */
+  readonly questionTools?: readonly string[]
   /**
    * Optional -- copy the provider's resume-picker script into
    * `<resourcesDir>/scripts/`. Both providers implement this in P4. The

@@ -56,6 +56,13 @@ import type { PickFolderIdentity } from '../types'
 export const CODEX_HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PermissionRequest', 'Stop'] as const
 export type CodexHookEvent = typeof CODEX_HOOK_EVENTS[number]
 
+/** #855: the tool by which Codex asks the user a question and waits for the
+ *  answer, as its PreToolUse and PostToolUse name it: `request_user_input` in
+ *  codex-rs at 0.153.4, 0.155.1, 0.177.1 and 0.179.0 (a namespaced name keeps
+ *  this plain one in hook events). Its `request_user_input_async` does not
+ *  wait for the answer and is not here. */
+export const CODEX_QUESTION_TOOLS: readonly string[] = Object.freeze(['request_user_input'])
+
 /** Seconds Codex gives one hook run before it stops it. */
 export const CODEX_HOOK_TIMEOUT_SEC = 10
 /** The forwarder, and its Windows wrapper, in `<resourcesDir>/scripts/`. */

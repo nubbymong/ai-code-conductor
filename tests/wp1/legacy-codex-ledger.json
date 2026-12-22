@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "b82c1e7225ebaa5d96c07c738313be4f59d51a1340d65ad2b671f5048586b8b3",
-  "manifestHead": "08e2e4b22d8166d38f2aab46c10c58cd6e64d344",
+  "manifestPathDigest": "f173bf2d30811ffb2c89434c5675779c5d1d280ded48c70d0094ee0094f43d61",
+  "manifestHead": "35f28a9e68aa2ff23aa5af6b54875a9c6e8633b1",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -5668,6 +5668,16 @@
       "note": "renderer presentation; pure but for the window door"
     },
     {
+      "path": "src/renderer/lib/restartControl.ts",
+      "predicates": [
+        "P11"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 (#857): the Tell session note asks to stop background agents and commands, for every assistant, and only a comment names one (Codex's background terminals, which the descriptor's backgroundTasksOnScreen counts); no provider name is compared. No legacy Codex surface (WP1.68); tests/unit/renderer/restart-control.test.ts",
+      "note": "renderer presentation"
+    },
+    {
       "path": "src/renderer/lib/session-capabilities.ts",
       "predicates": [
         "P05",
@@ -8074,11 +8084,12 @@
       "predicates": [
         "P01",
         "P04",
+        "P07",
         "P13"
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new WP2 PR 4 P4.8: real-CLI conformance with no sign-in per OS, CI only: discovery (row 2), flags, model list against the registry, features, help captures (WP1.71, WP1.30); docs/wp1/evidence/ci-matrix.md; WP2 PR 4 P4.10 (5b5e5117): each help capture compared with the fixture as the run's OS reads it, asserted in CI (WP1.71); docs/wp1/evidence/ci-matrix.md",
+      "evidence": "new WP2 PR 4 P4.8: real-CLI conformance with no sign-in per OS, CI only: discovery (row 2), flags, model list against the registry, features, help captures (WP1.71, WP1.30); docs/wp1/evidence/ci-matrix.md; WP2 PR 4 P4.10 (5b5e5117): each help capture compared with the fixture as the run's OS reads it, asserted in CI (WP1.71); docs/wp1/evidence/ci-matrix.md; 2.1.3-beta.42 (#855, #857): a question Codex asks and commands it keeps running, on the real TUI with a stand-in model, read by the app's own code (CodexProvider.questionTools, codexBackgroundTerminals); tests/integration/codex-real-cli-conformance.test.ts",
       "note": "P04: each run's CODEX_HOME is a fresh empty temp folder, never a user's"
     },
     {
@@ -8127,6 +8138,28 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): the pure readers of that check: a turn_context line's rights, a menu's rows, what a model request asks (WP1.71); tests/integration/codex-rights-lib.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/integration/codex-tool-stand-in.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 (#855, #857): the real-Codex check's model stand-in held to what Codex 0.179.0 sends beside the turn's own request, over a loopback port with made-up requests, no Codex and no sign-in (WP1.2, WP1.68); tests/integration/codex-tool-stand-in.test.ts",
+      "note": "P01: the stand-in listens on 127.0.0.1"
+    },
+    {
+      "path": "tests/integration/codex-tool-stand-in.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 (#855, #857): a stand-in model that calls Codex's own tools (request_user_input, exec_command) for the real-CLI cases in codex-conformance, CI only, with no sign-in (WP1.2, WP1.68); tests/integration/codex-real-cli-conformance.test.ts",
+      "note": "P01: a local stand-in for the model service, on 127.0.0.1"
     },
     {
       "path": "tests/live/remote-helper-device.live.ts",
@@ -8747,6 +8780,17 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.10 test (tests/unit/main/attention-source-codex.test.ts): a Codex approval request raises the attention dot, a turn's end raises it after the idle wait unless a prompt or tool came, only while still a Codex session; Claude sessions unchanged (WP1.68); tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 round 1 (ADR-009 pass 1, spec, quality and VM findings) (WP1.68): cases added for the round's fixes; tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 round 2 (the round 1 re-review and the VM re-check) (WP1.68): cases added for the round's fixes; tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 round 3 (the round 2 re-review and VM re-check) (WP1.68): cases added for the round's fixes; tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 rounds 3b and 4 (the hook wrapper and the picker resolve their helpers from fixed locations; the hook folders prepared asynchronously and read back; approval pairing; the Watchdog episode) (WP1.68): cases for the paired call; tests/unit/main/attention-source-codex.test.ts",
       "note": "created by WP2 PR 3 P3.10"
+    },
+    {
+      "path": "tests/unit/main/attention-source-question.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 (#855): a question a CLI asks, named by its provider package (questionTools), raises Needs you by each route and is cleared by its answer or the next prompt; Claude Code sessions unchanged (WP1.68); tests/unit/main/attention-source-question.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/main/canvas-always-on.test.ts",
@@ -13170,6 +13214,17 @@
       "note": "its P04 and P05 hits are fixture data (providers.codex, codexEnabled, and the ~/.codex sign-in the no-reviewer reason names)",
       "resolved": true,
       "resolvedEvidence": "2.1.3-beta.38, the approved Agent tools page (WP1.6, WP1.33): the work landed; this file is deleted with the Conductor MCP page's review cards; its reviewSubToolState cases (the conditions main offers each review tool on: the master and the tool's switch, the reviewing provider off or never answered for, no account that can review, the first account list, Claude review while Codex is off, a Claude Code preference main could not read) moved to tests/unit/renderer/code-review-tools.test.tsx, as each switch's live or inert state and its title; since 2.1.3-beta.39 (AGT39 PR 2) they are the rule's cases there (\"reviewToolView: off and cannot run\", \"reviewToolView: not set up (the user has not said they use the provider)\", \"every state a switch can be blocked in has a reason from the list, and a live one has none\"), the master is the page's and not the rule's (\"reviewToolView: the tools master is not the rule's concern\"; tests/unit/renderer/agent-tools-page.test.tsx \"the master off makes the rows inert and dim, and moves nothing: each switch keeps its position and its word\"), a blocked switch is the page's \"a review that cannot run\", and a switch saved off is the page's (tests/unit/renderer/agent-tools-page.test.tsx \"a switch saved off reads Off and turns back on\"); the cards' Available, Off, Not set up and Unavailable pills and their contrast-pinned tones went with the cards; tests/unit/renderer/code-review-tools.test.tsx"
+    },
+    {
+      "path": "tests/unit/renderer/codex-screen-background-terminals.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 (#857): the reader of Codex's own background terminals line, which the Codex descriptor gives as backgroundTasksOnScreen (WP1.68); tests/unit/renderer/codex-screen-background-terminals.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/renderer/codex-screen-hooks-review.test.ts",
