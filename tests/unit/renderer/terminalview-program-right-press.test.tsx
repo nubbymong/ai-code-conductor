@@ -4,7 +4,9 @@
  * acts on its own right press. terminal-input.test.ts proves the rule and the
  * signs of a copy; this file mounts the REAL TerminalView (xterm and IPC
  * mocked, the real provider packages composed) and proves the glue: what
- * reaches the program, what the app copies, and when its menu opens.
+ * reaches the program, what the app copies, and when its menu opens. After the
+ * mount the clock is the test's own (setTimeout and performance.now faked), so
+ * no assertion rests on how long a computer takes.
  */
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -252,14 +254,17 @@ const mount = async (tab: Tab = {}) => {
   await settleMount()
   const term = H.MockTerminal.last
   expect(term?.screen).toBeTruthy()
+  // From here on time moves only as the test moves it (pass).
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] })
   return term
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/** The clock moved on by `ms`, and whatever the app did in that time. */
+const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 
 /** A right click as Chromium sends it: the press, then the context menu. What
  *  reaches the screen element is what xterm would hand to the program. */
-const rightClick = async (term: any, over: { shiftKey?: boolean; ctrlKey?: boolean; after?: () => void; wait?: number } = {}) => {
+const rightClick = async (term: any, over: { shiftKey?: boolean; ctrlKey?: boolean; after?: () => void } = {}) => {
   let reached = 0
   const onDown = () => { reached += 1 }
   term.screen.addEventListener('mousedown', onDown)
@@ -268,8 +273,7 @@ const rightClick = async (term: any, over: { shiftKey?: boolean; ctrlKey?: boole
     term.screen.dispatchEvent(new MouseEvent('mousedown', at))
     term.screen.dispatchEvent(new MouseEvent('contextmenu', at))
     over.after?.()
-    for (let i = 0; i < 5; i++) await sleep(0)
-    await sleep(over.wait ?? 0)
+    for (let i = 0; i < 5; i++) await vi.advanceTimersByTimeAsync(0)
   })
   term.screen.removeEventListener('mousedown', onDown)
   return { reachedProgram: reached === 1 }
@@ -288,6 +292,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   act(() => { root.unmount() })
   container.remove()
   H.MockTerminal.last = null
@@ -297,6 +302,7 @@ describe('a program that copies and pastes by itself (this computer, Windows and
   it.each(['win32', 'linux'])('a plain right click reaches it and opens no menu (%s)', async (platform) => {
     const term = await mount({ platform, version: '0.160.0' })
     const { reachedProgram } = await rightClick(term)
+    await pass(2000)
     expect(reachedProgram).toBe(true)
     expect(menuOpen()).toBe(false)
     expect(term.pasted).toEqual([])
@@ -322,6 +328,7 @@ describe('a program that copies and pastes by itself (this computer, Windows and
     const term = await mount({ version: '0.160.0' })
     H.state.link = 'https://example.com/a'
     await rightClick(term)
+    await pass(2000)
     expect(menuOpen()).toBe(false)
     await rightClick(term, { shiftKey: true })
     expect(menuOpen()).toBe(true)
@@ -329,7 +336,8 @@ describe('a program that copies and pastes by itself (this computer, Windows and
 
   it('with Ctrl held it pastes nothing, so the menu waits and opens when no copy shows', async () => {
     const term = await mount({ version: '0.160.0', lit: SELECTED })
-    await rightClick(term, { ctrlKey: true, wait: 700 })
+    await rightClick(term, { ctrlKey: true })
+    await pass(500)
     expect(menuOpen()).toBe(true)
   })
 })
@@ -337,18 +345,20 @@ describe('a program that copies and pastes by itself (this computer, Windows and
 describe('a program that only copies (macOS, and a version before the paste)', () => {
   it.each([['darwin', '0.160.0'], ['win32', '0.157.1']])('no menu when the press took its highlight off (%s, %s)', async (platform, version) => {
     const term = await mount({ platform, version, lit: SELECTED })
-    const { reachedProgram } = await rightClick(term, { after: () => { setTimeout(() => { H.state.lit = [] }, 60) }, wait: 300 })
+    const { reachedProgram } = await rightClick(term, { after: () => { setTimeout(() => { H.state.lit = [] }, 60) } })
     expect(reachedProgram).toBe(true)
+    await pass(300)
     expect(menuOpen()).toBe(false)
-    await act(async () => { await sleep(600) })
+    await pass(2000)
     expect(menuOpen()).toBe(false)
   })
 
-  it('the menu opens when the highlight stays', async () => {
+  it('the menu opens when the highlight stays, once the wait is over', async () => {
     const term = await mount({ platform: 'darwin', version: '0.160.0', lit: SELECTED })
-    await rightClick(term, { wait: 100 })
+    await rightClick(term)
+    await pass(300)
     expect(menuOpen()).toBe(false)
-    await act(async () => { await sleep(600) })
+    await pass(200)
     expect(menuOpen()).toBe(true)
   })
 
@@ -360,8 +370,10 @@ describe('a program that only copies (macOS, and a version before the paste)', (
 
   it('a second press drops the first wait: one menu decision, the latest', async () => {
     const term = await mount({ platform: 'darwin', version: '0.160.0', lit: SELECTED })
-    await rightClick(term, { wait: 50 })
-    await rightClick(term, { after: () => { setTimeout(() => { H.state.lit = [] }, 60) }, wait: 900 })
+    await rightClick(term)
+    await pass(50)
+    await rightClick(term, { after: () => { setTimeout(() => { H.state.lit = [] }, 60) } })
+    await pass(900)
     expect(menuOpen()).toBe(false)
   })
 })
@@ -369,18 +381,20 @@ describe('a program that only copies (macOS, and a version before the paste)', (
 describe('a session on another machine', () => {
   it('no menu when the program wrote a clipboard on the press', async () => {
     const term = await mount({ ssh: true, lit: SELECTED })
-    const { reachedProgram } = await rightClick(term, { after: () => { setTimeout(() => term.osc[52]('c;aGVsbG8='), 60) }, wait: 300 })
+    const { reachedProgram } = await rightClick(term, { after: () => { setTimeout(() => term.osc[52]('c;aGVsbG8='), 60) } })
     expect(reachedProgram).toBe(true)
+    await pass(300)
     expect(menuOpen()).toBe(false)
-    await act(async () => { await sleep(1200) })
+    await pass(2000)
     expect(menuOpen()).toBe(false)
   })
 
   it('the menu opens when it wrote none, and a query is no write', async () => {
     const term = await mount({ ssh: true, lit: SELECTED })
-    await rightClick(term, { after: () => { setTimeout(() => term.osc[52]('c;?'), 60) }, wait: 300 })
+    await rightClick(term, { after: () => { setTimeout(() => term.osc[52]('c;?'), 60) } })
+    await pass(900)
     expect(menuOpen()).toBe(false)
-    await act(async () => { await sleep(900) })
+    await pass(200)
     expect(menuOpen()).toBe(true)
   })
 
@@ -411,7 +425,7 @@ describe('everything else is as before', () => {
     term.screen.getBoundingClientRect = () => ({ left: 18, top: 8, width: 800, height: 480, right: 818, bottom: 488, x: 18, y: 8, toJSON() { return {} } }) as DOMRect
     await act(async () => {
       term.screen.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 200, clientY: 8 + 20 * 3 + 10 }))
-      for (let i = 0; i < 5; i++) await sleep(0)
+      for (let i = 0; i < 5; i++) await vi.advanceTimersByTimeAsync(0)
     })
     expect(term.pasted).toEqual(['hello'])
     expect(menuOpen()).toBe(false)
@@ -421,7 +435,7 @@ describe('everything else is as before', () => {
     const term = await mount({ version: '0.160.0' })
     await act(async () => {
       term.screen.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 0, clientX: 200, clientY: 100 }))
-      await sleep(0)
+      await vi.advanceTimersByTimeAsync(0)
     })
     expect(menuOpen()).toBe(true)
   })
