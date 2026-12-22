@@ -29,6 +29,7 @@ import { REMOVE_SIGN_OUT_EXEC_MS, SIGN_OUT_EXEC_MS, forgetHostAccounts, setHostA
 import { listProfiles } from '../account-profiles'
 import { getAuthMethod } from '../account-web/session-store'
 import { isValidProfileId } from '../../shared/profile-id'
+import { forgetAccountSettingsPlace } from '../managed-launch-state'
 import type { HostAccountsState, HostAdoptResult, HostSignOutResult } from '../../shared/host-accounts'
 import type { RemoteMemoryAnswer } from '../../shared/memory-map'
 import { REMOTE_MEMORY_TIMEOUT_MS } from '../memory-remote'
@@ -344,13 +345,14 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       // 2.1.3-beta.20 section 3.1.8: Remove signs out each account signed in there first, or names where to end each.
       signOutAccounts: signOutForRemove, accountsLeft: accountsLeftText,
       // A machine off the list goes with what the app keeps of it: its
-      // accounts' last read, and (2.1.3-beta.31) the app's
+      // accounts' last read, the lines its starts left on an account's
+      // details (2.1.3-beta.42), and (2.1.3-beta.31) the app's
       // record of the sessions it ran there, so a session left running there
       // stops counting its account as In use. The list calls this as it
       // forgets the machine, on Remove and on Remove anyway, so a Remove that
       // outlives the door's wait (REMOTE_REMOVE_TIMEOUT_MS) is covered too.
       // 2.1.3-beta.42: and the waits on it end (the owner of the tries); a passed Check lets the owner go of what it kept.
-      forgotten: (did) => { forgetHostAccounts(did); forgetMachineSessions(did); forgetMachineReach(did) },
+      forgotten: (did) => { forgetHostAccounts(did); forgetMachineSessions(did); forgetMachineReach(did); forgetAccountSettingsPlace(did) },
       checked: noteMachineChecked,
       // 2.1.3-beta.21: a Check reads the machine's Codex
       // version and model list by the Codex package's own rules.

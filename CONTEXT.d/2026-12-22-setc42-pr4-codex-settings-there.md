@@ -14,7 +14,7 @@
   read as none: both tables skip it as `mode` or `size`, and the account's
   details say what could not be brought. A line is kept for each place that
   left one, this computer and each machine, and names it; only a start in that
-  place takes it away. A read that ends short, or a size that cannot be told, is
+  place takes it away, or the machine going from the list. A read that ends short, or a size that cannot be told, is
   `skip mode` too.
 - A refusal on a machine is logged once for that machine and account, as here;
   the line for a host file not read says the file and why, and nothing more.

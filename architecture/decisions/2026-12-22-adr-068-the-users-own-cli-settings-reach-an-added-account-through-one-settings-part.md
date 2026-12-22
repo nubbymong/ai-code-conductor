@@ -87,7 +87,8 @@ assistant would have had to copy the Claude Code path to do what it does.
    launch reports, asked by the account's id), in fixed words with no content of
    either file, for the place it was in, this computer or a machine, which the
    line names; a later start in that place that brings everything takes it away,
-   and no other place's. The part's
+   and no other place's, and a machine taken off the list takes its line with it.
+   The part's
    `compose` throwing is a refusal in fixed words, here and on a machine: its
    message is never logged, as a parser's message can hold text of the file. A
    merged text that does not read back as it should is not written, and the

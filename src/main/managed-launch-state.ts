@@ -85,6 +85,14 @@ export function recordAccountSettingsFindings(accountId: string, findings: reado
   else accountSettingsFindings.delete(accountId)
 }
 
+/** A machine off the list takes its lines with it, on every account: only a start there could take one away. */
+export function forgetAccountSettingsPlace(place: string): void {
+  for (const [accountId, places] of accountSettingsFindings) {
+    places.delete(place)
+    if (places.size === 0) accountSettingsFindings.delete(accountId)
+  }
+}
+
 /** Every line left for the account, the newest place's first; `at`: that place's time. */
 export function accountSettingsFindingsFor(accountId: string): { findings: readonly PreflightFinding[]; at: number } | null {
   const places = [...(accountSettingsFindings.get(accountId)?.values() ?? [])].reverse()
