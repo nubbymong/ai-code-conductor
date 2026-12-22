@@ -99,7 +99,10 @@
 //      starts them (a tab with stdin a pipe, so it ends before its screen; a
 //      background run with an empty prompt), and each warning on stderr that
 //      names a key or a flag of that very run must be on the reviewed list
-//      (ALLOWED_APP_WARNINGS in codex-conformance-lib.ts).
+//      (ALLOWED_APP_WARNINGS in codex-conformance-lib.ts). On screen, in the
+//      F6 block, whose Codex starts with a tab's own flags and a medium
+//      effort: the warning count under the footer, the words F2 shows for
+//      each, and the same count at 120 and at 50 columns once they are read.
 //
 // CCC_CODEX_CONFORMANCE_PROVE_RED=1 (a dispatch input) runs every check above
 // against a deliberately wrong expectation, so the job goes red once with
@@ -1079,12 +1082,15 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   let base = ''
   let started = false
   let startedOn = ''
+  /** The words this block's Codex starts with: a tab's leading flags, and the daemon entry. */
+  let f6Args: string[] = []
 
   const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
   const settled = () => new Promise<boolean>((r) => { if (!term) { r(false); return } term.write('', () => r(true)) })
   const screen = (): ScreenLine[] => (term ? readXtermScreen(term) : [])
   const rowsShown = (): string[] => screen().map((l) => l.text).filter((t) => t.trim() !== '').slice(-12)
   const write = (data: string) => { child?.write(data) }
+  const footerModels = codexFooterModels(['gpt-5.5', 'GPT-5.5'], { unlisted: true })
   const turnOf = (run: string) => events.find((e) => e.ev === 'request' && e.kind === 'turn' && e.run === run) ?? null
   const record = (r: Record<string, unknown>) => { readings.push(r); note(`F6 ${JSON.stringify(r)}`) }
 
@@ -1170,8 +1176,14 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
       TEMP: dirs.tmp, TMP: dirs.tmp, P11_PROBE_KEY: 'p11-probe-placeholder-not-a-key',
     })
     if (process.platform !== 'win32') Object.assign(env, { TMPDIR: dirs.tmp, TERM: 'xterm-256color', XDG_CONFIG_HOME: path.join(dirs.home, '.config') })
-    // Embedded, as the app's launch runs it: no shared background server (session-flags.ts).
-    const args = ['-c', 'features.daemon_auto_start=false']
+    // A tab's own leading flags at a medium effort, the Windows sandbox the
+    // app gives on Windows (without it an explicit sandbox can open Codex's own
+    // sandbox screen), then embedded, as the app's launch runs it: no shared
+    // background server (session-flags.ts). From 0.179.0 the effort and the
+    // reviewer draw the warning the first case reads (#845).
+    const sandbox = process.platform === 'win32' ? { choice: 'unelevated' as const } : null
+    const args = [...codexLeadingFlags({ reasoningEffort: 'medium', permissionsPreset: 'standard' }, sandbox), '-c', 'features.daemon_auto_start=false']
+    f6Args = args
     // On Windows the install's launcher script, run by this Node (node-pty
     // starts a program, not a .cmd); elsewhere the CLI's own entry.
     const file = process.platform === 'win32' ? process.execPath : BIN
@@ -1242,6 +1254,92 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     })
     await clean()
   }
+
+  /** The count Codex draws at the right of the row under the footer, or null. */
+  const countShown = (): number | null => {
+    for (const row of rowsShown().slice(-3)) {
+      const m = /(?:^| )\u26a0 (\d{1,4}) (?:warnings? \u00b7 f2 to view|\u00b7 f2)\s*$/.exec(row)
+      if (m) return Number(m[1])
+    }
+    return null
+  }
+  /** The warnings panel F2 opens: which one of how many, and its words. */
+  const panelShown = (): { at: number; of: number; text: string } | null => {
+    const rows = screen().map((l) => l.text.trim())
+    const head = rows.findIndex((t) => /^Warnings \u00b7 \d+ of \d+ \u00b7 /.test(t))
+    if (head < 0) return null
+    const end = rows.findIndex((t, i) => i > head && t.startsWith('k keep'))
+    if (end < 0) return null
+    const [, at, of] = /^Warnings \u00b7 (\d+) of (\d+) /.exec(rows[head])!
+    return { at: Number(at), of: Number(of), text: rows.slice(head + 1, end).filter(Boolean).join(' ') }
+  }
+
+  // 2.1.3-beta.42 (#845): a tab with an effort opens, on 0.179.0 and later,
+  // with Codex's warning count under its prompt. This is what the user sees,
+  // read on a real Codex: the count, the words F2 shows for each warning
+  // (judged by the same reviewed list), and the count still there, at 120 and
+  // at 50 columns, after each was kept with k (never Escape, which dismisses
+  // the warnings read and takes the count away). Below 0.179.0 whatever is
+  // shown is recorded and must name nothing of the app's. Prove-red: a count
+  // is expected on every version, and Escape takes the place of the last k.
+  it('a tab\'s launch line on screen: the warning count, what F2 says of it, and the same count at 50 columns (#845)', async () => {
+    expect(started, 'Codex reached its ready composer').toBe(true)
+    await clean()
+    const counted = codexVersionAtLeast(VERSION, '0.179.0') || PROVE_RED
+    const passed = passedNames(f6Args)
+    const problems: string[] = []
+    const check = (where: string, count: number | null) => {
+      const shown = countShown()
+      if (shown !== count) problems.push(`${where}: the count is ${shown ?? 'gone'}, expected ${count ?? 'none'}`)
+      const r = readCodexScreen(screen(), footerModels, { title })
+      if (r.screen !== 'ready' || r.text !== '') problems.push(`${where}: the composer reads ${r.screen}`)
+      const foot = codexFooterReading(screen(), footerModels)
+      if (!foot || !/gpt-5\.5/i.test(foot.model ?? '') || foot.level !== 'medium') problems.push(`${where}: the footer reads ${JSON.stringify(foot)}`)
+    }
+    const count = await until(countShown, counted ? 10_000 : 2_000)
+    if (count === null && counted) problems.push(`no warning count under the footer on ${VERSION}: ${JSON.stringify(rowsShown())}`)
+    check('at 120 columns', count)
+    const read: string[] = []
+    if (count === null) read.push(...rowsShown())
+    else {
+      write('\u001bOQ') // F2
+      let page = await until(panelShown, 10_000)
+      if (!page) problems.push(`F2 opened no panel: ${JSON.stringify(rowsShown())}`)
+      while (page && read.length < 5) {
+        read.push(page.text)
+        const was = page.at
+        write(PROVE_RED && page.at >= page.of ? '\u001b' : 'k')
+        await until(() => { const next = panelShown(); return next === null || next.at > was }, 10_000)
+        await settled()
+        page = panelShown()
+        if (page && page.at <= was) { problems.push(`k left the panel on warning ${was}`); break }
+      }
+      if (read.length !== count) problems.push(`the count says ${count}, and ${read.length} warnings were read`)
+    }
+    problems.push(...warningProblems({ version: VERSION, run: 'tab', passed }, appWarnings(read.join('\n'), passed)))
+    let narrow: string[] = []
+    if (count !== null) {
+      await readyEmpty(10_000)
+      check('after the warnings were read', count)
+      const resize = async (cols: number) => {
+        term!.resize(cols, F6_ROWS)
+        child!.resize(cols, F6_ROWS)
+        await sleep(1_500)
+        await readyEmpty(15_000)
+      }
+      try {
+        await resize(50)
+        narrow = rowsShown()
+        check('at 50 columns', count)
+      } finally {
+        await resize(F6_COLS)
+      }
+      check('back at 120 columns', count)
+    }
+    record({ case: 'a tab\'s launch line: the warnings', count, warnings: count === null ? [] : read.map((w) => w.slice(0, 300)), narrow, problems })
+    expect(problems, PROVE_RED ? `${WRONG}\n${problems.join('\n')}` : problems.join('\n')).toEqual([])
+    await clean()
+  }, F6_CASE_MS)
 
   it('reading (a): a line feed inside ONE plain write', async () => {
     const text = `p11 probe ann-plain-lf-1 first line${LF}second line`
@@ -1429,7 +1527,6 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   // issues say it). The Enter here follows the door, else the composer row
   // itself.
   const MODEL_LINE_TAKEN = codexVersionAtLeast(VERSION, CODEX_MODEL_LINE_MIN_VERSION)
-  const footerModels = codexFooterModels(['gpt-5.5', 'GPT-5.5'], { unlisted: true })
   const changedRow = (want: { model: string; level: string }): RegExp =>
     new RegExp(`Model changed to ${want.model.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} ${want.level}\\b`, 'i')
   async function modelLine(name: string, line: string | null, want: { model: string; level: string }, models = footerModels): Promise<void> {
