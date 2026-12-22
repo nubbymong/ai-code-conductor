@@ -62,7 +62,8 @@ import { createSpawnExitHold, processExitLine, type SpawnExitHold, type SpawnOut
 import { useProviderAccountsStore, providerView, accountDisplayName } from '../stores/providerAccountsStore'
 import { useLaunchAckStore, consumeLaunchAcknowledgement } from '../stores/launchAckStore'
 import { stripCursorSequences } from '../utils/terminalFormatting'
-import { isControlReportOnly, resolveContextMenuIntent, contextMenuClickRow, mouseDownKeepsSelection, blindPasteNeedsMenu, sanitizeClipboardForPaste, sanitizePasteIntoTerminal, isMouseTracking, isOrdinaryEditable } from '../utils/terminalInput'
+import { isControlReportOnly, resolveContextMenuIntent, contextMenuClickRow, mouseDownKeepsSelection, blindPasteNeedsMenu, sanitizeClipboardForPaste, sanitizePasteIntoTerminal, isMouseTracking, isOrdinaryEditable, programPress, pressIsTheApps, isClipboardWrite, watchProgramCopy, PROGRAM_COPY_WAIT_MS, type ProgramPress, type PressScreen } from '../utils/terminalInput'
+import { tryGetRendererProvider } from '../providers/core'
 import TerminalContextMenu from './TerminalContextMenu'
 import { decideFollow } from '../utils/terminalScroll'
 import { getTerminalTheme } from './terminal/terminalTheme'
@@ -786,6 +787,15 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     let unregisterRepainter: (() => void) | null = null
     /** P3.8 round 1: undo the screen reader registration (screenRegistry). */
     let unregisterScreen: (() => void) | null = null
+    // #854: what the tab's assistant says its own right press does (none for a
+    // plain terminal, or one that declares nothing).
+    const rightPress = !shellOnly && provider ? tryGetRendererProvider(provider)?.rightPress : undefined
+    /** The clipboard writes (OSC 52) the program has sent. */
+    let clipboardWrites = 0
+    /** The screen at the last right press the program may copy on. */
+    let pressedScreen: PressScreen | null = null
+    /** Advanced by every press, so a later one drops an earlier wait. */
+    let presses = 0
     /** This run's output queue (hiddenOutputQueue), made
      *  with the terminal in initTerminal. */
     let hiddenOutput: HiddenOutputQueue | null = null
@@ -1021,6 +1031,14 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // Shift+drag does elsewhere (TerminalContextMenu names the key).
         macOptionClickForcesSelection: true,
       })
+      // #854: a program that acts on its own right press may copy by writing a
+      // clipboard (OSC 52). Counted, never read, and left unhandled.
+      if (rightPress) {
+        term.parser?.registerOscHandler?.(52, (data) => {
+          if (isClipboardWrite(data)) clipboardWrites += 1
+          return false
+        })
+      }
       // A local Codex session runs on the console host the
       // app ships (main's bundled-conpty.ts), not the one built into Windows.
       consoleRepaint = consoleRepaintApplies({ platform: window.electronPlatform, shipsOwnConsole: provider === 'codex' && !shellOnly })
@@ -2470,12 +2488,32 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // on macOS Shift+Ctrl+click too) opens the menu with a selection KEPT,
       // so Copy, Copy one line and Copy as shown act on it;
       // without Shift a selection copies, as before.
+      // #854: what the program does on this press itself (programPress). Only
+      // the right button's: the menu key and Ctrl+click press it no right.
+      const programPressNow = (e: MouseEvent): ProgramPress => (e.button !== 2 ? 'nothing' : programPress(rightPress, {
+        version: useSessionStore.getState().sessions.find((s) => s.id === sessionId)?.launchedCliVersion,
+        platform: window.electronPlatform,
+        anotherMachine: !!ssh,
+        modified: e.ctrlKey || e.altKey || e.metaKey,
+      }))
+      const pressScreen = (): PressScreen => ({ writes: clipboardWrites, rows: term ? readXtermScreen(term) : [] })
+
       handleContextMenu = async (e: MouseEvent) => {
         e.preventDefault()
         e.stopPropagation()
         if (!term) return
+        const at = ++presses
         const classicMode = useSettingsStore.getState().settings.classicTerminalCopyPaste !== false
-        const { action, bracketedPaste } = resolveContextMenuIntent(term, classicMode, contextMenuClickRow(e, term), e.shiftKey)
+        const { action, bracketedPaste } = resolveContextMenuIntent(term, classicMode, contextMenuClickRow(e, term), e.shiftKey, programPressNow(e))
+        // #854: the program's own press is the whole of this click.
+        if (action === 'leave') return
+        // #854: the menu only where the press did not copy. A later press, or a
+        // tab left or gone meanwhile, opens nothing.
+        if (action === 'menu-unless-copied' && pressedScreen) {
+          const wait = ssh ? PROGRAM_COPY_WAIT_MS.anotherMachine : PROGRAM_COPY_WAIT_MS.here
+          const copied = await watchProgramCopy(pressedScreen, pressScreen, wait)
+          if (copied || disposed || at !== presses || !isActiveRef.current) return
+        }
         // #21: right-clicking an http/https link with nothing selected opens the
         // menu so "Copy link address" is available (instead of a blind paste).
         // A live selection still copies the selection (action==='copy') and wins;
@@ -2529,8 +2567,15 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // (mouseDownKeepsSelection). Kept from xterm, as xterm keeps a right
       // button's; what xterm's own mousedown does besides (no native selection,
       // focus) is done here.
+      // #854: a right press the app takes for itself (Shift, its own
+      // selection) is kept from a program that acts on it too; a plain one the
+      // program may copy on is noted, for the menu after it.
       handleMenuMouseDown = (e: MouseEvent) => {
-        if (!term || !mouseDownKeepsSelection(e, term)) return
+        if (!term) return
+        presses += 1
+        const press = programPressNow(e)
+        pressedScreen = press === 'copies' && isMouseTracking(term) ? pressScreen() : null
+        if (!pressIsTheApps(e, term, press) && !mouseDownKeepsSelection(e, term)) return
         e.preventDefault()
         e.stopPropagation()
         term.focus()
