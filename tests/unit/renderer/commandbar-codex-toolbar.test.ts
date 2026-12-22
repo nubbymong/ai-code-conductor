@@ -603,16 +603,20 @@ describe('the Codex Model and Effort controls on a live session (P3.8 round 1)',
   })
 
   it("the permissions pill's hint goes with the Restart too (J4), and it offers Plan mode", () => {
+    // The pick is on the session's record, so the record takes what is written.
+    mockUpdate.mockImplementation((id: string, patch: Record<string, unknown>) => { mockSessions = mockSessions.map((x) => (x.id === id ? { ...x, ...patch } : x)) })
     mockSessions = [liveCodex()]
     show()
     act(() => { modePill()!.click() })
     expect(modeValues()).toEqual(['default', 'read-only', 'standard', 'plan', 'approve-for-me', 'auto', 'unrestricted'])
     act(() => { modePill()!.click() })
     pickMode('auto')
+    show()
     expect(container.textContent).toContain('Restart session to apply')
     mockSessions = [liveCodex({ createdAt: 2000 })]
     show()
     expect(container.textContent).not.toContain('Restart session to apply')
+    mockUpdate.mockReset()
   })
 
   // 2.1.3-beta.42 (#852): a Restart does apply config.toml's sandbox to the
@@ -633,7 +637,7 @@ describe('the Codex Model and Effort controls on a live session (P3.8 round 1)',
     mockSessions = [{ ...mkStopped(), createdAt: 3000, codexOptions: { model: 'gpt-5.5', permissionsPreset: 'standard' } }]
     show()
     pickMode('default')
-    expect(mockUpdate).toHaveBeenLastCalledWith('s-1', { codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' } })
+    expect(mockUpdate).toHaveBeenLastCalledWith('s-1', { codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' }, modePick: { n: expect.any(Number), mode: 'default', goes: 'nextStart' } })
   })
 
   it("the hints say what Default is, and recommend no choice over the one a new config starts on", async () => {
@@ -653,11 +657,15 @@ describe('the Codex Model and Effort controls on a live session (P3.8 round 1)',
   })
 
   it('both hints go with a session that started again on its own, its view alone mounted again (the same createdAt, a new sessionGeneration)', () => {
-    // The mode pill of a run that has not said what it launched with.
+    // The mode pill of a run that has not said what it launched with. A new run's record holds no pick
+    // (NEW_RUN_CLEARED).
+    mockUpdate.mockImplementation((id: string, patch: Record<string, unknown>) => { mockSessions = mockSessions.map((x) => (x.id === id ? { ...x, ...patch } : x)) })
     mockSessions = [liveCodex()]
     show()
     pickMode('auto')
+    show()
     expect(container.textContent).toContain('Restart session to apply')
+    mockUpdate.mockReset()
     mockSessions = [liveCodex({ sessionGeneration: 1 })]
     show()
     expect(container.textContent).not.toContain('Restart session to apply')
