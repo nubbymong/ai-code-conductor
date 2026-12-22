@@ -2359,7 +2359,7 @@ the last column of section 8's table):
 | `term.attach` | `term.attached` `{re, from, ring_start, ring_end, truncated, running, code?}` | `{id, from}`, `appPid` if wanted (from 2.1.3-beta.24, below); then the output from `from` on channel 1, then live output; before a launch, or while the session is ending, `not-found` |
 | `term.resize` | `term.resized` `{re}` | `{id, cols, rows}`; only the attached connection, else `not-connected` |
 | `term.detach` | `term.detached` `{re}` | `{id}`; only the attached connection, else `not-connected`; the holder then closes the connection and the session keeps running |
-| `term.end` | `term.ended` `{re, code?}` | `{id}`; ends the session's whole process tree, removes the record and the endpoint, and the holder exits; a `term.end` from another connection while the session is ending gets its own `term.ended` |
+| `term.end` | `term.ended` `{re, code?}` | `{id}`; ends the session's whole process tree, removes the record and the endpoint, and the holder exits; a `term.end` from another connection while the session is ending gets its own `term.ended`; from 2.1.3-beta.42 the record is removed before any `term.ended` or `term.exit` is sent, waiting for the store's lock up to 5 s and then removing it without the lock |
 | `term.exit` | none | `{code}`, from the holder to the attached connection, once: after the program's last output, and also when another connection ended the session, which then closes this one |
 | `hook.event` | `hook.taken` `{re, seq, offer?}` | `{id, kind, payload, spent?}`; only on a connection that acked `hooks`, attached or not; while the session is ending, `not-found` (hook events, below); `spent` and `offer` from 2.1.3-beta.31 (hook events and the session's inbox, below) |
 | `event` | none | `{seq, kind, payload, lost?, spent?, held?, refused?}`, from the holder to the attached connection, only if that connection acked `hooks`; the last three from 2.1.3-beta.31, only if it acked `inbox` too (hook events, below) |
@@ -2685,13 +2685,20 @@ treats the payload as untrusted text. Fixtures: the `hooks` part of
   `hook.event`, and waits for the reply. To a holder that offers `inbox` the
   event carries `spent` (below): the whole milliseconds the hook mode had
   used of its 2 s when it sent it, so on a new connection after `busy` its
-  tries at the door are counted in it.
+  tries at the door are counted in it, and from 2.1.3-beta.42, on Windows and
+  macOS, so is the time its process took to start (below).
   A holder that serves 16 connections already turns the next away at its
   door: its hello, then `error` `busy` with no `re`, then the end of the
   connection. From 2.1.3-beta.31 the hook mode then connects again, about
   every 50 ms, and sends the event again on the new connection, so a burst
   of hook modes costs it time, not its event.
-  All of it is done within 2 s of its start. It always exits 0 and never
+  All of it is done within 2 s of its start. From 2.1.3-beta.42 the hook mode
+  counts that from its process's birth where the system says it (Windows and
+  macOS), so a slow start comes out of the 2 s, but a run always has at least
+  500 ms from where it stands (a process that took over 1.5 s to start so ends
+  later than 2 s after it). A birth that cannot be read (Linux and other
+  Unix), that is after now, or that is more than 60 s old is not believed: the
+  2 s count from the start of the run, as before. It always exits 0 and never
   writes to standard error, and it writes to standard output only to hand
   over the session's canvas decisions (from 2.1.3-beta.31, the session's
   inbox, below): Claude Code adds what a
