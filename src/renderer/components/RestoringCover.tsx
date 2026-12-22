@@ -95,8 +95,8 @@ export function RestoringCover({ view }: { view: RestoreView }): React.ReactElem
   // The mark the splash docks onto is lit in phase with it: the light starts at minus the clock's place in its 1.6 s.
   const [phase] = useState(() => -(Date.now() % 1600))
   const [theme] = useState(readTheme)
-  // The app under the cover hides its native panes, as every cover does.
-  useOccludesNativePanes()
+  // The app under the cover hides its native panes, as every cover does, once the cover is drawn: a run that ends first takes none of them away.
+  useOccludesNativePanes(view.drawn)
   const ended = !view.running
   const state = ended ? (view.kept === 0 ? 'done' : 'working') : view.late ? 'late' : 'working'
   const columns = trayColumns(view.chips.length)
@@ -104,28 +104,26 @@ export function RestoringCover({ view }: { view: RestoreView }): React.ReactElem
   if (!view.drawn) return <></>
   return (
     <DialogOverlay position="absolute" z={WINDOW_CLOSE_Z} dim={0.97} testId="restoring-overlay">
-      {(
-        <div className="rs-cover" data-testid="restoring-cover" style={{ ['--wt-phase' as string]: `${phase}ms` }}>
-          <WaitCover
-            word="Restoring"
-            done={view.back}
-            total={view.total}
-            unit={RESTORING_WORDS.unit}
-            note={view.kept > 0 ? `${view.kept} ${RESTORING_WORDS.kept}` : undefined}
-            state={state}
-            since={view.since}
-            seconds={false}
-            className={ended && view.kept > 0 ? 'rs-rest' : undefined}
-            testId="restoring-wait"
-          />
-          <div className="rs-under">
-            <div className="rs-tray" role="list" aria-label="Sessions" data-cols={columns} style={{ width: TRAY_WIDTH[columns] }}>
-              {view.chips.map((chip) => <RestoreChip key={chip.id} chip={chip} theme={theme} />)}
-            </div>
-            {view.more > 0 && <div className="rs-more" data-testid="restoring-more">{RESTORING_WORDS.more(view.more)}</div>}
+      <div className="rs-cover" data-testid="restoring-cover" style={{ ['--wt-phase' as string]: `${phase}ms` }}>
+        <WaitCover
+          word="Restoring"
+          done={view.back}
+          total={view.total}
+          unit={RESTORING_WORDS.unit}
+          note={view.kept > 0 ? `${view.kept} ${RESTORING_WORDS.kept}` : undefined}
+          state={state}
+          since={view.since}
+          seconds={false}
+          className={ended && view.kept > 0 ? 'rs-rest' : undefined}
+          testId="restoring-wait"
+        />
+        <div className="rs-under">
+          <div className="rs-tray" role="list" aria-label="Sessions" data-cols={columns} style={{ width: TRAY_WIDTH[columns] }}>
+            {view.chips.map((chip) => <RestoreChip key={chip.id} chip={chip} theme={theme} />)}
           </div>
+          {view.more > 0 && <div className="rs-more" data-testid="restoring-more">{RESTORING_WORDS.more(view.more)}</div>}
         </div>
-      )}
+      </div>
     </DialogOverlay>
   )
 }

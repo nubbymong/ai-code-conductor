@@ -72,7 +72,7 @@ export default function UpdateHandoverNotice() {
     <div
       role="status"
       data-testid="update-handover-notice"
-      data-tone={n.tone}
+      data-tone="warning"
       className="w-[320px] max-w-full rounded-lg shadow-xl backdrop-blur-sm px-3 py-2.5 text-xs leading-5"
       style={{ background: 'color-mix(in srgb, var(--surface-raised) 96%, transparent)', border: `1px solid color-mix(in srgb, ${tone} 40%, transparent)`, color: 'var(--text-primary)' }}
     >

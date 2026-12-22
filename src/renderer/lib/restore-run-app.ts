@@ -146,6 +146,23 @@ export function startRestoredTab(id: string, size: Size | undefined): void {
   useStartNowStore.getState().start([id])
 }
 
+/**
+ * Begin hearing these tabs' first output. App calls it before a restore puts the tabs in the store: a tab's view can start it, and it can print (a kept
+ * session replays its screen at once), while the restore is still landing and before the run begins. Heard only then, such a tab would read pending
+ * until its time ran out.
+ */
+export function hearFirstOutput(ids: readonly string[]): void {
+  for (const id of ids) listenForFirstOutput(id, () => {})
+}
+
+/** Stop hearing these tabs: their run has ended, or their restore did not land. A tab that printed nothing leaves no listener behind. */
+export function stopHearing(ids: readonly string[]): void {
+  for (const id of ids) {
+    listening.get(id)?.()
+    listening.delete(id)
+  }
+}
+
 function watchTabs(ids: readonly string[], fn: () => void): () => void {
   const offs: Array<() => void> = []
   for (const id of ids) listenForFirstOutput(id, fn)
@@ -156,7 +173,7 @@ function watchTabs(ids: readonly string[], fn: () => void): () => void {
   offs.push(useRemoteSignInStore.subscribe(fn))
   offs.push(onSpawned(fn))
   offs.push(onShownSize(fn))
-  return () => { for (const off of offs) off() }
+  return () => { for (const off of offs) off(); stopHearing(ids) }
 }
 
 const deps: RunDeps = {

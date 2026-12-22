@@ -449,6 +449,8 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       setPendingRestore: (v: unknown) => { order.push(`setPendingRestore:${v}`) },
       setUnansweredRestore: (v: unknown) => { order.push(`unanswered:${v}`) },
       setRestoreTally: (t: unknown) => { tally = t; order.push('tally') },
+      // 2.1.3-beta.42 (#825): each tab's output is heard from before the restore puts it in the store.
+      hearFirstOutput: (ids: string[]) => { order.push(`hear:${ids.join()}`) },
       restoreSavedSessions: async (s: unknown, _ref: unknown, deps: { afterUpdate?: unknown; order?: unknown }) => {
         order.push(`restore:${s === saved}`)
         order.push(`deps:${Object.keys(deps).every((k) => k === 'afterUpdate' || k === 'order')}`)
@@ -469,10 +471,10 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     })
     handler(saved, false)
     // P3.5 fix round 1 (item D): the offer is let go before the restore writes the file.
-    expect(order).toEqual(['tally', 'begin', 'setPendingRestore:null', 'unanswered:null', 'restore:true', 'deps:true', 'afterUpdate:false', 'run:a,x:none'])
+    expect(order).toEqual(['tally', 'begin', 'setPendingRestore:null', 'unanswered:null', 'hear:a,x', 'restore:true', 'deps:true', 'afterUpdate:false', 'run:a,x:none'])
     order.length = 0
     handler(saved, true, 'update')
-    expect(order).toEqual(['tally', 'begin', 'setPendingRestore:null', 'unanswered:null', 'restore:true', 'deps:true', 'afterUpdate:true', 'run:a,x:update'])
+    expect(order).toEqual(['tally', 'begin', 'setPendingRestore:null', 'unanswered:null', 'hear:a,x', 'restore:true', 'deps:true', 'afterUpdate:true', 'run:a,x:update'])
     // Fix round 1: after a live restore the rest keeps the saved order; after
     // a crash whose load found a session ended, the restore notice says so
     // once the run has ended.
@@ -480,7 +482,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     savedOrderRef.current = ['x', 'a']
     crashStoppedRef.current = new Set(['x'])
     await handler(saved, false)
-    expect(order).toEqual(['tally', 'begin', 'setPendingRestore:null', 'unanswered:null', 'restore:true', 'deps:true', 'afterUpdate:false', 'order:x,a', 'run:a,x:crash'])
+    expect(order).toEqual(['tally', 'begin', 'setPendingRestore:null', 'unanswered:null', 'hear:a,x', 'restore:true', 'deps:true', 'afterUpdate:false', 'order:x,a', 'run:a,x:crash'])
     savedOrderRef.current = null
     crashStoppedRef.current = null
     // Walk fix N5: tallied from the saved set itself, every session in it
@@ -504,6 +506,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       setLiveAtOnce: (v: unknown) => { order.push(`live:${v}`) },
       setPendingRestore: (v: { sessions: Array<{ id: string }> }) => { order.push(`pending:${v.sessions.map((s) => s.id).join()}`) },
       resumeSaved: (s: { sessions: Array<{ id: string }> }, afterUpdate: boolean, report: string) => { order.push(`resumeSaved:${s.sessions.map((x) => x.id).join()}:${afterUpdate}:${report}`) },
+      hearFirstOutput: (ids: string[]) => { order.push(`hear:${ids.join()}`) },
       restoreSavedSessions: async (s: { sessions: Array<{ id: string }> }, _ref: unknown, deps: { afterUpdate?: boolean; order?: string[] }) => { order.push(`restore:${s.sessions.map((x) => x.id).join()}:${deps.afterUpdate}:${deps.order?.join('/')}`) },
       beginRestoreRun: () => { order.push('begin') },
       runRestored: (_landed: unknown, ids: string[], report: string) => { order.push(`run:${ids.join()}:${report}`) },
@@ -513,7 +516,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     handler(offer, new Set(['a', 'c']))
     // Fix round 1: the saved order kept for the rest's restore. 2.1.3-beta.42 (#825): the live tabs are a run behind the cover too, and the
     // rest stays offered by the prompt, which comes after the run.
-    expect(order).toEqual(['live:null', 'begin', 'pending:b', 'restore:a,c:true:a/b/c', 'run:a,c:crash'])
+    expect(order).toEqual(['live:null', 'begin', 'pending:b', 'hear:a,c', 'restore:a,c:true:a/b/c', 'run:a,c:crash'])
     expect(savedOrderRef.current).toEqual(['a', 'b', 'c'])
     expect(liveBackRef.current).toEqual([{ id: 'a' }, { id: 'c' }])
     expect(restoreUnsettledRef.current).toBe(true)

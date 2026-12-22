@@ -81,8 +81,6 @@ export interface HandoverRow {
 
 /** The notice as drawn: only what ended. */
 export interface HandoverNoticeModel {
-  /** Always the warning tone: a session stopped during the update (frame c). */
-  tone: 'warning'
   title: string
   /** The stopped sessions' one reason line. 2.1.3-beta.38 (fix
    *  round 2): each stop's reason once, in the order first met: its helper
@@ -115,7 +113,6 @@ export function handoverNotice(outcomes: ReadonlyArray<HandoverOutcome>, session
   }
   if (stopped.length === 0) return null
   return {
-    tone: 'warning',
     title: afterCrash ? HANDOVER_WORDS.stoppedAfterCrash(stopped.length) : HANDOVER_WORDS.stopped(stopped.length),
     reason: [...reasons].join(' · '),
     stopped,

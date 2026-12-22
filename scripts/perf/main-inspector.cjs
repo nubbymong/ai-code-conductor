@@ -96,9 +96,6 @@ async function sources(p = port()) {
     return { dir, files }`), p)
 }
 
-/** The beta.33 probes' counters in main (lib/page-probes.cjs installMainProbe): installed once per
- *  app start; its counts ride every snapshot from then on (`probe`). From 2.1.3-beta.40 they include
- *  every file call and every message to the window (OPT40 PR 1), so electron is given too. */
 /** The restore reading's probe in main (lib/page-probes.cjs installRestoreProbe), installed once; returns when it was installed. */
 async function installRestoreProbe(p = port()) {
   return withMain((cdp) => mainEval(cdp, `return ${PP.call(PP.installRestoreProbe, ['globalThis', "require('electron')"])}`), p)
@@ -114,6 +111,9 @@ async function stopRestoreProbe(p = port()) {
   return withMain((cdp) => mainEval(cdp, `return ${PP.call(PP.stopRestoreProbe, ['globalThis'])}`), p)
 }
 
+/** The beta.33 probes' counters in main (lib/page-probes.cjs installMainProbe): installed once per
+ *  app start; its counts ride every snapshot from then on (`probe`). From 2.1.3-beta.40 they include
+ *  every file call and every message to the window (OPT40 PR 1), so electron is given too. */
 async function installProbe(p = port()) {
   return withMain((cdp) => mainEval(cdp, `return ${PP.call(PP.installMainProbe, ["require('fs')", 'globalThis', 'undefined', "require('electron')"])}`), p)
 }

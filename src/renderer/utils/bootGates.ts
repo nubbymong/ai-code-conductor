@@ -28,18 +28,18 @@
  *                          above clear.
  *   7. codexReconfirm    — "Do you use Codex?", asked once of everyone who
  *                          updates (owner decision 2026-09-26; see
- *                          onboarding/codex-reconfirm-gate.ts). After the
- *                          release notes and the upgrade harness (the `*Due`
- *                          short-circuit below holds it until they are done),
- *                          and before everything that uses the app: the resume
- *                          prompt restores sessions, and a Codex one would only
- *                          be refused while the question is unanswered. A Yes
- *                          hands the user to the Codex setup page, which is the
- *                          harness again (the `onboarding` gate above).
- *   8. loggingConsent    — one-time notice. Waits on the *due* predicates so it
- *                          doesn't flash for the few hundred ms before a higher
- *                          gate's timer fires and then get swapped out from
- *                          under the user.
+ *                          onboarding/codex-reconfirm-gate.ts). Behind the
+ *                          harness runs that decide how a session starts, and
+ *                          ahead of the sessions and the release notes (2.1.3-
+ *                          beta.42, #825): the restore starts sessions, and a
+ *                          Codex one would only be refused while the question
+ *                          is unanswered. A Yes hands the user to the Codex
+ *                          setup page, which is the harness again (the
+ *                          `onboarding` gate above).
+ *   8. loggingConsent    — one-time notice, ahead of the sessions and the
+ *                          release notes too: it says what a session that
+ *                          starts will keep. App's effect for the GitHub page
+ *                          waits while it is due.
  *   9. restoring / resume — 2.1.3-beta.42 (#825): the saved sessions come back BEFORE the release notes. `restoring` is the run that
  *                          brings every session back behind one cover (an unasked one after an update or a crash, or one under way
  *                          after the user pressed Resume), `resume` the prompt for the rest. They sit below the pages that decide how

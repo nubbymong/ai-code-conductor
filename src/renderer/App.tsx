@@ -108,7 +108,7 @@ import { useSplashUp, shownGate, launchDialogsHeld } from './lib/splash-hold'
 import { AppReady } from './components/AppReady'
 import ResumeSessionsPrompt from './components/ResumeSessionsPrompt'
 import { RestoringCover } from './components/RestoringCover'
-import { restoreRunner, useRestoreView } from './lib/restore-run-app'
+import { restoreRunner, useRestoreView, hearFirstOutput, stopHearing } from './lib/restore-run-app'
 import { coverHoldMs, type RestoreView } from './lib/restore-run'
 import { setRestoreCoverUp } from './stores/restoreCoverStore'
 import { useNotesRunArm } from './hooks/useNotesRunArm'
@@ -1505,6 +1505,7 @@ export default function App() {
     // 2.1.3-beta.38 (fix round 1): in the saved order after a live restore;
     // and once it lands after a crash whose load found a session ended, the
     // restore notice says so (reportCrashRestore).
+    hearFirstOutput(saved.sessions.map((s) => s.id))
     const landed = restoreSavedSessions(saved, restoreUnsettledRef, { afterUpdate, ...(savedOrderRef.current ? { order: savedOrderRef.current } : {}) })
     runRestored(landed, saved.sessions.map((s) => s.id), crashStoppedRef.current ? 'crash' : report)
     return landed
@@ -1523,11 +1524,11 @@ export default function App() {
       const saved = new Set(ids)
       const store = useSessionStore.getState()
       const tabs = ok ? store.sessions.filter((s) => saved.has(s.id)).map((s) => s.id) : []
-      if (tabs.length === 0) { setRestoreRunOn(false); return }
+      if (tabs.length === 0) { stopHearing(ids); setRestoreRunOn(false); return }
       await restoreRunner.run({ ids: tabs, front: store.activeSessionId })
       if (report === 'update') await reportUpdateHandover(useSessionStore.getState().sessions)
       else if (report === 'crash') await reportCrashRestore()
-    }).catch(() => { setRestoreRunOn(false) })
+    }).catch(() => { stopHearing(ids); setRestoreRunOn(false) })
   }
 
   // The cover stands a while after the run ends (0.5 s whole, 2 s with one kept; under the splash at least 0.8 s or until it is gone), then goes: the app is
@@ -1552,6 +1553,7 @@ export default function App() {
     restoreUnsettledRef.current = true
     beginRestoreRun()
     setPendingRestore(parts.rest)
+    hearFirstOutput(parts.live.sessions.map((s) => s.id))
     const landed = restoreSavedSessions(parts.live, restoreUnsettledRef, { afterUpdate: true, order: savedOrderRef.current })
     runRestored(landed, parts.live.sessions.map((s) => s.id), 'crash')
     return landed
@@ -1702,8 +1704,9 @@ export default function App() {
           />
         )}
 
-        {/* "Do you use Codex?" (bootGates: after the release notes and the
-            upgrade harness, before the rest). Yes hands the user to the Codex
+        {/* "Do you use Codex?" (bootGates: ahead of the sessions and the
+            release notes, as a page that decides how a session starts). Yes
+            hands the user to the Codex
             setup page: the harness, alone, for that page (codexSetupOnly),
             which outranks this gate once the answer is saved. */}
         {bootGate === 'codexReconfirm' && (
