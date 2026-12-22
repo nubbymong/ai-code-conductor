@@ -621,6 +621,21 @@ describe('the press', () => {
     expect(document.body.textContent).not.toContain('the remote session has ended')
   })
 
+  it('the tab a press or Continue makes starts with the card\'s yes or no of full access, and with none where the card has none', async () => {
+    for (const s of [{ ready: ['det-1'] }, { ended: ['det-1'] }]) {
+      for (const given of [true, false, undefined]) {
+        addSession.mockClear()
+        forgetAttachOnly('det-1')
+        useDetachedRemotesStore.setState({ entries: [helper(given === undefined ? {} : { fullAccessGiven: given })] })
+        say(s)
+        await mount()
+        await click(cards()[0])
+        expect(addSession, JSON.stringify([s, given])).toHaveBeenCalledTimes(1)
+        expect(addSession.mock.calls[0][0].fullAccessGiven, JSON.stringify([s, given])).toBe(given)
+      }
+    }
+  })
+
   it('a tmux card opens as it always did: reattach on its id with reconnect, no kept mark, no attach-only', async () => {
     useDetachedRemotesStore.getState().hydrate(JSON.parse(JSON.stringify([tmux()])))
     await mount()

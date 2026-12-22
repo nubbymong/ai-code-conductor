@@ -4,12 +4,23 @@
 // app ever gave it any, and a start on Default then asks that the conversation
 // it resumes go on as Standard. The harness's renderer package says, once
 // before each start, what the start asks for and what the record keeps.
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeAll } from 'vitest'
+import React, { act } from 'react'
+import { createRoot } from 'react-dom/client'
 import { composeRendererProviders } from '../../../src/renderer/providers'
 import { getRendererProvider } from '../../../src/renderer/providers/core'
 import { useSessionStore, NEW_RUN_CLEARED, type Session } from '../../../src/renderer/stores/sessionStore'
-import { buildSessionState, restoreSavedSessions } from '../../../src/renderer/session-persistence'
-import type { SavedSession } from '../../../src/renderer/types/electron'
+import { buildSessionState, restoreSavedSessions, closeDeclinedTabs } from '../../../src/renderer/session-persistence'
+import { buildLaunchSession } from '../../../src/renderer/hooks/useLaunchConfig'
+import { useRemoteMachines, type RemoteMachines } from '../../../src/renderer/components/machines/useRemoteMachines'
+import { useDetachedRemotesStore } from '../../../src/renderer/stores/detachedRemotesStore'
+import { useSettingsStore } from '../../../src/renderer/stores/settingsStore'
+import { buildDetachedRemote } from '../../../src/renderer/utils/detachedRemotes'
+import type { TerminalConfig } from '../../../src/renderer/stores/configStore'
+import type { DetachedRemote } from '../../../src/shared/types'
+import type { SavedSession, SessionState } from '../../../src/renderer/types/electron'
+
+;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 composeRendererProviders()
 const rights = getRendererProvider('codex').conversationRights!
@@ -120,4 +131,75 @@ describe('the record is saved with the tab', () => {
     expect(buildSessionState().sessions[0]).not.toHaveProperty('launchedCodexPreset')
   })
 
+})
+
+// A tab left on a machine lives on as a card, and the tab made from the card is
+// the same tab to the user: it starts with what the card says.
+describe('the card of a tab on a machine', () => {
+  const SSH = { host: 'pi.local', port: 22, username: 'dev', remotePath: '~/work' }
+  const DID = '0123456789abcdef0123456789abcdef'
+  const cfg = (permissionsPreset: Opts['permissionsPreset']) => ({
+    id: 'cfg-1', label: 'Pi', workingDirectory: '', color: '#89B4FA', sessionType: 'ssh', provider: 'codex', codexOptions: { permissionsPreset }, sshConfig: SSH,
+  }) as unknown as TerminalConfig
+  const cardOf = (over: Partial<Session>): DetachedRemote => buildDetachedRemote({
+    id: 'codex-1', configId: 'cfg-1', label: 'Pi', sessionType: 'ssh', sshConfig: SSH, provider: 'codex', codexOptions: { permissionsPreset: 'default' }, ...over,
+  } as Session, 5)!
+  const born = (preset: Opts['permissionsPreset'], card: DetachedRemote): Session => buildLaunchSession(cfg(preset), {
+    sessionId: card.sessionId, reconnect: true, ...(card.fullAccessGiven === undefined ? {} : { fullAccessGiven: card.fullAccessGiven }),
+  })!
+  // A Codex config starts only with Codex on.
+  beforeAll(() => { useSettingsStore.setState((s) => ({ settings: { ...s.settings, codexEnabled: true } })) })
+
+  it('is written with the tab record\'s yes or no, and the tab made from it starts with it', () => {
+    for (const given of [true, false]) {
+      const card = cardOf({ fullAccessGiven: given })
+      expect(card.fullAccessGiven).toBe(given)
+      const tab = born('default', card)
+      expect(tab.fullAccessGiven).toBe(given)
+      expect(asked(tab)).toBe(given ? 'standard' : undefined)
+    }
+  })
+
+  it('with none, as an earlier version wrote it, is a yes when the tab it makes is on Unrestricted, else a no', () => {
+    const none = cardOf({})
+    expect(none).not.toHaveProperty('fullAccessGiven')
+    expect(rights(born('unrestricted', none), false).keep).toEqual({ fullAccessGiven: true })
+    expect(rights(born('default', none), false).keep).toEqual({ fullAccessGiven: false })
+  })
+
+  it('with any other value is a yes', () => {
+    for (const other of ['standard', 'no', 0, null, {}]) {
+      const tab = born('default', { ...cardOf({}), fullAccessGiven: other as never })
+      expect(rights(tab, false).keep, JSON.stringify(other)).toEqual({ fullAccessGiven: true })
+      expect(asked(tab), JSON.stringify(other)).toBe('standard')
+    }
+  })
+
+  it('made for a saved tab the user does not open again says what that record means', () => {
+    ;(window as unknown as { electronAPI: unknown }).electronAPI = { pty: { kill: async () => true } }
+    for (const [preset, yes] of [['unrestricted', true], ['default', false]] as const) {
+      useDetachedRemotesStore.setState({ entries: [] })
+      useSessionStore.setState({ sessions: [], activeSessionId: null })
+      closeDeclinedTabs({
+        activeSessionId: null,
+        sessions: [{ id: 'codex-9', configId: 'cfg-1', label: 'Pi', workingDirectory: '', color: '#89B4FA', sessionType: 'ssh', sshConfig: SSH, provider: 'codex', codexOptions: { permissionsPreset: preset }, remoteVia: 'helper', remoteDid: DID }],
+      } as unknown as SessionState, 5)
+      expect(useDetachedRemotesStore.getState().entries[0]?.fullAccessGiven, preset).toBe(yes)
+    }
+  })
+
+  it('is what Re-attach on the Machines page makes its tab from', async () => {
+    ;(window as unknown as { electronAPI: unknown }).electronAPI = { machines: {}, session: { save: async () => true } }
+    let machines: RemoteMachines | null = null
+    const Host = () => { machines = useRemoteMachines(false); return null }
+    const root = createRoot(document.createElement('div'))
+    act(() => { root.render(React.createElement(Host)) })
+    for (const given of [true, false]) {
+      useSessionStore.setState({ sessions: [], activeSessionId: null })
+      useDetachedRemotesStore.setState({ entries: [cardOf({ fullAccessGiven: given })] })
+      act(() => { machines!.reattachKept(DID, { config: cfg('default'), session: { appSessionId: 'codex-1' } } as never) })
+      expect(useSessionStore.getState().sessions[0]?.fullAccessGiven, String(given)).toBe(given)
+    }
+    act(() => { root.unmount() })
+  })
 })
