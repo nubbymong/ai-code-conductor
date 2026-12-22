@@ -113,6 +113,7 @@ describe('the pages a user reads are true of this release', () => {
     expect(t?.provider).toBe('codex')
     expect(t?.variants.primary.body).toContain('Use the tools from your own Codex settings')
     expect(t?.variants.primary.body).toContain('a token written in your settings is copied with it')
+    expect(t?.variants.primary.body).toContain('from its next start, except a tool you changed there')
   })
 
   it('the privacy page does not say every file stays on this computer, and lists claude.ai and your machines', () => {

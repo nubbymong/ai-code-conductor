@@ -2516,7 +2516,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Your Codex settings reach the accounts you add',
         title: 'Your Own Codex Settings, in Every Account',
-        body: 'Your own **config.toml** and **AGENTS.md** (in your Codex folder) reach each Codex account you add, from its next start; on another machine, that machine\'s own. A value the account has of its own wins. Your tool connections and **notify** come along: a tool runs with that account, and a token written in your settings is copied with it. Hooks, profiles and whatever decides who signs in are left out.\n\nTo keep the tools out of one account, open it on the **Accounts** page and turn off **Use the tools from your own Codex settings**.',
+        body: 'Your own **config.toml** and **AGENTS.md** (in your Codex folder) reach each Codex account you add, from its next start; on another machine, that machine\'s own. A value the account has of its own wins. Your tool connections and **notify** come along: a tool runs with that account, and a token written in your settings is copied with it. Hooks, profiles and whatever decides who signs in are left out.\n\nTo keep the tools out of one account, open it on the **Accounts** page and turn off **Use the tools from your own Codex settings**: they go from its next start, except a tool you changed there.',
         actionLabel: 'Open Accounts',
         actionTarget: 'accounts',
         focusHint: 'Accounts -- a Codex account\'s details',
