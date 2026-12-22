@@ -93,6 +93,14 @@
 //      nothing is signed in (nobody completes it; the home is removed).
 //      Prove-red: the table's answer turned over.
 //
+//  12. (2.1.3-beta.42, #845) no launch line the app builds draws a new
+//      warning: a tab's two sets of entries, each new and resumed, and the
+//      review, analysis, Insights and agent runs are started as a launch
+//      starts them (a tab with stdin a pipe, so it ends before its screen; a
+//      background run with an empty prompt), and each warning on stderr that
+//      names a key or a flag of that very run must be on the reviewed list
+//      (ALLOWED_APP_WARNINGS in codex-conformance-lib.ts).
+//
 // CCC_CODEX_CONFORMANCE_PROVE_RED=1 (a dispatch input) runs every check above
 // against a deliberately wrong expectation, so the job goes red once with
 // each check named (P4.8: each new check shown red, then green). For check 6
@@ -122,6 +130,7 @@ import {
   createCodexPackage, CodexProvider, discoverCodex, runCodexCli, cliCommandLine, codexCommandLine, codexShellEnv, codexCliEnv,
   parseCodexModelCatalogue, classifyCodexVersion, codexCompatibilityAllowsUse, CODEX_CATALOGUE_MAX_CHARS, CODEX_ACCOUNT_MODELS_TIMEOUT_MS,
   CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION, codexReviewArgs, CODEX_REVIEW_EFFORTS,
+  codexReviewCommandLine, codexAgentCommandLine,
 } from '../../src/main/providers/codex'
 import type { CodexCliOperation, CodexRunResult, CodexFileStat } from '../../src/main/providers/codex'
 import { withInstalledCodexModels, buildModelPickerRows, buildEffortRows, type ModelRegistry } from '../../src/shared/model-registry'
@@ -130,6 +139,7 @@ import {
   HELP_CAPTURES, formatCapture, compareCapture, parseFeaturesList, argvShape, flagsMissingFromHelp,
   helpNamesSubcommand, disabledFeatures, expectedVersion, expectedOnPlatform, withRunPaths, withoutLastStdoutLine,
   OFF_LIST_KEY, LEGACY_LIST_FROM_VERSION, offListKeyProblem, stderrSaid,
+  passedNames, warningLines, appWarnings, warningProblems, ALLOWED_APP_WARNINGS, type AllowedAppWarning,
 } from './codex-conformance-lib'
 import { CODEX_LOGIN_BROWSER_PROVEN } from '../../src/main/providers/codex/cli-env'
 import { bringAccountSettings } from '../../src/main/account-settings'
@@ -248,6 +258,39 @@ const settingsOf = (argv: readonly string[], drop?: { flag: string; value: strin
     if (drop && drop.flag === flag && drop.value === a) return []
     return [flag, a]
   })
+
+/** A session id the launch entries are built with: no session has it. */
+const LAUNCH_SID = 'cf0123456789abcdef0123456789abcd'
+
+/** The entries of the app's launch lines after `head` (codexLeadingFlags'
+ *  words), as the builders give them: a session here (the tool server on
+ *  loopback), a held session's or another machine's (the helper's relay in its
+ *  place), and a background run's settings on Windows. */
+function launchSets(head: readonly string[]): Array<[string, string[]]> {
+  const tools = codexConductorToolFlags()
+  const hooks = codexHookConfigArgs(process.platform === 'win32' ? '"C:\\Program Files\\nodejs\\node.exe" "C:\\aicc\\scripts\\ccc-codex-hook.js"' : "node '/opt/aicc/scripts/ccc-codex-hook.js'")
+  const withDaemonKey = (flags: string[]): string[] => [...flags, ...codexDaemonAutoStartOffArgs(flags, undefined)]
+  const helperPath = process.platform === 'win32' ? 'C:\\aicc\\helper\\aicc-helper.exe' : '/opt/aicc/helper/aicc-helper'
+  const background = codexCommandLine('C:\\ci\\codex.exe', 'analysis', 'win32', { SystemRoot: 'C:\\Windows' })
+  if ('refused' in background) throw new Error(background.refused)
+  return [
+    ['a session here', withDaemonKey([...head, ...codexLoopbackToolEntries(19333, LAUNCH_SID), ...tools, ...hooks])],
+    ['a held session, or one on another machine', withDaemonKey([...head, ...codexRelayEntries({ helperPath, store: path.join(path.dirname(helperPath), 'store'), sid: LAUNCH_SID }), ...tools, ...hooks])],
+    ['a background run on Windows', settingsOf(background.args)],
+  ]
+}
+
+/** One run of the real CLI with `args` as a launch gives them: the program
+ *  itself, or on Windows the install's launcher script by this Node (the app's
+ *  runner takes only plain words, and a hook command is not one), in a fresh
+ *  home. `env` adds names to the allowlisted environment. */
+function runAsLaunch(args: readonly string[], opts: { stdin?: string; env?: Record<string, string> } = {}): Promise<CodexRunResult> {
+  const file = process.platform === 'win32' ? process.execPath : BIN
+  const argv = process.platform === 'win32' ? [path.join(path.dirname(BIN), 'node_modules', '@openai', 'codex', 'bin', 'codex.js'), ...args] : [...args]
+  return withHome((home) => runCodexCli({ file, args: argv, verbatim: false, cwd: path.dirname(BIN) }, {
+    env: { ...codexCliEnv(process.env, home, process.platform), ...opts.env }, timeoutMs: RUN_MS, ...(opts.stdin === undefined ? {} : { stdin: opts.stdin }),
+  }))
+}
 
 /** The model ids each recorded version's own picker lists (P3.1 fixture for
  *  the minimum; P3.8 addendum 13 for the pinned: the same five, no gpt-5.2). */
@@ -730,35 +773,18 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
   // version refuses, and the control expecting the other class's behaviour.
   it('every key the app keeps on -c loads: `codex features list` with each launch\'s entries exits 0', async () => {
     const routes = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../fixtures/cli-config-routes.json'), 'utf8')) as { keys: Array<{ key: string; route: string; emittedBy: string[] }> }
-    const sid = 'cf0123456789abcdef0123456789abcd'
-    const head = codexLeadingFlags({ reasoningEffort: 'high', permissionsPreset: 'unrestricted' })
-    const tools = codexConductorToolFlags()
-    const hooks = codexHookConfigArgs(process.platform === 'win32' ? '"C:\\Program Files\\nodejs\\node.exe" "C:\\aicc\\scripts\\ccc-codex-hook.js"' : "node '/opt/aicc/scripts/ccc-codex-hook.js'")
-    const withDaemonKey = (flags: string[]): string[] => [...flags, ...codexDaemonAutoStartOffArgs(flags, undefined)]
-    const helperPath = process.platform === 'win32' ? 'C:\\aicc\\helper\\aicc-helper.exe' : '/opt/aicc/helper/aicc-helper'
-    const background = codexCommandLine('C:\\ci\\codex.exe', 'analysis', 'win32', { SystemRoot: 'C:\\Windows' })
-    if ('refused' in background) throw new Error(background.refused)
-    const sets: Array<[string, string[]]> = [
-      ['a session here', withDaemonKey([...head, ...codexLoopbackToolEntries(19333, sid), ...tools, ...hooks])],
-      ['a held session, or one on another machine', withDaemonKey([...head, ...codexRelayEntries({ helperPath, store: path.join(path.dirname(helperPath), 'store'), sid }), ...tools, ...hooks])],
-      ['a background run on Windows', settingsOf(background.args)],
-    ]
+    const sets = launchSets(codexLeadingFlags({ reasoningEffort: 'high', permissionsPreset: 'unrestricted' }))
     if (PROVE_RED) sets[0][1].push('-c', 'mcp_servers.conductor.enabled=notabool')
-    const runSet = (args: string[]) => {
-      const file = process.platform === 'win32' ? process.execPath : BIN
-      const argv = process.platform === 'win32' ? [path.join(path.dirname(BIN), 'node_modules', '@openai', 'codex', 'bin', 'codex.js'), ...args] : args
-      return withHome((home) => runCodexCli({ file, args: argv, verbatim: false, cwd: path.dirname(BIN) }, { env: codexCliEnv(process.env, home, process.platform), timeoutMs: RUN_MS }))
-    }
     const problems: string[] = []
     const loaded: string[] = []
     for (const [label, flags] of sets) {
-      const r = await runSet([...flags, 'features', 'list'])
+      const r = await runAsLaunch([...flags, 'features', 'list'])
       const said = stderrSaid(r.stderr)
       note(`-c entries of ${label}: exit ${r.exitCode}${said ? `; stderr: ${said}` : '; nothing on stderr'}`)
       if (r.exitCode !== 0) { problems.push(`${label}: exited ${r.exitCode}: ${said}`); continue }
       loaded.push(...flags.flatMap((a, i) => (flags[i - 1] === '-c' ? [a.slice(0, a.indexOf('='))] : [])))
     }
-    const control = await runSet(['-c', `${OFF_LIST_KEY}=1`, 'features', 'list'])
+    const control = await runAsLaunch(['-c', `${OFF_LIST_KEY}=1`, 'features', 'list'])
     const controlSaid = stderrSaid(control.stderr)
     note(`-c ${OFF_LIST_KEY}=1 (on no legacy list): exit ${control.exitCode}${controlSaid ? `; stderr: ${controlSaid}` : '; nothing on stderr'}`)
     const asVersion = PROVE_RED ? (codexVersionAtLeast(VERSION, LEGACY_LIST_FROM_VERSION) ? '0.0.1' : LEGACY_LIST_FROM_VERSION) : VERSION
@@ -772,6 +798,61 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
     const launched = routes.keys.filter((k) => k.route === '-c' && k.emittedBy.some((kind) => kind !== 'probe' && kind !== 'deny-profile'))
     const unloaded = launched.filter((k) => !loaded.some((key) => matches(k.key, key))).map((k) => k.key)
     if (problems.length === 0 && unloaded.length > 0) problems.push(`keys a launch gives that no set loaded: ${unloaded.join(', ')}`)
+    expect(problems, PROVE_RED ? `${WRONG}\n${problems.join('\n')}` : problems.join('\n')).toEqual([])
+  }, CASE_MS)
+
+  // 2.1.3-beta.42 (#845): Codex 0.179.0 warns about keys the app sets on -c,
+  // and nothing in this repository went red. Each launch line the app builds
+  // is started here and what Codex says on stderr is read: a warning naming a
+  // key or a flag of that very run must be on the reviewed list. A tab is
+  // started as a tab starts, with no subcommand, or resumed, and with stdin a
+  // pipe, so it ends before its screen, after its migration notice; TERM is
+  // added, since the app's list has none and Codex refuses a dumb one. A
+  // background run gets an empty prompt. Each must end with the words of that
+  // end, or the line never got so far and nothing was read. Prove-red: from
+  // 0.179.0 the list is taken as empty, and on the older two it gains an entry
+  // that cannot be seen.
+  it('no launch line the app builds draws a new warning', async () => {
+    const sandbox = process.platform === 'win32' ? { choice: 'unelevated' as const } : null
+    const head = codexLeadingFlags({ model: 'gpt-5.5', reasoningEffort: 'high', permissionsPreset: 'standard' }, sandbox)
+    const resumed = ['resume', '019cccf1-0000-7000-8000-000000000001']
+    const exe = process.platform === 'win32' ? 'C:\\ci\\codex.exe' : '/opt/codex/codex'
+    const machine = process.platform === 'win32' ? { SystemRoot: 'C:\\Windows' } : {}
+    const built = (cmd: ReturnType<typeof codexCommandLine>): string[] => {
+      if ('refused' in cmd) throw new Error(cmd.refused)
+      return cmd.args
+    }
+    const NO_SCREEN = /stdin is not a terminal/
+    const NO_PROMPT = /No prompt provided via stdin\./
+    const lines: Array<{ label: string; run: AllowedAppWarning['run']; args: string[]; ends: RegExp; env?: Record<string, string> }> = [
+      ...launchSets(head).slice(0, 2).flatMap(([label, args]) => [
+        { label, run: 'tab' as const, args, ends: NO_SCREEN, env: { TERM: 'xterm-256color' } },
+        { label: `${label}, resumed`, run: 'tab' as const, args: [...resumed, ...args], ends: NO_SCREEN, env: { TERM: 'xterm-256color' } },
+      ]),
+      { label: 'a review at an effort', run: 'background', args: built(codexReviewCommandLine(exe, { model: 'gpt-5.5', effort: 'high' }, process.platform, machine)), ends: NO_PROMPT },
+      { label: 'the analysis', run: 'background', args: built(codexCommandLine(exe, 'analysis', process.platform, machine)), ends: NO_PROMPT },
+      { label: 'the Insights run', run: 'background', args: built(codexCommandLine(exe, 'insights', process.platform, machine)), ends: NO_PROMPT },
+      { label: 'an agent run with an effort', run: 'background', args: built(codexAgentCommandLine(exe, { model: 'gpt-5.5', effort: 'high', sandbox: 'workspace-write', windowsSandbox: sandbox?.choice ?? null }, process.platform, machine)), ends: NO_PROMPT },
+    ]
+    const CANNOT_BE: AllowedAppWarning[] = [
+      { name: 'model_reasoning_effort', run: 'tab', from: '0.0.1', reason: WRONG, issue: 845 },
+      { name: 'agents.enabled', run: 'background', from: '0.0.1', reason: WRONG, issue: 845 },
+    ]
+    const allowed = !PROVE_RED ? ALLOWED_APP_WARNINGS : codexVersionAtLeast(VERSION, '0.179.0') ? [] : [...ALLOWED_APP_WARNINGS, ...CANNOT_BE]
+    const problems: string[] = []
+    for (const line of lines) {
+      const r = await runAsLaunch(line.args, { stdin: '', env: line.env })
+      const said = stderrSaid(r.stderr, 1000)
+      const exit = `exit ${r.exitCode}${r.timedOut ? ', timed out' : ''}`
+      note(`launch line of ${line.label}: ${exit}${said ? `; stderr: ${said}` : '; nothing on stderr'}`)
+      if (r.timedOut || !line.ends.test(`${r.stderr}\n${r.stdout}`)) problems.push(`${line.label}: did not end with ${line.ends} (${exit}): ${said}`)
+      const passed = passedNames(line.args)
+      const found = appWarnings(r.stderr, passed)
+      for (const other of warningLines(r.stderr).filter((w) => !found.some((f) => f.line === w))) {
+        note(`launch line of ${line.label}: a warning that names nothing of the app's: ${other.slice(0, 300)}`)
+      }
+      problems.push(...warningProblems({ version: VERSION, run: line.run, passed }, found, allowed).map((p) => `${line.label}: ${p}`))
+    }
     expect(problems, PROVE_RED ? `${WRONG}\n${problems.join('\n')}` : problems.join('\n')).toEqual([])
   }, CASE_MS)
 
