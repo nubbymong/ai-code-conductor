@@ -4,8 +4,10 @@
 // question waits and something can have ended it (a key into the session, or an
 // event that names no answer), and, for a CLI that can ask before its first
 // hook, from a run's open until its composer is seen. The read is at the next
-// output of the session, one in QUESTION_READ_DELAY_MS at most; a session with
-// no watch costs the data path one look at a map. What is read, and what a
+// output of the session, one in QUESTION_READ_DELAY_MS at most; after a key
+// that finds a question no read has shown, it reads on its own for
+// KEY_READ_FOR_MS. A session with no watch costs the data path, and a key, one
+// look at a map. A key never waits for a read. What is read, and what a
 // reading means, are the caller's (attention-source.ts). It loads the output
 // pipeline alone, which it asks to be told of each chunk. A session's watch is
 // let go of with its questions, by the release table's row idleMarks
@@ -25,6 +27,11 @@ const UNSEEN_READS = 10
  *  key's answer yet (a slow link, with other output drawing), so it is read at
  *  the next output too. */
 const KEY_SETTLE_MS = 2000
+/** After a key that finds an open question no read has shown yet: how long the
+ *  screen is read on its own, and in how many reads at most. It may have been
+ *  answered before any read saw it. */
+const KEY_READ_FOR_MS = 3000
+const KEY_READS = 6
 
 /** What a reading led to: read again at the next output ('again'), the same but
  *  not for ever ('unseen': no question was seen on the screen yet), once more on
@@ -40,6 +47,9 @@ export interface QuestionWatchState {
   noneOnce: boolean
   /** More than one question was open since one was last on the screen. */
   many: boolean
+  /** Set for the last of a key's own reads: the questions raised up to this
+   *  mark that no read has shown are over if this one shows none. */
+  unseenOver?: number
 }
 
 export interface QuestionWatchDeps {
@@ -47,6 +57,8 @@ export interface QuestionWatchDeps {
   /** The mark of the questions raised so far: a reading asked after it can
    *  speak of those alone. */
   asOf: () => number
+  /** Whether a question of the hooks is open that no read has shown yet. */
+  unseen: () => boolean
   apply: (reading: ScreenQuestionReading, asOf: number, state: QuestionWatchState) => QuestionVerdict
 }
 
@@ -64,6 +76,9 @@ interface Watch {
   misses: number
   unseen: number
   keyAt: number
+  /** The reads a key brought that are still to make, and the mark of the
+   *  questions raised by then. */
+  byKey: { left: number; asOf: number } | null
 }
 
 const watches = new Map<string, Watch>()
@@ -85,23 +100,32 @@ async function readNow(sessionId: string, w: Watch): Promise<void> {
   w.drawn = false
   const cause = w.cause
   const asOf = w.deps.asOf()
+  const byKey = w.byKey
+  if (byKey) byKey.left--
   let got: ScreenQuestionReading | null
   try { got = await w.deps.read() } catch { got = null }
   w.reading = false
   if (watches.get(sessionId) !== w) return
+  // The last of a key's reads (a key that came during this one starts afresh).
+  const last = byKey !== null && w.byKey === byKey && (byKey.left <= 0 || Date.now() - w.keyAt >= KEY_READ_FOR_MS)
+  if (last) w.byKey = null
   if (!got) {
     w.drawn ||= before
-    if (++w.misses <= MISSES_ASKED_AGAIN) schedule(sessionId, w)
+    // A key's reads go on by their own count; any other read that gave nothing is asked again a few times.
+    if (w.byKey || (!byKey && ++w.misses <= MISSES_ASKED_AGAIN)) schedule(sessionId, w)
     return
   }
   w.misses = 0
+  w.state.unseenOver = last ? byKey.asOf : undefined
   let verdict: QuestionVerdict
   try { verdict = w.deps.apply(got, asOf, w.state) } catch { verdict = 'done' }
   if (watches.get(sessionId) !== w) return
+  // A question is on the screen, so those raised before this read are seen: the usual rule holds for them.
+  if (got.shows === 'question' && w.byKey && w.byKey.asOf <= asOf) w.byKey = null
   const gaveUp = verdict === 'unseen' && ++w.unseen >= UNSEEN_READS
   const soonAfterKey = got.shows === 'question' && Date.now() - w.keyAt < KEY_SETTLE_MS
-  // The one more reading a verdict asks for waits for no output.
-  if (verdict === 'once') w.soon = true
+  // The one more reading a verdict asks for, and a key's own reads, wait for no output.
+  if (verdict === 'once' || w.byKey) w.soon = true
   w.armed = (verdict !== 'done' && !gaveUp) || w.cause !== cause || soonAfterKey || w.soon
   // What was drawn while it was read, or came to be seen, is read in turn.
   if (w.armed && (w.drawn || w.soon)) schedule(sessionId, w)
@@ -115,7 +139,7 @@ export function watchQuestionScreen(sessionId: string, deps: QuestionWatchDeps, 
   let w = watches.get(sessionId)
   if (!w || how.start) {
     if (w?.timer) clearTimeout(w.timer)
-    w = { deps, state: { start: how.start === true, noneOnce: false, many: false }, armed: true, timer: null, reading: false, cause: 0, drawn: false, soon: false, misses: 0, unseen: 0, keyAt: Number.NEGATIVE_INFINITY }
+    w = { deps, state: { start: how.start === true, noneOnce: false, many: false }, armed: true, timer: null, reading: false, cause: 0, drawn: false, soon: false, misses: 0, unseen: 0, keyAt: Number.NEGATIVE_INFINITY, byKey: null }
     watches.set(sessionId, w)
   }
   w.deps = deps
@@ -143,6 +167,9 @@ export function questionScreenKey(sessionId: string, data: string): void {
   w.cause++
   w.unseen = 0
   w.misses = 0
+  // A question no read has shown may be answered before one does. The key itself waits for nothing.
+  w.byKey = w.deps.unseen() ? { left: KEY_READS, asOf: w.deps.asOf() } : null
+  if (w.byKey) schedule(sessionId, w)
 }
 
 /** The session's terminal drew something. */

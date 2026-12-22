@@ -252,7 +252,8 @@ function dropWaitingMark(sid: string): void {
  *  screen that had shown a question shows none; a screen that shows one leaves
  *  every question as it was. With more than one open, the next is shown once the
  *  first is answered, so they end only when one more reading, a moment later and
- *  whether or not more was drawn, shows none either. */
+ *  whether or not more was drawn, shows none either. A question no reading has
+ *  shown ends at the last of the reads a key brought, if that shows none. */
 export function noteScreenQuestion(sid: string, reading: ScreenQuestionReading, asOf: number, state: QuestionWatchState, opts: AttentionSourceOptions = {}): QuestionVerdict {
   const push = opts.push ?? pushAttention
   let list = questionsOf(sid)
@@ -280,9 +281,11 @@ export function noteScreenQuestion(sid: string, reading: ScreenQuestionReading, 
   }
   // Neither: the screen does not say.
   if (reading.shows === null) return hooked.length > 0 ? 'again' : otherwise
-  const gone = new Set(hooked.filter((q) => q.shown && (q.seq ?? 0) <= asOf))
+  const byKey = state.unseenOver
+  const gone = new Set(hooked.filter((q) => (q.shown && (q.seq ?? 0) <= asOf) || (q.seq ?? 0) <= (byKey ?? 0)))
   if (gone.size === 0) return hooked.length > 0 ? 'unseen' : otherwise
-  if (state.many && !state.noneOnce) {
+  // A key's reads have shown none several times over, so they need no more.
+  if (state.many && !state.noneOnce && byKey === undefined) {
     state.noneOnce = true
     return 'once'
   }
@@ -301,7 +304,8 @@ function screenWatch(sid: string, read: NonNullable<AttentionSourceOptions['read
     if (questionsOf(sid).length === 0) stopQuestionWatch(sid)
     return verdict
   }
-  return { read: () => read(sid), asOf: () => raised, apply }
+  const unseen = (): boolean => questionsOf(sid).some((q) => q.kind !== 'screen' && !q.shown)
+  return { read: () => read(sid), asOf: () => raised, unseen, apply }
 }
 
 /** Route one hook event to the attention flasher. Exported for tests. */
