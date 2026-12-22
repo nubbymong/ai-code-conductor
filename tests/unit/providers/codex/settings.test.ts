@@ -668,6 +668,73 @@ describe('the two names of a tool\'s start timeout are one setting', () => {
   })
 })
 
+describe('a tool the account switched off for itself stays off when it comes back', () => {
+  const USER = lines('[mcp_servers.m]', 'command = "run"', 'args = ["a"]')
+  const NONE = lines('approval_policy = "never"')
+  const switchedOff = (text: string): string => changed(text, 'command = "run"', 'command = "run"\nenabled = false')
+  const account = (): string => switchedOff(merged(USER, null))
+  const tool = (text: string): Record<string, unknown> => Object.fromEntries(Object.entries(values(text)).filter(([k]) => k.startsWith('mcp_servers')))
+  const BACK = { 'mcp_servers.m.command': 'run', 'mcp_servers.m.args': ['a'], 'mcp_servers.m.enabled': false }
+
+  it('the tools turned off, a start, turned on, a start: the tool does not run, and again the next time', () => {
+    const out = compose(USER, account(), ['tools'])
+    expect(tool(out.text!)).toEqual({})
+    expect(out.tookOwn).toEqual(['mcp_servers.m'])
+    const away = merged(USER, out.text!, ['tools'])
+    expect(away).toBe(out.text)
+    const back = merged(USER, away)
+    expect(tool(back)).toEqual(BACK)
+    expect(merged(USER, back)).toBe(back)
+    expect(tool(merged(USER, merged(USER, back, ['tools'])))).toEqual(BACK)
+  })
+
+  it('the user takes the tool out of their file and adds it again', () => {
+    const out = compose(NONE, account())
+    expect(out.tookOwn).toEqual(['mcp_servers.m'])
+    const away = merged(NONE, out.text!)
+    expect(tool(away)).toEqual({})
+    expect(tool(merged(USER, away))).toEqual(BACK)
+  })
+
+  it.each([
+    lines('mcp_servers = { m = { command = "run", args = ["a"] } }'),
+    lines('[mcp_servers]', 'm = { command = "run", args = ["a"] }'),
+    lines('[mcp_servers.m]', 'command = "run"', 'args = ["a"]', 'enabled = true'),
+    lines('mcp_servers.m.command = "run"', 'mcp_servers.m.args = ["a"]'),
+  ])('however the user writes the tool when it comes back: %s', (user) => {
+    const back = merged(user, merged(USER, account(), ['tools']))
+    expect(tool(back)).toEqual(BACK)
+    expect(merged(user, back)).toBe(back)
+  })
+
+  it('remembers only that it was switched off: what else the account had set on it goes, and is named', () => {
+    const approved = changed(account(), '# AI Code', '[mcp_servers.m.tools.read]\napproval_mode = "approve"\n# AI Code')
+    const out = compose(USER, approved, ['tools'])
+    expect(tool(out.text!)).toEqual({})
+    expect(out.tookOwn).toEqual(['mcp_servers.m'])
+    expect(tool(merged(USER, out.text!))).toEqual(BACK)
+  })
+
+  it('runs again once the account takes that line out, and stays so', () => {
+    const back = merged(USER, merged(USER, account(), ['tools']))
+    const on = merged(USER, changed(back, 'enabled = false\n', ''))
+    expect(tool(on)).not.toHaveProperty(['mcp_servers.m.enabled'])
+    expect(tool(merged(USER, merged(USER, on, ['tools'])))).not.toHaveProperty(['mcp_servers.m.enabled'])
+  })
+
+  it('a switch the app brought from the user\'s file is the user\'s: it follows that file', () => {
+    const off = lines('[mcp_servers.m]', 'command = "run"', 'enabled = false')
+    const out = compose(off, merged(off, null), ['tools'])
+    expect(out.tookOwn ?? []).toEqual([])
+    expect(tool(merged(off.replace('false', 'true'), out.text!))['mcp_servers.m.enabled']).toBe(true)
+  })
+
+  it('leaves an account\'s own tool of the same name as the account wrote it', () => {
+    const own = lines('[mcp_servers.m]', 'command = "own"') + merged(USER, account(), ['tools'])
+    expect(tool(merged(USER, own))).toEqual({ 'mcp_servers.m.command': 'own' })
+  })
+})
+
 describe('a tool or a group the account took a key out of', () => {
   const USER = lines('[mcp_servers.mine]', 'command = "run"', 'env = { A = "1" }')
   /** An account that brought the tool and then took its whole entry out. */

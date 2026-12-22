@@ -237,6 +237,18 @@ describe('a part whose account file is the program\'s own', () => {
     expect(logged.filter((l) => l.includes('changed'))).toHaveLength(1)
   })
 
+  it('says in its line which entries went with what the account had set on them', () => {
+    fs.writeFileSync(source(), 'a=1')
+    account()
+    own.mockImplementationOnce(() => ({ text: 'mine 1\n', leftOut: [], own: [], tookOwn: ['gadget'] }))
+    account('mine 1\nbrought gadget\n')
+    bring()
+    expect(logged).toHaveLength(1)
+    expect(logged[0]).toContain('went with this account\'s own settings (one switched off stays off when it returns): gadget')
+    bring()
+    expect(logged[1] ?? '').not.toContain('gadget')
+  })
+
   it('logs one line for a change, by names only, and none at the next start', () => {
     fs.writeFileSync(source(), 'a=SECRETVALUE')
     account()
