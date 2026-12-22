@@ -85,7 +85,7 @@
     829
    ],
    "closes": "later",
-   "why": "Here: src/main/providers/codex/telemetry.ts follows the session file as it grows. On a machine, since PARI42 PR 8 (helper 0.5.0): the holder reads the file every 15 seconds while a turn runs, when it grew, and once more 15 seconds after the turn ends (helper/src/codex_status.rs Watch), and at each hook event as before, so a figure between steps can be up to 15 seconds behind. The two gaps named here are Codex's at every place, this computer included, not a difference between the machines: their entry stays until the Codex package closes them.",
+   "why": "Here: src/main/providers/codex/telemetry.ts follows the session file as it grows. On a machine, since PARI42 PR 8 (helper 0.5.0): the holder reads the file every 15 seconds while a turn runs, when it grew, and once more 15 seconds after the turn ends (helper/src/codex_status.rs Watch), and at each hook event as before, so a figure between steps can be up to 15 seconds behind. The same reads carry the mode the record says (`rights`), so on a machine a change of mode shows at the next of them, not as it is written. The two gaps named here are Codex's at every place, this computer included, not a difference between the machines: their entry stays until the Codex package closes them.",
    "gaps": [
     "codex|status|helperThere|activeStatusInEveryState",
     "codex|statusLine|helperThere|runningModelAndReasoning"
@@ -775,7 +775,7 @@
    "state": "different",
    "issues": [852],
    "closes": "later",
-   "why": "Found by the second round of CTRL42 PR 3, not in the comparison of 20 December: on this computer the list is the app's own, reads the conversation picked, and gives Codex the words that resume it on Standard only where it last had full access or cannot be read (scripts/codex-resume-picker.js). On a machine the list is Codex's own and the words are on the line before the pick, so every pick on Default goes on as Standard (src/renderer/providers/codex/index.ts codexConversationRights). It is the careful side. Ending it needs the machine's record of the conversation read before the start."
+   "why": "Found by the second round of CTRL42 PR 3, not in the comparison of 20 December: on this computer the list is the app's own, reads the conversation picked, and gives Codex the words that resume it on Standard only where it last had full access or cannot be read (scripts/codex-resume-picker.js). On a machine the list is Codex's own and the words are on the line before the pick, so every pick on Default goes on as Standard (src/renderer/providers/codex/index.ts codexConversationRights). It is the careful side. Ending it needs the machine's record of the conversation read before the start: the helper's reading of a record (CTRL42 PR 2) is of the conversation that runs, not of one still to be picked, so it does not end this."
   },
   {
    "id": "N9",
@@ -806,9 +806,9 @@
   },
   {
    "id": "S4",
-   "what": "Codex model and level from its footer, permissions pill, sandbox notice and Plan mode",
+   "what": "Codex model and level from its footer, the mode pill, sandbox notice and Plan mode",
    "state": "same",
-   "why": "The second assistant’s model and level, permissions pill, sandbox notice and Plan mode are read from its footer on both sides by the same renderer rules."
+   "why": "The second assistant’s model and level, sandbox notice and Plan mode are read from its footer on both sides by the same renderer rules; its mode pill reads what the conversation’s record says (on a machine by the session helper) by one rule."
   },
   {
    "id": "S5",

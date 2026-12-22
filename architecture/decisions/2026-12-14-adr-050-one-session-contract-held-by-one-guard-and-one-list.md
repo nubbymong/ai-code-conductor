@@ -110,6 +110,11 @@ name a built-in row where the app's own code still does an item for it. S2.10
 moved no built-in row. ADR-045's line that S2.10 and the launch move empty the
 built-in list now reads: the launch move empties it.
 
+2.1.3-beta.42 (#847) added a tab's mode and its run's version with no new
+store: what the record says is on the window's session record, and when the
+run began and the version it was started with are on the run's own part,
+which goes with the run.
+
 ## The lock
 
 One test, `tests/unit/architecture/session-contract-lock.test.ts`, and one

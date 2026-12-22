@@ -558,10 +558,11 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     expect(change).not.toMatch(/\d+\.\d+\.\d+/)
     expect(change).toMatch(/restarts as Standard\.$/)
     expect(c).toMatch(/Compact on the status line types Codex's own \/compact/)
-    expect(c).toMatch(/On Codex 0\.164\.0 or later a pick in Model or Effort types Codex's \/model line with the model and its reasoning level, so it applies at once; on an older Codex, one whose version the app did not read when the session started \(a session it restored, until its next Restart\), or a session on another machine, either opens Codex's own model and effort picker \(see Known issues\)/)
+    expect(c).toMatch(/On Codex 0\.164\.0 or later a pick in Model or Effort types Codex's \/model line with the model and its reasoning level, so it applies at once; on an older Codex, or one whose version the app did not read \(a session kept through the update to 2\.1\.3-beta\.42, until its next Restart, or one on a machine whose last Check read none\), either opens Codex's own model and effort picker \(see Known issues\)/)
     expect(c).toMatch(/On a session that is not running, both list Default first, and a pick is saved on the session for its next start; a saved level the new model cannot run goes back to Default\./)
     const older = body('known-issues').split('\n\n').find((p) => p.startsWith('On a Codex older than 0.164.0, Model and Effort on the status line both open Codex\'s own model and effort picker instead of their menus'))
-    expect(older).toMatch(/So does a Codex session the app restored, until its next Restart/)
+    expect(older).toMatch(/So does a Codex session kept through the update to 2\.1\.3-beta\.42, until its next Restart/)
+    expect(older).toMatch(/and the mode there opens Codex's own \/permissions menu/)
     expect(older).toMatch(/Workaround: pick in Codex's picker, or update Codex and Restart the session\./)
     const wrapped = body('known-issues').split('\n\n').find((p) => p.startsWith('With Codex 0.177.4, when the line under Codex\'s prompt wraps'))
     expect(wrapped).toMatch(/Model and Effort can keep showing the model and level they showed before a pick that Codex applied/)
@@ -3458,9 +3459,9 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(k).toContain("need Codex's own Hooks need review screen answered with Trust all and continue. It opens for the first Codex session on a machine on each Codex account there (and on the machine's own Codex sign-in), because Codex records that trust per account, and again for the first after an app update brings a new session helper there")
     expect(k).toContain('Workaround: on the Hooks need review screen, choose Trust all and continue each time it opens;')
     // 2.1.3-beta.25 plan phase 3: what it has now, and what it has not yet.
-    expect(k).toContain("its status line (the model, effort, tokens, their cost at this computer's prices, context window and limits, and the word that no limits are coming when none have shown by 30 seconds, read after each of its hook events, every 15 seconds while a turn runs and once more shortly after it ends, from Codex's session file on that machine: numbers and labels only, no conversation text leaves the machine), the Watchdog, and prompt buttons, broadcast, canvas notes, Compact, Model and Effort (Codex's own model and effort picker there) and Plan mode's /plan, each typed on the screen that machine drew, at Codex's empty prompt; from 2.1.3-beta.42 prompt buttons, broadcast and the picker also go in while Codex works")
+    expect(k).toContain("its status line (the model, effort, tokens, their cost at this computer's prices, context window and limits, the mode its record says, and the word that no limits are coming when none have shown by 30 seconds, read after each of its hook events, every 15 seconds while a turn runs and once more shortly after it ends, from Codex's session file on that machine: numbers and labels only, no conversation text leaves the machine), the Watchdog, and prompt buttons, broadcast, canvas notes, Compact, Model and Effort (from Codex 0.164.0 one typed line, as on this computer), the mode (the same way) and Plan mode's /plan, each typed on the screen that machine drew, at Codex's empty prompt; from 2.1.3-beta.42 prompt buttons, broadcast and the model, effort and mode lines also go in while Codex works")
     // CXF38 fix round 1: only a model the app's list does not name waits for a report.
-    expect(k).toContain("just after you pick, in Codex's picker, which Model and Effort open, a model the app's model list does not name")
+    expect(k).toContain("just after you pick, in Codex's picker, which Model and Effort open on an older Codex, a model the app's model list does not name")
     expect(k).not.toContain('just after you pick another model in Codex')
     expect(k).toContain('the Agent Canvas, the in-app browser and the vision browser each act for that tab')
     expect(k).not.toContain('Not there yet: its status line')
@@ -3526,7 +3527,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(all).not.toContain('about its offer of a newer model')
     // The model check that stays: once Codex has reported the session's model after a turn.
     // CXF38: or a model the app's model list names (remote-helper tabModels).
-    expect(remote).toContain("once Codex has reported the session's model after a turn, that prompt must also name it, the model the config names, or a model the app's model list names (just after you pick, in Codex's picker, which Model and Effort open, a model the app's model list does not name, they wait for its next turn to report it, and a picture you paste with Alt+V or Ctrl+V in the terminal then still reaches Codex, but the app may say the session did not show it: do not paste it again, or the picture is pasted twice)")
+    expect(remote).toContain("once Codex has reported the session's model after a turn, that prompt must also name it, the model the config names, or a model the app's model list names (just after you pick, in Codex's picker, which Model and Effort open on an older Codex, a model the app's model list does not name, they wait for its next turn to report it, and a picture you paste with Alt+V or Ctrl+V in the terminal then still reaches Codex, but the app may say the session did not show it: do not paste it again, or the picture is pasted twice)")
     // Ctrl+V with only a picture on the clipboard takes the same press as Alt+V (terminalKeybindings.ts),
     // so the warning names both and no longer tells the reader to press Alt+V alone again.
     expect(remote).not.toContain('do not press Alt+V again')

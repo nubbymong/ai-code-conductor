@@ -93,3 +93,29 @@ can apply at once, as a Claude Code pick does.
   point 3.
 - Out of scope: the config editor's model and effort fields, Compact,
   Restart, `--speed`.
+
+## Added 2026-12-22 (2.1.3-beta.42, lane CTRL42 PR 2, #847): the mode, on the same seam
+
+- **A third control, one rule.** `RendererProviderDescriptor.modeControl`
+  (`src/shared/providers/mode-control.ts`): `modes`, `current`, `apply`,
+  `send` and `observed`, set in the harness's own package;
+  `strip/ModeControl.tsx` is the one pill, a menu on the one menu part. The
+  harness checklist owes it (`mode`, ADR-045); Codex names one and Claude
+  Code's is a known gap.
+- **It shows what the session says.** Codex's pill reads the rights of the
+  conversation's record (`Session.rights`), never what was asked: a mode's
+  name only for exactly its rights, Custom for anything else, the running
+  turn's rights while it runs. `src/shared/codex-rights.ts` is the one
+  reading, held with the session helper's to one table of record lines.
+- **A pick** types Codex's own `/permissions` line by main
+  (`pty:submitCommand`) from 0.164.0, counting from the next message; on an
+  older or unknown version it opens Codex's menu; Default, Auto, and any pick
+  with no live run are saved for the next start. Nothing is written to a
+  config.
+- **The run's version (supersedes point 6, and the far-machine part of point
+  5).** `launchedCliVersion` is what the start was made with: main's launch
+  says it in the start's answer (`launched.cliVersion`, null where it read
+  none), a machine's last Check says it when its holder starts a launch
+  (`ProviderRemoteLaunch.runFacts`), and it is saved with the tab, so a
+  session that is kept keeps its own. Model, effort and mode read it alike, on
+  this computer and on a machine: D39 of the remote list closes.
