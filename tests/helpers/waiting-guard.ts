@@ -9,18 +9,41 @@
  *
  * It runs after the file's own afterAll hooks (hooks of a setup file are registered first and after-hooks run in reverse), and only in a
  * file whose environment has a window: a node file mounts nothing.
+ *
+ * A file that calls vi.resetModules() gets a fresh copy of Waiting.tsx, with a timer and a count of its own, from its next import. So the
+ * count is read on TWO copies: the one the file's own imports got (taken in beforeAll, before any test can reset the modules) and the one an
+ * import gets when the file ends. They are the same copy for a file that never resets. The one thing this does not see is a part left mounted
+ * on a copy that was neither the first nor the last, in a file that resets its modules more than once.
  */
-import { afterAll } from 'vitest'
+import { afterAll, beforeAll } from 'vitest'
 
-/** How many moments of waiting parts are registered now; 0 where the module cannot be read (a file that replaced one of its imports mounts no real part). */
-export async function waitingMomentsLeft(): Promise<number> {
-  if (typeof window === 'undefined') return 0
+type Reading = () => number
+
+/** The count of the copy of Waiting.tsx the registry holds now; undefined where there is none to read (a node file, or a file that replaced one of its imports and mounts no real part). */
+async function readingOfNow(): Promise<Reading | undefined> {
+  if (typeof window === 'undefined') return undefined
   try {
     const { waitDeadlinesLeft } = await import('../../src/renderer/components/ui/Waiting')
-    return typeof waitDeadlinesLeft === 'function' ? waitDeadlinesLeft() : 0
+    return typeof waitDeadlinesLeft === 'function' ? waitDeadlinesLeft : undefined
   } catch {
-    return 0
+    return undefined
   }
+}
+
+/** The copy the file's own imports got: taken before any test of the file can reset the modules. */
+let firstCopy: Reading | undefined
+
+beforeAll(async () => { firstCopy = await readingOfNow() })
+
+/** How many moments of waiting parts are registered now, on the copy the file started with and on the one an import gets now (once, when they are the same); 0 where no copy can be read. */
+export async function waitingMomentsLeft(): Promise<number> {
+  const copies = new Set<Reading>()
+  if (firstCopy) copies.add(firstCopy)
+  const lastCopy = await readingOfNow()
+  if (lastCopy) copies.add(lastCopy)
+  let left = 0
+  for (const copy of copies) left += copy()
+  return left
 }
 
 /** Throws when a waiting part is still mounted: what each file's own afterAll asks. Exported so the failing branch has a test of its own. */
