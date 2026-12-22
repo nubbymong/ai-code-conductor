@@ -31,6 +31,25 @@ const copy = (): string => path.join(home, '.acct', 'prefs.txt')
 const record = () => lastSettingsSanitiseFor(home)
 const run = (p: ProviderSettingsPart | undefined = part, from = userDir): void => bringAccountSettings(p, from, home)
 
+/** What one call reads and opens: the paths read whole, the paths opened, and the length each chunk read asks for. */
+function readsOf(call: () => void): { whole: unknown[]; opened: unknown[]; lengths: unknown[] } {
+  const whole = vi.spyOn(fs, 'readFileSync')
+  const opened = vi.spyOn(fs, 'openSync')
+  const chunk = vi.spyOn(fs, 'readSync')
+  try {
+    call()
+    return {
+      whole: whole.mock.calls.map((c) => c[0]),
+      opened: opened.mock.calls.map((c) => c[0]),
+      lengths: chunk.mock.calls.map((c) => (c as unknown[])[3]),
+    }
+  } finally {
+    whole.mockRestore()
+    opened.mockRestore()
+    chunk.mockRestore()
+  }
+}
+
 beforeEach(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'account-settings-'))
   userDir = path.join(tmp, 'user')
@@ -85,7 +104,8 @@ describe('a part whose account file is the app\'s copy', () => {
     run()
     fs.writeFileSync(source(), 'x'.repeat(200 * 1024))
     compose.mockClear()
-    run()
+    // One descriptor and one read of at most the bound and one byte: a larger file is never read whole.
+    expect(readsOf(() => run())).toEqual({ whole: [], opened: [source()], lengths: [128 * 1024 + 1] })
     expect(compose).not.toHaveBeenCalled()
     expect(fs.existsSync(copy())).toBe(false)
     expect(record()?.refused).toBe('shared prefs.txt is larger than 128 KB, so no copy was written')
@@ -123,10 +143,11 @@ describe('a part the app does not write here', () => {
   it('leaves the account\'s file of a program that owns it exactly as it is, and reads neither file', () => {
     fs.writeFileSync(copy(), 'trust this folder')
     fs.writeFileSync(source(), 'model opus')
-    run({ ...part, whole: false })
+    const nothing = { whole: [], opened: [], lengths: [] }
+    expect(readsOf(() => run({ ...part, whole: false }))).toEqual(nothing)
     expect(fs.readFileSync(copy(), 'utf8')).toBe('trust this folder')
     fs.rmSync(source())
-    run({ ...part, whole: false })
+    expect(readsOf(() => run({ ...part, whole: false }))).toEqual(nothing)
     expect(fs.readFileSync(copy(), 'utf8')).toBe('trust this folder')
     expect(compose).not.toHaveBeenCalled()
   })
