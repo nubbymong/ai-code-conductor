@@ -13,10 +13,15 @@
   after a second look at the box, so keys of the user's drawn late stay.
 - A text is never typed a second time once it left the box or once the user
   pressed a key after it was written: the app counts the window's key writes on
-  the run's record (`sessions/run-input.ts`), terminal reports left out. A
-  take-back sends no further key once that count moved, so nothing the user typed
-  since is erased (a part of the app's own text reads like it); the answer then
-  says the text may still be at the prompt.
+  the run's record (`sessions/run-input.ts`), terminal reports left out. Both
+  steps that erase ask that count before each key, so neither erases what the
+  user typed since its own write. Taking a text back sends no further key once
+  the count moved since the text was written (a part of the app's own text reads
+  like theirs), and the answer says the text may still be at the prompt. In a
+  turn the app takes its own "/" out with a Backspace, and none goes once the
+  count moved since the "/" was written (a key not drawn yet is what it would
+  take): no text is typed, the "/" stays at the prompt, and the answer says text
+  is at the prompt, or that the prompt is to be checked.
 - The Plan mode note names the user's text or a turn when that stopped /plan,
   and Codex starting only when the take-backs ran out. Compact's reason stays
   after a tab switch.
