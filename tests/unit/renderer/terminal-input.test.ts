@@ -286,6 +286,22 @@ describe('watchProgramCopy: how long the menu waits for a sign', () => {
     expect(none).toEqual({ done: true, copied: false })
   })
 
+  // The wait is bounded by the clock, not by a count of timer rounds: on a busy
+  // computer a 25 ms timer comes late, and a counted wait ran well past the
+  // time the menu is said to wait at most.
+  it('ends when its time is up, however late the timers come', async () => {
+    let clock = 0
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => clock)
+    try {
+      // Every read of the screen comes 100 ms after the last, not 25.
+      const out = run(watchProgramCopy(at, () => { clock += 100; return at }, 400))
+      await vi.advanceTimersByTimeAsync(150)
+      expect(out).toEqual({ done: true, copied: false })
+    } finally {
+      now.mockRestore()
+    }
+  })
+
   it('waits longer for a machine than for this computer, and neither by more than a second', () => {
     expect(PROGRAM_COPY_WAIT_MS.anotherMachine).toBeGreaterThan(PROGRAM_COPY_WAIT_MS.here)
     expect(PROGRAM_COPY_WAIT_MS.anotherMachine).toBeLessThanOrEqual(1000)
