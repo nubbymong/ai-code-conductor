@@ -31,7 +31,11 @@
 - On an account's details the line now opens with Settings were not added where
   every warning on it is about the user's own settings, for a Claude Code account
   too (it read A session started unchecked there before).
-- Lines: the product code is +1123/-85 and the tests +1895/-24 (without the
+- After the last check: a key Codex drops when it writes a tool again is no key
+  the account took out, a tool that stays with the tools turned off is named (the
+  guide and the changelog say it stays), and a key written back with the user's
+  value is the user's again at the first start.
+- Lines: the product code is +1146/-85 and the tests +1996/-24 (without the
   changelog, the guide, the fixture and the ledger), against about 250/15 of
   product code planned. Not in the estimate: the owner's switch for each account
   (record, channel, page), the line an account says, the rules for tool servers

@@ -110,6 +110,11 @@ with a short hash of its decoded value:
    U has a key of that group. Nothing is added to a tool that would be left with
    neither a command nor a URL.
 
+A key Codex itself drops when it writes a tool's entry again (`codex mcp add`
+writes every one: a key it does not know, an empty list or table, a default
+written out) was not taken out by the account. Rules 5 and 8 do not count it, and
+a new value the user writes for it is brought.
+
 A table written as one inline value takes no further key, so when U adds one, or
 changes its only one, A's statement is taken out and U's is brought again. Whose
 a key is, is decided as if every choice were on: a choice turned off takes out
@@ -118,7 +123,10 @@ somebody typed into A.
 
 A tool that goes, because its choice is turned off or U drops it, takes A's own
 settings of it along (the log names it), and one A had switched off (`enabled =
-false`) comes back switched off: R keeps that one fact.
+false`) comes back switched off: R keeps that one fact. A tool changed in the
+account, or with a key taken out of it, stays when its choice is turned off, and
+is named with the keys that stay the account's own. A choice turned off counts
+from the first start at which both files read.
 
 Keys the program takes as one decision are taken or left whole. The account
 always wins, and it is said. A file that cannot be read changes nothing, the tab
