@@ -68,7 +68,7 @@ describe('Tokenomics prices Opus 5.5 and Sonnet 5.5 as themselves', () => {
   }
   it('[host] exact and dated 5.5 ids take the 5.5 entries; a dated Opus 4.5 and Sonnet 4.5 keep theirs', () => {
     const opus55 = { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 }
-    const sonnet55 = { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 }
+    const sonnet55 = { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 }
     expect(priced('claude-opus-5-5')).toEqual({ key: 'claude-opus-5-5', price: opus55 })
     expect(priced('claude-opus-5-5-20261001')).toEqual({ key: 'claude-opus-5-5', price: opus55 })
     expect(priced('claude-sonnet-5-5')).toEqual({ key: 'claude-sonnet-5-5', price: sonnet55 })
@@ -103,7 +103,7 @@ describe('a dated Fable 5 turn is priced as Fable 5, not as Fable 5.2', () => {
     // Fable 5.2 keeps its own turns, dated or not; Fable 5.1 too.
     expect(priced('claude-fable-5-2')).toEqual({ key: 'claude-fable-5-2', price: fable52 })
     expect(priced('claude-fable-5-2-20261101')).toEqual({ key: 'claude-fable-5-2', price: fable52 })
-    expect(priced('claude-fable-5-1-20260801')).toEqual({ key: 'claude-fable-5-1', price: fable5 })
+    expect(priced('claude-fable-5-1-20260801')).toEqual({ key: 'claude-fable-5-1', price: { input: 10, output: 50, cacheRead: 0.25, cacheWrite: 12.5 } })
   })
 
   it('a dated id of every priced Claude model takes that model\'s own key', () => {
@@ -151,9 +151,9 @@ describe('a Claude model written with a dot is priced as itself', () => {
   const keyOf = (model: string, list: string[] = keys) => parseClaudeUsageLine(line(model), list)!.priceModel
   const priced = (model: string) => ({ key: keyOf(model), price: map[keyOf(model)] })
   const opus55 = { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 }
-  const sonnet55 = { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 }
+  const sonnet55 = { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 }
   const fable52 = { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10 }
-  const fable51 = { input: 10, output: 50, cacheRead: 1.0, cacheWrite: 12.5 }
+  const fable51 = { input: 10, output: 50, cacheRead: 0.25, cacheWrite: 12.5 }
 
   it('the 5.x models take their own key and price, on the path Tokenomics prices a turn on', () => {
     for (const [name, key, price] of [['claude-opus-5.5', 'claude-opus-5-5', opus55], ['claude-sonnet-5.5', 'claude-sonnet-5-5', sonnet55],
@@ -170,7 +170,7 @@ describe('a Claude model written with a dot is priced as itself', () => {
 
   it('every priced Claude model with a two-part version, written with a dot, takes its own key', () => {
     const twoPart = Object.keys(registryFallbackPricing()).filter((id) => /\d-\d/.test(id))
-    expect(twoPart.length).toBe(13)
+    expect(twoPart.length).toBe(15)
     for (const id of twoPart) {
       const dotted = id.replace(/(\d)-(\d)/, '$1.$2')
       for (const written of [dotted, `${dotted}-20260101`]) {
