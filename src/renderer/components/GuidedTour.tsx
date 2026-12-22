@@ -30,7 +30,7 @@ function assistantsInUse(only: OnlyAssistant): string {
  *  every remote tab through the helper). It names
  *  the two kinds by what a dropped link does, as the config editor's Persistent
  *  switch does: "plain" read as "no AI", the word Terminal only uses. */
-const SSH_KINDS = 'over SSH, where a session comes back if a dropped link returns within two minutes, and Persistent keeps it until you end it'
+const SSH_KINDS = 'over SSH, where a session comes back if a dropped link returns within about 95 seconds, and Persistent keeps it until you end it'
 function whereSessionsRun(only: OnlyAssistant): string {
   if (only === 'codex') return 'Codex, here or, as a preview, on another machine through the session helper'
   if (only === 'claude') return `Claude, here or on another machine ${SSH_KINDS}`
