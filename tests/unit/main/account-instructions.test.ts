@@ -241,12 +241,77 @@ describe('a user\'s instructions file in an added account', () => {
     expect(fs.existsSync(record())).toBe(false)
   })
 
-  it('never writes the user\'s own file, where the account\'s folder is the user\'s', () => {
-    give('the plain one')
-    give('the override', 'RULES.first.md')
-    expect(bringAccountInstructions({ ...part, accountFolder: '' }, userDir, userDir)).toBeNull()
-    expect(fs.readFileSync(mine(), 'utf8')).toBe('the plain one')
+  it('writes nothing into the user\'s own folder where the account\'s folder is that folder, whichever name is there', () => {
+    for (const name of ['RULES.first.md', 'RULES.md']) {
+      const one = fs.mkdtempSync(path.join(tmp, 'one-'))
+      fs.writeFileSync(path.join(one, name), 'words')
+      expect(bringAccountInstructions({ ...part, accountFolder: '' }, one, one), name).toBeNull()
+      // No new file and no record.
+      expect(fs.readdirSync(one), name).toEqual([name])
+    }
     expect(written()).toEqual([])
+  })
+
+  /** Runs `during` with `look` asked at the last look before a change: the second time the account's file is looked at. */
+  function atLastLook(look: () => boolean, during: () => void): void {
+    const real = vi.mocked(isLink).getMockImplementation()!
+    let looks = 0
+    vi.mocked(isLink).mockImplementation((p) => (p === copy() && ++looks === 2 ? look() : real(p)))
+    try {
+      during()
+    } finally {
+      vi.mocked(isLink).mockImplementation(real)
+    }
+  }
+
+  it('takes the copy out only while it is still what was read', () => {
+    give('one')
+    run()
+    fs.unlinkSync(mine())
+    atLastLook(() => { fs.writeFileSync(copy(), 'the program wrote this meanwhile'); return false }, () => { expect(run()).toBeNull() })
+    expect(held()).toBe('the program wrote this meanwhile')
+    expect(fs.existsSync(record())).toBe(true)
+  })
+
+  it('changes nothing where the account\'s file became a link after it was read', () => {
+    give('one')
+    run()
+    give('two')
+    atLastLook(() => true, () => { run() })
+    expect(held()).toBe('one')
+    fs.unlinkSync(mine())
+    atLastLook(() => true, () => { run() })
+    expect(held()).toBe('one')
+  })
+
+  it('does not believe a record that is a link', () => {
+    give('one')
+    run()
+    give('two')
+    const real = vi.mocked(isLink).getMockImplementation()!
+    vi.mocked(isLink).mockImplementation((p) => (p === record() ? true : real(p)))
+    try {
+      expect(run()).toBeNull()
+    } finally {
+      vi.mocked(isLink).mockImplementation(real)
+    }
+    // With no record it believes, a copy that is not the user's file is the account's own.
+    expect(held()).toBe('one')
+  })
+
+  it('opens each file it reads without waiting, where the system has a flag for that', () => {
+    give('one')
+    run()
+    const spy = vi.spyOn(fs, 'openSync')
+    let reads: unknown[][] = []
+    try {
+      run()
+      reads = spy.mock.calls.filter(([file]) => [mine(), mine('RULES.first.md'), record(), copy()].includes(String(file)))
+    } finally {
+      spy.mockRestore()
+    }
+    expect(reads).toHaveLength(4)
+    for (const [file, flags] of reads) expect(flags, String(file)).toBe(fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0))
   })
 
   it('writes and removes nothing where the account\'s file is a link, or resolves outside the account', () => {
@@ -330,6 +395,23 @@ describe('a user\'s instructions file in an added account', () => {
 
 describe('at a start: the account\'s line', () => {
   const at = (): void => bringSettingsAtStart({ part, userHome: userDir, home, providerAccountId: 'acct-1', displayName: 'Prog', leftOut: [], settings: true })
+
+  it('brings the instructions also where the settings file cannot be written', () => {
+    give('one')
+    fs.writeFileSync(path.join(userDir, 'prefs.txt'), 'k')
+    const writes: ProviderSettingsPart = { ...part, compose: () => ({ text: 'composed', leftOut: [], own: [] }) }
+    const real = vi.mocked(atomicWriteFileSync).getMockImplementation()!
+    vi.mocked(atomicWriteFileSync).mockImplementation((file, data, opts) => {
+      if (path.basename(file) === 'prefs.txt') throw Object.assign(new Error('no'), { code: 'ENOSPC' })
+      return real(file, data, opts)
+    })
+    try {
+      expect(() => bringSettingsAtStart({ part: writes, userHome: userDir, home, providerAccountId: 'acct-1', displayName: 'Prog', leftOut: [], settings: true })).toThrow()
+    } finally {
+      vi.mocked(atomicWriteFileSync).mockImplementation(real)
+    }
+    expect(held()).toBe('one')
+  })
 
   it('says it beside the settings line, in fixed words, and takes it away when a start brings it', () => {
     give(Buffer.alloc(128 * 1024 + 1, 0x61))
