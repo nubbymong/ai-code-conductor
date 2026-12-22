@@ -1031,7 +1031,7 @@ describe('the profile settings copy on disk', () => {
 
     expect(fs.existsSync(copyFor(p.id))).toBe(false)
     const record = lastSettingsSanitiseFor(profiles.getProfileConfigDir(p.id))
-    expect(record?.refused).toMatch(/larger than 128 KB/)
+    expect(record?.refused).toBe('shared settings.json is larger than 128 KB, so no copy was written')
     expect(record?.removed).toEqual([])
     // A file UNDER the cap is still copied, so the cap is a bound and not an
     // off switch.
@@ -1202,7 +1202,7 @@ describe('the profile settings copy on disk', () => {
     profiles.resyncProfileSettings(p.id)
 
     expect(fs.existsSync(path.join(elsewhere, 'settings.json')), 'the copy was written outside the account home').toBe(false)
-    expect(profiles.lastSettingsSanitiseFor(home)?.refused).toMatch(/resolves outside its own home/)
+    expect(profiles.lastSettingsSanitiseFor(home)?.refused).toBe('the settings location for this account resolves outside its own home, so no copy was written')
   })
 
   it('refuses to REMOVE a stale copy through a redirected config dir, as it refuses to write one', () => {
@@ -1226,7 +1226,7 @@ describe('the profile settings copy on disk', () => {
     profiles.setupProfileLinks(p.id)
 
     expect(fs.existsSync(path.join(elsewhere, 'settings.json')), 'the other account\'s copy was deleted through the junction').toBe(true)
-    expect(profiles.lastSettingsSanitiseFor(home)?.refused).toMatch(/resolves outside its own home/)
+    expect(profiles.lastSettingsSanitiseFor(home)?.refused).toBe('the settings location for this account resolves outside its own home, so the stale copy was left in place')
   })
 
   it('records NOTHING TO COPY as a result, not as an unchecked copy', () => {
@@ -1284,7 +1284,27 @@ describe('the profile settings copy on disk', () => {
     profiles.resyncProfileSettings(p.id)
 
     expect(fs.readFileSync(elsewhere, 'utf8'), 'the write followed the link').toBe(sentinel)
-    expect(profiles.lastSettingsSanitiseFor(home)?.refused).toMatch(/is a link/)
+    expect(profiles.lastSettingsSanitiseFor(home)?.refused).toBe('the settings file for this account is a link to somewhere else, so no copy was written')
+  })
+
+  it('leaves a settings file that is itself a LINK where it is when there is nothing to copy', () => {
+    // The removal half of the guard above: a link the app did not make is not the
+    // app's copy, so a launch with no shared file says so and does not delete it.
+    fs.writeFileSync(sharedSettings(), JSON.stringify({ model: 'opus' }))
+    const p = profiles.createProfile('P')
+    profiles.setupProfileLinks(p.id)
+    const home = profiles.getProfileConfigDir(p.id)
+    const dest = copyFor(p.id)
+    const elsewhereDir = path.join(tmp, 'linked-dir')
+    fs.mkdirSync(elsewhereDir, { recursive: true })
+    fs.rmSync(dest, { force: true })
+    fs.symlinkSync(elsewhereDir, dest, 'junction')
+    fs.rmSync(sharedSettings())
+
+    profiles.setupProfileLinks(p.id)
+
+    expect(fs.lstatSync(dest).isSymbolicLink(), 'the link was removed').toBe(true)
+    expect(profiles.lastSettingsSanitiseFor(home)?.refused).toBe('the settings file for this account is a link to somewhere else, so it was left in place')
   })
 
   it('reports an UNREADABLE shared file by errno alone, never by its path', () => {
@@ -1299,7 +1319,7 @@ describe('the profile settings copy on disk', () => {
 
     const home = profiles.getProfileConfigDir(p.id)
     const refused = profiles.lastSettingsSanitiseFor(home)?.refused ?? ''
-    expect(refused).toMatch(/could not be read \([A-Z]+\)/)
+    expect(refused).toMatch(/^shared settings\.json could not be read \([A-Z]+\)$/)
     expect(refused).not.toContain(tmp)
     expect(refused).not.toContain(os.userInfo().username)
     expect(refused).not.toContain(path.sep)
@@ -1377,7 +1397,7 @@ describe('the profile settings copy on disk', () => {
     profiles.resyncProfileSettings(p.id)
 
     expect(profiles.lastSettingsSanitiseFor(profiles.getProfileConfigDir(p.id))?.refused)
-      .toMatch(/resolves to the shared settings location/)
+      .toBe('the profile home resolves to the shared settings location, so no copy was written')
   })
 
   it('survives the same collision through the production spawn path', () => {
