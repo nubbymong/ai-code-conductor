@@ -459,6 +459,22 @@ describe('a program that only copies (macOS, and a version before the paste)', (
 })
 
 describe('a session on another machine', () => {
+  // The window the user right clicks in has the focus, as a taken copy needs.
+  beforeEach(() => { vi.spyOn(document, 'hasFocus').mockReturnValue(true) })
+  afterEach(() => { vi.mocked(document.hasFocus).mockRestore() })
+
+  it.each<[string, () => string]>([
+    ['another selection', () => 'p;aGVsbG8='],
+    ['more than the app takes', () => `c;${Buffer.from('a'.repeat(100_001)).toString('base64')}`],
+  ])('the menu opens when the write on the press was not taken (%s)', async (_what, data) => {
+    const term = await mount({ ssh: true, lit: SELECTED })
+    await rightClick(term, { after: () => { setTimeout(() => term.osc[52](data()), 60) } })
+    await pass(900)
+    expect(menuOpen()).toBe(false)
+    await pass(200)
+    expect(menuOpen()).toBe(true)
+  })
+
   it('no menu when the program wrote a clipboard on the press', async () => {
     const term = await mount({ ssh: true, lit: SELECTED })
     const { reachedProgram } = await rightClick(term, { after: () => { setTimeout(() => term.osc[52]('c;aGVsbG8='), 60) } })
