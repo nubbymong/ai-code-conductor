@@ -1064,6 +1064,20 @@ describe('2.1.3-beta.31 (#538 change 4): a text with line breaks, a tab or an em
     expect(s.composer).toBe('[200~Stand-up in five minutes. mine')
   })
 
+  // #853: the count is asked before every key of a take-back, a further round's and a blank line's too.
+  it.each([
+    ['two lines, as the first Ctrl+U goes', TWO_SHORT, { pasteNotTaken: true }, TAKE_BACK_KEY, [TAKE_BACK_KEY]],
+    ['two lines, as the Backspace goes', TWO_SHORT, { pasteNotTaken: true }, TAKE_BACK_JOIN_KEY, [TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY]],
+    ['blank lines first, as the first Ctrl+U goes', `${LF}${LF}Hello`, { busyFromWrite: true }, TAKE_BACK_KEY, [TAKE_BACK_KEY]],
+    ['blank lines first, as the Backspace goes', `${LF}${LF}Hello`, { busyFromWrite: true }, TAKE_BACK_JOIN_KEY, [TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY]],
+  ])('a key of the user\'s during a take-back of several lines: no further key (%s)', async (_name, text, opts, at, keys) => {
+    const s = sim(opts)
+    let theirs = 0
+    const deps: ComposerSubmitDeps = { ...s.deps, userKeys: () => theirs, write: (data) => { s.deps.write(data); if (data === at) theirs = 1 } }
+    expect(await submitToCodexComposer(text, deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
+    expect(s.writes.map((w) => w.data)).toEqual([paste(text), ...keys])
+  })
+
   it('a folded paste not confirmed is one placeholder, cleared by one Ctrl+U', async () => {
     const text = `${ascii(600)}${LF}${ascii(600)}`
     const s = sim({ foldShortBy: 1 })

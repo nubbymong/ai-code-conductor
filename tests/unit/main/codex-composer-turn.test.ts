@@ -628,6 +628,40 @@ describe('#853: a text the user sends as the app takes it back is never typed ag
   })
 })
 
+describe('#853: a take-back erases nothing of the user\'s', () => {
+  /** `ms` after the text is written the user sends it, and starts the next message with `next`. */
+  const sendsThenTypes = (s: ReturnType<typeof codex>, ms: number, next: string): void => {
+    const write = s.deps.write
+    let done = false
+    s.deps.write = (d) => {
+      write(d)
+      if (done || !d.includes(TEXT)) return
+      done = true
+      s.userPresses(ENTER, s.now + ms)
+      for (const k of next) s.userPresses(k, s.now + ms)
+    }
+  }
+
+  // Each is a part of TEXT too, so the box reads as holding only the app's own text.
+  it.each(['ca', 'pl', 'k'])('in a turn, "%s" typed once the user sent the text stays, and no take-back key goes', async (next) => {
+    const s = codex({ planModeAfterWrite: 1, turnEndsAt: 30_000 })
+    sendsThenTypes(s, 500, next)
+    expect(await take(s)).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
+    expect(s.writes).toEqual(['/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`])
+    expect(s.composer).toBe(next)
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
+  })
+
+  it('at rest too, where the user sends it before the app has read it', async () => {
+    const s = codex({ turnEndsAt: 0 })
+    sendsThenTypes(s, 60, 'ca')
+    expect(await take(s)).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
+    expect(s.writes).toEqual([TEXT])
+    expect(s.composer).toBe('ca')
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
+  })
+})
+
 describe('the take-back of a text typed into a turn', () => {
   it('a question that comes up between its two looks is said as a question, and no key goes to it', async () => {
     const s = codex({ planModeAfterWrite: 1, turnEndsAt: 30_000 })
