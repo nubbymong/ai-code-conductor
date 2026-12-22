@@ -409,7 +409,7 @@ describe('one run at a time, each ending once and leaving no timer', () => {
     const ended = vi.fn()
     void e.runner.run({ ids: ids(3), front: 't1' }).then(ended)
     e.setFront(SIZE)
-    e.say('t1', 'ready'); e.say('t2', 'ready'); e.say('t3', { asks: 'Sudo password' })
+    e.say('t1', 'ready'); e.say('t2', 'ready'); e.say('t3', { asks: 'Key passphrase' })
     await Promise.resolve()
     expect(ended).toHaveBeenCalledTimes(1)
     expect(ended).toHaveBeenCalledWith({ total: 3, ready: 2, kept: 1, keptIds: ['t3'] })
