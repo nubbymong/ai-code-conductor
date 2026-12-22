@@ -13,7 +13,7 @@
   one rule for every assistant, here and on another machine.
 - What the terminal still draws after the end is held off for 3 s, not "until
   the next event": a turn can start with no event heard (hooks off, a lost
-  link, a wake by a background task), and its output must still show.
+  link), and its output must still show.
 - Not work: the redraw after a click, a focus change or a resize, as before;
   and now the user's own input (keys, pastes, mouse reports, the wheel over a
   remote tmux, a line a command button or a slash command types in). Its echo
