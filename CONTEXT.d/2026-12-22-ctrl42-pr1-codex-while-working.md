@@ -11,8 +11,8 @@
 - A model pick and an effort pick made while one waits go as one line, and the last pick wins. A text that may already have
   reached Codex says May already be sent, in the bar, a broadcast, Ask Conductor and Tell session, and has no Send again. Tell
   session says it is waiting, and a warning that is cancelled or closed takes the text back.
-- A broadcast keeps one count, session by session, which Send again writes into. An older broadcast's late miss waits behind a
-  newer one's toast.
+- A broadcast keeps one count, session by session, which Send again writes into, and the answer to a Send again is said even
+  where it reads as before. Once a newer broadcast's toast is up, an older one's late miss waits behind it.
 - One rule, in the Codex package (providers/codex/composer-submit.ts), for a tab here, a tab kept through an app update and a tab
   on another machine. A package says which lines are its CLI's own control lines (controlLine: take, idle or null), and the
   command door types nothing else.
@@ -20,9 +20,9 @@
   Compact and Plan mode's /plan on this computer still go the window's way (PR 4).
 - The proof is the codex-conformance job: a turn held open by the model stand-in, on three systems at the minimum, the pinned and
   the release-candidate Codex. Six approval cases (a command's and a tool's, each coming up at three places in the typing), one
-  question case where Plan mode is drawn (skipped where Codex offers no question), one in a folder too long for it, and what the
-  composer shows for 8,000, 6,000 and 4,000 characters pasted at the idle prompt. 0.179.0 for Windows did not draw 8,000. At
-  the idle prompt a one-line text that long is written plain, and on some systems and versions Codex does not draw it whole
+  question case where Plan mode is drawn (skipped where Codex offers no question), one in a folder so long that Codex cuts it,
+  where the name is still drawn and nothing is typed, and what the composer shows for 8,000, 6,000 and 4,000 characters pasted
+  at the idle prompt. 0.179.0 for Windows did not draw 8,000. At the idle prompt a one-line text that long is written plain, and on some systems and versions Codex does not draw it whole
   either: the app says so and sends nothing. Nothing was run against a real Codex on a developer's computer.
 - What only a built app can show: a tab kept through an app update and a tab on another machine typed into during a real turn,
   and the waiting word in the Restart and close warnings.
