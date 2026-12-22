@@ -445,6 +445,32 @@ describe.skipIf(!LIVE)(`the user's own Codex settings in an added account (${OS_
     expect(merged, PROVE_RED ? WRONG : 'the account\'s own').toBe(PROVE_RED ? 'workspace-write' : 'read-only')
   }, CASE_MS)
 
+  // Keys Codex checks against each other: one from each file, and it loads no
+  // file at all.
+  it('(d) a rollout budget, the agents\' waits and the MXC sandbox are never made of one key from each file', async () => {
+    const mxcHere = codexVersionAtLeast(VERSION, CODEX_MXC_MIN_VERSION)
+    const rows: ReadonlyArray<readonly [string, string, string, string]> = [
+      // [name, the account's file, the user's, the two keys put in one file as the merge would without the rule]
+      ['a rollout budget', 'features.rollout_budget.limit_tokens = 100\n',
+        'features.rollout_budget.enabled = true\nfeatures.rollout_budget.limit_tokens = 1000\nfeatures.rollout_budget.reminder_at_remaining_tokens = [500]\n',
+        'features.rollout_budget.enabled = true\nfeatures.rollout_budget.limit_tokens = 100\nfeatures.rollout_budget.reminder_at_remaining_tokens = [500]\n'],
+      ['the agents\' waits', 'features.multi_agent_v2.max_wait_timeout_ms = 40000\n', 'features.multi_agent_v2.min_wait_timeout_ms = 60000\n',
+        'features.multi_agent_v2.max_wait_timeout_ms = 40000\nfeatures.multi_agent_v2.min_wait_timeout_ms = 60000\n'],
+      ...(mxcHere ? [['the MXC sandbox', '[windows]\nsandbox = "mxc"\n', '[windows]\nallow_mxc = false\n', '[windows]\nsandbox = "mxc"\nallow_mxc = false\n'] as const] : []),
+    ]
+    const problems: string[] = []
+    for (const [name, account, user, both] of rows) {
+      const f = folders(user, account)
+      f.merge()
+      const merged = await inHome(f.account, ['features', 'list'])
+      if (merged.exitCode !== 0) problems.push(`${name}: merged: exit ${merged.exitCode}: ${merged.stderr.trim().slice(0, 300)}`)
+      const control = await inHome(home(both), ['features', 'list'])
+      note(`own settings (d): ${name}: merged exit ${merged.exitCode}, both in one file exit ${control.exitCode}`)
+      if ((control.exitCode === 0) !== PROVE_RED) problems.push(`${name}: the control exits ${control.exitCode}`)
+    }
+    expect(problems, PROVE_RED ? `${WRONG}\n${problems.join('\n')}` : problems.join('\n')).toEqual([])
+  }, CASE_MS)
+
   // Groups no command without a sign-in shows: the merged file loads. tui.keymap
   // is read at the start of the F6 block below.
   it('(d) the other groups: a merged file with one member from each side loads', async () => {

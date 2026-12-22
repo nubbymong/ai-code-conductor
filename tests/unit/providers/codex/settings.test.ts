@@ -335,6 +335,9 @@ describe('keys that are used together are taken or left whole', () => {
     ['permission approvals', 'features.request_permissions', 'true', 'false', 'features.exec_permission_approvals', 'true', 'false'],
     ['unified exec', 'experimental_use_unified_exec_tool', 'true', 'false', 'features.unified_exec', 'true', 'false'],
     ['unified exec feature', 'features.experimental_use_unified_exec_tool', 'true', 'false', 'features.unified_exec', 'true', 'false'],
+    ['rollout budget', 'features.rollout_budget.limit_tokens', '100', '9', 'features.rollout_budget.reminder_at_remaining_tokens', '[10]', '[1]'],
+    ['agent waits, shortest and longest', 'features.multi_agent_v2.min_wait_timeout_ms', '1000', '2000', 'features.multi_agent_v2.max_wait_timeout_ms', '50000', '60000'],
+    ['agent waits, usual and longest', 'features.multi_agent_v2.default_wait_timeout_ms', '3000', '4000', 'features.multi_agent_v2.max_wait_timeout_ms', '50000', '60000'],
   ]
 
   it.each(groups)('%s: one key the account sets keeps every key of the user\'s group out', (_n, a, va, a2, b, vb, b2) => {
@@ -447,6 +450,7 @@ describe('what never crosses from the user\'s file, and is said', () => {
         'features.enable_experimental_windows_sandbox = true', 'features.windows_sandbox_service = true', 'hooks.state.x.enabled = false',
         'plugins.p.enabled = true', 'marketplaces.m.source = "x"', 'apps.a.enabled = true', 'tool_suggest.disabled_tools = []', '[[skills.config]]', 'path = "/t"'),
       lines('windows = { sandbox = "elevated" }', 'skills = { config = [{ path = "/s", enabled = false }] }'),
+      lines('windows.allow_mxc = false'),
     ]) {
       const out = compose(user, null)
       expect(out.text, user).toBeNull()
