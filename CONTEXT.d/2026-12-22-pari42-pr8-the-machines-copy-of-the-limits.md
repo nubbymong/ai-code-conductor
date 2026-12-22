@@ -46,6 +46,13 @@ address that no longer has the address the launch named takes nothing of the kep
 does not take its label, and the tab's own windows are filed under nobody. A record with no digest, and a source that names its
 account (Codex), are as before.
 
+**The name, at the check after that.** "Does not take its label" held for the filing and not for the name: with no account here
+for the session, the tab still carried the address the machine's folder read at the attach, and the bottom bar counted the
+session's own figures under it. Now that address is shown only where it is the launch's (its digest); else the header says the
+session was started on another account. A tab told why no account is named takes no stand-in from its launch profile. The next
+start of the tab is still judged against the address that was read, and a sign-in inside the session counts as a change of
+account.
+
 **A whole read of a 32 MiB session file**, as the Rust test timed it on CI run 51009237015: a made-up file of 33,501,121 bytes and
 8,796 lines, just written (so read from the system's cache), opened by the holder's walk, read whole and parsed, in a debug test
 build, not the shipped release build. ubuntu-latest (x86_64) 2.5 s; windows-2025 2.6 s; windows-11-arm 3.8 s; macos-latest (arm64)

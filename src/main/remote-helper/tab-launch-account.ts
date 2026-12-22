@@ -14,7 +14,8 @@
  * or a credential. A record written before the digest has none.
  *
  * - A launch writes its entry (session-signals/helper-status.ts noteHelperStart).
- * - An attach reads it: the entry of the same machine is the tab's account.
+ * - An attach reads it: the entry of the same machine is the tab's account,
+ *   unless that account has since been signed in as another one here.
  *   An attach with no entry (one from before this record, or after it was
  *   dropped) keeps the account the start read, but its frames are filed only
  *   when they agree with the account's held reading (filesOnAgreement, read

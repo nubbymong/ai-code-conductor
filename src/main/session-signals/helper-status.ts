@@ -637,8 +637,9 @@ function fileHelperCopy(appPtyId: string, st: HelperAccount): void {
  * signals.ts RemoteSignals.started, once its holder answered). A launch
  * keeps the account its start read as the tab's (remote-helper/
  * tab-launch-account.ts). An attach takes the account kept for its launch on
- * that machine, whatever the machine's CLI names now; with none kept, it
- * keeps the account its start read, and its frames are filed only when they
+ * that machine, whatever the machine's CLI names now, unless that account has
+ * since been signed in as another one here (applyHelperStart); with none kept,
+ * it keeps the account its start read, and its frames are filed only when they
  * agree with that account's held reading.
  */
 export function noteHelperStart(appPtyId: string, kind: 'launch' | 'attach', machineId: string): void {
