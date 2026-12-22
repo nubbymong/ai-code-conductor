@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "814aab4d354c116db0ec41cf3962d9ba2b6a13e844b570866c4ef9405bb279ba",
-  "manifestHead": "bf3a2c87b51572d4f487222c36010db83eb598e8",
+  "manifestPathDigest": "266e5cfd55b387a01a0b2d0bc5ce5a6e7c5a5d8ea872c8646fa0c206040f754e",
+  "manifestHead": "874b54d93192574607fd0af80403a4437f1d5dfb",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -9563,6 +9563,17 @@
       "note": ""
     },
     {
+      "path": "tests/unit/main/codex-user-keys.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 CTRL42 PR 4 test (tests/unit/main/codex-user-keys.test.ts): the run's count of the user's own key writes, terminal reports left out, and the typing rule given it (WP1.33); tests/unit/main/codex-user-keys.test.ts",
+      "note": "created by CTRL42 PR 4 (#853)"
+    },
+    {
       "path": "tests/unit/main/codex-user-skills-links.test.ts",
       "predicates": [
         "P01",
@@ -13457,6 +13468,17 @@
       "disposition": "added",
       "evidence": "new WP2 PR 4 P4.1 (row 51) test: the MCP approval form and the sandbox menu read as blocked, and the two new readers (WP1.33); tests/unit/renderer/codex-screen-p41.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/codex-screen-readings.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 CTRL42 PR 4 test helper (tests/unit/renderer/codex-screen-readings.ts): the two readings the screen tests ask for, built on the app's readers once the window's own readers went (WP1.33); tests/unit/renderer/codex-composer.test.ts",
+      "note": "created by CTRL42 PR 4 (#853); a test helper"
     },
     {
       "path": "tests/unit/renderer/codex-switch-account.test.tsx",
