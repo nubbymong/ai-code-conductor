@@ -33,8 +33,10 @@ function getCodexConfigPath(): string {
 
 /**
  * The text without our managed block(s): each table the app's TOML reader finds
- * by its path, with its keys, our comment above it and one blank line before
- * that. Every other character stays as it is.
+ * by its path, and every table under it, each with its keys, our comment above
+ * it and one blank line before that. Every other character stays as it is.
+ * Codex adds such tables (a tool allowed for good), and one left alone is a
+ * server with no command and no url, which Codex does not load.
  */
 function withoutManagedBlocks(content: string, statements: readonly TomlStatement[]): string {
   const lineStart = (at: number) => (at > 0 ? content.lastIndexOf('\n', at - 1) + 1 : 0)
@@ -45,11 +47,18 @@ function withoutManagedBlocks(content: string, statements: readonly TomlStatemen
     return from > 0 && content.slice(start, from).trim() === text ? start : from
   }
   const afterMark = content.startsWith('\ufeff') ? 1 : 0
+  // Our names that have a table of their own here: what stands under one goes
+  // with it. Under a name with no such table it is the user's own entry.
+  const ours = new Set(
+    statements
+      .filter((s) => s.kind === 'table' && !s.inArray && s.path.length === 2 && s.path[0] === 'mcp_servers' && MANAGED_SERVERS.includes(s.path[1]))
+      .map((s) => s.path[1]),
+  )
   let out = content
   // The last block first, so the offsets before it still hold.
   for (let i = statements.length - 1; i >= 0; i--) {
     const s = statements[i]
-    if (s.kind !== 'table' || s.inArray || s.path.length !== 2 || s.path[0] !== 'mcp_servers' || !MANAGED_SERVERS.includes(s.path[1])) continue
+    if (s.kind === 'key' || s.path[0] !== 'mcp_servers' || !ours.has(s.path[1])) continue
     let end = s.end
     for (let k = i + 1; k < statements.length && statements[k].kind === 'key'; k++) end = statements[k].end
     const start = above(above(lineStart(s.start), MARKER_COMMENT), '')
