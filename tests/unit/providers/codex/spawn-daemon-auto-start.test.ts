@@ -177,7 +177,7 @@ describe('the direct route', () => {
     expect(out.args.lastIndexOf('-c')).toBe(at)
   })
 
-  it('no app -c (Default, no effort, tools off): no key, and Codex keeps whatever it does with its server', () => {
+  it('no app -c (Default, no effort, tools off), with no known version: no key, and Codex keeps whatever it does with its server', () => {
     const out = buildCodexSpawn({ sessionId: SID, realmLaunch: linuxLaunch, codexOptions: { ...PLAIN, permissionsPreset: 'default' } })
     expect(out.args).toEqual(['-m', 'gpt-5.5'])
   })
@@ -1047,8 +1047,9 @@ describe('the scan: every launch kind\'s -c entries against the closed list the 
 // ---------------------------------------------------------------------------
 // 2.1.3-beta.42 (#852): the words each permissions choice puts on the line.
 // 'default' gives Codex no permission flag, so its own settings decide for a
-// new conversation and a conversation already there keeps its own; every
-// named choice gives its sandbox, its approval policy and who answers its
+// new conversation, and a conversation already there keeps how it asks, and
+// full access if it was given that (from 0.160.0 its sandbox is config.toml's
+// again); every named choice gives its sandbox, its approval policy and who answers its
 // questions (approvals_reviewer), on every route a launch takes: the direct
 // one, the npm launcher's cmd.exe line, a held launch, an exact resume, the
 // resume list, and a session on another machine of either kind.
@@ -1162,8 +1163,8 @@ describe('the words of each permissions choice, on every route', () => {
   })
 })
 
-// 2.1.3-beta.42 (#852): LEAVING UNRESTRICTED. A resumed conversation keeps its own permissions, so a tab that goes from
-// Unrestricted to Default would keep full access. The window then asks for Standard on a conversation the start resumes
+// 2.1.3-beta.42 (#852): LEAVING UNRESTRICTED. A resumed conversation keeps how it asks, and full access if it was given
+// that, so a tab that goes from Unrestricted to Default would keep it. The window then asks for Standard on a conversation the start resumes
 // (codexOptions.resumePermissions); a conversation the start begins follows Codex's own settings as any Default one does.
 describe('a start on Default that leaves Unrestricted (resumePermissions)', () => {
   const RIGHTS = ['--sandbox', 'workspace-write', '--ask-for-approval', 'on-request', '-c', 'approvals_reviewer=user']
