@@ -2138,6 +2138,44 @@
       "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
+      "key": "approvals_reviewer",
+      "family": "simple",
+      "securityBearing": true,
+      "emittedBy": [
+        "session",
+        "helper",
+        "remote",
+        "relay"
+      ],
+      "versions": {
+        "0.153.4": {
+          "legacy": "no-list",
+          "flag": null,
+          "layer": "profile"
+        },
+        "0.155.1": {
+          "legacy": "no-list",
+          "flag": null,
+          "layer": "profile"
+        },
+        "0.177.1": {
+          "legacy": "listed",
+          "field": "approvals_reviewer",
+          "flag": null,
+          "layer": "profile"
+        },
+        "0.177.4": {
+          "legacy": "listed",
+          "field": "approvals_reviewer",
+          "flag": null,
+          "layer": "profile"
+        }
+      },
+      "route": "-c",
+      "reason": "No supported version of the CLI has a flag that sets it to the user: --approve-for-me (every supported version) sets auto_review only, and only together with the sandbox and the approval policy, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4)",
+      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
+    },
+    {
       "key": "default_permissions",
       "family": "deny-profile",
       "securityBearing": true,

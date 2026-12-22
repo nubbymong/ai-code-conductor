@@ -32,3 +32,20 @@ export function approvalFor(preset: CodexPermissionsPreset): 'on-request' | 'nev
     case 'unrestricted': return 'never'
   }
 }
+
+/** Who answers a question Codex asks (its `approvals_reviewer` key): the
+ *  user, and Codex's own reviewer for Approve for me alone. A named choice
+ *  says it at the launch, so what the user picked decides it, not the
+ *  reviewer the conversation last had, a config.toml or an account's
+ *  default. */
+export function reviewerFor(preset: CodexPermissionsPreset): 'user' | 'auto_review' {
+  switch (preset) {
+    case 'default': throw new Error('the default permissions name no reviewer')
+    case 'approve-for-me': return 'auto_review'
+    case 'read-only':
+    case 'standard':
+    case 'plan':
+    case 'auto':
+    case 'unrestricted': return 'user'
+  }
+}

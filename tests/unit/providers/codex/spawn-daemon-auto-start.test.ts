@@ -146,9 +146,9 @@ describe('the direct route', () => {
     expect(out.args.lastIndexOf('-c')).toBe(at)
   })
 
-  it('no app -c: the launch is as before, with no key (Codex keeps whatever it does with its server)', () => {
-    const out = buildCodexSpawn({ sessionId: SID, realmLaunch: linuxLaunch, codexOptions: PLAIN })
-    expect(out.args).toEqual(['-m', 'gpt-5.5', '--sandbox', 'workspace-write', '--ask-for-approval', 'on-request'])
+  it('no app -c (Default, no effort, tools off): no key, and Codex keeps whatever it does with its server', () => {
+    const out = buildCodexSpawn({ sessionId: SID, realmLaunch: linuxLaunch, codexOptions: { ...PLAIN, permissionsPreset: 'default' } })
+    expect(out.args).toEqual(['-m', 'gpt-5.5'])
   })
 
   it('the user\'s --strict-config: no key, and their arguments as given', () => {
@@ -171,7 +171,7 @@ describe('the npm launcher\'s cmd.exe line', () => {
     withWin32(() => {
       const out = buildCodexSpawn({ sessionId: SID, realmLaunch: { ...linuxLaunch, executable: SHIM, env: winEnv }, codexOptions: { ...EFFORT, extraArgs: '--search' } })
       expect(out.args).toEqual([])
-      expect(out.commandLine).toContain(`-c model_reasoning_effort=high --sandbox workspace-write --ask-for-approval on-request -c ${KEY} --search"`)
+      expect(out.commandLine).toContain(`-c model_reasoning_effort=high --sandbox workspace-write --ask-for-approval on-request -c approvals_reviewer=user -c ${KEY} --search"`)
       expect(out.commandLine!.split(` -c ${KEY}`)).toHaveLength(2)
     })
   })
@@ -324,7 +324,7 @@ describe('CXSB: every route carries the chosen sandbox right after the leading f
   it('the direct route (codex.exe): the entry, and the daemon key though it is the only app -c', () => {
     withWin32(() => {
       const out = buildCodexSpawn({ sessionId: SID, realmLaunch: { ...linuxLaunch, executable: EXE, env: winEnv }, codexOptions: PLAIN, codexSandbox: WIN })
-      expect(out.args).toEqual(['-m', 'gpt-5.5', '--sandbox', 'workspace-write', '--ask-for-approval', 'on-request', '-c', ENTRY, '-c', KEY])
+      expect(out.args).toEqual(['-m', 'gpt-5.5', '--sandbox', 'workspace-write', '--ask-for-approval', 'on-request', '-c', ENTRY, '-c', 'approvals_reviewer=user', '-c', KEY])
       expect(entryAt(out.args)).toBeLessThan(keyAt(out.args))
       expect(out.logLine).toContain(`-c ${ENTRY}`)
     })
@@ -354,7 +354,7 @@ describe('CXSB: every route carries the chosen sandbox right after the leading f
   it('the npm launcher\'s cmd.exe line: the entry as plain words the line takes unchanged', () => {
     withWin32(() => {
       const out = buildCodexSpawn({ sessionId: SID, realmLaunch: { ...linuxLaunch, executable: SHIM, env: winEnv }, codexOptions: { ...EFFORT, extraArgs: '--search' }, codexSandbox: { ...WIN, version: '0.170.0', mxc: { available: true, denyRead: false } } })
-      expect(out.commandLine).toContain('--ask-for-approval on-request -c windows.sandbox=mxc -c features.daemon_auto_start=false --search"')
+      expect(out.commandLine).toContain('--ask-for-approval on-request -c windows.sandbox=mxc -c approvals_reviewer=user -c features.daemon_auto_start=false --search"')
       expect(() => codexCmdExeTarget(SHIM, ['-c', 'windows.sandbox=mxc', '-c', 'windows.sandbox=elevated', '-c', ENTRY], winEnv)).not.toThrow()
     })
   })
@@ -417,7 +417,7 @@ describe('CXSB: every route carries the chosen sandbox right after the leading f
     const unrestricted = buildCodexSpawn({ sessionId: SID, realmLaunch: linuxLaunch, codexOptions: { ...PLAIN, permissionsPreset: 'unrestricted' }, codexSandbox: WIN })
     expect(cValues(unrestricted.args).some((v) => v.startsWith('windows.'))).toBe(false)
     const off = buildCodexSpawn({ sessionId: SID, realmLaunch: linuxLaunch, codexOptions: PLAIN, codexSandbox: { windows: false } })
-    expect(off.args).toEqual(['-m', 'gpt-5.5', '--sandbox', 'workspace-write', '--ask-for-approval', 'on-request'])
+    expect(off.args).toEqual(['-m', 'gpt-5.5', '--sandbox', 'workspace-write', '--ask-for-approval', 'on-request', '-c', 'approvals_reviewer=user', '-c', KEY])
   })
 })
 
@@ -997,7 +997,7 @@ describe('the scan: every launch kind\'s -c entries against the closed list the 
     // grow back unseen.
     const ALLOWED: Record<string, number> = {
       'agent-run.ts': 1, 'cli-runner.ts': 17, 'held-tool-launch.ts': 3, 'hooks.ts': 1,
-      'process-env.ts': 1, 'session-flags.ts': 15, 'spawn.ts': 2,
+      'process-env.ts': 1, 'session-flags.ts': 16, 'spawn.ts': 2,
     }
     const dir = path.resolve(__dirname, '../../../../src/main/providers/codex')
     const found: Record<string, number> = {}
@@ -1010,5 +1010,123 @@ describe('the scan: every launch kind\'s -c entries against the closed list the 
       expect(n, `${name}: a different number of quoted -c or --config than the list records (a drop shrinks the list in the same commit)`).toBe(ALLOWED[name])
     }
     for (const name of Object.keys(ALLOWED)) expect(found[name] ?? 0, `${name}: listed but has none (shrink the list)`).toBeGreaterThan(0)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 2.1.3-beta.42 (#852): the words each permissions choice puts on the line.
+// 'default' gives Codex no permission flag, so its own settings decide for a
+// new conversation and a conversation already there keeps its own; every
+// named choice gives its sandbox, its approval policy and who answers its
+// questions (approvals_reviewer), on every route a launch takes: the direct
+// one, the npm launcher's cmd.exe line, a held launch, an exact resume, the
+// resume list, and a session on another machine of either kind.
+// ---------------------------------------------------------------------------
+describe('the words of each permissions choice, on every route', () => {
+  type Row = [import('../../../../src/shared/types').CodexPermissionsPreset, string[], 'user' | 'auto_review' | null]
+  const ROWS: Row[] = [
+    ['default', [], null],
+    ['read-only', ['--sandbox', 'read-only', '--ask-for-approval', 'on-request'], 'user'],
+    ['standard', ['--sandbox', 'workspace-write', '--ask-for-approval', 'on-request'], 'user'],
+    ['plan', ['--sandbox', 'read-only', '--ask-for-approval', 'on-request'], 'user'],
+    ['approve-for-me', ['--sandbox', 'workspace-write', '--ask-for-approval', 'on-request'], 'auto_review'],
+    ['auto', ['--sandbox', 'workspace-write', '--ask-for-approval', 'never'], 'user'],
+    ['unrestricted', ['--sandbox', 'danger-full-access', '--ask-for-approval', 'never'], 'user'],
+  ]
+  /** Everything of a line before the tool server, the hooks and the user's
+   *  words: the model, the permissions, the Windows sandbox, who answers. */
+  const head = (flags: string[], who: Row[2], sandbox: string | null): string[] =>
+    ['-m', 'gpt-5.5', ...flags, ...(sandbox ? ['-c', `windows.sandbox=${sandbox}`] : []), ...(who ? ['-c', `approvals_reviewer=${who}`] : [])]
+  /** The daemon key follows wherever the app has a -c of its own. */
+  const whole = (flags: string[], who: Row[2], sandbox: string | null): string[] => {
+    const h = head(flags, who, sandbox)
+    return h.includes('-c') ? [...h, '-c', KEY] : h
+  }
+  const names = ROWS.map((r) => r[0])
+  const rowOf = (p: (typeof names)[number]): Row => ROWS.find((r) => r[0] === p)!
+  const co = (permissionsPreset: (typeof names)[number]): CodexOptions => ({ model: 'gpt-5.5', permissionsPreset })
+  const WIN = { windows: true, version: '0.155.1' }
+  const RELAY = { helperPath: '/home/u/.ai-code-conductor/helper/0.1.0-0123456789ab/aicc-helper', store: '/home/u/.ai-code-conductor/helper/store', sid: 'ag0123456789abcdef0123456789abcd' }
+
+  it('names every choice of the one list', async () => {
+    const { CODEX_PERMISSION_PRESETS } = await import('../../../../src/shared/types')
+    expect([...names].sort()).toEqual([...CODEX_PERMISSION_PRESETS].sort())
+  })
+
+  it.each(names)('%s: the direct route', (preset) => {
+    const [, flags, who] = rowOf(preset)
+    const out = buildCodexSpawn({ sessionId: SID, realmLaunch: linuxLaunch, codexOptions: co(preset) })
+    expect(out.args).toEqual(whole(flags, who, null))
+  })
+
+  it.each(names)('%s: the npm launcher\'s cmd.exe line on Windows', (preset) => {
+    const [, flags, who] = rowOf(preset)
+    withWin32(() => {
+      const out = buildCodexSpawn({ sessionId: SID, realmLaunch: { ...linuxLaunch, executable: SHIM, env: winEnv }, codexOptions: co(preset), codexSandbox: WIN })
+      expect(cmdLineWords(out.commandLine!)).toEqual(whole(flags, who, preset === 'unrestricted' ? null : 'unelevated'))
+    })
+  })
+
+  it.each(names)('%s: a launch the session helper holds', (preset) => {
+    ;(globalThis as { __dasPort?: number }).__dasPort = 19333
+    const [, flags, who] = rowOf(preset)
+    const b = buildCodexSpawn({ sessionId: SID, realmLaunch: linuxLaunch, codexOptions: co(preset) })
+    const held = codexHeldToolLaunch(SID, { file: b.cmd, args: b.args, env: b.env }, RELAY, 'linux') as { args: string[] }
+    const before = head(flags, who, null)
+    expect(held.args.slice(0, before.length)).toEqual(before)
+    expect(held.args[before.length + 1]).toMatch(/^mcp_servers\.conductor\.command=/)
+  })
+
+  it.each(names)('%s: an exact resume and the resume list', (preset) => {
+    const [, flags, who] = rowOf(preset)
+    const res = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-das-words-')))
+    let pickDir: string | null = null
+    try {
+      fs.mkdirSync(path.join(res, 'scripts'), { mode: 0o700 })
+      const script = path.join(res, 'scripts', 'codex-resume-picker.js')
+      fs.writeFileSync(script, '// staged for the test\n', { mode: 0o600 })
+      __markScriptFoldersCheckedForTests(res)
+      ;(globalThis as { __dasResDir?: string }).__dasResDir = res
+      const home = path.join(res, 'home')
+      const uuid = '019dd000-0001-7000-8000-0000000000b7'
+      const cwd = fs.realpathSync.native(os.tmpdir())
+      const at = new Date(Date.now() - 2 * 24 * 3600 * 1000)
+      const day = path.join(home, 'sessions', String(at.getUTCFullYear()), String(at.getUTCMonth() + 1).padStart(2, '0'), String(at.getUTCDate()).padStart(2, '0'))
+      fs.mkdirSync(day, { recursive: true })
+      fs.writeFileSync(path.join(day, `rollout-2026-11-21T10-00-00-${uuid}.jsonl`), JSON.stringify({ timestamp: at.toISOString(), type: 'session_meta', payload: { id: uuid, cwd, cli_version: '0.157.1' } }) + '\n')
+      const realm = { ...linuxLaunch, sessionsDir: path.join(home, 'sessions'), env: { ...linuxLaunch.env, CODEX_HOME: home, PATH: process.platform === 'win32' ? 'C:\\ccc-test-only\\nodejs' : '/usr/bin' } }
+      const exact = buildCodexSpawn({ sessionId: SID, realmLaunch: realm, cwd, codexOptions: co(preset), resume: { uuid, cwd } })
+      expect(exact.args).toEqual(['resume', uuid, ...whole(flags, who, null)])
+      const list = buildCodexSpawn({ sessionId: SID, realmLaunch: realm, codexOptions: co(preset), useResumePicker: true })
+      pickDir = list.pickFile ? path.dirname(list.pickFile) : null
+      expect(list.args).toEqual([script, ...whole(flags, who, null)])
+    } finally {
+      delete (globalThis as { __dasResDir?: string }).__dasResDir
+      if (pickDir) {
+        try { fs.rmSync(path.join(pickDir, 'pick.json'), { force: true }); fs.rmdirSync(pickDir) } catch { /* left for the OS */ }
+      }
+      fs.rmSync(res, { recursive: true, force: true })
+    }
+  })
+
+  it.each(names)('%s: a session on another machine, Linux or macOS, and Windows', (preset) => {
+    const [, flags, who] = rowOf(preset)
+    const opts = { codexOptions: co(preset), reconnect: false, cwd: '/home/dev/proj', settings: null, tools: true }
+    const helper = { ...RELAY, folder: '/home/dev/.aicc/0123456789abcdef0123456789abcdef/sessions/ag0123456789abcdef0123456789abcd' }
+    const posix = codexRemoteArgs(opts, helper, { flavour: 'posix', codex: { path: '/home/dev/.local/bin/codex', version: '0.155.1' } } as never)
+    const linux = head(flags, who, null)
+    expect(posix.slice(0, linux.length)).toEqual(linux)
+    expect(posix[linux.length + 1]).toMatch(/^mcp_servers\.conductor\.command=/)
+    const windows = codexRemoteArgs(opts, helper, { flavour: 'windows', codex: { path: 'C:\\codex\\codex.exe', version: '0.155.1' } })
+    const win = head(flags, who, preset === 'unrestricted' ? null : 'unelevated')
+    expect(windows.slice(0, win.length)).toEqual(win)
+    expect(windows[win.length + 1]).toMatch(/^mcp_servers\.conductor\.command=/)
+  })
+
+  it("'default' gives no permission flag at all, whatever else the line carries", () => {
+    ;(globalThis as { __dasPort?: number }).__dasPort = 19333
+    const out = buildCodexSpawn({ sessionId: SID, realmLaunch: linuxLaunch, codexOptions: { ...co('default'), reasoningEffort: 'high', extraArgs: '--search' } })
+    expect(out.args.join(' ')).not.toMatch(/--sandbox|--ask-for-approval|approvals_reviewer/)
+    expect(out.args).toContain('model_reasoning_effort=high')
   })
 })

@@ -7,7 +7,7 @@
 // takes (held-tool-launch.ts) with them. Pure: it reads nothing and writes
 // nothing, and it imports nothing that reaches Electron, so core asks the
 // remote launch under plain Node too (tests/live/remote-helper-device.live.ts).
-import { sandboxFor, approvalFor } from './permissions'
+import { sandboxFor, approvalFor, reviewerFor } from './permissions'
 import { CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from './cli-contract'
 import { CODEX_CONDUCTOR_TOOLS, type ConductorToolSwitches } from './conductor-tools'
 import { codexExtraArgWords } from '../../../shared/extra-args'
@@ -243,18 +243,26 @@ export interface CodexLaunchSandbox {
  *  machine: the config's model and reasoning effort (none for Codex's own
  *  default, or `none`), then the sandbox and the approval policy its
  *  permissions preset gives, then (CXSB, 2.1.3-beta.35) the Windows
- *  sandbox the app chose for the launch (`sandbox`), so every builder (the
- *  direct route, the npm launcher's cmd.exe line, the resume list, a held
- *  launch, another machine) carries the same words from this one place. */
+ *  sandbox the app chose for the launch (`sandbox`), then who answers
+ *  Codex's questions (reviewerFor), so every builder (the direct route, the
+ *  npm launcher's cmd.exe line, the resume list, a held launch, another
+ *  machine) carries the same words from this one place. 2.1.3-beta.42
+ *  (#852): 'default' gives no sandbox, approval policy or reviewer, so
+ *  Codex's own settings (config.toml) decide for a new conversation and a
+ *  conversation already there keeps its own. */
 export function codexLeadingFlags(co: Pick<CodexOptions, 'model' | 'reasoningEffort' | 'permissionsPreset'>, sandbox?: CodexLaunchSandbox | null): string[] {
   const flags: string[] = []
   if (co.model) flags.push('-m', co.model)
   if (co.reasoningEffort && co.reasoningEffort !== 'none') {
     flags.push('-c', `model_reasoning_effort=${co.reasoningEffort}`)
   }
-  flags.push('--sandbox', sandboxFor(co.permissionsPreset))
-  flags.push('--ask-for-approval', approvalFor(co.permissionsPreset))
+  const named = co.permissionsPreset !== 'default'
+  if (named) {
+    flags.push('--sandbox', sandboxFor(co.permissionsPreset))
+    flags.push('--ask-for-approval', approvalFor(co.permissionsPreset))
+  }
   flags.push(...codexWindowsSandboxArgs(sandbox?.choice))
+  if (named) flags.push('-c', `approvals_reviewer=${reviewerFor(co.permissionsPreset)}`)
   return flags
 }
 

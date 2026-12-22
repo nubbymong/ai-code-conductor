@@ -10,6 +10,12 @@
   the 0.177.x file. The decision is unchanged; the line it names moved, with
   the conformance control, Sentinel's words and the record
   (`tests/fixtures/cli-config-routes.json` legacyFrom).
+- Added to: 2026-12-22 (2.1.3-beta.42, #852). A twentieth key,
+  `approvals_reviewer`: a named permissions choice says at the launch who
+  answers Codex's questions, and a new session on Default says none. No
+  flag sets it to the user (`--approve-for-me` sets `auto_review` only, with
+  the sandbox and the approval policy), and it is on the legacy list (read
+  at rust-v0.175.0, 0.177.1, 0.177.4 and 0.179.0).
 - Related: ADR-009 (the lane touches PTY argv construction; its note is in
   the lane's fragment). Numbered 049 because ADR-048 (a held agent session
   outlives the app) is the last ADR before this one on the beta.38 branch.
