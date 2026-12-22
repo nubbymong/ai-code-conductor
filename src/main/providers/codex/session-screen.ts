@@ -294,7 +294,7 @@ async function readQuestion(sessionId: string, run: RunScreen, w: QuestionWatch)
     showing = codexFolderQuestion(shot.lines)
     // The composer: a start's questions are behind it, and nothing more is read.
     const { screen } = readCodexScreen(shot.lines, footerModelsOf(run))
-    if (!showing && (screen === 'ready' || screen === 'busy')) w.over = true
+    if (!showing && (screen === 'ready' || screen === 'busy' || screen === 'unrecognised')) w.over = true
   } catch { return }
   if (showing === w.showing) return
   w.showing = showing
