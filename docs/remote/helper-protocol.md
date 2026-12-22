@@ -2878,7 +2878,10 @@ older app shows what it did. Of a file over 32 MiB the holder reads its last 32 
   agent until its `Stop`, it looks at the last session file an event named
   every 15 seconds (a tool's event does not put the look off), reads it, to
   32 MiB, only when its size changed since it last looked, and posts what it
-  reads as a status. It stops at the turn's end, and a look that the `Stop`
+  reads as a status. After the `Stop` it looks once more, 15 seconds later,
+  whatever the size, for figures Codex wrote after its hook had read the file,
+  and then no more; a prompt or tool event of a new turn drops that look, and
+  so does another conversation's start. A look that a `Stop` or a new turn
   overtook is not posted: the hook mode's own status is the newer one.
 - **On Windows.** The same read with Windows paths: `CODEX_HOME` or
   `.codex` under the profile folder, a drive path of plain names, the file

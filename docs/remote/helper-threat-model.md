@@ -500,9 +500,9 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   when the copy's account id is the folder's and the folder's address is the
   tab's account, never moves the tab's account by it, and checks every field
   again (`src/shared/helper-limits.ts`).
-- **The Codex session file** (from 2.1.3-beta.25; on Windows and every 15
-  seconds of a turn from helper 0.5.0). The holder reads the one session file a
-  hook event named, under the Codex home folder, with no link below
+- **The Codex session file** (from 2.1.3-beta.25; from helper 0.5.0 on
+  Windows too, and every 15 seconds of a turn and once after it). The holder
+  reads the one session file a hook event named, under the Codex home folder, with no link below
   `sessions`, and posts numbers and labels only; a file the event names
   outside that folder is never read.
 - **Remote kept sessions** (from 2.1.3-beta.19, section 1.2). Three doors for

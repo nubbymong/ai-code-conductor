@@ -65,7 +65,8 @@
 //! user's own `.codex\sessions`. The owner of a file is not read there, as
 //! the field mode's file is not.
 //!
-//! While a turn runs the holder reads the same file itself (`Watch`).
+//! While a turn runs, and once after it, the holder reads the same file
+//! itself (`Watch`).
 
 use crate::json::{self, Value};
 use std::path::{Path, PathBuf};
@@ -563,7 +564,9 @@ fn counted_in(bytes: &[u8], started: Option<u64>) -> Option<Counted> {
 /// What the holder reads of a Codex session while a turn runs: from a prompt
 /// or tool event of the main agent until its `Stop`, the last session file an
 /// event named, looked at every `LOOK_EVERY` and read only when its size
-/// changed since it was last looked at.
+/// changed since it was last looked at. One more look, of whatever size,
+/// follows the `Stop` `LOOK_EVERY` later, for figures Codex wrote after its
+/// hook had read the file; a new turn drops it.
 #[derive(Debug)]
 pub struct Watch {
     /// The session's environment as its launch gave it.
@@ -572,17 +575,20 @@ pub struct Watch {
     own_env: bool,
     named: Option<Named>,
     working: bool,
+    /// The one look still owed after a turn's `Stop`.
+    owed: bool,
     looked: Option<Instant>,
     size: Option<u64>,
     busy: bool,
-    /// The turns ended so far: a look belongs to the turn it began in.
+    /// Counts each `Stop` and each turn begun after one: what a look read may
+    /// be posted only while it stands.
     turn: u64,
 }
 
 impl Watch {
     /// A watch for a launch that asked for its status from Codex's file.
     pub fn new(env: &[(String, String)], own_env: bool) -> Option<Watch> {
-        let watch = Watch { env: env.to_vec(), own_env, named: None, working: false, looked: None, size: None, busy: false, turn: 0 };
+        let watch = Watch { env: env.to_vec(), own_env, named: None, working: false, owed: false, looked: None, size: None, busy: false, turn: 0 };
         (watch.var(STATUS_FROM_ENV).as_deref() == Some(STATUS_FROM_CODEX)).then_some(watch)
     }
 
@@ -608,6 +614,9 @@ impl Watch {
         }
         match kind {
             "UserPromptSubmit" | "PreToolUse" | "PostToolUse" => {
+                if !self.working {
+                    self.drop_owed();
+                }
                 let found = named_file(payload, |name| self.var(name));
                 if let Some(named) = found {
                     if self.named.as_ref() != Some(&named) {
@@ -621,30 +630,52 @@ impl Watch {
                 }
             }
             "Stop" => {
+                let found = named_file(payload, |name| self.var(name));
+                if let Some(named) = found {
+                    self.named = Some(named);
+                }
                 self.working = false;
                 self.turn += 1;
+                self.owed = self.named.is_some();
+                self.looked = Some(now);
             }
+            // Another conversation: the last one's figures are not sent after its start.
+            "SessionStart" if !self.working => self.drop_owed(),
             _ => {}
         }
     }
 
+    /// The look owed to a turn that ended is dropped, and one still out posts
+    /// nothing.
+    fn drop_owed(&mut self) {
+        self.owed = false;
+        self.turn += 1;
+    }
+
     /// The file to look at now, and the turn the look is of, when a turn runs
-    /// and `LOOK_EVERY` has passed; nothing more is due until `looked_at` is
-    /// told.
+    /// or its last look is owed, and `LOOK_EVERY` has passed; nothing more is
+    /// due until `looked_at` is told.
     pub fn due(&mut self, now: Instant) -> Option<(Named, u64)> {
-        if !self.working || self.busy || self.looked.is_some_and(|t| now.saturating_duration_since(t) < LOOK_EVERY) {
+        if !(self.working || self.owed) || self.busy || self.looked.is_some_and(|t| now.saturating_duration_since(t) < LOOK_EVERY) {
             return None;
         }
         let named = self.named.clone()?;
+        if self.owed {
+            // Read whatever its size: a look still out at the `Stop` noted one
+            // and posted nothing.
+            self.owed = false;
+            self.size = None;
+        }
         self.looked = Some(now);
         self.busy = true;
         Some((named, self.turn))
     }
 
-    /// Whether the turn a look began in still runs: after its `Stop`, the
-    /// hook mode's own status is the newer one.
+    /// Whether what a look read may still be posted: no `Stop` and no new
+    /// turn since it was taken. After either, the hook mode's own status is
+    /// the newer one.
     pub fn still(&self, turn: u64) -> bool {
-        self.working && self.turn == turn
+        self.turn == turn
     }
 
     /// The length found at a look: true when the file is to be read.
