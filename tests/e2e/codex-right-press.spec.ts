@@ -9,6 +9,12 @@
  * reverse video (helpers/fake-codex.ts, `mouse`), the app's own ConPTY and
  * terminal. What the real Codex does on the press is proven apart, in CI
  * (tests/integration/codex-right-press.test.ts).
+ *
+ * ITS LIMITS: the fake does not react to the mouse. The spec drops its
+ * highlight itself at the moment the context menu comes, so this does not show
+ * that the press reached the program (the wiring test and the real-Codex test
+ * do), and "no menu" is watched for longer than the app waits, not timed
+ * (the wiring test moves the clock).
  */
 import { test, expect, type Page } from '@playwright/test'
 import fs from 'fs'
@@ -72,12 +78,34 @@ async function rightClick(shift = false): Promise<void> {
 
 const menu = () => page.locator('[data-testid="terminal-ctx-menu"]')
 
-test('a plain right click opens no menu where Codex copies and pastes; Shift and right click does', async () => {
+/** The fake's copy, at the moment of the next context menu: it drops its highlight. */
+async function dropHighlightAtTheMenu(sid: string): Promise<void> {
+  await page.evaluate((id) => {
+    const api = (window as unknown as { electronAPI: { pty: { write: (id: string, data: string) => void } } }).electronAPI
+    document.addEventListener('contextmenu', () => api.pty.write(id, 'unlit\r'), { capture: true, once: true })
+  }, sid)
+}
+
+/** Watches for the menu for `ms`, longer than the app's own wait, and fails the
+ *  moment it opens: it can only fail on a menu, never on a slow computer. */
+async function menuStaysShut(ms = 1500): Promise<void> {
+  const opened = await page.waitForSelector('[data-testid="terminal-ctx-menu"]', { state: 'attached', timeout: ms }).then(() => true, () => false)
+  expect(opened, 'the app opened its menu').toBe(false)
+}
+
+const fakeDropped = () => expect.poll(() => terminalText(page), { timeout: 10_000, message: 'the fake did not drop its highlight' }).toContain('nothing picked now')
+
+test('where Codex copies and pastes, a plain right click that copied or that it answers opens no menu; Shift and right click does', async () => {
   test.setTimeout(90_000)
-  await startTab(BOTH, 'E2E right press')
+  const sid = await startTab(BOTH, 'E2E right press')
+  // Something selected: the click copies, so no menu.
+  await dropHighlightAtTheMenu(sid)
   await rightClick()
-  await page.waitForTimeout(1500)
-  await expect(menu(), 'the app opened its menu on a press Codex acts on').toHaveCount(0)
+  await fakeDropped()
+  await menuStaysShut()
+  // Nothing selected: the click is Codex's own.
+  await rightClick()
+  await menuStaysShut()
   await rightClick(true)
   await expect(menu()).toBeVisible({ timeout: 5000 })
   await page.keyboard.press('Escape')
@@ -88,14 +116,10 @@ test('where Codex only copies, a press that took its highlight off opens no menu
   test.setTimeout(90_000)
   installFakeCodex(fakeDirOf(dataDir), COPIES, { mouse: true })
   const sid = await startTab(COPIES, 'E2E right press copies')
-  // The fake's copy, at the moment of the context menu: it drops its highlight.
-  await page.evaluate((id) => {
-    const api = (window as unknown as { electronAPI: { pty: { write: (id: string, data: string) => void } } }).electronAPI
-    document.addEventListener('contextmenu', () => api.pty.write(id, 'unlit\r'), { capture: true, once: true })
-  }, sid)
+  await dropHighlightAtTheMenu(sid)
   await rightClick()
-  await page.waitForTimeout(2000)
-  await expect(menu(), 'the app opened its menu over a press that copied').toHaveCount(0)
+  await fakeDropped()
+  await menuStaysShut()
   // Nothing is selected now, so there is nothing to copy: the menu is the way to paste.
   await rightClick()
   await expect(menu()).toBeVisible({ timeout: 5000 })

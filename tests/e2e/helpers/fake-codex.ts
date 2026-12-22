@@ -29,7 +29,8 @@
  * With `mouse` (2.1.3-beta.42, #854) a session also tracks the mouse as
  * Codex's TUI does (SGR reports) and draws one word in reverse video, its
  * selection; typing `unlit` and Enter redraws that row with nothing
- * selected, as Codex does once it has copied it.
+ * selected, as Codex does once it has copied it, and says so on the next row.
+ * It does not react to a mouse press itself.
  * On Windows it sits behind the same npm-style `.cmd` shim (npm's cmd-shim
  * template), with node's absolute path where the template runs a bare `node`,
  * so it needs no node on the PATH it is given. That fake is a constant inside
@@ -69,7 +70,7 @@ function fakeScript(version: string, mouse: boolean): string {
     "  process.stdin.on('data', (c) => {",
     '    if (c.includes(String.fromCharCode(3))) return quit()',
     '    typed = (typed + c).slice(-64)',
-    `    if (${mouse} && typed.includes('unlit' + String.fromCharCode(13))) { typed = ''; process.stdout.write(picked(false)) }`,
+    `    if (${mouse} && typed.includes('unlit' + String.fromCharCode(13))) { typed = ''; process.stdout.write(picked(false) + ESC + '[6;1H' + 'nothing picked now' + ESC + '[8;1H') }`,
     "    if (typed.includes('/exit' + String.fromCharCode(13))) quit()",
     '  })',
     "  process.stdin.on('end', quit)",
