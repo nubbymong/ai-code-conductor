@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "d59e8deb2227bd4a6f40c137b3b5f0ba75eed7ba4c88d52348fdeaf5507280fc",
-  "manifestHead": "8a7c3f0f4d2aec069c1ece0c6733253f37fa8136",
+  "manifestPathDigest": "2b05b6db44670cdaf8663f23349ea14abe4dfe55ff26fd42c360b54249b31d76",
+  "manifestHead": "a49cb2f9eddb798d2f73a3a5ce0e421cb773263f",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -6841,6 +6841,16 @@
       "note": ""
     },
     {
+      "path": "tests/e2e/helpers/boot-surfaces.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 e2e helper (#840): what an e2e start closes by its own button in place of the Escape presses; two of the surfaces it names are Codex's own (the Codex introduction, the Codex replacement page) (WP1.2); tests/unit/e2e-launch-boot-surfaces.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/e2e/helpers/codex-first-screens.ts",
       "predicates": [
         "P01",
@@ -8397,6 +8407,16 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.16a (main track, M7) test (tests/unit/e2e-isolated-env.test.ts): the e2e launch environment's home is inside the instance's data dir, the runner's home, Claude config folder and Codex home go whatever their case, and every electron.launch of the e2e suite passes it (WP1.68)",
       "note": "created by WP2 PR 3 P3.16a; writes only in its own mkdtemp folder"
+    },
+    {
+      "path": "tests/unit/e2e-launch-boot-surfaces.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 test (#840): a start presses no key, and the step presses each first-run surface's own button, the two Codex surfaces among them, by marks their components write (WP1.2); tests/unit/e2e-launch-boot-surfaces.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/github/codex-rollout-loader-swap.test.ts",
