@@ -278,6 +278,9 @@ interface HelperAccount {
   ownLimits?: UsageBucket[]
   /** How the CLI on the tab's machine is signed in, as this start read it (PARI42 PR 8, D15). */
   signInMethod?: 'apiKey' | 'account'
+  /** A sign-in in the session moved the tab to another account since its last start (moveHelperAccount): that start's read of how
+   *  the CLI is signed in is of the earlier account. */
+  movedSinceStart?: boolean
   /** Kind (a), below: windows shown since a replay may have come, as a key
    *  (null: the next frame's windows), held until a status with others comes. */
   unsure?: { key: string | null }
@@ -571,10 +574,11 @@ export function setHelperAccount(appPtyId: string, read: HelperAccountRead, usag
   })().catch(() => { /* a reading that fails shows not available */ })
 }
 
-/** 2.1.3-beta.42 (PARI42 PR 8, D15): how the CLI on the tab's machine is signed in, kept for the tab's status. */
+/** 2.1.3-beta.42 (PARI42 PR 8, D15): how the CLI on the tab's machine is signed in, kept for the tab's status. The answer of a
+ *  start's read, so it is dropped for a tab that has moved to another account since that start. */
 export function noteHelperSignInMethod(appPtyId: string, method: 'apiKey' | 'account'): void {
   const st = helperAccounts.get(appPtyId)
-  if (!st || (method !== 'apiKey' && method !== 'account')) return
+  if (!st || st.movedSinceStart || (method !== 'apiKey' && method !== 'account')) return
   st.signInMethod = method
   deliverHelperAccount(appPtyId)
 }
@@ -731,6 +735,8 @@ export function moveHelperAccount(appPtyId: string, read: { account: string }, u
   if (!email || !st) return 'unusable'
   if (st.email !== undefined && canonicaliseEmail(st.email) === canonicaliseEmail(email)) return 'same'
   setHelperAccount(appPtyId, { account: email }, usage)
+  const moved = helperAccounts.get(appPtyId)
+  if (moved) moved.movedSinceStart = true
   noteHelperStart(appPtyId, 'launch', machineId)
   return 'moved'
 }

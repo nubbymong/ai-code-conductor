@@ -2730,7 +2730,8 @@ export class RemoteDriver implements HelperPtyDriver {
   }
 
   /** PARI42 PR 8 (D15): how the CLI on the machine is signed in, handed to the tab when the read lands, after its account. A start
-   *  that failed never comes here, and a closed tab is told nothing. Nothing waits for it. */
+   *  that failed never comes here, a closed tab is told nothing, and one that moved to another account since drops it
+   *  (session-signals/helper-status.ts noteHelperSignInMethod). Nothing waits for it. */
   private tellSignInMethod(read: Promise<'apiKey' | 'account' | null>): void {
     void read.then((method) => { if (method && !this.closed) this.signals?.signInMethod(method) }).catch(() => { /* the app's own */ })
   }
