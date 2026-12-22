@@ -52,8 +52,9 @@
  * ends.
  *
  * The text comes in pieces. A sequence a piece ends in the middle of is held
- * until it is whole while it may still be a query: a CSI, an ESC and what
- * follows it, an OSC whose number may still be 4, 10, 11 or 12, a DCS string
+ * until it is whole while it may still be one to take out: a CSI, an ESC and
+ * what follows it, an OSC whose number may still be 4, 10, 11, 12 or 52 (a
+ * clipboard one), a DCS string
  * before its final byte or one that is DECRQSS. One that cannot be (an OSC 8
  * link, a DCS image, an APC string) is passed on as it comes, so nothing long
  * is held for nothing. `flush` gives back what is held, as it is: the replay

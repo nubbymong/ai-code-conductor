@@ -2,7 +2,7 @@
  * 2.1.3-beta.42 (#854, ADR-069): a program in a terminal puts text on this
  * computer's clipboard (OSC 52). Every limit of that door has a test here that
  * fails without it. The wiring into the terminal is
- * renderer/terminalview-program-copy.test.tsx.
+ * renderer/terminalview-program-right-press.test.tsx.
  */
 import { describe, it, expect } from 'vitest'
 import {

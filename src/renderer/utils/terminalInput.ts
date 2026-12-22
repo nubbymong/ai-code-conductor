@@ -28,9 +28,11 @@ export function selectKey(platform: string | undefined): 'Shift' | 'Option' {
 //
 // The old two-way version of this ('copy' | 'paste') was built on a premise
 // that is FALSE: "when there is no selection, a copy already happened on
-// mouse-up (a program's copy-on-select)". Nothing tells the app that a program
-// copied: CCC's xterm takes no OSC 52 write into the clipboard, and a program
-// that copies with the system's own clipboard calls is not seen at all. Worse,
+// mouse-up (a program's copy-on-select)". Nothing told the app that a program
+// had copied: xterm took no write to the clipboard then, and a program that
+// copies with the system's own clipboard calls is not seen at all (the app
+// takes a program's OSC 52 write since ADR-069; one of those calls it still
+// does not see). Worse,
 // while a program has MOUSE TRACKING on (a full-screen CLI, vim, htop), xterm
 // disables its selection service entirely, so hasSelection is always false and
 // "no selection ⇒ paste" fired on every right-click — feeding the clipboard
