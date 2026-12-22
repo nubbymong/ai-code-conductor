@@ -94,8 +94,9 @@ describe('tk-db schema v2 (usage track MP9)', () => {
     expect(db.rollupsDirty()).toBe(false)
   })
 
-  function seedV1(p: string) {
+  function seedV1(p: string, together = false) {
     const raw = new Database(p)
+    if (together) raw.exec('BEGIN')
     raw.exec(V1_DDL)
     const ins = raw.prepare('INSERT INTO tk_events VALUES (@dedupKey,@sessionId,@provider,@model,@priceModel,@ts,@day,@configId,@projectDir,@inTok,@outTok,@cacheReadTok,@cacheCreateTok)')
     for (const e of [cev(1), cev(2), xev(0), xev(1)]) ins.run({ ...e, day: '2026-06-01', projectDir: 'F:\\proj' })
@@ -103,6 +104,7 @@ describe('tk-db schema v2 (usage track MP9)', () => {
       INSERT INTO tk_daily VALUES ('2026-06-01','claude-opus-4-8','claude-opus-4-8','claude','a',2000000,0,0,0,2), ('2026-06-01','gpt-5.5','gpt-5.5','codex','a',2000000,0,0,0,2);
       INSERT INTO tk_heatmap VALUES (10,'claude-opus-4-8','claude-opus-4-8','a',2000000,0,0,0), (11,'gpt-5.5','gpt-5.5','a',2000000,0,0,0);
       INSERT INTO tk_files VALUES ('C:/claude/p/s.jsonl',100,1,100,1,100,'','','',0), ('C:/codex/sessions/rollout-2026-06-01T10-00-00-a.jsonl',200,1,200,1,200,'cx-1','gpt-5.5','F:\\proj',2);`)
+    if (together) raw.exec('COMMIT')
     raw.close()
   }
 
@@ -280,11 +282,17 @@ describe('tk-db schema v2 (usage track MP9)', () => {
 
   it('a file waiting for the re-read is done once scanned to its end; the re-read finishes the rest (pruned files)', () => {
     const p = path.join(tmp, 'v1.db')
+    // #839, temporary: where this case's time goes on a runner (taken out again).
+    let at = performance.now()
+    const lap = () => { const d = performance.now() - at; at += d; return Math.round(d) }
     seedV1(p)
+    const tSeed = lap()
     const raw = new Database(p)
     raw.exec("INSERT INTO tk_files VALUES ('C:/codex/sessions/rollout-2026-06-01T11-00-00-gone.jsonl',300,1,300,1,300,'cx-9','gpt-5.5','',3)")
     raw.close()
+    const tRow = lap()
     const db = open(p)
+    const tOpen = lap()
     const F1 = 'C:/codex/sessions/rollout-2026-06-01T10-00-00-a.jsonl'
     db.setFileCursor({ path: F1, size: 200, mtime: 1, lastOffset: 120, lastIngestedAt: 2, scannedTo: 120, accountKey: 'codex:acct-a' })
     expect(db.getFileCursor(F1)).toMatchObject({ accountReread: 1, accountKey: 'codex:acct-a' })
@@ -295,5 +303,9 @@ describe('tk-db schema v2 (usage track MP9)', () => {
     expect(db.accountRereadPending()).toBe(false)
     expect(db.getMeta('accountReread')).toBe('done')
     expect(db.getFileCursor('C:/codex/sessions/rollout-2026-06-01T11-00-00-gone.jsonl')?.accountReread).toBe(2)
+    const tCase = lap()
+    seedV1(path.join(tmp, 'one.db'), true)
+    const tTogether = lap()
+    console.log(`[flake42 839] seed ${tSeed} ms, row ${tRow} ms, open ${tOpen} ms, rest of the case ${tCase} ms, the same seed in one transaction ${tTogether} ms`)
   })
 })
