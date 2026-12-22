@@ -143,6 +143,7 @@ import { readBundledHostHelper, type BundledHostHelper } from '../../src/main/re
 import { hostTools, legOf, legTarget } from './host-tools'
 import { listKept, untilEnded } from '../../src/main/remote-helper/kept'
 import { fieldAnswerOf, readHostForStart, type HostAccountRead } from '../../src/main/remote-helper/host-reads'
+import { readLimitsObject, type HelperLimitsReport } from '../../src/shared/helper-limits'
 import { holderLabel, scriptCommand } from '../../src/main/remote-helper/scripts'
 import { accountFolder, prepareAccountFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine } from '../../src/main/remote-helper/host-accounts'
 
@@ -329,6 +330,8 @@ const got = {
   ended: [] as string[],
   /** Each start's account read (2.1.3-beta.19 section 3), by tab. */
   accounts: [] as Array<{ id: string; read: HostAccountRead }>,
+  /** Each answer of the limits read (PARI42 PR 8), by tab. */
+  limits: [] as Array<{ id: string; report: HelperLimitsReport }>,
 }
 /** The app's side of a tab, with no Electron: a status strip and a hook sink
  *  that keep what they are given, and a tool host that answers each call with
@@ -348,6 +351,7 @@ const signals: RemoteSignalDeps = {
   },
   ended: (id) => { got.ended.push(id) },
   account: (id, read) => { got.accounts.push({ id, read }) },
+  limits: (id, report) => { got.limits.push({ id, report }) },
 }
 const statusOf = (id: string) => got.status.filter((s) => s.id === id).map((s) => s.line)
 const accountsOf = (id: string) => got.accounts.filter((a) => a.id === id).map((a) => a.read)
@@ -1915,6 +1919,45 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       if (OUT) fs.writeFileSync(path.join(OUT, 'codex-session.txt'), out)
     }
     await untilHost('the Codex tab\'s holder to end', `pgrep -f -- "--session [r]${plan.helper.sid.slice(1)}" | wc -l`, '0')
+    await untilHost('its folder to go', `test -e "${plan.helper.folder}" && echo there || echo gone`, 'gone')
+  })
+
+  it('the saved copy of the limits on the machine: read by the field mode, and sent to a tab\'s own connection by the holder\'s limits read (PARI42 PR 8)', async () => {
+    // A made-up file of the run's own inside the device folder (never the account's own ~/.claude.json; Remove takes it
+    // with the folder), named to the read as a provider package names its file.
+    const file = `.aicc/${machine.did}/e2e-limits.json`
+    const uuid = '00000000-0000-4000-8000-000000000001'
+    const fetched = Date.now() - 60_000
+    const doc = JSON.stringify({ oauthAccount: { accountUuid: uuid, emailAddress: 'e2e@example.com' }, cachedUsageUtilization: { fetchedAtMs: fetched, accountUuid: uuid, utilization: { limits: [{ group: 'weekly', kind: 'weekly_scoped', percent: 10, resets_at: '2030-03-17T17:46:40Z', severity: 'normal', scope: { model: { display_name: 'E2E' } } }] } } })
+    expect(sshRun(`umask 077 && printf '%s' '${doc}' > "$HOME/${file}" && echo made`).out.trim()).toBe('made')
+    const copy = { at: fetched, accountUuid: uuid, limits: [{ group: 'weekly', kind: 'weekly_scoped', percent: 10, resetsAt: '2030-03-17T17:46:40Z', severity: 'normal', model: 'E2E' }], extra: null }
+    const account = { uuid, email: 'e2e@example.com' }
+    // The field mode, by the app's own field script (an older holder's path).
+    const nonce = newNonce()
+    const field = sshRun(scriptCommand('field', [nonce, machine.did, machines.installId(), machine.helper.folder, machine.helper.sha256, file, 'usageLimits']))
+    const read = readLimitsObject(afterHashLine(field.out, nonce).replace(/\r?\n$/, ''))
+    note('limits-field', { out: field.out, err: field.err, code: field.code })
+    expect([read?.copy, read?.account], field.err).toEqual([copy, account])
+    // The holder's limits read, over a tab's own connection.
+    const m: RemoteMachineRecord = { ...machine, claudePath: `${remoteFakeDir}/aicc-fake-cli`, check: { at: Date.now(), ok: true } }
+    const via: typeof claudeRemoteLaunch = { ...claudeRemoteLaunch, limitsCopyFile: () => file }
+    const id = 'e2e-limits-1'
+    inUse = 1
+    const plan = remoteLaunchOf(via, m, { model: 'e2e-model' }, null, () => true, remoteSessionId(id), 100, 30, true)
+    const pty = new RemoteHelperPty({ appPtyId: id, machine: m, installId: machines.installId(), runner, spec: plan.spec, plan, signals, log: sessionLog })
+    try {
+      await until('the copy of the limits', () => got.limits.some((l) => l.id === id))
+      const sent = got.limits.find((l) => l.id === id)!.report
+      note('limits-read', sent)
+      expect([sent.copy, sent.account]).toEqual([copy, account])
+      expect(await pty.end()).toEqual({ ok: true })
+    } finally {
+      pty.kill()
+      await pty.ended
+      inUse = 0
+      sshRun(`rm -f -- "$HOME/${file}"`)
+    }
+    await untilHost('the limits tab\'s holder to end', `pgrep -f -- "--session [r]${plan.helper.sid.slice(1)}" | wc -l`, '0')
     await untilHost('its folder to go', `test -e "${plan.helper.folder}" && echo there || echo gone`, 'gone')
   })
 
