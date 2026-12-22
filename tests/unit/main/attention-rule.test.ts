@@ -1,0 +1,292 @@
+// #861: the one rule that says when a session waits on the user, for every assistant.
+// What waits is kept per session and agent (`agent_id`; none for the main one), and
+// per call where the event names one. A question raises Needs you at once, and only
+// what shows THAT question is over puts it out; another agent's event changes
+// nothing. A finished turn waiting for the next prompt is no question.
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+
+const pushedByDefault: Array<[string, boolean]> = []
+vi.mock('../../../src/main/ipc/channel-handlers', () => ({ pushAttention: (s: string, v: boolean) => { pushedByDefault.push([s, v]) } }))
+vi.mock('../../../src/main/session-signals/hooks', () => ({ onHookEvent: () => () => {} }))
+
+import { routeAttentionEvent, noteScreenQuestion, _resetAttentionSourceForTest, type AttentionFacts } from '../../../src/main/attention-source'
+import { walkCleanup } from '../../../src/main/sessions/release-table'
+import { ClaudeProvider } from '../../../src/main/providers/claude'
+import { CodexProvider } from '../../../src/main/providers/codex'
+import type { HookEvent } from '../../../src/shared/hook-types'
+
+const SID = 'ask-1'
+const TURN = 't-1'
+
+interface EvOpts { agent?: string; tool?: string; call?: string; turn?: string | null; ts?: number; payload?: Record<string, unknown> }
+let clock = 0
+const ev = (event: string, o: EvOpts = {}): HookEvent => {
+  const turn = o.turn === null ? undefined : o.turn
+  const payload = { ...(o.payload ?? {}), ...(o.tool ? { tool_name: o.tool } : {}), ...(o.call ? { tool_use_id: o.call } : {}), ...(turn ? { turn_id: turn } : {}), ...(o.agent ? { agent_id: o.agent } : {}) }
+  return { sessionId: SID, event: event as HookEvent['event'], ...(o.tool ? { toolName: o.tool } : {}), ...(o.agent ? { agentId: o.agent } : {}), payload, ts: o.ts ?? ++clock }
+}
+
+function session(facts: AttentionFacts) {
+  const pushed: Array<{ on: boolean; question: boolean }> = []
+  const timers: Array<{ cb: () => void; ms: number; cleared: boolean }> = []
+  const opts = {
+    assistantOf: (id: string) => (id === SID ? facts : undefined),
+    push: (_s: string, on: boolean, question?: boolean) => { pushed.push({ on, question: question === true }) },
+    setTimer: (cb: () => void, ms: number) => { const t = { cb, ms, cleared: false }; timers.push(t); return t as unknown as ReturnType<typeof setTimeout> },
+    clearTimer: (h: ReturnType<typeof setTimeout>) => { (h as unknown as { cleared: boolean }).cleared = true },
+  }
+  const send = (...events: HookEvent[]) => { for (const e of events) routeAttentionEvent(e, opts) }
+  /** What the pushes since the last call said. */
+  const said = (): Array<'question' | 'on' | 'off'> => pushed.splice(0).map((p) => (p.on ? (p.question ? 'question' : 'on') : 'off'))
+  /** Whether the session still reads Needs you after all pushes so far. */
+  let on = false
+  const waits = (): boolean => { for (const p of pushed.splice(0)) on = p.on; return on }
+  return { send, said, waits, opts, timers, fire: () => { for (const t of timers.splice(0)) if (!t.cleared) t.cb() } }
+}
+
+const AT_WORK = { background_tasks: [{ id: 'w1', type: 'workflow', status: 'running' }] }
+const NONE_LEFT = { background_tasks: [] as unknown[] }
+const SHELL_ONLY = { background_tasks: [{ id: 's1', type: 'shell', status: 'running' }] }
+
+const ASSISTANTS: Array<[name: string, facts: AttentionFacts, turn: string | null]> = [
+  ['Claude Code', new ClaudeProvider(), null],
+  ['Codex', new CodexProvider(), TURN],
+]
+
+describe.each(ASSISTANTS)('one rule for a question: %s', (_name, facts, turn) => {
+  beforeEach(() => { _resetAttentionSourceForTest(); pushedByDefault.length = 0; clock = 0 })
+  /** A call of `agent` that asks for permission: its PreToolUse, then the request. */
+  const asks = (call: string, agent?: string, tool = 'Bash'): HookEvent[] => [
+    ev('PreToolUse', { agent, tool, call, turn }),
+    ev('PermissionRequest', { agent, tool, turn }),
+  ]
+  const ran = (call: string, agent?: string, tool = 'Bash') => ev('PostToolUse', { agent, tool, call, turn })
+
+  it('a question raises Needs you at once, and says it is a question', () => {
+    const s = session(facts)
+    s.send(...asks('c1'))
+    expect(s.said()).toEqual(['off', 'question'])
+  })
+
+  it('another agent\'s PreToolUse, PostToolUse, failed tool and SubagentStop leave the main agent\'s question', () => {
+    const s = session(facts)
+    s.send(...asks('c1'))
+    s.said()
+    s.send(
+      ev('PreToolUse', { agent: 'a2', tool: 'Read', call: 'r1', turn }), ev('PostToolUse', { agent: 'a2', tool: 'Read', call: 'r1', turn }),
+      ev('PreToolUse', { agent: 'a2', tool: 'Bash', call: 'r2', turn }), ev('PostToolUseFailure', { agent: 'a2', tool: 'Bash', call: 'r2', turn }),
+      ev('SubagentStop', { agent: 'a2' }),
+    )
+    expect(s.said()).toEqual([])
+    s.send(ran('c1'))
+    expect(s.said()).toEqual(['off'])
+  })
+
+  it('the owner\'s case: the turn has ended, one agent of a workflow asks, the others keep calling tools', () => {
+    const s = session(facts)
+    s.send(ev('Stop', { payload: AT_WORK, turn }))
+    s.send(...asks('w-c1', 'w1'))
+    expect(s.said().at(-1)).toBe('question')
+    for (let i = 0; i < 5; i++) {
+      s.send(ev('PreToolUse', { agent: 'w2', tool: 'Read', call: `x${i}`, turn }), ev('PostToolUse', { agent: 'w2', tool: 'Read', call: `x${i}`, turn }))
+      s.send(ev('PreToolUse', { agent: 'w3', tool: 'Bash', call: `y${i}`, turn }), ev('PostToolUse', { agent: 'w3', tool: 'Bash', call: `y${i}`, turn }))
+    }
+    s.send(ev('SubagentStop', { agent: 'w2' }), ev('SubagentStop', { agent: 'w3' }))
+    expect(s.said()).toEqual([])
+    s.send(ran('w-c1', 'w1'))
+    expect(s.said()).toEqual(['off'])
+  })
+
+  it('the asking agent\'s own call ending clears it: run, or failed', () => {
+    for (const end of ['PostToolUse', 'PostToolUseFailure']) {
+      const s = session(facts)
+      _resetAttentionSourceForTest()
+      s.send(...asks('c1', 'a1'))
+      s.said()
+      s.send(ev(end, { agent: 'a1', tool: 'Bash', call: 'c1', turn }))
+      expect(s.said(), end).toEqual(['off'])
+    }
+  })
+
+  it('the asking agent\'s SubagentStop clears it', () => {
+    const s = session(facts)
+    s.send(...asks('c1', 'a1'))
+    s.said()
+    s.send(ev('SubagentStop', { agent: 'a1' }))
+    expect(s.said()).toEqual(['off'])
+  })
+
+  it('another call of the asking agent finishing beside it leaves it', () => {
+    const s = session(facts)
+    s.send(ev('PreToolUse', { agent: 'a1', tool: 'Read', call: 'r0', turn }), ...asks('c1', 'a1'))
+    s.said()
+    s.send(ran('r0', 'a1', 'Read'))
+    expect(s.said()).toEqual([])
+    s.send(ran('c1', 'a1'))
+    expect(s.said()).toEqual(['off'])
+  })
+
+  it('two questions: the mark goes with the last one', () => {
+    const s = session(facts)
+    s.send(...asks('c1', 'a1'), ...asks('c2', 'a2'))
+    s.said()
+    s.send(ran('c1', 'a1'))
+    expect(s.said()).toEqual([])
+    s.send(ran('c2', 'a2'))
+    expect(s.said()).toEqual(['off'])
+  })
+
+  it('a prompt sent answers the main agent\'s question, never another agent\'s', () => {
+    const s = session(facts)
+    s.send(...asks('c1'))
+    s.said()
+    s.send(ev('UserPromptSubmit', { turn }))
+    expect(s.said()).toEqual(['off'])
+    s.send(...asks('c2', 'a1'))
+    s.said()
+    s.send(ev('UserPromptSubmit', { turn }))
+    expect(s.said()).toEqual([])
+    s.send(ran('c2', 'a1'))
+    expect(s.said()).toEqual(['off'])
+  })
+
+  it('the main agent\'s turn ending answers its own question', () => {
+    const s = session(facts)
+    s.send(...asks('c1'))
+    s.said()
+    s.send(ev('Stop', { turn }))
+    expect(s.said()).toEqual(['off'])
+  })
+
+  it('a turn ending with an agent still at work keeps that agent\'s question; with none left, it is over', () => {
+    for (const [payload, over] of [[AT_WORK, false], [NONE_LEFT, true], [SHELL_ONLY, true], [{}, false]] as const) {
+      _resetAttentionSourceForTest()
+      const s = session(facts)
+      s.send(...asks('c1', 'a1'))
+      s.said()
+      s.send(ev('Stop', { payload, turn }))
+      expect(s.said(), JSON.stringify(payload)).toEqual(over ? ['off'] : [])
+    }
+  })
+
+  it('an interrupt answers the main agent\'s question', () => {
+    const s = session(facts)
+    s.send(...asks('c1'))
+    s.said()
+    s.send(ev('Interrupt', { payload: { reason: 'stop' }, turn }))
+    expect(s.said()).toEqual(['off'])
+  })
+
+  it('Esc at another agent\'s permission question (an interrupt, permission_denied) answers the one on screen', () => {
+    const s = session(facts)
+    s.send(...asks('c1', 'a1'), ...asks('c2', 'a2'))
+    s.said()
+    s.send(ev('Interrupt', { payload: { reason: 'permission_denied' }, turn }))
+    expect(s.said()).toEqual([])
+    s.send(ran('c2', 'a2'))
+    expect(s.said()).toEqual(['off'])
+    s.send(...asks('c3', 'a1'))
+    s.said()
+    s.send(ev('Interrupt', { payload: { reason: 'stop' }, turn }))
+    expect(s.said()).toEqual([])
+  })
+
+  it('a question of an MCP server: its Elicitation raises, its ElicitationResult clears, its notification repeats', () => {
+    const s = session(facts)
+    s.send(ev('PreToolUse', { tool: 'mcp__x__ask', call: 'm1', turn }), ev('Elicitation', { turn }))
+    expect(s.said()).toEqual(['off', 'question'])
+    s.send(ev('Notification', { payload: { notification_type: 'elicitation_dialog' } }), ev('PreToolUse', { agent: 'a2', tool: 'Read', call: 'r1', turn }))
+    s.said()
+    s.send(ev('ElicitationResult', { turn }))
+    expect(s.said()).toEqual(['off'])
+  })
+
+  it('the notification that follows a request is the same question, not a second one', () => {
+    const s = session(facts)
+    s.send(...asks('c1', 'a1'), ev('Notification', { payload: { notification_type: 'permission_prompt' } }))
+    s.said()
+    s.send(ran('c1', 'a1'))
+    expect(s.said()).toEqual(['off'])
+  })
+
+  it('a question told by its notification alone is the session\'s: the main agent\'s next step answers it, another agent\'s does not', () => {
+    const s = session(facts)
+    s.send(ev('Notification', { payload: { notification_type: 'permission_prompt' } }))
+    expect(s.said()).toEqual(['question'])
+    s.send(ev('PreToolUse', { agent: 'a2', tool: 'Read', call: 'r1', turn }), ev('PostToolUse', { agent: 'a2', tool: 'Read', call: 'r1', turn }), ev('Stop', { payload: AT_WORK, turn }))
+    expect(s.said()).toEqual([])
+    s.send(ev('PreToolUse', { tool: 'Bash', call: 'c9', turn }))
+    expect(s.said()).toEqual(['off'])
+  })
+
+  it('a finished turn waiting for the next prompt is no question', () => {
+    const s = session(facts)
+    s.send(ev('Notification', { payload: { notification_type: 'idle_prompt' } }))
+    expect(s.said()).toEqual(['on'])
+  })
+
+  it('a question on the screen that no hook tells of raises it, and goes when the screen no longer shows it', () => {
+    const s = session(facts)
+    noteScreenQuestion(SID, true, s.opts)
+    noteScreenQuestion(SID, true, s.opts)
+    expect(s.said()).toEqual(['question'])
+    s.send(ev('PreToolUse', { tool: 'Read', call: 'r1', turn }), ev('Stop', { turn }))
+    expect(s.said()).not.toContain('off')
+    noteScreenQuestion(SID, false, s.opts)
+    expect(s.said()).toEqual(['off'])
+    noteScreenQuestion(SID, false, s.opts)
+    expect(s.said()).toEqual([])
+  })
+
+  it('the process ending takes its questions with it', () => {
+    const s = session(facts)
+    s.send(...asks('c1', 'a1'))
+    walkCleanup(new Proxy({}, { get: () => () => {} }) as never, SID)
+    expect(pushedByDefault).toEqual([[SID, false]])
+    s.said()
+    s.send(ran('c9', 'a9'))
+    expect(s.said()).toEqual(['off'])
+  })
+})
+
+describe('what only one CLI needs, declared by its package', () => {
+  beforeEach(() => { _resetAttentionSourceForTest(); clock = 0 })
+  const claude: AttentionFacts = new ClaudeProvider()
+  const codex: AttentionFacts = new CodexProvider()
+
+  it('Claude Code\'s hooks are waited for, so its asking agent\'s next call means the question is over', () => {
+    const s = session(claude)
+    s.send(ev('PreToolUse', { agent: 'a1', tool: 'Bash', call: 'c1' }), ev('PermissionRequest', { agent: 'a1', tool: 'Bash' }))
+    s.said()
+    s.send(ev('PreToolUse', { agent: 'a1', tool: 'Read', call: 'c2' }))
+    expect(s.said()).toEqual(['off'])
+  })
+
+  it('Codex runs its calls beside a waiting approval, so another call of the same turn leaves it; a newer turn ends it', () => {
+    const s = session(codex)
+    s.send(ev('PreToolUse', { tool: 'Bash', call: 'c1', turn: TURN }), ev('PermissionRequest', { tool: 'Bash', turn: TURN }))
+    s.said()
+    s.send(ev('PreToolUse', { tool: 'apply_patch', call: 'c2', turn: TURN }))
+    expect(s.said()).toEqual([])
+    s.send(ev('PreToolUse', { tool: 'Bash', call: 'c3', turn: 't-2' }))
+    expect(s.said()).toEqual(['off'])
+  })
+
+  it('a finished turn is marked after a wait only for a CLI that says nothing of its own', () => {
+    const c = session(claude)
+    c.send(ev('Stop'))
+    expect(c.timers).toEqual([])
+    const x = session(codex)
+    x.send(ev('Stop', { turn: TURN }))
+    expect(x.timers.map((t) => t.ms)).toEqual([60_000])
+    x.fire()
+    expect(x.said()).toEqual(['on'])
+  })
+
+  it('a session whose assistant is not known gets the neutral rule, never another CLI\'s habits', () => {
+    const s = session({})
+    s.send(ev('PreToolUse', { tool: 'Bash', call: 'c1', turn: TURN }), ev('PermissionRequest', { tool: 'Bash', turn: TURN }), ev('Stop', { turn: TURN }))
+    expect(s.timers).toEqual([])
+    expect(s.said()).toEqual(['off', 'question', 'off'])
+  })
+})
