@@ -313,7 +313,7 @@ Not covered by the rows above, for WP1.60's other modes, when they were recorded
 - enable and disable round trips;
 - a minimum launch smoke of a real Codex session.
 
-Each now has its spec in "The mode matrix (P4.9, PR 4, row 67)" above: the upgrade `codex-reconfirm-upgrade.spec.ts` (on a VM, and from 2.1.3-beta.42 in the Snap e2e job), the rest P4.9's specs. Their runs are in "The mode matrix's runs (P4.9, PR 4)" above.
+Each now has its spec in "The mode matrix (P4.9, PR 4, row 67)" above: the upgrade `codex-reconfirm-upgrade.spec.ts` (VM only), the rest P4.9's specs. Their runs are in "The mode matrix's runs (P4.9, PR 4)" above.
 
 ## History
 
