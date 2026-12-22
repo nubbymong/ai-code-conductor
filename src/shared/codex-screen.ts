@@ -746,8 +746,9 @@ const TITLE_ON_ROW_RE = new RegExp(`(?:^| )${MIDDLE_DOT} \\S`)
  *  under the row before it (footerRowFollows), at the footer's indent; once
  *  the title has begun, the rule for the rows after it is the title's.
  *  Not recorded, so still refused: a part longer than a row, which Codex cuts
- *  at the row's edge, a wrap at a space inside the folder (it reads the same as a cut Codex never makes, between
- *  two letters), a wrap after that dot (the title whole on row two), a cut
+ *  at the row's edge, a wrap at a space inside the folder (it reads the same
+ *  as a cut Codex never makes, between two letters), a wrap after that dot
+ *  (the title whole on the next row), a cut
  *  beside a character
  *  past ASCII that is not a letter to Codex (the break table lists the
  *  ASCII characters only and takes EVERY other character as one letter, so
