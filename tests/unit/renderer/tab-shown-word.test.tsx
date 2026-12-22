@@ -94,13 +94,14 @@ describe('the word waits while the launch dialogs are held (#825)', () => {
     const container = document.createElement('div')
     document.body.appendChild(container)
     const root = createRoot(container)
-    // App's two calls: the flag from the run and the page over it, and the word from the flag.
-    function Probe({ run, gate, splash }: { run: boolean; gate: 'restoring' | 'onboarding' | null; splash: boolean }): null {
-      useFrontCovered(run, launchDialogsHeld(gate, splash))
+    // App's two calls: the flag from the run, the page over it and the page due and not yet drawn, and the word from the flag.
+    type Gate = 'restoring' | 'onboarding' | 'githubOnboarding' | null
+    function Probe({ run, gate, splash, due }: { run: boolean; gate: Gate; splash: boolean; due: boolean }): null {
+      useFrontCovered(run, launchDialogsHeld(gate, splash), due)
       useTellFrontShown('front')
       return null
     }
-    const show = (run: boolean, gate: 'restoring' | 'onboarding' | null, splash = false) => act(() => { root.render(React.createElement(Probe, { run, gate, splash })) })
+    const show = (run: boolean, gate: Gate, splash = false, due = false) => act(() => { root.render(React.createElement(Probe, { run, gate, splash, due })) })
     return { show, unmount: () => { act(() => root.unmount()); container.remove() } }
   }
 
@@ -113,6 +114,20 @@ describe('the word waits while the launch dialogs are held (#825)', () => {
     expect(told).toEqual(['front'])
     app.show(false, null)
     expect(told, 'once').toEqual(['front'])
+    app.unmount()
+  })
+
+  it('the notes closed with the GitHub page due and not yet drawn: nothing is said until that page has been and gone', async () => {
+    const app = await mountApp()
+    app.show(true, 'restoring')
+    app.show(false, 'onboarding')
+    // The chain gives no turn for the 120 ms before the GitHub page opens.
+    app.show(false, null, false, true)
+    expect(told, 'the page is about to cover the tab').toEqual([])
+    app.show(false, 'githubOnboarding')
+    expect(told).toEqual([])
+    app.show(false, null)
+    expect(told).toEqual(['front'])
     app.unmount()
   })
 

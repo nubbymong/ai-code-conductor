@@ -18,7 +18,7 @@
 import { describe, it, expect } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
-import { pickBootGate, type BootGateState } from '../../../src/renderer/utils/bootGates'
+import { pickBootGate, pageDueNotDrawn, type BootGateState } from '../../../src/renderer/utils/bootGates'
 
 function makeState(overrides: Partial<BootGateState> = {}): BootGateState {
   return {
@@ -414,5 +414,25 @@ describe('launchDialogsSuppressed: the new turn holds the launch dialogs, the pr
     for (const gate of ['logsWipe', 'onboarding', 'training', 'guidedTour', 'guidedConfig', 'githubOnboarding', 'codexReconfirm', 'loggingConsent', 'multiSpawnIntro', 'codexReplace', 'helloCodex'] as const) {
       expect(launchDialogsSuppressed(gate), gate).toBe(true)
     }
+  })
+})
+
+// 2.1.3-beta.42 (#825): the tab in front is not told it is shown while a page is due and about to cover it.
+describe('a page that is due and not yet drawn', () => {
+  const due = (s: BootGateState): boolean => pageDueNotDrawn(pickBootGate(s), s)
+
+  it('the GitHub page before its own timer opens it: no turn, and a page due; drawn, it has the turn; dismissed, neither', () => {
+    const waiting = makeState({ githubOnboardingDue: true })
+    expect(pickBootGate(waiting)).toBeNull()
+    expect(due(waiting)).toBe(true)
+    const drawn = makeState({ githubOnboardingDue: true, showGitHubOnboarding: true })
+    expect(pickBootGate(drawn)).toBe('githubOnboarding')
+    expect(due(drawn)).toBe(false)
+    expect(due(makeState())).toBe(false)
+  })
+
+  it('the release notes before they are armed: a page due too; under another turn (the resume prompt) nothing is added', () => {
+    expect(due(makeState({ whatsNewDue: true }))).toBe(true)
+    expect(due(makeState({ whatsNewDue: true, resumePending: true }))).toBe(false)
   })
 })
