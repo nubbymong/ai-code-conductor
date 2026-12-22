@@ -75,6 +75,9 @@ import {
   type ComposerSubmitDeps, type ComposerSubmitOptions, type ComposerSubmitResult,
 } from './composer-submit'
 import { logInfo, logWarn } from '../../debug-logger'
+import { getRegistry } from '../../model-registry-service'
+import { codexEffortRuns } from '../../../shared/model-registry'
+import { codexModelPick } from './run-screen-doors'
 
 /** No terminal is anywhere near this; a resize past it is ignored. */
 const MAX_PANE_COLS = 1000
@@ -115,7 +118,7 @@ interface RunScreen {
   turn: { textReadsAsKeys: boolean; turnMayGoUnseen: boolean }
   /** #853: the latest of each command line asked for, by its first word: one
    *  still waiting when the next is asked is not typed. */
-  latest: Map<string, number>
+  latest: Map<string, CommandInHand>
   /** The run's size as the PTY manager last gave it: a pane opened at the
    *  first byte starts at it. */
   cols: number
@@ -575,15 +578,30 @@ function onRun<T>(sessionId: string, tag: string, gone: T, body: (deps: Composer
   return run()
 }
 
-/** #853: a command line with a rule for a turn may wait a long time; a later
- *  one of the same command takes its place while it has not been typed. */
-function latestOnly(run: RunScreen | undefined, text: string, opts: ComposerSubmitOptions): ComposerSubmitOptions {
-  if (!run || opts.command !== true || !opts.whileWorking) return opts
-  const name = text.split(' ')[0]
-  const mine = (run.latest.get(name) ?? 0) + 1
-  run.latest.set(name, mine)
-  const wanted = opts.stillWanted
-  return { ...opts, stillWanted: () => run.latest.get(name) === mine && (wanted?.() ?? true) }
+/** #853: a command line in hand for a run: what is typed, what a /model line
+ *  carries of the picks (the model, and a level picked by hand), its answer,
+ *  and the line that took its place. */
+interface CommandInHand {
+  text: string
+  model: string | null
+  level: string | null
+  result: Promise<ComposerSubmitResult>
+  next?: CommandInHand
+}
+
+/** #853: the line a new pick goes as, over one of the same command still in
+ *  hand. The last pick of each control wins, and they arrive as one line: a
+ *  level picked while a model waits goes with that model, and a model picked
+ *  while a level waits goes with that level, each where the model runs it.
+ *  Any other line, and the model list asked for, replaces what waits. */
+function oneLineOf(before: CommandInHand | undefined, text: string): Pick<CommandInHand, 'text' | 'model' | 'level'> {
+  const pick = codexModelPick(text)
+  if (!pick || (pick.model === null && pick.level === null)) return { text, model: null, level: null }
+  const model = pick.model ?? before?.model ?? null
+  const level = pick.model === null ? pick.level : before?.level ?? null
+  if (model === null) return { text, model, level }
+  const used = level !== null && codexEffortRuns(getRegistry(), model, level) ? level : pick.model !== null ? pick.level : null
+  return { text: `/model ${model}${used === null ? '' : ` --reasoning=${used}`}`, model, level }
 }
 
 /** The reader's part of a log line: where the rule read the screen, and how
@@ -601,7 +619,26 @@ const readFrom = (screen: ScreenReader): string => {
  * of it and where the rule read the screen (B2: the holder's, or the pane).
  */
 export function submitCodexText(sessionId: string, text: string, asked: ComposerSubmitOptions): Promise<ComposerSubmitResult> {
-  const opts = latestOnly(runs.get(sessionId), text, asked)
+  const run = runs.get(sessionId)
+  if (!run || asked.command !== true || !asked.whileWorking) return submitNow(sessionId, text, asked)
+  // A command line with a rule for a turn may wait a long time; a later one of
+  // the same command takes its place while it has not been typed.
+  const name = text.split(' ')[0]
+  const before = run.latest.get(name)
+  const entry = oneLineOf(before, text) as CommandInHand
+  run.latest.set(name, entry)
+  if (before) before.next = entry
+  const wanted = asked.stillWanted
+  entry.result = submitNow(sessionId, entry.text, { ...asked, stillWanted: () => entry.next === undefined && (wanted?.() ?? true) }).then((result) => {
+    if (run.latest.get(name) === entry) run.latest.delete(name)
+    // Replaced while it waited: the line that took its place answers for both.
+    return !result.delivered && entry.next ? entry.next.result : result
+  })
+  return entry.result
+}
+
+/** One submission of `text` as it is (submitCodexText). */
+function submitNow(sessionId: string, text: string, opts: ComposerSubmitOptions): Promise<ComposerSubmitResult> {
   return onRun<ComposerSubmitResult>(sessionId, 'codex-submit', { delivered: false, reason: 'session-gone' }, async (deps, screen) => {
     try {
       const result = await submitToCodexComposer(text, deps, opts)

@@ -43,7 +43,7 @@ function sentLeftOut(leftOut: number): PromptSentLeftOut {
 export type PromptNotSentWhy = Extract<PromptButtonResult, { outcome: 'not-sent' }> & { why: SubmitNotSentWhy }
 
 /** Codex's own /model on its line: alone, a model, a level, or both. */
-const MODEL_LINE = /^\/model(?: [A-Za-z0-9][A-Za-z0-9._:-]{0,127})?(?: --reasoning=([a-z]+))?$/
+const MODEL_LINE = /^\/model(?: ([A-Za-z0-9][A-Za-z0-9._:-]{0,127}))?(?: --reasoning=([a-z]+))?$/
 /** Codex's own /permissions: alone, or one of its own profiles. */
 const PERMISSIONS_LINE = /^\/permissions(?: :(?:read-only|workspace|danger-full-access|approve-for-me))?$/
 
@@ -54,9 +54,16 @@ const PERMISSIONS_LINE = /^\/permissions(?: :(?:read-only|workspace|danger-full-
 export function codexControlLine(command: string): 'take' | 'idle' | null {
   if (command === '/compact' || command === '/plan') return 'idle'
   if (PERMISSIONS_LINE.test(command)) return 'take'
-  const model = MODEL_LINE.exec(command)
-  if (!model) return null
-  return model[1] === undefined || (CODEX_EFFORTS as readonly string[]).includes(model[1]) ? 'take' : null
+  const pick = codexModelPick(command)
+  if (!pick) return null
+  return pick.level === null || (CODEX_EFFORTS as readonly string[]).includes(pick.level) ? 'take' : null
+}
+
+/** What a /model line picks: a model, a reasoning level, both or neither
+ *  (the bare line, Codex's own list); null for any other line. */
+export function codexModelPick(command: string): { model: string | null; level: string | null } | null {
+  const line = MODEL_LINE.exec(command)
+  return line ? { model: line[1] ?? null, level: line[2] ?? null } : null
 }
 
 /** #853, #851: what a text does while a turn runs. A plain message goes into
