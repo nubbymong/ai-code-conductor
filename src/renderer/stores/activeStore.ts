@@ -232,6 +232,8 @@ function noteAgent(id: string, e: HookEventSignal, now: number): void {
   if (!e.agentId) return
   let agents = agentsHeard.get(id)
   if (AGENT_END_EVENTS.has(e.event)) { agents?.delete(e.agentId); return }
+  // Only its start adds an agent: its tools' events say nothing of whether its end will be heard.
+  if (e.event !== 'SubagentStart' && !agents?.has(e.agentId)) return
   if (!agents) agentsHeard.set(id, (agents = new Map()))
   agents.set(e.agentId, now)
 }
