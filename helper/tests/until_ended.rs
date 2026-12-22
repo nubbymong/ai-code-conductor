@@ -755,9 +755,14 @@ fn term_ended_comes_only_once_the_record_is_gone() {
     assert!(gone(kept.0.pid(), WAIT), "the holder outlived term.end");
 }
 
+/// What the app gives a holder for its reply (`REPLY_TIMEOUT_MS`,
+/// src/main/session-helper/connection.ts).
+const APP_REPLY_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// A store's lock that cannot be had at all (another program of this account
-/// keeps it past `LOCK_WAIT`, 10 s) does not keep the end from answering: the
-/// record is removed without it, then the answer goes.
+/// keeps it, all along) does not keep the end from answering inside the app's
+/// time: the removal waits for it a while (`END_LOCK_WAIT`, 5 s,
+/// src/serve.rs), removes the record without it, and the answer goes.
 #[test]
 fn term_ended_still_comes_with_the_record_gone_when_the_store_lock_stays_held() {
     let _serial = one_at_a_time();
@@ -771,9 +776,11 @@ fn term_ended_still_comes_with_the_record_gone_when_the_store_lock_stays_held() 
     let id = app.id();
     let asked = Instant::now();
     let ended = app.call(msg("term.end", id, vec![]));
+    let waited = asked.elapsed();
     assert_eq!(t_of(&ended), "term.ended", "{}", ended.to_json());
     assert!(record_file(&store, sid).is_none(), "the record was still there at term.ended");
-    assert!(asked.elapsed() >= aicc_helper::store::LOCK_WAIT, "the removal did not wait for the lock: answered after {:?}", asked.elapsed());
+    assert!(waited >= Duration::from_secs(5), "the removal did not wait for the lock: answered after {waited:?}");
+    assert!(waited < APP_REPLY_TIMEOUT, "answered after {waited:?}, past the app's own time for a reply");
     drop(locked);
     assert!(gone(kept.0.pid(), WAIT), "the holder outlived term.end");
 }
