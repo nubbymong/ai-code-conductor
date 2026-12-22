@@ -31,12 +31,14 @@
 - What the terminal still draws after the end is held off for 3 s, not "until
   the next event": a turn can start with no event heard (hooks off, a lost
   link), and its output must still show.
-- Not work: the redraw after a click, a focus change or a resize, as before;
-  and now the user's own input (keys, pastes, mouse reports, the wheel over a
-  remote tmux, a line a command button or a slash command types in, a picture
-  the app types for a paste or a Snap, whose hold a key typed meanwhile does
-  not shorten). Its echo does not start the mark and takes nothing from a
-  working session. A chunk with no text (an SSH status
+- Not work: the redraw after a click, a focus change or a resize, and now the
+  user's own input (keys, pastes, mouse reports, the wheel over a remote tmux, a
+  line a command button or a slash command types in, a picture the app types for
+  a paste or a Snap, whose hold a key typed meanwhile does not shorten). None of
+  these starts the mark, and none takes anything from a working session: a redraw
+  once a minute that falls in the second after a click still counts. The cost, as
+  for keys: where no end of a turn is heard, the redraw after a click keeps a
+  card that is on for up to a minute more. A chunk with no text (an SSH status
   tick taken out of the stream) is not output.
 - What the readers of the working set show now, in a session whose turn's end
   is not heard (up to 75 s after its last output): the close and update dialog
@@ -45,11 +47,11 @@
   that much longer. None of them waits on it: Close all and Keep running go on
   at once, a restart's Retry only opens its warning, and the browser's 15
   minutes start that much later.
-- Cost: a working session's chunk reads one map more than before; a chunk that
-  would start the mark also reads the tab's link. Ten sessions printing ten times
-  a second for ten minutes: 10 checks (600 passes before) and one store write
-  per change of the working set; while a turn's end is kept, a check every 10 s,
-  at most 60 in ten minutes.
+- Cost: a working session's chunk reads one map and writes one, as before; a
+  chunk that would start the mark also reads the tab's link. Ten sessions
+  printing ten times a second for ten minutes: 10 checks (600 passes before) and
+  one store write per change of the working set; while a turn's end is kept, a
+  check every 10 s, at most 60 in ten minutes.
 - Known limits, not changed here:
   - The 3 s hold after a turn's end was not measured. In the repository's
     recording the last output after a finished turn comes within 22 ms, but

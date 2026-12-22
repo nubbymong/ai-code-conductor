@@ -8,9 +8,9 @@
  *    chunk is within IDLE_AFTER_MS (65 s: a minute, and 5 s so that a timer
  *    redrawn once a minute cannot make the card flip, #860); the store only
  *    re-renders when the active SET changes, never per chunk.
- *  - A click, a focus change and a resize are not work; the user's own keys are
- *    not work either: their echo does not START the mark, and takes nothing
- *    from a session already working.
+ *  - A click, a focus change, a resize and the user's own keys are not work: what
+ *    is drawn after them does not START the mark, and takes nothing from a
+ *    session already working.
  *  - One check for the session due next (CHECK_EVERY_MS on while a turn's end
  *    is kept), never sooner than that, and none while no session is working.
  *  - A TAB THAT IS OPENING is not working: what is drawn while its start is on

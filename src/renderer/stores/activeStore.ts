@@ -45,8 +45,8 @@ import type { HookEventSignal } from '../../shared/hook-types'
  *    next one is due (CHECK_EVERY_MS on while a turn's end is kept), never
  *    sooner than that. Silence alone ends a mark 65 to 75 s after its last chunk.
  *  - WHAT IS NOT WORK: the redraw after a click, a focus change or a resize
- *    (noteActivityGrace), and the echo of the user's own keys (noteUserInput),
- *    which does not start the mark but takes nothing from a working session.
+ *    (noteActivityGrace), and the echo of the user's own keys (noteUserInput).
+ *    None of them starts the mark, and none takes anything from a working session.
  *  - Sleep is its own window (120 s by default, the user's to lower): a card
  *    asleep never draws working (components/sidebar/cardState.ts cardWorking).
  *  - ATTENTION outranks it, and it is for agent sessions only (either
@@ -70,11 +70,11 @@ export const CHECK_EVERY_MS = 10_000
 export const AGENT_LOST_MS = 660_000
 /** Activation grace (RC8): after a session click/switch or a terminal resize,
  *  the TUI repaints (focus-report response, ConPTY redraw) — output that is a
- *  REDRAW, not work. Chunks within this window of such a trigger are ignored,
- *  so the pill does not flash on a click. Mirrors the main-process grace the
- *  Watchdog applies to the sleep moon. The same window after a key the user
- *  sent holds its echo off an idle session. A working session keeps streaming
- *  past either, and 1 s is nothing against IDLE_AFTER_MS. */
+ *  REDRAW, not work. Chunks within this window of such a trigger do not START
+ *  the mark, so the pill does not flash on a click; they take nothing from a
+ *  working session, whose one redraw a minute may fall inside it. Mirrors the
+ *  main-process grace the Watchdog applies to the sleep moon. The same window
+ *  after a key the user sent holds its echo off an idle session. */
 export const ACTIVITY_GRACE_MS = 1000
 /** After a tab's first output, and after each output drawn while its start is
  *  on its way or its link attaches or restarts, output does not start the mark
@@ -108,7 +108,7 @@ const lastOutputAt = new Map<string, number>()
 // Per-session unsubscribe handles for the pty:data subscriptions we own.
 const dataSubs = new Map<string, () => void>()
 // Per-session grace deadline (epoch ms): chunks before it are redraws (a click,
-// a resize, a turn that just ended) and are not stamped.
+// a resize, a turn that just ended) and do not start the mark.
 const graceUntil = new Map<string, number>()
 // Per session (epoch ms): until then, output does not start the mark, as it
 // may be the echo of a key the user sent. See noteUserInput.
@@ -127,16 +127,16 @@ let checkTimer: ReturnType<typeof setTimeout> | null = null
 let checkAt = 0 // epoch ms the check set is due
 
 /** Arm the activation grace for a session: the next ACTIVITY_GRACE_MS of its
- *  output is treated as a redraw, not activity. TerminalView calls this on the
- *  SAME triggers the main process graces the sleep moon on — a focus-report
- *  write (\x1b[I / \x1b[O, sent by xterm when a pane gains or loses focus, so
- *  both sides of a session switch are covered) and a PTY resize (ConPTY
- *  repaints on resize). */
+ *  output is treated as a redraw, which starts no mark. TerminalView calls this
+ *  on the SAME triggers the main process graces the sleep moon on — a
+ *  focus-report write (\x1b[I / \x1b[O, sent by xterm when a pane gains or
+ *  loses focus, so both sides of a session switch are covered) and a PTY resize
+ *  (ConPTY repaints on resize). */
 export function noteActivityGrace(sessionId: string): void {
   holdOutput(sessionId, ACTIVITY_GRACE_MS)
 }
 
-/** Ignore a session's output for `ms` from now; a longer hold already set stands. */
+/** For `ms` from now a session's output does not start the mark; a longer hold already set stands. */
 function holdOutput(sessionId: string, ms: number): void {
   graceUntil.set(sessionId, Math.max(graceUntil.get(sessionId) ?? 0, Date.now() + ms))
 }
@@ -231,16 +231,15 @@ function dropRun(id: string): void {
   if (lastOutputAt.delete(id)) publishWorking()
 }
 
-/** A chunk of a session's output, on the hot path: for a working session, two
- *  map reads and one write. */
+/** A chunk of a session's output, on the hot path: for a working session, one
+ *  map read and one write. */
 function noteOutput(id: string): void {
   const now = Date.now()
   const starts = !lastOutputAt.has(id)
   // Asked ahead of the graces: a tab's first output inside one opens it all the same.
   if (starts && isOpening(id, now)) return
-  // Inside a grace this chunk is a redraw: never stamp it as activity (RC8).
-  if (now < (graceUntil.get(id) ?? 0)) return
-  if (starts && now < (typedUntil.get(id) ?? 0)) return
+  // Inside a grace (RC8), or as the echo of a key, this chunk is a redraw: it does not start the mark.
+  if (starts && now < Math.max(graceUntil.get(id) ?? 0, typedUntil.get(id) ?? 0)) return
   stampWork(id, now, starts)
 }
 
