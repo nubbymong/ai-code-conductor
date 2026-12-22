@@ -3,6 +3,8 @@ import { z } from 'zod'
 import { spawnPty, writePty, resizePty, killPty, holdsCodexLaunchLease, codexLaunchLeaseTaken, beginSpawnPreparation, isSessionLiveOrStarting, SSHOptions, getKeptCodexConversation, getKeptCodexConversationSource, codexRunEnded, codexConversationHeldElsewhere, endAgentRunsInFolder } from '../pty-manager'
 import type { CodexLaunch } from '../pty-manager'
 import { closeTab } from '../sessions/close-tab'
+import { partOf } from '../sessions/session-directory'
+import type { LaunchedRunPart } from '../providers/types'
 import { endLeftTmuxSession, endRemoteTmuxTab, forgetRemoteHelperTab, isRemoteHelperTab, machineSystems, noteRestoredRemoteTabs, pressRemoteTab, remoteHelperFlowState, remoteReachView, setRemoteReachSink } from '../remote-helper'
 import { handOffAskQuestion, submitCliCommand, submitPrompt, type PromptButtonMode } from '../session-input'
 import { ensureHelpWorkspace, helpWorkspaceDir, prepareHelpWorkspaceAhead } from '../help-workspace'
@@ -1834,7 +1836,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // computer's helper kept for the tab, which launched nothing: the tab keeps
       // what it had. A start on another machine is answered the chosen preset.
       const chosen = options?.provider === 'codex' && !options?.shellOnly && claim.keptAtStart !== true ? resolvedOptions?.codexOptions : undefined
-      const launched = chosen ? { codexPreset: chosen.permissionsPreset } : undefined
+      // #847: with it, the version of the CLI the launch resolved here (a session on a machine is told by its driver).
+      const cliVersion = claim.keptAtStart !== true && !options?.shellOnly ? (partOf(sessionId)?.part as LaunchedRunPart | undefined)?.cliVersion : undefined
+      const launched = chosen || cliVersion !== undefined ? { ...(chosen ? { codexPreset: chosen.permissionsPreset } : {}), ...(cliVersion !== undefined ? { cliVersion } : {}) } : undefined
       // P3.6: what the terminal says when the conversation did not come
       // along whole, from what the launch actually did (it resumed that
       // conversation, from a copy already in the account, or started anew).

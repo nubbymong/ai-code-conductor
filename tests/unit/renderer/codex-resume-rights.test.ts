@@ -177,6 +177,30 @@ describe('the record is saved with the tab', () => {
     expect(buildSessionState().sessions[0]).not.toHaveProperty('launchedCodexPreset')
   })
 
+  // #847: a machine's tab is told the version its last Check read by its connection; null says none was read.
+  it("a status that tells the run's version sets it, a null clears it, and one that says nothing leaves it", () => {
+    let toWindow: ((p: unknown) => void) | null = null
+    ;(window as unknown as { electronAPI: unknown }).electronAPI = { statusline: { onUpdate: (fn: (p: unknown) => void) => { toWindow = fn; return () => { toWindow = null } } } }
+    useSessionStore.setState({ sessions: [{ id: 'codex-1', provider: 'codex', sessionType: 'ssh', launchedCliVersion: '0.160.0' } as unknown as Session] })
+    const Host = () => { useStatuslineSubscription('codex-1'); return null }
+    const root = createRoot(document.createElement('div'))
+    act(() => { root.render(React.createElement(Host)) })
+    const told = (patch: Record<string, unknown>) => { act(() => { toWindow!({ sessionId: 'codex-1', ...patch }) }); return useSessionStore.getState().sessions[0].launchedCliVersion }
+    expect(told({ modelName: 'gpt-5.5' })).toBe('0.160.0')
+    expect(told({ cliVersion: '0.179.0' })).toBe('0.179.0')
+    expect(told({ cliVersion: null })).toBeUndefined()
+    act(() => { root.unmount() })
+  })
+
+  // #847: the version the run was started with is the tab's too, so a session kept through an app update is typed to as it
+  // was started, whatever is installed now.
+  it('the version the run was started with is saved and brought back, only in a version\'s own shape', async () => {
+    useSessionStore.setState({ sessions: [tab({ launchedCliVersion: '0.160.0' })], activeSessionId: 'codex-1', isRestoring: false })
+    expect(buildSessionState().sessions[0].launchedCliVersion).toBe('0.160.0')
+    expect((await restore({ launchedCliVersion: '0.179.0-alpha.2' })).launchedCliVersion).toBe('0.179.0-alpha.2')
+    for (const other of ['', 'latest', '1.2', '0.179.0; rm', 179, {}]) expect(await restore({ launchedCliVersion: other }), JSON.stringify(other)).not.toHaveProperty('launchedCliVersion')
+  })
+
 })
 
 // A tab left on a machine lives on as a card, and the tab made from the card is

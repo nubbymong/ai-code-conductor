@@ -22,7 +22,7 @@ import { instanceRecordPath } from '../session-helper/install'
 import { getConductorMcpPort, recordHeldToolSession, serveToolStream } from '../conductor-mcp-server'
 import { conductorToolsMasterOn } from '../conductor-tools-switch'
 import { beginHelperHooks, endHelperHooks, helperHookEvent } from '../session-signals/hooks'
-import { dispatchHelperStatus, endHelperAccount, moveHelperAccount, noteHelperLimits, noteHelperNoReading, noteHelperSignInMethod, noteHelperRelinked, noteHelperStart, setHelperAccount } from '../session-signals/helper-status'
+import { dispatchHelperStatus, endHelperAccount, moveHelperAccount, noteHelperLimits, noteHelperNoReading, noteHelperSignInMethod, noteHelperRelinked, noteHelperRunFacts, noteHelperStart, setHelperAccount } from '../session-signals/helper-status'
 import { forgetMachineReach, noteMachineChecked, setRemoteHelperDeps, setRemoteMachinesUnavailable, remoteTabsOn, listRemoteSessions, endRemoteSession, endRemoteTab, restartRemoteProgram, type RemoteSignalDeps } from '../remote-helper'
 import { accountsLeftText, adoptRemoteAccounts, readRemoteAccounts, remoteAccountsState, signOutForRemove, signOutRemoteAccount } from '../remote-helper'
 import { REMOVE_SIGN_OUT_EXEC_MS, SIGN_OUT_EXEC_MS, forgetHostAccounts, setHostAccountsListener } from '../remote-helper/host-accounts'
@@ -86,6 +86,7 @@ import { keptFileIo } from '../kept-file-io'
 const remoteSignals: RemoteSignalDeps = {
   toolsServed: () => conductorToolsMasterOn() && getConductorMcpPort() > 0,
   status: (appPtyId, line) => dispatchHelperStatus(appPtyId, line),
+  runFacts: (appPtyId, facts) => noteHelperRunFacts(appPtyId, facts),
   began: (appPtyId) => beginHelperHooks(appPtyId),
   letGo: (appPtyId) => endHelperHooks(appPtyId),
   event: (appPtyId, e) => helperHookEvent(appPtyId, e, { remote: true }),

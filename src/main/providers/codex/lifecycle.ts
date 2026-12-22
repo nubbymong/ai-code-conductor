@@ -14,7 +14,7 @@ import type * as pty from 'node-pty'
 import type { BrowserWindow } from 'electron'
 import type { ProviderId } from '../../../shared/providers'
 import type { AccountLease } from '../core'
-import type { KeptRunStart, LifecycleCore, LifecycleKeptSession, LifecycleTakeOver, ProviderLifecycle, ProviderSpawnCommand, ResumePick, SessionProvider, TelemetryOptions, TelemetrySource } from '../types'
+import type { KeptRunStart, LaunchedRunPart, LifecycleCore, LifecycleKeptSession, LifecycleTakeOver, ProviderLifecycle, ProviderSpawnCommand, ResumePick, SessionProvider, TelemetryOptions, TelemetrySource } from '../types'
 import { CODEX_CONTEXT_ROLLOUTS_MAX, KEPT_CODEX_CONVERSATIONS_MAX } from '../types'
 import { normaliseClaudeFolder } from '../../logging/claude-folder-key'
 import { UUID_RE } from '../../logging/transcript-discovery'
@@ -107,7 +107,10 @@ function bindCodexLaunch(binding: CodexLaunchBinding, core: LifecycleCore): void
   // #847: the lines of this run alone say what it may do; when it began is
   // kept with it, so a session kept through an app update counts its own.
   const runPart = building(sessionId, core)
-  if (runPart) runPart.rights = binding.rights?.unknownStart ? undefined : { since: binding.rights?.since ?? codexSpawnTimestamp, ...(binding.rights?.keepsFullAccess ? { full: true as const } : {}) }
+  if (runPart) {
+    runPart.rights = binding.rights?.unknownStart ? undefined : { since: binding.rights?.since ?? codexSpawnTimestamp, ...(binding.rights?.keepsFullAccess ? { full: true as const } : {}) }
+    runPart.cliVersion = binding.sandbox?.version ?? null
+  }
   // Start rollout watch-and-claim telemetry. Updates are dispatched to the
   // renderer (statusline:update) identically to how Claude statusline
   // updates flow through the status fan-out (session-signals/status.ts). (Tokenomics is no longer fed
@@ -462,7 +465,7 @@ const OWN_ID: ProviderId = 'codex'
  * The cleanup rows reach it after the kill or the session's end dropped the
  * run (the walk's run). Only this folder reads it.
  */
-interface OwnRunPart {
+interface OwnRunPart extends LaunchedRunPart {
   /** codexLaunchLeases (WP2, plan A10): the account lease, from right before
    *  the spawn until the kill (its process's end holds it from then on:
    *  sessions/process-gone.ts) or the session's end (unbind). */
@@ -498,7 +501,7 @@ interface OwnRunPart {
 
 const newPart = (): OwnRunPart => ({
   lease: undefined, telemetry: undefined, hookFile: undefined, hooked: false, hooksHeard: false,
-  resumedId: undefined, refusedLogged: false, lastHookRollout: undefined, ask: false, folders: undefined, rights: undefined,
+  resumedId: undefined, refusedLogged: false, lastHookRollout: undefined, ask: false, folders: undefined, rights: undefined, cliVersion: undefined,
 })
 
 /** The part a read or a release by the tab's id reaches (the walk's run, the

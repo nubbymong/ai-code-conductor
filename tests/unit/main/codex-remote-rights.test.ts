@@ -30,7 +30,8 @@ vi.mock('../../../src/main/providers/core', async (original) => {
 vi.mock('../../../src/main/sessions/session-directory', async (original) => ({ ...(await original<Record<string, unknown>>()), launchProviderOf: () => 'codex' }))
 vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {}, logError: () => {}, logDebug: () => {} }))
 
-const { dispatchHelperStatus } = await import('../../../src/main/session-signals/helper-status')
+const { dispatchHelperStatus, noteHelperRunFacts } = await import('../../../src/main/session-signals/helper-status')
+const { codexRemoteLaunch } = await import('../../../src/main/providers/codex/remote-launch')
 const { startStatuslineWatcher } = await import('../../../src/main/session-signals/status-file')
 const { sanitiseStatusPayload } = await import('../../../src/main/session-signals/status-post')
 const { codexRemoteStatusLine, CODEX_REMOTE_STATUS_KEEP } = await import('../../../src/main/providers/codex/remote-status')
@@ -69,6 +70,20 @@ describe('what a machine says a Codex session may do (#847)', () => {
     dispatchHelperStatus('tab-remote', line(undefined) as Record<string, unknown>)
     expect(sent[0].rights).toBeUndefined()
     expect(h.noted).toEqual([])
+  })
+
+  // The version is the one the machine's last Check read, told at a launch;
+  // a session kept there and joined says its mode itself.
+  it("a launch there tells the tab the machine's version; a kept session joined, that its mode is not known until it says", () => {
+    const m = { home: '/home/dev', user: 'dev', claudePath: null, codex: { path: '/usr/bin/codex', version: '0.179.0' } }
+    noteHelperRunFacts('tab-remote', codexRemoteLaunch.runFacts!(m, 'launch'))
+    noteHelperRunFacts('tab-remote', codexRemoteLaunch.runFacts!({ ...m, codex: { path: '/usr/bin/codex', version: null } }, 'launch'))
+    noteHelperRunFacts('tab-remote', codexRemoteLaunch.runFacts!(m, 'attach'))
+    expect(sent).toEqual([
+      { sessionId: 'tab-remote', cliVersion: '0.179.0' },
+      { sessionId: 'tab-remote', cliVersion: null },
+      { sessionId: 'tab-remote', rights: { unknown: true } },
+    ])
   })
 
   it("no payload sets a tab's rights or the CLI's version by its own name", () => {

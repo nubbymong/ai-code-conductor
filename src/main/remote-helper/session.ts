@@ -2708,6 +2708,7 @@ export class RemoteDriver implements HelperPtyDriver {
         // An attach: the tab's usage is filed under the account its launch
         // was on (no host read was made at this start).
         this.signals?.started('attach')
+        this.signals?.runFacts(this.current.plan?.via.runFacts?.(this.o.machine, 'attach'))
         return { record: kept, attach: true }
       }
     }
@@ -2727,6 +2728,7 @@ export class RemoteDriver implements HelperPtyDriver {
     // Launch or attach, now that the holder answered: which account the
     // tab's usage is filed under (session-signals/helper-status.ts noteHelperStart).
     this.signals?.started(held.attach ? 'attach' : 'launch')
+    this.signals?.runFacts(plan?.via.runFacts?.(this.o.machine, held.attach ? 'attach' : 'launch'))
     if (launch) {
       this.signals?.launched(launch)
       // 2.1.3-beta.21: the key this start read for the CLI's image paste.

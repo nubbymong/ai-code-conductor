@@ -533,6 +533,16 @@ export type RemoteStatusLine = Partial<Omit<StatuslineData, 'sessionId'>> & {
   machineRights?: RunRightsReport
 }
 
+/** 2.1.3-beta.42 (#847): what a provider's run part may say of its launch here, read by the start's answer: the version
+ *  of the CLI it resolved, null where it read none. A part with no such member says nothing. */
+export interface LaunchedRunPart { cliVersion?: string | null }
+
+/** What a tab is told of its run on another machine (ProviderRemoteLaunch.runFacts). */
+export interface RemoteRunFacts {
+  readonly cliVersion?: string | null
+  readonly rights?: RunRightsReport
+}
+
 /** A provider's launch of a session on another machine through the session
  *  helper there, in two steps. Core (src/main/remote-helper) asks it by the
  *  tab's provider id through the registry and keeps ssh, the upload, routing,
@@ -565,6 +575,9 @@ export interface ProviderRemoteLaunch {
    *  told through program-update:reading). Absent: none. */
   readonly updateNotOn?: readonly ('posix' | 'windows')[]
   /** The launch. `reads`: what hostReads named, in its order, as read. */
+  /** 2.1.3-beta.42 (#847): what a tab is told of its run when its holder starts. A launch: the version of the CLI the
+   *  machine's last Check read. A kept session joined: nothing of its mode is known until it says. Absent: nothing is told. */
+  runFacts?(machine: RemoteLaunchMachine, start: 'launch' | 'attach'): RemoteRunFacts
   launch(options: RemoteLaunchOptions, machine: RemoteLaunchMachine, helper: RemoteHelperCommands, reads: readonly RemoteHostFile[]): RemoteLaunch
   /** 2.1.3-beta.25 phase 2 (plan question Q1, decided):
    *  true when the provider's tabs on another machine have only ever run

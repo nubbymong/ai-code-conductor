@@ -298,6 +298,8 @@ export interface SavedSession {
   /** #852: the permissions preset the tab's run was started with, for a
    *  session that is kept across the restart. */
   launchedCodexPreset?: CodexPermissionsPreset
+  /** #847: and the version of the CLI that run was started with, so a kept session is typed to as it was started. */
+  launchedCliVersion?: string
   /** #852: whether the app gave this tab full access, where the harness's
    *  resumed conversations can keep it (the renderer provider's
    *  conversationRights). */

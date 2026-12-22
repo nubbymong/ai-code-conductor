@@ -101,6 +101,7 @@ export function buildSessionState(): SessionState {
     } : undefined,
     codexOptions: s.codexOptions,
     ...(s.launchedCodexPreset ? { launchedCodexPreset: s.launchedCodexPreset } : {}),
+    ...(s.launchedCliVersion ? { launchedCliVersion: s.launchedCliVersion } : {}),
     ...(s.fullAccessGiven === undefined ? {} : { fullAccessGiven: s.fullAccessGiven }),
     // WP2: a reopened Codex session keeps the account it ran under. The
     // account id only: a launch acknowledgement is never saved, so the
@@ -793,6 +794,8 @@ export async function restoreSavedSessions(
         resumeCwd: saved.resumeCwd,
         codexOptions: saved.codexOptions,
         ...(saved.launchedCodexPreset && CODEX_PERMISSION_PRESETS.includes(saved.launchedCodexPreset) ? { launchedCodexPreset: saved.launchedCodexPreset } : {}),
+        // #847: a version's own shape only; a start anew says its own over it.
+        ...(typeof saved.launchedCliVersion === 'string' && /^\d{1,6}\.\d{1,6}\.\d{1,6}[0-9A-Za-z.+-]{0,32}$/.test(saved.launchedCliVersion) ? { launchedCliVersion: saved.launchedCliVersion } : {}),
         ...restoredRightsOf(saved),
         providerAccountId: saved.provider === 'codex' && typeof saved.providerAccountId === 'string' ? saved.providerAccountId : undefined,
         // Its provider cannot launch now (off, or Codex not set up: the launch

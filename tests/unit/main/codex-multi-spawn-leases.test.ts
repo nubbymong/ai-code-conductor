@@ -185,7 +185,8 @@ const S2 = 'mc0000000000000000000002'
 const S3 = 'mc0000000000000000000003'
 const ALL = [S1, S2, S3]
 const savedConfig = (over: Record<string, unknown> = {}) => ({ id: 'cfgcodex', label: 'Codex Dev', provider: 'codex', sessionType: 'local', workingDirectory: os.tmpdir(), ...over })
-const STARTED = { started: true, launched: { codexPreset: 'read-only' } }
+// #847: a launch here says the version it resolved too, null where it read none (this file's stand-in names none).
+const STARTED = { started: true, launched: { codexPreset: 'read-only', cliVersion: null } }
 const holders = () => registry.sessionsHolding(ACCOUNT).sort()
 
 // The one folder this file made (its mkdtemp, in the setup-handlers mock) goes with it: only a

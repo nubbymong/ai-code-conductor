@@ -385,50 +385,41 @@ describe("a Codex session's account reaches pty:spawn", () => {
     expect(H.updates.filter((u) => 'launchedCodexPreset' in u.patch).map((u) => u.patch.launchedCodexPreset)).toEqual(['standard', 'plan', undefined])
   })
 
-  // 2.1.3-beta.38 (lane PICKM38; ADR-053): each fresh run on this computer
-  // records the version of the CLI it started (the provider snapshot's
-  // reading, Restart's), for the strip's Model and Effort; a start that
-  // started nothing and a restored start (which may re-attach an older
-  // terminal) record none.
-  it('records the version of the CLI each fresh run here started; none for a start that started nothing or a restored start', async () => {
+  // 2.1.3-beta.42 (#847; ADR-053): each run here records the version main's
+  // launch resolved (the start's answer), for the strip's Model, Effort and
+  // mode; a start that started nothing records none; a restored start that
+  // launched anew records its own, not the one the tab had.
+  it('records the version of the CLI each run here was started with, as main answers it; none for a start that started nothing', async () => {
     const versions = () => H.updates.filter((u) => 'launchedCliVersion' in u.patch).map((u) => u.patch.launchedCliVersion)
     mount(codexSession())
     await settle()
-    await act(async () => { settles[0].resolve({ started: true }) })
+    await act(async () => { settles[0].resolve({ started: true, launched: { codexPreset: 'standard', cliVersion: '0.179.0' } }) })
     await settle()
-    expect(versions()).toEqual(['0.155.1'])
+    expect(versions()).toEqual(['0.179.0'])
     await restartTo(codexSession(), 'b')
     await act(async () => { settles[1].resolve({ started: false }) })
     await settle()
-    expect(versions()).toEqual(['0.155.1', undefined])
-    await restartTo(codexSession({ resumeUuid: '0f8fad5b-d9cb-469f-a165-70867728950e', resumeCwd: 'C:/proj' }), 'c')
-    await act(async () => { settles[2].resolve({ started: true }) })
+    expect(versions()).toEqual(['0.179.0', undefined])
+    await restartTo(codexSession({ resumeUuid: '0f8fad5b-d9cb-469f-a165-70867728950e', resumeCwd: 'C:/proj', launchedCliVersion: '0.160.0' }), 'c')
+    await act(async () => { settles[2].resolve({ started: true, launched: { codexPreset: 'standard', cliVersion: '0.179.0' } }) })
     await settle()
-    expect(versions()).toEqual(['0.155.1', undefined, undefined])
+    expect(versions()).toEqual(['0.179.0', undefined, '0.179.0'])
   })
 
-  // Review fix (ADR-053): a start made while the session helper kept a
-  // session for this tab may have taken it over (a kept local session, ADR-048),
-  // and main's answer says so (keptAtStart). Its tab holds a resume target only
-  // when main's save found the conversation, so no resume target is no proof
-  // of a fresh launch: the CLI it runs is the one that was kept, which an app
-  // update can have left older than what is installed now.
-  it('records no version for a start main says may have taken over a kept session, with no resume target; the next launch records its own', async () => {
+  // A start main says took over a session the helper kept for this tab
+  // (keptAtStart, ADR-048) launched nothing: the tab keeps the version it
+  // saved for that run, though a newer one is installed now.
+  it('keeps the version the tab saved where main says the session was kept', async () => {
     const versions = () => H.updates.filter((u) => 'launchedCliVersion' in u.patch).map((u) => u.patch.launchedCliVersion)
-    mount(codexSession())
+    mount(codexSession({ launchedCliVersion: '0.160.0' }))
     await settle()
     await act(async () => { settles[0].resolve({ started: true, keptAtStart: true }) })
     await settle()
-    expect(versions()).toEqual([undefined])
+    expect(versions()).toEqual([])
     await restartTo(codexSession(), 'b')
-    await act(async () => { settles[1].resolve({ started: true }) })
+    await act(async () => { settles[1].resolve({ started: true, launched: { codexPreset: 'standard' }, keptAtStart: true }) })
     await settle()
-    expect(versions()).toEqual([undefined, '0.155.1'])
-    // The flag rides beside the answer's other fields.
-    await restartTo(codexSession(), 'c')
-    await act(async () => { settles[2].resolve({ started: true, launched: { codexPreset: 'standard' }, keptAtStart: true }) })
-    await settle()
-    expect(versions()).toEqual([undefined, '0.155.1', undefined])
+    expect(versions()).toEqual([])
   })
 
   // #852 (beta.42): a start that took over a kept session launched nothing, so

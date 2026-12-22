@@ -269,12 +269,8 @@
   {
    "id": "D39",
    "what": "Codex Model and Effort: a choice is applied",
-   "state": "missing",
-   "issues": [
-    829
-   ],
-   "closes": "later",
-   "why": "Here: src/renderer/providers/codex/index.ts: set in one step from Codex 0.164.0. On a machine: src/renderer/providers/codex/index.ts: the choice only opens Codex's own list; the version is stamped for a local start only (src/renderer/components/TerminalView.tsx). No pull request of beta.42 closes it; it stays listed with its issue. Mend when built: Type the whole line there too, with the version the last Check found."
+   "state": "same",
+   "why": "Closed by CTRL42 PR 2: one reading of the version the run was started with serves both places (on a machine the one its last Check read), so from Codex 0.164.0 a pick is one typed line there as here, and an older or unknown version opens Codex's own list in both."
   },
   {
    "id": "D40",
@@ -1996,20 +1992,6 @@
   },
   {
    "file": "src/renderer/components/TerminalView.tsx",
-   "in": "startSpawn",
-   "asks": "!session?.sshConfig",
-   "entry": "K1",
-   "why": "The version of the program a start ran is read from this computer’s install only for a session with no connection record."
-  },
-  {
-   "file": "src/renderer/components/TerminalView.tsx",
-   "in": "startSpawn",
-   "asks": "session?.sessionType !== 'ssh'",
-   "entry": "K1",
-   "why": "The same line also tests the session’s kind, so a remote session never shows this computer’s version as its own."
-  },
-  {
-   "file": "src/renderer/components/TerminalView.tsx",
    "in": "fitAndSpawn",
    "asks": "!!session?.sshConfig",
    "entry": "K14",
@@ -2575,14 +2557,14 @@
    "file": "src/renderer/lib/codexComposer.ts",
    "in": "codexOnAnotherMachine",
    "asks": "session.sessionType === 'ssh'",
-   "entry": "D39",
-   "why": "Whether the second assistant’s composer is on another machine: a remote one applies its model and effort at the next start, not at once (D39, missing: a choice is applied)."
+   "entry": "D66",
+   "why": "Whether the second assistant’s tab is on another machine: Compact there is main’s to type (D66), and the footer’s model names are taken there as main’s stricter check takes them."
   },
   {
    "file": "src/renderer/lib/codexComposer.ts",
    "in": "codexOnAnotherMachine",
    "asks": "!!session.sshConfig",
-   "entry": "D39",
+   "entry": "D66",
    "why": "The same answer also needs the connection record."
   },
   {

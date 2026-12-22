@@ -14,7 +14,7 @@ import { codexBackgroundTerminals, codexModelLine, codexTurnOnScreen, CODEX_MODE
 import { compareVersions } from '../../../shared/version-order'
 import { DEFAULT_CHOICE, NOT_OFFERED, type LevelChoice, type ModelChoice, type ModelReading, type ModelSent } from '../../../shared/providers/model-control'
 import {
-  codexModelSources, codexNextStartPatch, codexOnAnotherMachine, sendCodexCommand,
+  codexModelSources, codexNextStartPatch, sendCodexCommand,
 } from '../../lib/codexComposer'
 
 // 2.1.3-beta.38 (lane PICKM38; ADR-053): Codex's model and effort control,
@@ -114,11 +114,11 @@ function modelNow(registry: ModelRegistry, s: Session): { id: string | null; nam
   return { id: rowIdOf(registry, shown.name), name: shown.name, level: shown.level }
 }
 
-/** True when the run takes the /model line (Codex 0.164.0 or later, on this
- *  computer, its version known: launchedCliVersion). */
+/** True when the run takes the /model line (Codex 0.164.0 or later, the
+ *  version it runs known: launchedCliVersion, here and on a machine). */
 function takesLine(s: Session): boolean {
   const v = s.launchedCliVersion
-  return !codexOnAnotherMachine(s) && typeof v === 'string' && compareVersions(v, CODEX_MODEL_LINE_MIN_VERSION) >= 0
+  return typeof v === 'string' && compareVersions(v, CODEX_MODEL_LINE_MIN_VERSION) >= 0
 }
 
 const codexModelControl: SessionModelControl = {
@@ -158,10 +158,8 @@ const codexModelControl: SessionModelControl = {
   },
   // 2.1.3-beta.42 (#847, #853): main types it, on this computer as on another
   // machine, by its rule for a running turn (pty:submitCommand); one that
-  // waits for the turn says so. A tab on another machine takes the bare
-  // /model only (takesLine).
+  // waits for the turn says so.
   send: (s, what, waiting) => {
-    if (codexOnAnotherMachine(s) && what.kind !== 'picker') return { typed: false, reason: NOT_OFFERED }
     const line = what.kind === 'picker' ? '/model' : what.line as CliBarCommand
     return sendCodexCommand(s.id, line, undefined, waiting)
       .then((n): ModelSent => (n === null ? { typed: true } : { typed: false, reason: n }))

@@ -5,7 +5,7 @@
 // status-post.ts holds).
 import { canonicaliseEmail } from '../../shared/account-chip-color'
 import { REMOTE_ACCOUNT_NOT_SHOWN, type RateLimitExtra, type RemoteAccountNotShown, type RemoteUsageNotShown, type StatuslineData } from '../../shared/types'
-import type { RemoteAccountUsage } from '../providers/types'
+import type { RemoteAccountUsage, RemoteRunFacts } from '../providers/types'
 import type { HelperLimitsReport } from '../../shared/helper-limits'
 import { machineCopyReading, type MachineCopyReading } from '../usage/machine-copy'
 import { EXTRA_USAGE_OFF, RemoteTabUsageReader, heldProfileFor, helperFrameBuckets } from '../usage/remote-tab-usage'
@@ -224,6 +224,14 @@ export function noteHelperNoReading(appPtyId: string): void {
   const win = getStatusWindow()
   if (!win) return
   deliverStatus({ sessionId: appPtyId, usageUnavailable: 'no-reading' }, win, { usageIsThisComputers: true })
+}
+
+/** 2.1.3-beta.42 (#847): what the tab is told of its run at a start through the helper: the version of the CLI the
+ *  machine's last Check read, or that a kept session's mode is not known until it says. Main's own, never a host's. */
+export function noteHelperRunFacts(appPtyId: string, facts: RemoteRunFacts): void {
+  const win = getStatusWindow()
+  if (!win) return
+  deliverStatus({ sessionId: appPtyId, ...(facts.cliVersion !== undefined ? { cliVersion: facts.cliVersion } : {}), ...(facts.rights ? { rights: facts.rights } : {}) }, win, { usageIsThisComputers: true })
 }
 
 /** A link of the tab's that came back (remote-helper/signals.ts), told just

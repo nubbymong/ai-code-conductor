@@ -356,12 +356,13 @@ export interface Session {
    *  harness keeps it (RendererProviderDescriptor.conversationRights). Never
    *  set back while the tab lives: it is about the conversation, not the run. */
   fullAccessGiven?: boolean
-  /** 2.1.3-beta.38 (lane PICKM38; ADR-053): the version of the CLI this run
-   *  started, where the app knows it: stamped at a fresh start on this
-   *  computer from the installed CLI's reading (the one Restart reads), and
-   *  cleared with the run. Per run and not persisted. Absent (a restored or
-   *  re-attached tab, another machine, a version not read) the strip's Model
-   *  and Effort take the harness's own picker. */
+  /** 2.1.3-beta.38 (lane PICKM38; ADR-053), beta.42 (#847): the version of
+   *  the CLI this run started, where the app knows it: on this computer the
+   *  one main's launch resolved (the start's answer), on a machine the one its
+   *  last Check read (StatuslineData.cliVersion). Saved with the tab, so a
+   *  session kept there keeps its own; cleared with the run. Absent (a
+   *  version not read) the strip's Model, Effort and mode take the harness's
+   *  own picker. */
   launchedCliVersion?: string
   /** 2.1.3-beta.42 (#847): what the run's own record says it may do (StatuslineData.rights); runtime only, cleared with the
    *  run. Absent: it has written nothing yet. */

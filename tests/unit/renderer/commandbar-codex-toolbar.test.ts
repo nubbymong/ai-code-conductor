@@ -519,6 +519,26 @@ describe('the Codex Model and Effort controls on a live session (P3.8 round 1)',
     expect(mockUpdate.mock.calls.filter((c) => 'reasoningEffort' in c[1] || 'codexOptions' in c[1])).toEqual([])
   })
 
+  // #847: a machine's tab is told the version its last Check read, so a pick there types the same line; with none read it
+  // opens Codex's own picker, as here.
+  it('on another machine, the version its Check read decides the same way: the whole /model line, or the picker', async () => {
+    const there = { sessionType: 'ssh', sshConfig: { host: 'example.test', username: 'dev' } }
+    for (const [launchedCliVersion, line] of [['0.179.0', '/model --reasoning=xhigh'], [undefined, '/model']] as const) {
+      const door = mainDoor()
+      mockSessions = [liveCodex({ ...there, launchedCliVersion, modelName: 'gpt-5.5', reasoningEffort: 'high' })]
+      show()
+      // pickIn opens the menu itself; with no version a press alone asks for Codex's own picker.
+      if (launchedCliVersion) pickIn('effort', 'xhigh')
+      else act(() => { control('effort')!.click() })
+      await flush()
+      expect(door.lines(), String(launchedCliVersion)).toEqual([line])
+      expect(door.write).not.toHaveBeenCalled()
+      expect(stripNote()).toBeNull()
+      act(() => { root.unmount() })
+      root = createRoot(container)
+    }
+  })
+
   // #853: each thing in the way is said once, in the strip's one note, on this
   // computer and on another machine.
   it.each([
