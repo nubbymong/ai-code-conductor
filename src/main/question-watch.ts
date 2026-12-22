@@ -45,6 +45,9 @@ export interface QuestionWatchState {
   /** The run's composer has not been seen yet (a CLI that asks before its first
    *  hook). */
   start: boolean
+  /** A session this app did not start, until a reading shows its composer or no
+   *  question: a question on its screen may be one no event will tell of. */
+  unheard?: boolean
   /** One screen without a question, while more than one was open. */
   noneOnce: boolean
   /** More than one question has been open while this watch stood. */
@@ -117,7 +120,7 @@ async function readNow(sessionId: string, w: Watch): Promise<void> {
   if (!got) {
     w.drawn ||= before
     // It says nothing of a waiting question either, and counts the same. A run's start is watched as before.
-    if (!w.state.start && ++w.unseen >= UNSEEN_READS) {
+    if ((!w.state.start || w.state.unheard) && ++w.unseen >= UNSEEN_READS) {
       w.armed = false
       return
     }
@@ -150,12 +153,13 @@ async function readNow(sessionId: string, w: Watch): Promise<void> {
 /** Read the session's screen from its next output on. `now`: a question just
  *  came, which may be drawn already, so it is also read once without waiting
  *  for more. `start`: a run's open, watched until its composer is seen. `open`:
- *  the questions its hooks have open. */
-export function watchQuestionScreen(sessionId: string, deps: QuestionWatchDeps, how: { now?: boolean; start?: boolean; open?: number } = {}): void {
+ *  the questions its hooks have open. `unheard`: with `start`, a session this
+ *  app did not start. */
+export function watchQuestionScreen(sessionId: string, deps: QuestionWatchDeps, how: { now?: boolean; start?: boolean; open?: number; unheard?: boolean } = {}): void {
   let w = watches.get(sessionId)
   if (!w || how.start) {
     if (w?.timer) clearTimeout(w.timer)
-    w = { deps, state: { start: how.start === true, noneOnce: false, many: false }, armed: true, timer: null, reading: false, cause: 0, drawn: false, redrawn: false, soon: false, misses: 0, unseen: 0, keyAt: Number.NEGATIVE_INFINITY, byKey: null }
+    w = { deps, state: { start: how.start === true, noneOnce: false, many: false, ...(how.unheard ? { unheard: true } : {}) }, armed: true, timer: null, reading: false, cause: 0, drawn: false, redrawn: false, soon: false, misses: 0, unseen: 0, keyAt: Number.NEGATIVE_INFINITY, byKey: null }
     watches.set(sessionId, w)
   }
   w.deps = deps
@@ -169,6 +173,17 @@ export function watchQuestionScreen(sessionId: string, deps: QuestionWatchDeps, 
     w.soon = true
     schedule(sessionId, w)
   }
+}
+
+/** The one door for a session this app did not start and now shows: taken over,
+ *  or attached to on another machine. attention-source.ts plugs it in; its
+ *  callers need this module alone, and nothing thrown behind it reaches them. */
+let keptDoor: ((sessionId: string) => void) | null = null
+export function setKeptScreenDoor(door: ((sessionId: string) => void) | null): void {
+  keptDoor = door
+}
+export function watchKeptScreen(sessionId: string): void {
+  try { keptDoor?.(sessionId) } catch { /* never into a take-over or an attach */ }
 }
 
 /** A terminal's focus reports: what the window sends on its own, no key. */
