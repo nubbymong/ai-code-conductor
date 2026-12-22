@@ -467,6 +467,20 @@ describe('the age of a report reaches the strip and the account\'s figure', () =
     expect(read).toEqual([])
   })
 
+  // The pair alone, with no list of limits by name beside it to give a time of its own: the tab's own window takes the pair's.
+  it('a pair the machine dated is the tab\'s own window of that time, drawn and filed', async () => {
+    held = {
+      profileId: 'profile-work', email: 'me@example.com', name: 'Work', isPrimary: false, active: true, status: 'ok', fetchedAt: NOW - 2 * TEN_HOURS,
+      buckets: [{ key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: 10, resetsAt: WEEK_RESET, severity: 'normal' }],
+    } as AccountUsage
+    await begin('tab-pair', 'launch')
+    dispatchHelperStatus('tab-pair', { rateLimitWeekly: 40, rateLimitWeeklyResets: WEEK_RESET, rateLimitsAt: NOW - TEN_HOURS })
+    await settle()
+    expect(shown()).toEqual(['weekly_all:=40'])
+    expect(buckets().map((b) => b.readingAt)).toEqual([NOW - TEN_HOURS])
+    expect(read).toEqual([[NOW - TEN_HOURS]])
+  })
+
   it('a report with no time is drawn as of a time not known, and filed nowhere', async () => {
     await begin('tab-notime', 'launch')
     dispatchHelperStatus('tab-notime', posted(undefined))
