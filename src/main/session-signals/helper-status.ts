@@ -687,7 +687,7 @@ async function applyHelperStart(appPtyId: string): Promise<void> {
   const mine = address ? launchAddressDigest(address) : undefined
   const judged = listed === undefined ? kept.addressDigest : kept.addressDigest === undefined || mine === kept.addressDigest ? mine : undefined
   // The same comparison decides the profile: one found by its address that no longer has the launch's is not the session's account,
-  // so the tab is on an account not held here. A source that names its account (Codex) has named it, whatever its address.
+  // so the tab is on an account not held here. A source that names its account itself has named it, whatever its address.
   const another = !named && listed !== undefined && kept.addressDigest !== undefined && mine !== kept.addressDigest
   const want = another ? undefined : listed
   const moved = source !== undefined && want !== st.profileId
