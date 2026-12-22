@@ -384,12 +384,13 @@ const BLANK = /^\p{White_Space}*$/u
 const sha256 = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex')
 
 /** The ids of the Accounts page's lines about the instructions. */
-const INSTRUCTIONS_LINES: readonly string[] = ['instructions-copy-refused', 'instructions-copy-left']
+const INSTRUCTIONS_LINES: readonly string[] = ['instructions-copy-refused', 'instructions-copy-left', 'instructions-copy-unchecked']
 
-/** Why the user's instructions did not reach an account at a start, or (`not-removed`) why the app's copy stayed. */
+/** Why the user's instructions did not reach an account at a start, or why the app's copy stayed (`not-removed`), or
+ *  why the app could not tell whether it did (`not-checked`). */
 export interface AccountInstructionsRefusal {
   readonly file: 'user' | 'account'
-  readonly why: 'unreadable' | 'too-large' | 'not-written' | 'not-removed'
+  readonly why: 'unreadable' | 'too-large' | 'not-written' | 'not-removed' | 'not-checked'
 }
 
 /**
@@ -457,8 +458,8 @@ export function bringAccountInstructions(part: ProviderSettingsPart, userDir: st
     if (code(e) === 'EISDIR') held = 'own'
     else {
       const why = `this account's ${decl.file} could not be read (${code(e)}), so it was left as it is`
-      // With nothing to bring, a copy the app has a record of is one it could not take out.
-      return wanted ? refuse('account', 'unreadable', why) : recorded ? refuse('account', 'not-removed', why) : skip(why)
+      // With nothing to bring, a copy the app has a record of may still be there, or be the account's own by now.
+      return wanted ? refuse('account', 'unreadable', why) : recorded ? refuse('account', 'not-checked', why) : skip(why)
     }
   }
   const wantedHash = wanted ? sha256(wanted) : null
@@ -528,6 +529,11 @@ export function accountInstructionsFindings(refused: AccountInstructionsRefusal 
   if (why === 'not-removed') {
     return line('instructions-copy-left', 'Old instructions were not removed',
       `Your own ${displayName} instructions are gone. The app could not take its copy out of this account on this computer. ${displayName} still follows it there.`,
+      'Restart the session to try again.')
+  }
+  if (why === 'not-checked') {
+    return line('instructions-copy-unchecked', 'Old instructions could not be checked',
+      `Your own ${displayName} instructions are gone. This account's ${displayName} instructions on this computer could not be read, so the app could not tell whether its copy is still there. If it is, ${displayName} still follows it.`,
       'Restart the session to try again.')
   }
   const whose = `${refused.file === 'user' ? 'Your own' : 'This account\'s'} ${displayName} instructions on this computer`
