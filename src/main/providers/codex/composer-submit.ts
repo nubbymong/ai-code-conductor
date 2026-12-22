@@ -586,7 +586,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   // no prompt up; then the clear is read on screen. `cleared`: the composer
   // was read empty again. `turn`: the text went by the turn rule; `shown`: it
   // was read on screen.
-  const takeBackText = async (t: { wroteAt: number; own: readonly string[]; entered: boolean; tallest: number; turn: boolean; shown?: boolean }): Promise<{ answer: ComposerSubmitResult; cleared: boolean }> => {
+  const takeBackText = async (t: { wroteAt: number; own: readonly string[]; entered: boolean; tallest: number; turn: boolean }): Promise<{ answer: ComposerSubmitResult; cleared: boolean }> => {
     const { wroteAt, own, entered, tallest, turn } = t
     const answer = (a: ComposerSubmitResult): { answer: ComposerSubmitResult; cleared: boolean } => ({ answer: a, cleared: false })
     const { rows } = deps.size()
@@ -620,11 +620,12 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     const draft = turn && opts.command === true && codexCommandTyped(before.lines, text, models, before.title, { working: true })
       ? text.replace(/\s+/g, '')
       : codexComposerDraft(before.lines, models)
-    // In a turn, a text that was shown and has left the composer on its own is
-    // never typed again: the app's own Enter reached Codex late (sent), or the
-    // user sent or cleared it.
-    if (turn && t.shown === true && draft === '') {
-      log('the text has left the composer; nothing taken back and nothing typed again')
+    // In a turn, a text is typed again only where the composer is read still
+    // holding it just before the take-back. Read empty, it has left on its own,
+    // shown or not: the app's own Enter reached Codex late (sent), or the user
+    // sent or cleared it.
+    if (turn && draft === '') {
+      log('the composer holds none of the text; nothing taken back and nothing typed again')
       return answer(entered ? { delivered: true } : { delivered: false, reason, typed: true })
     }
     if (draft === null || !holdsOnlyOwnText(draft, own, folded)) {
@@ -854,7 +855,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       tallest = Math.max(tallest, codexComposerRows(shot.lines, models) ?? 0)
       if (planTurn(shot)) {
         log('Codex shows Plan mode; no Enter')
-        const back = await takeBackText({ wroteAt, own, entered: false, tallest, turn: true, shown: wasShown })
+        const back = await takeBackText({ wroteAt, own, entered: false, tallest, turn: true })
         return back.cleared ? 'later' : { ...back.answer, typed: true } as ComposerSubmitResult
       }
       const shown = shownBy(shot, turn)
@@ -883,7 +884,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     }
     if (!sent || deps.now() - unseenAt > holdMs) {
       log('the text was not shown in time; no Enter')
-      const back = await takeBackText({ wroteAt, own, entered: false, tallest, turn: true, shown: wasShown })
+      const back = await takeBackText({ wroteAt, own, entered: false, tallest, turn: true })
       return back.cleared ? 'later' : { ...back.answer, typed: true } as ComposerSubmitResult
     }
 
@@ -896,7 +897,8 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     let lastDraft: string | null = null
     for (;;) {
       await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
-      if (!deps.live()) return sent
+      // The run ended before a read showed the text gone: not said to be sent.
+      if (!deps.live()) return { delivered: false, reason: 'session-gone', typed: true }
       const shot = await read(true)
       if (shot.lines && readyState(shot, models) === 'blocked') {
         if (opts.command === true && (codexPickerShown(shot.lines) || asksFullAccess(shot.lines))) return sent
@@ -917,7 +919,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     log('the composer still holds the text after its Enter; not delivered')
     // Its Enter is out, and Codex may still act on it: whatever the take-back
     // reads, this text is never typed again on its own.
-    const back = await takeBackText({ wroteAt, own, entered: true, tallest, turn: true, shown: true })
+    const back = await takeBackText({ wroteAt, own, entered: true, tallest, turn: true })
     return back.answer.delivered ? back.answer : { ...back.answer, typed: true }
   }
 
