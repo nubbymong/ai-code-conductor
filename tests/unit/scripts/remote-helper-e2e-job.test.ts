@@ -3198,6 +3198,31 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     expect(read(APP_SPEC)).toContain("if (OUT) fs.writeFileSync(path.join(OUT, 'app-storage-backend.txt'), `${backendLine}\\n`)")
   })
 
+  it('the spec: E4b makes the machine silent (its sshd process stopped, never ended), reads the cover, the tab kept on it and the cover gone, and only then lets the process go on', () => {
+    // 2.1.3-beta.42 (WAIT42 PR 7): a stopped sshd still takes a connection (the kernel does) and never answers it. An ended one refuses at once,
+    // and a read of no cover passes before any cover is drawn.
+    const spec = read(APP_SPEC)
+    const from = spec.indexOf("test('E4b: ")
+    expect(from).toBeGreaterThan(0)
+    const body = spec.slice(from, spec.indexOf("test('E19: ", from))
+    const order = [
+      'sudo -n kill -STOP "$(cat "$SSHD_DIR/sshd.pid")"',
+      "relaunch('3')",
+      "getByTestId('restoring-overlay'), 'the Restoring cover was not drawn with the machine silent').toBeVisible(",
+      "toEqual({ why: 'No answer', count: '0 of 1 sessions', note: '1 kept' })",
+      "'the Restoring cover did not go by itself with the machine silent').toHaveCount(0",
+      "'the tab is not in the list').toHaveCount(1",
+      'sudo -n kill -CONT "$(cat "$SSHD_DIR/sshd.pid")"',
+      "'echo: after-silence'",
+    ]
+    const at = order.map((w) => body.indexOf(w))
+    expect(order.filter((_, i) => at[i] < 0)).toEqual([])
+    expect([...at].sort((a, b) => a - b)).toEqual(at)
+    // Never ended and started again here, so the process goes on in the finally block whatever the readings said.
+    expect(body).not.toMatch(/sudo -n kill "|\$\(command -v sshd\)/)
+    expect(body.slice(body.indexOf('} finally {'))).toContain('sudo -n kill -CONT')
+  })
+
   // Which assistant the spec names is held by the legacy name gate (the WP1 gate under tests/wp1), not here.
   it('the spec: the job\'s own sshd on 127.0.0.1 only, skipped only where no hosts file is given, #519\'s E1 to E8 (E9 on windows-x64) in the app, the storage back end read, and the password in no reading', () => {
     const spec = read(APP_SPEC)
