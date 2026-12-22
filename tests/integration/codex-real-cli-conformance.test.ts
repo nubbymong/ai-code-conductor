@@ -1328,8 +1328,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   }, F6_CASE_MS)
 
   // Check 10 (2.1.3-beta.38, lane PICKM38; ADR-053): the strip's Model and
-  // Effort lines on the real composer, typed as the composer door types a
-  // command (lib/codexComposer.ts typeIntoCodexComposer): the line, then,
+  // Effort lines on the real composer, typed as a command is: the line, then,
   // 300 ms later and only while the composer shows exactly it, Enter. Last
   // in this block: it changes the run's model.
   //

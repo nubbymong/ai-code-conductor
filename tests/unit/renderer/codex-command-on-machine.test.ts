@@ -1,9 +1,7 @@
 // 2.1.3-beta.25 plan phase 3, 2.1.3-beta.42 (#847, #853): the control lines
-// main types for a Codex session (pty:submitCommand): Compact on another
-// machine, and the Model and Effort picks and the picker on this computer and
-// on another (src/renderer/lib/codexComposer.ts):
-//  - which sessions run on another machine: an SSH Codex session (Codex
-//    reaches another machine only through the session helper);
+// main types for a Codex session (pty:submitCommand): Compact, the Model and
+// Effort picks, the picker and the mode, on this computer and on another alike
+// (src/renderer/lib/codexComposer.ts):
 //  - main's answer in words: null when sent, what was in the way otherwise;
 //  - the same line is on its way once per session; a later pick goes to main,
 //    which puts it in the place of one still waiting; a door that fails or
@@ -11,21 +9,10 @@
 //  - a line that waits for the turn to end is told once, in words.
 import { describe, it, expect, vi } from 'vitest'
 import {
-  codexOnAnotherMachine, codexCommandNote, sendCodexCommand,
+  codexCommandNote, sendCodexCommand,
   CODEX_COMMAND_WORDS, SENDING_ALREADY,
 } from '../../../src/renderer/lib/codexComposer'
 import type { SubmitNotDeliveredReason, SubmitNotSentWhy } from '../../../src/shared/types'
-
-describe('which Codex sessions run on another machine', () => {
-  it('an SSH session with its connection is one; a session on this computer, or one with no connection, is not', () => {
-    expect(codexOnAnotherMachine({ sessionType: 'ssh', sshConfig: { host: 'example.test' } })).toBe(true)
-    expect(codexOnAnotherMachine({ sessionType: 'local' })).toBe(false)
-    expect(codexOnAnotherMachine({ sessionType: 'ssh' })).toBe(false)
-    expect(codexOnAnotherMachine({ sshConfig: { host: 'example.test' } })).toBe(false)
-    expect(codexOnAnotherMachine(null)).toBe(false)
-    expect(codexOnAnotherMachine(undefined)).toBe(false)
-  })
-})
 
 describe("main's answer in words", () => {
   it('sent: nothing to say', () => {

@@ -34,10 +34,8 @@ import {
   codexTextTyped, codexPastedContentShown, codexPlanModeOnScreen, codexFooterModels, codexFooterName,
   codexFooterReading, CODEX_FOOTER_NAME_MAX, type CodexFooterModels, type ScreenLine,
 } from '../../../src/shared/codex-screen'
-import {
-  typeIntoCodexComposer, typeWhenCodexComposerReady, codexFooterShown,
-  StartupDoneRuns, CODEX_SUBMIT_DELAY_MS, CODEX_READY_POLL_MS, defaultCodexComposerDeps, type CodexComposerDeps,
-} from '../../../src/renderer/lib/codexComposer'
+import { codexFooterShown, defaultCodexFooterDeps, type CodexFooterDeps } from '../../../src/renderer/lib/codexComposer'
+import { submitToCodexComposer, type ComposerSubmitDeps } from '../../../src/main/providers/codex/composer-submit'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import { useRegistryStore } from '../../../src/renderer/stores/registryStore'
 
@@ -47,7 +45,7 @@ const GLYPH = '\u203a'
 const FOLDER = '~\\p2w\\projects\\codex-lab'
 const FOOTER = `  GPT-5.5 medium ${DOT} ${FOLDER}`
 /** The strip's Plan mode reading: its one footer read's, null with no footer. */
-const codexPlanModeShown = (sessionId: string, deps: CodexComposerDeps): boolean | null => codexFooterShown(sessionId, deps)?.planMode ?? null
+const codexPlanModeShown = (sessionId: string, deps: CodexFooterDeps): boolean | null => codexFooterShown(sessionId, deps)?.planMode ?? null
 
 /** vm:C6's record of its ready screen (c-ready), by row number from 1. */
 const RECORDED: Record<number, string> = {
@@ -139,59 +137,44 @@ describe('the footer names the session\'s model in capitals (Codex 0.157.1)', ()
   })
 })
 
-/** The renderer's Codex rule over `base` (SCREEN by default), with the
- *  session's models as the app holds them: what it writes, the screen Codex
- *  then shows, and a clock. */
-function harness(base: ScreenLine[] = SCREEN, models: CodexFooterModels = LISTED) {
+/** Main's door over one screen: what it writes, the screen Codex then shows
+ *  (the text in its composer; the screen it came from again after Enter), and
+ *  a clock. `models`: main's own for the run (null on this computer, any
+ *  model; a tab on another machine, its report once it has one). */
+function harness(base: ScreenLine[] = SCREEN, models: CodexFooterModels | null = LISTED) {
   const writes: string[] = []
-  let timers: Array<{ fn: () => void; at: number; id: number }> = []
-  let now = 0
-  let nextId = 1
-  const state = { screen: base }
-  const deps: CodexComposerDeps = {
-    readScreen: () => state.screen,
-    readTitle: () => 'codex-lab',
-    currentRun: () => ({ createdAt: 1000, spawnToken: 7 }),
-    write: (_id, d) => { writes.push(d); if (d !== '\r') state.screen = typedScreen(d, base) },
-    setTimeout: (fn, ms) => { const id = nextId++; timers.push({ fn, at: now + ms, id }); return id },
-    clearTimeout: (id) => { timers = timers.filter((t) => t.id !== id) },
-    footerModels: () => models,
-    pending: new Set<string>(),
-    startupDone: new StartupDoneRuns(),
+  let screen = base
+  let t = 0
+  const state = { title: 'codex-lab', live: true }
+  const deps: ComposerSubmitDeps = {
+    readScreen: () => screen,
+    readTitle: () => state.title,
+    size: () => ({ cols: 120, rows: 40 }),
+    write: (d) => { writes.push(d); screen = d === '\r' ? base : typedScreen(d, base) },
+    live: () => state.live,
+    models,
+    now: () => t,
+    sleep: async (ms) => { t += Math.max(0, ms) },
   }
-  const advance = (ms: number): void => {
-    const until = now + ms
-    for (;;) {
-      const due = timers.filter((t) => t.at <= until).sort((a, b) => a.at - b.at)[0]
-      if (!due) break
-      timers = timers.filter((t) => t !== due)
-      now = due.at
-      due.fn()
-    }
-    now = until
-  }
-  return { writes, deps, advance }
+  const send = (command: string) => submitToCodexComposer(command, deps, { command: true, explain: true, readyWaitMs: 2_000 })
+  return { writes, state, send }
 }
+/** What the window reads of the same screen (the strip's footer reading). */
+const windowReads = (base: ScreenLine[] = SCREEN, models: CodexFooterModels | null = LISTED): CodexFooterDeps => ({ readScreen: () => base, footerModels: () => models })
 
-describe("the renderer's callers of the session's models type into it", () => {
-  it('Compact and the model pill: the command, then its Enter', () => {
+describe("main types into it with the session's models, and the window reads it", () => {
+  it('Compact and the model picker: the command, then its Enter', async () => {
     for (const command of ['/compact', '/model']) {
       const h = harness()
-      const typing = typeIntoCodexComposer('s1', command, h.deps)
-      expect(typing, command).toMatchObject({ typed: true })
-      expect(typing.reason, command).toBeUndefined()
-      h.advance(CODEX_SUBMIT_DELAY_MS)
+      expect(await h.send(command), command).toEqual({ delivered: true })
       expect(h.writes, command).toEqual([command, '\r'])
     }
   })
 
-  it('Plan mode: the launch types /plan at the first ready screen, and the pill reads the footer', () => {
+  it('Plan mode: /plan goes at the first ready screen, and the pill reads the footer', async () => {
     const h = harness()
-    const gaveUp: string[] = []
-    typeWhenCodexComposerReady('s1', '/plan', { timeoutMs: 10 * CODEX_READY_POLL_MS, onGiveUp: (why) => gaveUp.push(why) }, h.deps)
-    expect(codexPlanModeShown('s1', h.deps)).toBe(false)
-    h.advance(CODEX_SUBMIT_DELAY_MS + CODEX_READY_POLL_MS)
-    expect(gaveUp).toEqual([])
+    expect(codexPlanModeShown('s1', windowReads())).toBe(false)
+    expect(await h.send('/plan')).toEqual({ delivered: true })
     expect(h.writes).toEqual(['/plan', '\r'])
   })
 })
@@ -246,13 +229,10 @@ describe('a display name with a space where the id has a hyphen (Codex 0.172.0, 
     }
   })
 
-  it('Compact and the model pill type into it: the command, then its Enter', () => {
+  it('Compact and the model picker type into it: the command, then its Enter', async () => {
     for (const command of ['/compact', '/model']) {
       const h = harness(TERRA, WITH_TERRA)
-      const typing = typeIntoCodexComposer('s1', command, h.deps)
-      expect(typing, command).toMatchObject({ typed: true })
-      expect(typing.reason, command).toBeUndefined()
-      h.advance(CODEX_SUBMIT_DELAY_MS)
+      expect(await h.send(command), command).toEqual({ delivered: true })
       expect(h.writes, command).toEqual([command, '\r'])
     }
   })
@@ -320,14 +300,14 @@ describe('CXF38: a footer that is not Codex\'s is still refused, by its shape an
     for (const models of BOTH) expect(codexComposerState(turn, models), String(models)).toBe('busy')
   })
 
-  it('a tab whose run has ended, or one whose title spins, has nothing typed', () => {
+  it('a tab whose run has ended, or one whose title spins, has nothing typed', async () => {
     const ended = harness()
-    ended.deps.currentRun = () => null
-    expect(typeIntoCodexComposer('s1', '/compact', ended.deps).typed).toBe(false)
+    ended.state.live = false
+    expect((await ended.send('/compact')).delivered).toBe(false)
     expect(ended.writes).toEqual([])
     const spinning = harness()
-    spinning.deps.readTitle = () => '\u280b codex-lab'
-    expect(typeIntoCodexComposer('s1', '/compact', spinning.deps).typed).toBe(false)
+    spinning.state.title = '\u280b codex-lab'
+    expect((await spinning.send('/compact')).delivered).toBe(false)
     expect(spinning.writes).toEqual([])
   })
 
@@ -352,11 +332,7 @@ describe('CXF38: a footer that is not Codex\'s is still refused, by its shape an
 describe('CXF38: a footer naming a model the app has not heard of (GPT-6.3-Astra)', () => {
   const ASTRA_FOOTERS = [`  GPT-6.3-Astra xhigh ${DOT} ~/work`, `  GPT-6.3 Astra xhigh ${DOT} ~/work`]
   const SID = 'cxf38-astra'
-  const appDeps = (base: ScreenLine[]): ReturnType<typeof harness> => {
-    const h = harness(base)
-    h.deps.footerModels = defaultCodexComposerDeps.footerModels
-    return h
-  }
+  const appDeps = (base: ScreenLine[]): CodexFooterDeps => ({ readScreen: () => base, footerModels: defaultCodexFooterDeps.footerModels })
   let shipped = useRegistryStore.getState().registry
   beforeEach(() => {
     shipped = useRegistryStore.getState().registry
@@ -371,14 +347,12 @@ describe('CXF38: a footer naming a model the app has not heard of (GPT-6.3-Astra
     expect(ids).not.toContain('gpt-6.3-astra')
   })
 
-  it('Compact types /compact and its Enter, the Model pill types /model', () => {
+  // Main's door on this computer reads with no list: any model in the shape.
+  it('Compact types /compact and its Enter, the Model picker types /model', async () => {
     for (const row of ASTRA_FOOTERS) {
       for (const command of ['/compact', '/model']) {
-        const h = appDeps(withFooter(row))
-        const typing = typeIntoCodexComposer(SID, command, h.deps)
-        expect(typing.reason, `${row} ${command}`).toBeUndefined()
-        expect(typing.typed, `${row} ${command}`).toBe(true)
-        h.advance(CODEX_SUBMIT_DELAY_MS)
+        const h = harness(withFooter(row), null)
+        expect(await h.send(command), `${row} ${command}`).toEqual({ delivered: true })
         expect(h.writes, `${row} ${command}`).toEqual([command, '\r'])
       }
     }
@@ -387,7 +361,7 @@ describe('CXF38: a footer naming a model the app has not heard of (GPT-6.3-Astra
   it('Plan mode is read from its footer', () => {
     for (const row of ASTRA_FOOTERS) {
       const h = appDeps(withFooter(row))
-      expect(codexPlanModeShown(SID, h.deps), row).toBe(false)
+      expect(codexPlanModeShown(SID, h), row).toBe(false)
     }
   })
 
@@ -398,13 +372,13 @@ describe('CXF38: a footer naming a model the app has not heard of (GPT-6.3-Astra
   it('on another machine, a name on no list is read before the report and not after it; a listed name after it is', () => {
     const remote = (modelName?: string) => useSessionStore.setState({ sessions: [{ id: SID, provider: 'codex', createdAt: 1000, sessionType: 'ssh', sshConfig: { host: 'host.example' }, ...(modelName ? { modelName } : {}) } as never] })
     remote()
-    for (const row of ASTRA_FOOTERS) expect(codexPlanModeShown(SID, appDeps(withFooter(row)).deps), `before: ${row}`).toBe(false)
+    for (const row of ASTRA_FOOTERS) expect(codexPlanModeShown(SID, appDeps(withFooter(row))), `before: ${row}`).toBe(false)
     remote('gpt-6-astra')
     for (const row of ASTRA_FOOTERS) {
-      expect(codexPlanModeShown(SID, appDeps(withFooter(row)).deps), `after: ${row}`).toBeNull()
-      expect(codexFooterShown(SID, appDeps(withFooter(row)).deps), `after: ${row}`).toBeNull()
+      expect(codexPlanModeShown(SID, appDeps(withFooter(row))), `after: ${row}`).toBeNull()
+      expect(codexFooterShown(SID, appDeps(withFooter(row))), `after: ${row}`).toBeNull()
     }
-    expect(codexPlanModeShown(SID, appDeps(withFooter(`  GPT-6-Astra low ${DOT} ~/work`)).deps)).toBe(false)
+    expect(codexPlanModeShown(SID, appDeps(withFooter(`  GPT-6-Astra low ${DOT} ~/work`)))).toBe(false)
   })
 })
 

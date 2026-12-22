@@ -512,9 +512,8 @@
   {
    "id": "D66",
    "what": "Compact refused on a remote Codex tab, in its own words",
-   "state": "different",
-   "natural": true,
-   "why": "Natural, by reason: The app must know the screen it types into. Here: Sent. On a machine: Refused with a reason."
+   "state": "same",
+   "why": "Closed in this base for 2.1.3-beta.42 (#847, #853): main types Compact for a Codex tab here and on a machine alike, by the one rule that decides whether Codex may be typed into, and the window says main’s answer in the same words; a Plan mode launch’s /plan goes the same way in both places."
   },
   {
    "id": "D67",
@@ -2559,17 +2558,10 @@
   },
   {
    "file": "src/renderer/lib/codexComposer.ts",
-   "in": "codexOnAnotherMachine",
-   "asks": "session.sessionType === 'ssh'",
-   "entry": "D66",
-   "why": "Whether the second assistant’s tab is on another machine: Compact there is main’s to type (D66), and the footer’s model names are taken there as main’s stricter check takes them."
-  },
-  {
-   "file": "src/renderer/lib/codexComposer.ts",
-   "in": "codexOnAnotherMachine",
-   "asks": "!!session.sshConfig",
-   "entry": "D66",
-   "why": "The same answer also needs the connection record."
+   "in": "sessionFooterModels",
+   "asks": "tabRunsOnAMachine(sessionId)",
+   "entry": "S4",
+   "why": "The footer model names of a tab on a machine are taken as main’s stricter check of a machine’s screen takes them: any model in the shape only until Codex there has reported one."
   },
   {
    "file": "src/renderer/lib/command-place.ts",

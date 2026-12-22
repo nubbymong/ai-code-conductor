@@ -4,7 +4,7 @@
 // the dim cells blanked, the way the app's screen reader reports it, because
 // the composer's placeholder ("Ask Codex to do anything") is drawn dim and a
 // user's typing is not. Non-ASCII glyphs are written as escapes.
-import type { ScreenLine } from '../../../src/renderer/lib/codexComposer'
+import type { ScreenLine } from '../../../src/shared/codex-screen'
 
 const PROMPT = '\u203a'      // the composer glyph
 const PROMPT_ULTRA = '\u00bb' // the composer glyph at ultra effort
