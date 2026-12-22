@@ -18,8 +18,7 @@ and Left running" v1, its section 4 and the first row of section 5. NOT in this 
 - No button where the tab's machine cannot be told or is no longer on the list. A machine removed between the notice and the press
   opens nothing; the notice goes.
 - A picture that failed this way is not kept or sent again by itself later.
-- A note that says to press Check on the Machines page (update helper) gets the same button, to that machine's bar with no row lit
-  (the page's own Check installs this build's helper). Nothing raises that note today.
+- Nothing raises 'update helper' today, so it has no button.
 - A tab on this computer shows none of this: the outcome comes only from the helper's route, which serves tabs on other machines,
   and a local tab has no machine.
 
