@@ -123,6 +123,10 @@ describe('a dim row is Codex\'s line only when what it says from the number on i
     expect(count(screen(dim(`${BULLET} Working (3s ${BULLET} esc to interrupt) ${DOT} 2 background terminals running`)))).toBe(0)
   })
 
+  it('a dim row cut with an ellipsis that is not the start of Codex\'s summary counts none', () => {
+    expect(count(screen(dim(`Report (3s) ${DOT} 7 background terminal err${ELLIPSIS}`)))).toBe(0)
+  })
+
   it('a number that is not dim is somebody\'s: none, in the status row and on the line of its own', () => {
     const typedRow = `${BULLET} Working (3s) ${DOT} ${summary(7)}`
     expect(count(screen({ text: typedRow, typed: typedRow.slice(0, typedRow.indexOf('7') + 1), width: 120, end: typedRow.length }))).toBe(0)
@@ -133,6 +137,12 @@ describe('a dim row is Codex\'s line only when what it says from the number on i
     const s = status(2)
     const text = `${s.text} ${DOT} Checking the policy`
     expect(count(screen({ ...s, text, end: text.length }))).toBe(2)
+  })
+
+  it('a hook\'s message that itself holds an elapsed time and the same words does not give its number', () => {
+    const s = status(2)
+    const text = `${s.text} ${DOT} (3s) ${DOT} ${summary(7)}`
+    expect(count(screen({ ...s, text, width: 200, end: text.length }))).toBe(2)
   })
 })
 
