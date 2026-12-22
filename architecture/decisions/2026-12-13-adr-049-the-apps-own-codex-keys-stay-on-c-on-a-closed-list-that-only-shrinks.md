@@ -60,6 +60,9 @@ profile. Every key is on the legacy list at 0.177.4. The record is
 3. **The app's own keys are never written into an account's `config.toml`.**
    No managed block, no per-launch file in the account folder, here or on
    another machine.
+   Dated 2026-12-22 (ADR-068, #846): the user's own settings are written into an
+   added account's `config.toml` by the settings part. Those are the user's
+   keys, not the app's, so this rule stands as it was.
 4. **No version gate.** The launch line is the same at every supported
    version. A route that exists only from a version newer than the floor is
    taken when the floor reaches it, not earlier for some versions.
