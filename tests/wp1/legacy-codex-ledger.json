@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "d59e8deb2227bd4a6f40c137b3b5f0ba75eed7ba4c88d52348fdeaf5507280fc",
-  "manifestHead": "4c9177da21b8a11371ed19bb30be4835e6809aad",
+  "manifestPathDigest": "93aab1f68530af327182400a8c69a15bfe1e848b99505aaa46c9d09f6a465852",
+  "manifestHead": "0da4f11508a71a9653f23487d78328f5b4994b18",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -6796,6 +6796,17 @@
       "note": "the P05 hits are its codexEnabled seeds and assertions; the P04 hits set CODEX_HOME to the run's own empty folder (isolation, not a resolver)"
     },
     {
+      "path": "tests/e2e/codex-right-press.spec.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 (#854): one right click does one thing in a Codex session, in the built app with a fake Codex that tracks the mouse and draws a selection; Codex is the program it drives, with no legacy Codex code path (WP1.68); tests/e2e/codex-right-press.spec.ts",
+      "note": ""
+    },
+    {
       "path": "tests/e2e/codex-session-creation.spec.ts",
       "predicates": [
         "P01",
@@ -8048,6 +8059,18 @@
       "disposition": "added",
       "evidence": "new WP2 PR 4 P4.8: real-CLI conformance with no sign-in per OS, CI only: discovery (row 2), flags, model list against the registry, features, help captures (WP1.71, WP1.30); docs/wp1/evidence/ci-matrix.md; WP2 PR 4 P4.10 (5b5e5117): each help capture compared with the fixture as the run's OS reads it, asserted in CI (WP1.71); docs/wp1/evidence/ci-matrix.md",
       "note": "P04: each run's CODEX_HOME is a fresh empty temp folder, never a user's"
+    },
+    {
+      "path": "tests/integration/codex-right-press.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 (#854): what the real Codex does on a right press, on each OS in codex-conformance only, read by the app's own rule, so what its package declares is checked against the real CLI (WP1.2, WP1.68); tests/integration/codex-right-press.test.ts",
+      "note": "P04: each run's CODEX_HOME is a fresh temp folder of the run's own, never a user's"
     },
     {
       "path": "tests/live/remote-helper-device.live.ts",
@@ -14472,6 +14495,16 @@
       "note": "menus over the browser and artifacts panes; key listeners in hidden tabs"
     },
     {
+      "path": "tests/unit/renderer/terminal-input.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "retain",
+      "evidence": "existing test of the terminal input rules, its cases retained and green on the merge candidate (WP1.33); 2.1.3-beta.42 (#854) adds the right-press rule's cases, which read the Codex package's declaration from the composed provider, with no legacy Codex code path (WP1.68); tests/unit/renderer/terminal-input.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/renderer/terminal-line-selection.test.ts",
       "predicates": [
         "P13"
@@ -14512,6 +14545,16 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "the real TerminalView takes no context reading from a Claude Code or Codex terminal's text (an agent's \"100% used\", Codex's \"N% context left\" footer); a terminal-only session's text sets no share either, and a context-shaped figure still triggers the cost parse (WP1.68); tests/unit/renderer/terminalview-context-reading.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/terminalview-program-right-press.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 (#854): the real TerminalView with the provider packages composed: a right press the assistant acts on itself does one thing; Codex is the declaring package, with no legacy Codex code path (WP1.68); tests/unit/renderer/terminalview-program-right-press.test.tsx",
       "note": ""
     },
     {
