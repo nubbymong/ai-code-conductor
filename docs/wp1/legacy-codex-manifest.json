@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-22T04:47:27.242Z",
-  "head": "32898b2a1a263706e0e78b5a97b3f9ecec77b60b",
-  "tree": "2dc1f331c1018f82227ad533796b63fab22d8e20",
-  "scannedWorkingTree": true,
+  "generatedAt": "2026-12-22T07:01:57.032Z",
+  "head": "d94c1bcf3d82270ce3daa814d0f6504b3b8f8ed2",
+  "tree": "5f9496c023ec9c5641d60d74e105d7a39cc65dee",
+  "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6103,
+  "trackedFileCount": 6104,
   "excludedFileCount": 1117,
-  "scannedFileCount": 4986,
+  "scannedFileCount": 4987,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -141,7 +141,7 @@
   "unscopedMentions": [],
   "unreadable": [],
   "matchedPathCount": 1310,
-  "pathDigest": "aba10e7b3e7c6e9742a908d16fae09417c850f653ccfb287b510847de4f446b1",
+  "pathDigest": "d943c5c8246e54ee4135d61ed7af840e7c3ee53b593d2a159ec563215d7ebbc1",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -220,7 +220,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 58
+      "lineCount": 57
     },
     {
       "path": "docs/remote/helper-threat-model.md",
@@ -1257,7 +1257,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 7
+      "lineCount": 8
     },
     {
       "path": "helper/src/lib.rs",
@@ -6320,9 +6320,10 @@
     {
       "path": "tests/unit/main/helper-limits-tab.test.ts",
       "predicates": [
+        "P10",
         "P13"
       ],
-      "lineCount": 2
+      "lineCount": 9
     },
     {
       "path": "tests/unit/main/insights-codex-fs-guards.test.ts",
@@ -7744,7 +7745,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 21
+      "lineCount": 25
     },
     {
       "path": "tests/unit/providers/codex/resume-picker-deploy.test.ts",
@@ -8104,7 +8105,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 49
+      "lineCount": 50
     },
     {
       "path": "tests/unit/remote-helper/conversation-from-status.test.ts",

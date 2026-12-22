@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "aba10e7b3e7c6e9742a908d16fae09417c850f653ccfb287b510847de4f446b1",
-  "manifestHead": "32898b2a1a263706e0e78b5a97b3f9ecec77b60b",
+  "manifestPathDigest": "d943c5c8246e54ee4135d61ed7af840e7c3ee53b593d2a159ec563215d7ebbc1",
+  "manifestHead": "d94c1bcf3d82270ce3daa814d0f6504b3b8f8ed2",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -9531,6 +9531,7 @@
     {
       "path": "tests/unit/main/helper-limits-tab.test.ts",
       "predicates": [
+        "P10",
         "P13"
       ],
       "category": "TEST",
