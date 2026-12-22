@@ -302,8 +302,8 @@ describe('the newest stable Codex release (2.1.3-beta.34)', () => {
 })
 
 // 2.1.3-beta.42 (#845): the line that says a deprecation can stand far down a release's notes (Codex
-// 0.179.0 printed it at character 14,606 of 15,238, beside 0.178.0's 19,674, so two versions cut to half
-// each left it out). A cut keeps the whole lines of the rest that say it.
+// 0.179.0 printed it at character 14,606; its notes and 0.178.0's are about 15,200 and 19,700 characters,
+// so two versions cut to half each left it out). A cut keeps the whole lines of the rest that say it.
 describe('a cut of the notes keeps the lines of the rest that say a deprecation (#845)', () => {
   // The real line, the author's mention made up.
   const LINE = '- #68347 Warn once per TUI launch about deprecated `-c` overrides @example-dev'
@@ -313,7 +313,7 @@ describe('a cut of the notes keeps the lines of the rest that say a deprecation 
   const older = filled(19674)
   const LEFT_OUT = /\n\[(\d+) more characters of these notes were not included\.\]/
 
-  it('the two versions of the real lengths: the line is in the text once, can be quoted, and both keep their start', () => {
+  it('two versions of about 15,200 and 19,700 characters: the line is in the text once, can be quoted, and both keep their start', () => {
     expect([newer.length, newer.indexOf(LINE), older.length]).toEqual([15238, 14606, 19674])
     const r = assembleCodexNotes([{ version: '0.178.0', body: older }, { version: '0.179.0', body: newer }])
     expect(r.cutVersions).toBe(2)
