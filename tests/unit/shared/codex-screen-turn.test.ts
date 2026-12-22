@@ -20,7 +20,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
-  readCodexScreen, codexComposerDraft, codexComposerRows, codexCommandTyped, codexTextTyped, codexPastedContentShown, codexPlanModeUnderComposer, type ScreenLine,
+  readCodexScreen, codexComposerDraft, codexComposerRows, codexCommandTyped, codexTextTyped, codexPastedContentShown, codexPlanModeUnderComposer, codexPlanModeOnScreen, codexFooterReading, type ScreenLine,
 } from '../../../src/shared/codex-screen'
 
 const P = String.fromCharCode(0x203a)
@@ -171,26 +171,87 @@ describe('a reply that streams on Codex 0.179.0, a hint about agents under the f
   })
 })
 
-describe('Plan mode, as the rows under the composer say it', () => {
-  const label = 'Plan mode (shift+tab to cycle)'
-  const right = (left: string, text = label): ScreenLine => plain(`${left}${' '.repeat(118 - left.length - text.length)}${text}`)
-  const footer = plain(`  GPT-5.5 medium ${DOT} /tmp/work`)
+/** A row as the conformance job recorded it under the composer (Codex 0.179.0, 120 columns): its left words, its right words
+ *  one cell from the edge. */
+const atEdge = (left: string, right: string): ScreenLine => plain(`${left}${' '.repeat(119 - left.length - right.length)}${right}`)
+const MODE = 'Plan mode'
+const MODE_KEYS = 'Plan mode (shift+tab to cycle)'
+const MODE_GLYPH = `Plan mode (${String.fromCharCode(0x21e7)}tab to cycle)`
+const WARNING = `${String.fromCharCode(0x26a0)} 1 warning ${DOT} f2 to view`
+const SHORTCUTS = `  ${ARROW} for agents ${DOT} ? for shortcuts`
+const INTERRUPT = `  ${ARROW} for agents ${DOT} esc to interrupt`
+const PLAN_FOOTERS = {
+  ubuntu: [plain(`  GPT-5.5 medium ${DOT} /tmp/ccc-vitest-3c8d6436-QtBWGo/ccc-turn-jtuX40/work ${DOT} p11 probe hold-question-first-1 go`)],
+  windows: [plain(String.raw`  GPT-5.5 medium ` + DOT + String.raw` ~\AppData\Local\Temp\ccc-vitest-b8f35c04-dJLZ9P\ccc-turn-Zlkc4s\work`)],
+  // On macOS the folder is long enough for Codex to wrap its footer.
+  macos: [plain(`  GPT-5.5 medium ${DOT} /private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/ccc-vitest-b9bf5720-5MZbdO/ccc-turn-f4jBtU/`), plain('  work')],
+}
 
-  it('0.179.0 names it at the right of the hint row: the composer still reads ready', () => {
-    const screen = [plain(RULE), EMPTY, plain(RULE), footer, right(`  ${ARROW} for agents ${DOT} ? for shortcuts`)]
+describe.each([
+  ['Ubuntu', PLAN_FOOTERS.ubuntu, atEdge(SHORTCUTS, MODE)],
+  ['Windows, beside the warning count', PLAN_FOOTERS.windows, atEdge(SHORTCUTS, `${MODE_KEYS} ${DOT} ${WARNING}`)],
+  ['macOS, its key as the shift glyph', PLAN_FOOTERS.macos, atEdge(SHORTCUTS, MODE_GLYPH)],
+] as const)('Plan mode at the right of the hint row under the footer, as recorded on %s', (_name, footer, hint) => {
+  const screen = [plain(RULE), EMPTY, plain(RULE), ...footer, hint]
+
+  it('the composer reads ready, and every reader of Plan mode sees it', () => {
     expect(readCodexScreen(screen, null, { title: 'work' })).toEqual({ screen: 'ready', text: '' })
     expect(codexPlanModeUnderComposer(screen)).toBe(true)
+    // A footer Codex wraps gives no footer reading at all, as before.
+    if (footer.length === 1) {
+      expect(codexPlanModeOnScreen(screen)).toBe(true)
+      expect(codexFooterReading(screen)?.planMode).toBe(true)
+    }
+  })
+})
+
+describe('Plan mode, the other rows that name it', () => {
+  const footer = plain(`  GPT-5.5 medium ${DOT} /tmp/ccc-vitest-f507ae7c-UHGO9M/ccc-turn-5z4z2L/work`)
+  const draft = plain(`${P} p11 probe hold-question-first-1 go`)
+  const label = MODE_KEYS
+  const right = (left: string, text = label): ScreenLine => plain(`${left}${' '.repeat(118 - left.length - text.length)}${text}`)
+
+  it.each([['its key written out', MODE_KEYS], ['its key as the shift glyph', MODE_GLYPH], ['bare', MODE]])('alone under the footer once a text is typed (%s)', (_name, words) => {
+    const screen = [plain(RULE), draft, plain(RULE), footer, atEdge('', words)]
+    expect(codexTextTyped(screen, 'p11 probe hold-question-first-1 go')).toBe(true)
+    expect(codexComposerDraft(screen)).toBe('p11probeholdquestionfirst1go')
+    expect(readCodexScreen(screen, null, { title: 'work' })).toEqual({ screen: 'ready', text: 'p11 probe hold-question-first-1 go' })
+    expect(codexPlanModeUnderComposer(screen)).toBe(true)
+    expect(codexPlanModeOnScreen(screen)).toBe(null)
   })
 
   it('at the right of the footer, and in the queue hint that stands in its place', () => {
-    expect(codexPlanModeUnderComposer([STATUS, EMPTY, right(footer.text)])).toBe(true)
+    const plainFooter = plain(`  GPT-5.5 medium ${DOT} /tmp/work`)
+    expect(codexPlanModeUnderComposer([STATUS, EMPTY, right(plainFooter.text)])).toBe(true)
+    expect(codexPlanModeOnScreen([STATUS, EMPTY, right(plainFooter.text)])).toBe(true)
     expect(codexPlanModeUnderComposer([STATUS, plain(`${P} carry on`), queueRow(PLAN)])).toBe(true)
   })
 
-  it('not where no row says it', () => {
-    expect(codexPlanModeUnderComposer([STATUS, EMPTY, footer])).toBe(false)
+  it('not where no row says it, or not at the right edge', () => {
+    const plainFooter = plain(`  GPT-5.5 medium ${DOT} /tmp/work`)
+    expect(codexPlanModeUnderComposer([STATUS, EMPTY, plainFooter])).toBe(false)
     expect(codexPlanModeUnderComposer([STATUS, plain(`${P} carry on`), queueRow()])).toBe(false)
-    expect(codexPlanModeUnderComposer([plain(`  ${label}`), footer])).toBe(false)
+    expect(codexPlanModeUnderComposer([plain(`  ${label}`), plainFooter])).toBe(false)
+    // A hint row ends one cell from the edge, the footer two: neither takes the other's.
+    expect(codexPlanModeUnderComposer([STATUS, EMPTY, plainFooter, plain(`${SHORTCUTS}${' '.repeat(60)}${MODE}`)])).toBe(false)
+    expect(codexPlanModeUnderComposer([STATUS, EMPTY, plain(`${plainFooter.text}${' '.repeat(119 - plainFooter.text.length - MODE.length)}${MODE}`)])).toBe(false)
+  })
+
+  it('a row with anything else stays unrecognised', () => {
+    for (const other of [atEdge(SHORTCUTS, `${MODE} now`), atEdge(`${SHORTCUTS} and more`, MODE), atEdge(SHORTCUTS, `${MODE_KEYS} ${WARNING}`), atEdge(SHORTCUTS, `${WARNING} ${DOT} ${MODE}`)]) {
+      const screen = [plain(RULE), EMPTY, plain(RULE), footer, other]
+      expect(readCodexScreen(screen, null, { title: 'work' }).screen, other.text).not.toBe('ready')
+    }
+  })
+})
+
+describe('a reply that streams on Codex 0.179.0 on Windows, the warning count beside the busy hint', () => {
+  const footer = plain(String.raw`  GPT-5.5 default ` + DOT + String.raw` ~\AppData\Local\Temp\ccc-vitest-b8f35c04-dJLZ9P\ccc-turn-Zlkc4s\work ` + DOT + ' p11 probe stream-reply-1 go')
+  const screen = [plain(RULE), EMPTY, plain(RULE), footer, atEdge(INTERRUPT, WARNING)]
+
+  it('reads busy with the composer standing on the footer, with no title to say so', () => {
+    expect(readCodexScreen(screen, null, { title: 'work', working: true })).toEqual({ screen: 'busy', text: '', composer: true })
+    expect(codexTextTyped([plain(RULE), plain(`${P} carry on`), plain(RULE), footer, atEdge(INTERRUPT, WARNING)], 'carry on', null, null, { working: true })).toBe(true)
   })
 })
 
@@ -207,7 +268,7 @@ describe('a draft typed on Codex 0.179.0, the rows under its footer', () => {
 
   it('in Plan mode, the mode alone at the right: the text is confirmed, in a turn and at rest', () => {
     const label = 'Plan mode (shift+tab to cycle)'
-    const screen = under(plain(`${' '.repeat(118 - label.length)}${label}`))
+    const screen = under(plain(`${' '.repeat(119 - label.length)}${label}`))
     expect(codexTextTyped(screen, 'carry on please')).toBe(true)
     expect(codexComposerDraft(screen)).toBe('carryonplease')
     expect(readCodexScreen(screen, null, { title: 'work' })).toEqual({ screen: 'ready', text: 'carry on please' })
