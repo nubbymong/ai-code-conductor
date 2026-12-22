@@ -111,6 +111,25 @@ describe('a sentence of the conversation that holds the same words never counts'
   })
 })
 
+describe('a dim row is Codex\'s line only when what it says from the number on is Codex\'s own summary', () => {
+  it('a dim row that ends another way counts none: other words after the number, a quoted start of a status row', () => {
+    expect(count(screen(dim(`Report (3s) ${DOT} 7 background terminal errors`)))).toBe(0)
+    expect(count(screen(dim(`${BULLET} Working (3s ${BULLET} esc to interrupt) ${DOT} 2 background terminals running`)))).toBe(0)
+  })
+
+  it('a number that is not dim is somebody\'s: none, in the status row and on the line of its own', () => {
+    const typedRow = `${BULLET} Working (3s) ${DOT} ${summary(7)}`
+    expect(count(screen({ text: typedRow, typed: typedRow.slice(0, typedRow.indexOf('7') + 1), width: 120, end: typedRow.length }))).toBe(0)
+    expect(count(screen({ text: `  ${summary(7)}`, typed: '  7', width: 100, end: summary(7).length + 2 }))).toBe(0)
+  })
+
+  it('a hook\'s message after the summary in the status row does not hide the number', () => {
+    const s = status(2)
+    const text = `${s.text} ${DOT} Checking the policy`
+    expect(count(screen({ ...s, text, end: text.length }))).toBe(2)
+  })
+})
+
 describe('a narrow pane gives the number it still shows, or none', () => {
   it('the idle line cut at the edge', () => {
     expect(count(screen(idle(12, 30)))).toBe(12)
