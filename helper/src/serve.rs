@@ -4107,7 +4107,7 @@ mod tests {
         let ack = acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"wayland\"]}");
         #[cfg(target_os = "linux")]
         assert_eq!(WAYLAND_CAP, "wayland");
-        assert_eq!(HOLDER_CAPS.len(), 15);
+        assert_eq!(HOLDER_CAPS.len(), 16);
         assert!(!HOLDER_CAPS.contains(&"wayland"), "a holder still offers wayland: {HOLDER_CAPS:?}");
         assert!(ack.is_err(), "an ack of a capability not offered was taken");
         for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
