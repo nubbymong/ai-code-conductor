@@ -373,6 +373,7 @@ describe('what only one CLI needs, declared by its package', () => {
   const pre = (call: string) => ev('PreToolUse', { tool: 'Bash', call, turn: TURN })
   const post = (call: string) => ev('PostToolUse', { tool: 'Bash', call, turn: TURN })
   const request = () => ev('PermissionRequest', { tool: 'Bash', turn: TURN })
+  const at = (e: HookEvent, ts: number): HookEvent => ({ ...e, ts })
   /** A reading of the screen, as the watch hands it on. */
   const screenShows = (s: ReturnType<typeof session>, shows: 'question' | 'none') =>
     noteScreenQuestion(SID, { shows }, Number.MAX_SAFE_INTEGER, { start: false, noneOnce: false, many: false }, s.opts)
@@ -397,7 +398,7 @@ describe('what only one CLI needs, declared by its package', () => {
     s.said()
     s.send(post('B'))
     expect(s.said()).toEqual([])
-    s.send(pre('A'), post('A'))
+    s.send(pre('A'), at(post('A'), 20_000))
     expect(s.said()).toEqual(['off'])
     s.send(pre('C'), request())
     screenShows(s, 'question')
@@ -409,8 +410,6 @@ describe('what only one CLI needs, declared by its package', () => {
 
   // With no input no PreToolUse is ever certain: each one of that agent, turn
   // and tool inside the package's window may be the request's own.
-  const at = (e: HookEvent, ts: number): HookEvent => ({ ...e, ts })
-
   it.each([
     ['another call starts before the request\'s own', () => [request(), pre('B'), pre('A')], ['B']],
     ['a call is open before the request and one more starts after it', () => [pre('B'), request(), pre('C'), pre('A')], ['B', 'C']],

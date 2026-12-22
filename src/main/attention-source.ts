@@ -194,8 +194,9 @@ function endCalls(sid: string, gone: (c: OpenCall) => boolean): void {
  *  of that tool. Where more than one call fits, it may be about any of them. A
  *  CLI that does not wait for its hooks may send the request before that call's
  *  PreToolUse: only a call of the same turn that began within its window is its
- *  own, else the next PreToolUse that may be it is taken as it. With no input
- *  to tell them apart that next one joins the open ones too: none is certain. */
+ *  own, else the next PreToolUse of equal input is taken as it. With no input
+ *  to tell such a CLI's calls apart none is certain: those open, and each that
+ *  comes within the window, may be the one. */
 function approvalFor(sid: string, by: Of, e: HookEvent, facts: AttentionFacts | undefined): PendingQuestion {
   const window = facts?.attentionHooks?.ownCallWindowMs
   const input = inputOf(e)
@@ -212,10 +213,11 @@ function approvalFor(sid: string, by: Of, e: HookEvent, facts: AttentionFacts | 
     // Every open one was asked for something else: its own call is still to come.
     else if (window !== undefined && fits.every((c) => c.input !== undefined)) fits = []
   }
+  const among = new Set(fits.flatMap((c) => (c.callId ? [c.callId] : [])))
+  if (window !== undefined && input === undefined) return { kind: 'approval', ...by, ...(among.size ? { among } : {}), awaitingOwnPre: true, joinUntil: e.ts + window }
+  if (fits.length > 1) return { kind: 'approval', ...by, among }
   const own = fits[0]
-  const toCome = window !== undefined && input === undefined && own?.callId !== undefined
-  if (fits.length > 1 || toCome) return { kind: 'approval', ...by, among: new Set(fits.flatMap((c) => (c.callId ? [c.callId] : []))), ...(toCome ? { awaitingOwnPre: true } : {}) }
-  return { kind: 'approval', ...by, ...(own?.callId ? { callId: own.callId } : {}), ...(window !== undefined && !own ? { awaitingOwnPre: true, ...(input !== undefined ? { input } : {}) } : {}) }
+  return { kind: 'approval', ...by, ...(own?.callId ? { callId: own.callId } : {}), ...(window !== undefined && !own ? { awaitingOwnPre: true, input } : {}) }
 }
 
 /** Arm the mark for a finished turn of a CLI that says nothing of its own. */
@@ -349,13 +351,16 @@ export function routeAttentionEvent(e: HookEvent, opts: AttentionSourceOptions =
       startCall(sid, { ...by, at: e.ts, ...(input !== undefined ? { input } : {}) })
       const asksByTool = by.tool !== undefined && facts?.questionTools?.includes(by.tool) === true
       if (asksByTool) asks = { kind: 'ask', ...by }
+      const mayBeOwn = (q: PendingQuestion): boolean => q.agent === by.agent && !newerTurn(q, by) && !(q.tool && by.tool && q.tool !== by.tool)
       // The approval that came before this call's PreToolUse takes it as its own, once.
-      const early = asksByTool ? undefined : before.find((q) => q.awaitingOwnPre && q.agent === by.agent && !newerTurn(q, by) && !(q.tool && by.tool && q.tool !== by.tool) && !(q.input && input && q.input !== input))
+      const early = asksByTool ? undefined : before.find((q) => q.awaitingOwnPre && q.joinUntil === undefined && mayBeOwn(q) && !(q.input && input && q.input !== input))
       if (early) {
         early.awaitingOwnPre = false
         delete early.input
-        if (by.callId) { if (early.among) early.among.add(by.callId); else early.callId = by.callId }
+        if (by.callId) early.callId = by.callId
       }
+      // With no input, each that comes in an approval's window may be the call it asks for.
+      if (!asksByTool && by.callId) for (const q of before) if (q.joinUntil !== undefined && e.ts <= q.joinUntil && mayBeOwn(q)) (q.among ??= new Set()).add(by.callId)
       const beside = facts?.attentionHooks?.ownCallWindowMs !== undefined
       over = (q) => {
         if (q.agent !== by.agent) return false
@@ -377,9 +382,9 @@ export function routeAttentionEvent(e: HookEvent, opts: AttentionSourceOptions =
         if (q.agent !== by.agent || (e.event === 'PermissionDenied' && q.kind === 'elicitation')) return false
         if (newerTurn(q, by)) return true
         // Which of several calls it asks for is not known: the end of one of
-        // them ends nothing, and only when all have ended is it over. Where its
+        // them ends nothing, and only when all have ended is it over. While its
         // own may still be to come and the screen has shown it, the screen says.
-        if (q.among) return !!by.callId && q.among.delete(by.callId) && q.among.size === 0 && !(q.awaitingOwnPre && q.shown)
+        if (q.among) return !!by.callId && q.among.delete(by.callId) && q.among.size === 0 && !(q.shown && q.joinUntil !== undefined && e.ts <= q.joinUntil)
         // A call that ran beside the waiting one finished.
         if (q.awaitingOwnPre && by.callId) return false
         return !(q.callId && by.callId && q.callId !== by.callId)

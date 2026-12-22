@@ -36,9 +36,14 @@ export interface PendingQuestion {
   /** An approval's that came before its own call's PreToolUse: a digest of
    *  what it asks to do, to know that call by. Kept until then, never logged. */
   input?: string
-  /** An approval's, for a CLI that does not wait for its hooks: the request came
-   *  before its own call's PreToolUse, which is then taken as its own, once. */
+  /** An approval's, for a CLI that does not wait for its hooks: no call is known
+   *  to be its own yet. With input, the request came before its own call's
+   *  PreToolUse, which is then taken as its own, once. */
   awaitingOwnPre?: boolean
+  /** An approval's, for such a CLI, where the events carry no input: until when
+   *  (an event's ts) a PreToolUse of its agent, turn and tool may be its own,
+   *  and so joins `among`. None is taken for certain. */
+  joinUntil?: number
   /** The order in which the questions were raised, for a reading of the screen:
    *  one asked before a question came says nothing of it. */
   seq?: number
