@@ -9,7 +9,6 @@
 // remote launch under plain Node too (tests/live/remote-helper-device.live.ts).
 import { sandboxFor, approvalFor, reviewerFor } from './permissions'
 import { CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from './cli-contract'
-import { CODEX_CONDUCTOR_TOOLS, type ConductorToolSwitches } from './conductor-tools'
 import { codexExtraArgWords } from '../../../shared/extra-args'
 import type { CodexOptions } from '../../../shared/types'
 import type { HeldToolRelay } from '../types'
@@ -92,28 +91,6 @@ export const CODEX_PREALLOWED_TOOLS: readonly string[] = ['canvas_snapshot', 'ca
 export function codexToolApprovalArg(tool: string): string {
   if (!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(tool)) throw new Error(`not a conductor tool name: ${tool}`)
   return `mcp_servers.conductor.tools.${tool}.approval_mode=approve`
-}
-
-/** WP2 PR 4, P4.1 (by parity per preset): the further tools a Codex preset
- *  runs without asking -- exactly the tools the matching Claude mode does not
- *  ask before. Matched by the presets' own words: Unrestricted ("Full
- *  machine access") with Claude's Bypass ("Skip every permission prompt"),
- *  which asks before nothing, so every conductor tool the connection is
- *  offered; Auto ("Workspace writes, no prompts") with Claude's Auto, for
- *  which the app approves none of these tools (a Claude session's allow list
- *  is the same two in every mode; Claude Code's own auto mode decides each
- *  call), so Auto gets no key until OR4's check of a real Claude session in
- *  Auto mode: there Codex runs with `--ask-for-approval never`, cannot ask,
- *  and refuses these calls (the PR 4 VM checkpoint, both versions; the
- *  Feature Guide's known issues say so, with the workaround). Read Only,
- *  Standard and Plan keep Codex's prompt, as Claude's Ask, Accept edits and
- *  Plan mode ask. Nothing wider: never a server-wide default, never a session
- *  or always approval. */
-export function codexPresetApprovedTools(preset: string, switches: ConductorToolSwitches): string[] {
-  if (preset !== 'unrestricted') return []
-  return CODEX_CONDUCTOR_TOOLS
-    .filter((t) => t.offered(switches) && !CODEX_PREALLOWED_TOOLS.includes(t.name))
-    .map((t) => t.name)
 }
 
 /** CXSB (2.1.3-beta.35): the Windows sandbox an app launch of Codex runs
@@ -268,26 +245,24 @@ export function codexLeadingFlags(co: Pick<CodexOptions, 'model' | 'reasoningEff
 }
 
 /** What follows the `conductor` server's own entries on a launch that names
- *  it, here and on another machine: the tool timeout, the two tools every
- *  preset runs without asking, then (`presetKeys`, apart: a cmd.exe line
- *  that would be too long drops these alone, spawn.ts) the further tools the
- *  preset runs without asking (codexPresetApprovedTools). */
-export function codexConductorToolFlags(preset: string, switches: ConductorToolSwitches): { fixed: string[]; presetKeys: string[] } {
+ *  it, here and on another machine: the tool timeout, then the three tools
+ *  every permissions choice runs without asking (CODEX_PREALLOWED_TOOLS).
+ *  No further tool gets a key (2.1.3-beta.42, #852): a key given at the start
+ *  stays in force whatever mode the session is changed to, and Unrestricted
+ *  needs none, since with full access and never asking Codex lets a call
+ *  through by itself (codex-rs/core/src/mcp_tool_call.rs, proved with the
+ *  real CLI). Under Auto (`--ask-for-approval never` in a sandbox) Codex
+ *  cannot ask and refuses the other tools. */
+export function codexConductorToolFlags(): string[] {
   // WP2 5b: a claude_review call runs for as long as its timeoutSeconds
   // (up to 900 s) plus the diff, the launch and the kill's settle bound.
   // The pinned Codex waits 300 s for a tool by default (DEFAULT_TOOL_TIMEOUT,
   // codex-rs/codex-mcp/src/rmcp_client.rs, rust-v0.155.1) and would give up
   // on a longer review first; seconds, read as a float.
-  const fixed = ['-c', `mcp_servers.conductor.tool_timeout_sec=${CONDUCTOR_TOOL_TIMEOUT_SEC}`]
-  // WP2 PR 4, P4.1 (PB2): Codex asks before every call of a tool without
-  // annotations under Read Only, Standard and Plan; under Auto
-  // (`--ask-for-approval never`) it cannot ask and refuses such a call (the
-  // PR 4 VM checkpoint). The two Claude pre-allows in every mode run without
-  // asking on every preset; under a preset whose matching Claude mode asks
-  // before nothing, every tool the connection is offered does too
-  // (codexPresetApprovedTools). Per tool, never server-wide.
-  for (const tool of CODEX_PREALLOWED_TOOLS) fixed.push('-c', codexToolApprovalArg(tool))
-  return { fixed, presetKeys: codexPresetApprovedTools(preset, switches).flatMap((tool) => ['-c', codexToolApprovalArg(tool)]) }
+  const flags = ['-c', `mcp_servers.conductor.tool_timeout_sec=${CONDUCTOR_TOOL_TIMEOUT_SEC}`]
+  // Per tool, never server-wide.
+  for (const tool of CODEX_PREALLOWED_TOOLS) flags.push('-c', codexToolApprovalArg(tool))
+  return flags
 }
 
 /** One TOML string: literal (single quotes, nothing escaped) unless the text

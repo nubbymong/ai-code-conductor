@@ -997,7 +997,7 @@ describe('the scan: every launch kind\'s -c entries against the closed list the 
     // grow back unseen.
     const ALLOWED: Record<string, number> = {
       'agent-run.ts': 1, 'cli-runner.ts': 17, 'held-tool-launch.ts': 3, 'hooks.ts': 1,
-      'process-env.ts': 1, 'session-flags.ts': 16, 'spawn.ts': 2,
+      'process-env.ts': 1, 'session-flags.ts': 15, 'spawn.ts': 2,
     }
     const dir = path.resolve(__dirname, '../../../../src/main/providers/codex')
     const found: Record<string, number> = {}

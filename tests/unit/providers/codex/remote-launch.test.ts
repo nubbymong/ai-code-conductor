@@ -140,10 +140,11 @@ describe('the arguments on the machine are the launch here\'s, except the named 
     expect(args.slice(0, 6)).toEqual(['-m', 'gpt-5.5', '--sandbox', 'danger-full-access', '--ask-for-approval', 'never'])
   })
 
-  it('a tool group switched off in the app\'s settings is not approved on an Unrestricted launch there either', () => {
+  // 2.1.3-beta.42 (#852): Unrestricted there gets the three keys every launch
+  // gets and no other, whatever the tool group switches say.
+  it('an Unrestricted launch there carries the three tool approvals and no other', () => {
     const args = codexRemoteArgs(opts({ permissionsPreset: 'unrestricted' }, { settings: { conductorTools: { vision: false } } }), HELPER)
-    expect(args.some((a) => a.startsWith('mcp_servers.conductor.tools.vision_'))).toBe(false)
-    expect(args).toContain('mcp_servers.conductor.tools.canvas_render.approval_mode=approve')
+    expect(args.filter((a) => a.startsWith('mcp_servers.conductor.tools.'))).toEqual(['canvas_snapshot', 'canvas_review', 'canvas_inbox'].map((t) => `mcp_servers.conductor.tools.${t}.approval_mode=approve`))
   })
 
   it('names nothing of this computer: no loopback address, no credential variable, no Windows shape', () => {

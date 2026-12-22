@@ -15,7 +15,7 @@ import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 import { trainingSteps } from '../../../src/renderer/training-steps'
 import { changelog } from '../../../src/renderer/changelog'
-import { CODEX_CONDUCTOR_TOOLS } from '../../../src/main/providers/codex/conductor-tools'
+import { AGENT_TOOL_ROWS } from '../../../src/main/conductor-tools-groups'
 import { CODEX_PREALLOWED_TOOLS } from '../../../src/main/providers/codex/session-flags'
 import { codexModelOptions, codexNewConfigModel } from '../../../src/renderer/codex-models'
 import type { ModelRegistry } from '../../../src/shared/model-registry'
@@ -770,7 +770,10 @@ describe('app knowledge after the PR 4 VM checkpoint (F1)', () => {
     }
     // 2.1.3-beta.31: the pre-allowed list (canvas_inbox joined
     // it), so a tool Auto lets run is not asked a phrase here.
-    const refused = CODEX_CONDUCTOR_TOOLS.map((t) => t.name).filter((n) => !CODEX_PREALLOWED_TOOLS.includes(n))
+    // What a Codex connection is offered (conductor-mcp-provider-binding.test.ts
+    // holds the server to it).
+    const offered = ['claude_review', 'open_in_app_browser', ...AGENT_TOOL_ROWS.canvas, ...AGENT_TOOL_ROWS.vision]
+    const refused = offered.filter((n) => !CODEX_PREALLOWED_TOOLS.includes(n))
     expect(refused.length).toBeGreaterThan(20)
     for (const tool of refused) expect(line, tool).toMatch(named[tool] ?? (tool.startsWith('vision_') ? /the Vision tools/ : /a phrase for this tool/))
     expect(line).toMatch(/other than the canvas snapshot and review/)

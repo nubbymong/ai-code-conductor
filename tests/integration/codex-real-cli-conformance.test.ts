@@ -473,15 +473,15 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
     const routes = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../fixtures/cli-config-routes.json'), 'utf8')) as { keys: Array<{ key: string; route: string; emittedBy: string[] }> }
     const sid = 'cf0123456789abcdef0123456789abcd'
     const head = codexLeadingFlags({ reasoningEffort: 'high', permissionsPreset: 'unrestricted' })
-    const tools = codexConductorToolFlags('unrestricted', {})
+    const tools = codexConductorToolFlags()
     const hooks = codexHookConfigArgs(process.platform === 'win32' ? '"C:\\Program Files\\nodejs\\node.exe" "C:\\aicc\\scripts\\ccc-codex-hook.js"' : "node '/opt/aicc/scripts/ccc-codex-hook.js'")
     const withDaemonKey = (flags: string[]): string[] => [...flags, ...codexDaemonAutoStartOffArgs(flags, undefined)]
     const helperPath = process.platform === 'win32' ? 'C:\\aicc\\helper\\aicc-helper.exe' : '/opt/aicc/helper/aicc-helper'
     const background = codexCommandLine('C:\\ci\\codex.exe', 'analysis', 'win32', { SystemRoot: 'C:\\Windows' })
     if ('refused' in background) throw new Error(background.refused)
     const sets: Array<[string, string[]]> = [
-      ['a session here', withDaemonKey([...head, ...codexLoopbackToolEntries(19333, sid), ...tools.fixed, ...tools.presetKeys, ...hooks])],
-      ['a held session, or one on another machine', withDaemonKey([...head, ...codexRelayEntries({ helperPath, store: path.join(path.dirname(helperPath), 'store'), sid }), ...tools.fixed, ...tools.presetKeys, ...hooks])],
+      ['a session here', withDaemonKey([...head, ...codexLoopbackToolEntries(19333, sid), ...tools, ...hooks])],
+      ['a held session, or one on another machine', withDaemonKey([...head, ...codexRelayEntries({ helperPath, store: path.join(path.dirname(helperPath), 'store'), sid }), ...tools, ...hooks])],
       ['a background run on Windows', settingsOf(background.args)],
     ]
     if (PROVE_RED) sets[0][1].push('-c', 'mcp_servers.conductor.enabled=notabool')

@@ -132,11 +132,11 @@ const WORKSPACE_FAILED = ASK_HELP_FOLDER_FAILED
  *  (its session carries none, so no --permission-mode reaches the launch), so
  *  it runs in Claude's default mode, the session dialog's "Ask permissions"
  *  ("Claude asks before most actions"). P4.1 pairs the Codex presets with
- *  Claude's modes by their words (codexPresetApprovedTools,
- *  providers/codex/spawn.ts): Read Only with Ask permissions, Standard with
- *  Accept edits, Plan with Plan mode. So Read Only. Nothing relies on it to
- *  keep the help folder read-only: that folder is rebuilt before every Ask
- *  launch instead (help-workspace.ts). */
+ *  Claude's modes by their words: Read Only with Ask permissions, Standard
+ *  with Accept edits, Plan with Plan mode. So Read Only, whatever a new
+ *  session of the user's starts on (2.1.3-beta.42: Default). Nothing relies
+ *  on it to keep the help folder read-only: that folder is rebuilt before
+ *  every Ask launch instead (help-workspace.ts). */
 export const ASK_CODEX_PRESET: CodexOptions['permissionsPreset'] = 'read-only'
 
 /** The provider fields of an Ask session on `provider`. A Codex session needs

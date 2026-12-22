@@ -185,7 +185,6 @@ describe('the tips name the Agent tools page, not Settings, General', () => {
 describe('no source comment puts a tool switch in the Vision row, or the tool toggles in Settings', () => {
   it.each([
     'src/main/conductor-mcp-server.ts',
-    `src/main/providers/${SECOND}/conductor-tools.ts`,
     'src/renderer/stores/settingsStore.ts',
   ])('%s', (file) => {
     const text = read(file)

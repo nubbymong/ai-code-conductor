@@ -386,8 +386,8 @@ describe('launchAskConductor picks the assistant (P4.3)', () => {
     expect(only().codexOptions).toEqual({ permissionsPreset: ASK_CODEX_PRESET })
     // P4.3 review (A2-3), by parity: Claude's Ask passes no permission mode, so
     // it runs in Claude's default mode, Ask permissions; P4.1's pairing of the
-    // presets with Claude's modes (codexPresetApprovedTools, providers/codex/
-    // spawn.ts) pairs Ask permissions with Read Only.
+    // presets with Claude's modes pairs Ask permissions with Read Only, which
+    // Ask keeps whatever a new session of the user's starts on (2.1.3-beta.42).
     expect(ASK_CODEX_PRESET).toBe('read-only')
     expect(only().configId).toBeUndefined()
   })

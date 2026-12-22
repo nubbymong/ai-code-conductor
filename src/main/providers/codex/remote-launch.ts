@@ -75,7 +75,6 @@
 // Pure, with no import that reaches Electron: core asks this launch under
 // plain Node too (tests/live/remote-helper-device.live.ts).
 import { helperHookCommandForPowerShell, helperHookCommandFromEnv, hostHookLauncher } from '../../hooks/helper-hook-commands'
-import { conductorToolGroupSwitches } from '../../conductor-tools-groups'
 import { HOOK_MODE_ENV, SID_RE } from '../../session-helper/protocol'
 import { codexExtraArgsProblem, codexExtraArgWords } from '../../../shared/extra-args'
 import { CODEX_MIN_SUPPORTED_VERSION, classifyCodexVersion, codexSignInEmail } from './cli-contract'
@@ -90,7 +89,6 @@ import type { AccountUsage, UsageBucket } from '../../../shared/usage-types'
 import { helperFrameMayBeFiled } from '../../usage/helper-frame-check'
 import { allowanceOfFrame, codexCheckedWindows } from './rate-limits'
 import type { TabUsageSession } from '../core'
-import type { ConductorToolSwitches } from './conductor-tools'
 import { codexImagePasteKey } from './clipboard-paste'
 import { remoteCliNotFoundWhere } from '../types'
 import { codexRemoteUpdateArgv } from './install-recipes'
@@ -132,13 +130,6 @@ export function codexRemoteProgram(m: RemoteLaunchMachine): string {
   return found.path
 }
 
-/** The built-in tools' group switches as the app's settings hold them (an
- *  absent group is on), for a launch the app serves its tools to, by the one
- *  rule the settings read on this computer uses (conductor-tools-groups.ts). */
-function toolSwitchesOf(settings: RemoteLaunchOptions['settings']): ConductorToolSwitches {
-  return { conductorToolsEnabled: true, conductorTools: conductorToolGroupSwitches(settings?.conductorTools) }
-}
-
 /** Where the launch starts in the conversation: `resume` alone (Codex's own
  *  list of conversations) when the user asked to pick one, `resume <id>` for
  *  the one the tab's hook events named (an id of Codex's own shape only),
@@ -165,8 +156,7 @@ export function codexRemoteArgs(o: RemoteLaunchOptions, helper: RemoteHelperComm
     // The session helper's relay in place of the loopback address, its
     // credential variable and the switch on (as a held session's launch).
     flags.push(...codexRelayEntries(helper))
-    const tail = codexConductorToolFlags(co.permissionsPreset, toolSwitchesOf(o.settings))
-    flags.push(...tail.fixed, ...tail.presetKeys)
+    flags.push(...codexConductorToolFlags())
   }
   flags.push(...codexHookConfigArgs(codexRemoteHookCommand(helper)))
   flags.push(...codexDaemonAutoStartOffArgs(flags, co.extraArgs))
