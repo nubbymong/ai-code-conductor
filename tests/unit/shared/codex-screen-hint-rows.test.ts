@@ -298,7 +298,6 @@ describe("Codex's hint rows under the footer, as P19's second run recorded them 
     for (const text of [
       '  f7 for shortcuts',
       '  ctrl+k for shortcuts',
-      `  ${ARROW} for agents`,
       `  ${ARROW} for agents ${DOT} ? for shortcuts.`,
       `  ${ARROW} for agents ${DOT} f7 for shortcuts`,
       `  ${ARROW} for agents ? for shortcuts`,
@@ -312,6 +311,10 @@ describe("Codex's hint rows under the footer, as P19's second run recorded them 
     ]) {
       expect(readCodexScreen([...base, footer, plain(text)]).screen, text).toBe('unrecognised')
     }
+    // 2.1.3-beta.42 (#845): the agents label by itself left this list. Codex
+    // draws it where the row does not fit its pane
+    // (codex-screen-warning-row.test.ts, the narrow pane).
+    expect(readCodexScreen([...base, footer, plain(`  ${ARROW} for agents`)]).screen).toBe('ready')
     // 2.1.3-beta.42: the queue hint with the warning count beside it is busy,
     // as its hint says.
     expect(readCodexScreen([...base, footer, plain(`  tab to queue message${' '.repeat(73)}${WARN} 1 warning ${DOT} f2 to view`)]).screen).toBe('busy')
