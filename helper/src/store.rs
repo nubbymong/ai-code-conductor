@@ -267,7 +267,7 @@ pub fn lock(store: &Path) -> io::Result<StoreLock> {
 }
 
 /// `lock`, waiting up to `wait` instead.
-fn lock_within(store: &Path, wait: Duration) -> io::Result<StoreLock> {
+pub(crate) fn lock_within(store: &Path, wait: Duration) -> io::Result<StoreLock> {
     let mut opts = fs::OpenOptions::new();
     opts.read(true).write(true).create(true).truncate(false);
     #[cfg(unix)]

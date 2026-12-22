@@ -404,6 +404,12 @@ const LAUNCH_WAIT: Duration = Duration::from_secs(30);
 /// (`REPLY_TIMEOUT_MS`), so an end behind a lock that stays held still answers
 /// in time. Every other use of the lock waits `store::LOCK_WAIT`.
 const END_LOCK_WAIT: Duration = Duration::from_secs(5);
+/// The longest the write back of a record (`restore_record`) waits for the
+/// store's lock: it holds the record meanwhile, and an end asked then waits for
+/// the record before its own `END_LOCK_WAIT`, so the two stay inside the app's
+/// time for a reply (#833).
+#[cfg(unix)]
+const WRITE_BACK_LOCK_WAIT: Duration = Duration::from_secs(4);
 /// How often the clock looks whether the app process that launched a clock
 /// holder still runs, while nobody is attached (`AppProcess`): once it is
 /// gone, the holder ends at most this much later than its away time after
@@ -2312,15 +2318,16 @@ impl Serve {
 
     /// Write the record back if it is gone (list mode removes a record whose
     /// socket it cannot find). Under the record's lock, then the store's (the
-    /// order an end takes them in); a record another holder wrote meanwhile
-    /// is left alone.
+    /// order an end takes them in), waiting for the store's up to
+    /// `WRITE_BACK_LOCK_WAIT`; a record another holder wrote meanwhile is left
+    /// alone.
     #[cfg(unix)]
     fn restore_record(&self) {
         let mut rec = lock(&self.record);
         if self.ending.load(Ordering::SeqCst) {
             return;
         }
-        let _store = match store::lock(&self.opts.store) {
+        let _store = match store::lock_within(&self.opts.store, WRITE_BACK_LOCK_WAIT) {
             Ok(l) => l,
             Err(_) => return,
         };
