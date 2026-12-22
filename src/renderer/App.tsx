@@ -1964,8 +1964,10 @@ export default function App() {
             not signed in on its machine asks how it signs in there. Same
             placement and suppression as the account gate beside it. */}
         <HostSignInNotice suppressed={launchDialogsHeld(turnGate, splashUp)} />
-        {/* 2.1.3-beta.26: a key passphrase or a password the session helper's ssh asks for. */}
-        <RemoteSignInDialog suppressed={turnGate === 'restoring'} />
+        {/* 2.1.3-beta.26: a key passphrase or a password the session helper's ssh asks for. 2.1.3-beta.42 (#825): not drawn while the
+            sessions are restored, nor while the splash still covers the window (it can be up after the run has ended): a password field
+            under either could not be seen and would take the keyboard. Not held at the launch turns: the Machines page asks here. */}
+        <RemoteSignInDialog suppressed={splashUp || turnGate === 'restoring'} />
         {/* 2.1.3-beta.34: the app's state for Ask Conductor's read-only app_state tool, while it runs on Claude Code. */}
         <AskAppStatePublisher />
         {/* WP2: the per-launch confirm for an unverified sign-in (a
