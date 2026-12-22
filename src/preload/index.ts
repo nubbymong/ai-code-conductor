@@ -50,7 +50,7 @@ import type {
 import type {
   AccountsSnapshot, AccountsResult, ProviderInstallationView, InstallRecipeView, PathHintView, SignInOutputEvent, BeginSetupRequest, SignInRequest, SignInAgainRequest, SignInAgainResult,
   CompleteSetupRequest, LogoutRequest, SetLifecycleRequest, UpdateIdentityRequest, SecretDeposit, KnownAuthState, ProviderId,
-  ResolveConflictRequest, SetReviewerDefaultRequest, ProviderAccountUsageView, ProviderUsageStreamResult,
+  ResolveConflictRequest, SetReviewerDefaultRequest, SetSettingsChoiceRequest, ProviderAccountUsageView, ProviderUsageStreamResult,
 } from '../shared/providers'
 
 function onChannel<T>(channel: string, cb: (data: T) => void): () => void {
@@ -925,6 +925,7 @@ export interface ElectronAPI {
     reconcileSignIn: (accountId: string) => Promise<AccountsResult<{ state: KnownAuthState }>>
     resolveConflict: (req: ResolveConflictRequest) => Promise<AccountsResult>
     setReviewerDefault: (req: SetReviewerDefaultRequest) => Promise<AccountsResult>
+    setSettingsChoice: (req: SetSettingsChoiceRequest) => Promise<AccountsResult>
     /** Usage track MP3: each listed account's allowance view as it is ready,
      *  on a private per-call channel; nothing for a provider that is off.
      *  The stream starts no read: what it shows is what
@@ -1978,6 +1979,7 @@ const electronAPI: ElectronAPI = {
       identityId: req.identityId, field: req.field, providerId: req.providerId, legacyId: req.legacyId, keep: req.keep,
     }),
     setReviewerDefault: (req) => ipcRenderer.invoke(IPC.PROVIDER_ACCOUNTS_SET_REVIEWER_DEFAULT, { providerId: req.providerId, accountId: req.accountId }),
+    setSettingsChoice: (req) => ipcRenderer.invoke(IPC.PROVIDER_ACCOUNTS_SET_SETTINGS_CHOICE, { accountId: req.accountId, choice: req.choice, on: req.on }),
     // A private per-call reply channel (main checks its exact shape,
     // PROVIDER_USAGE_RESULT_RE), subscribed before the invoke and removed when
     // the stream ends, so overlapping streams never cross.

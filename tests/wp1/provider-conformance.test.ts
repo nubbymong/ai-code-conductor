@@ -53,6 +53,9 @@ import { composeRendererProviders, composedRendererProviderIds } from '../../src
 import { listRendererProviders, getRendererProvider, _resetRendererProviderRegistryForTest } from '../../src/renderer/providers/core'
 import { PROVIDER_NAMES } from '../../src/renderer/provider-names'
 import { resolvePhase } from './phase'
+import { harness, addCodexAccount } from './accounts-harness'
+import { readTomlStatements } from '../../src/main/toml-statements'
+import { bringAccountSettings } from '../../src/main/account-settings'
 import { HARNESS_ITEMS, HARNESS_PLACES, HARNESS_SEAM_GAP } from '../../src/shared/providers/harness'
 import { harnessProblems, claimCells, memberProblem } from '../../src/main/providers/core/harness'
 import type { HarnessClaimCell } from '../../src/main/providers/core/harness'
@@ -493,10 +496,8 @@ describe('the harness contract: each registered package claims a level, and is h
    *  how the gap was first named. */
   const KNOWN_GAPS: ReadonlyArray<readonly [string, string, Place, string]> = [
     ['claude', 'sentinel', 'helperThere', 'versionOnMachine'],
-    // The user's own settings of the program (ADR-068, #846): Codex takes none into an account the app added, at any
-    // place. The lane's later parts close the three.
-    ['codex', 'settings', 'local', 'userSettings'],
-    ['codex', 'settings', 'helperHere', 'userSettings'],
+    // The user's own settings of the program (ADR-068, #846): Codex takes them into an account the app added on this
+    // computer, not yet on another machine.
     ['codex', 'settings', 'helperThere', 'userSettings'],
     ['codex', 'status', 'local', 'activeStatusInEveryState'],
     ['codex', 'status', 'helperHere', 'activeStatusInEveryState'],
@@ -551,6 +552,8 @@ describe('the harness contract: each registered package claims a level, and is h
    *  fails as unneeded. */
   const SAME_MEMBER_GAPS: ReadonlyArray<readonly [string, string, Place]> = [
     ['codex', 'statusLine', 'helperThere'],
+    // The part and the machine's account members exist; the machine does not merge a file of the program's own yet.
+    ['codex', 'settings', 'helperThere'],
   ]
 
   const builtInRows = (pkg: ProviderPackage) => cellsOf(pkg).flatMap((c) => ('builtIn' in c.cell ? [[pkg.id, c.item, c.place, c.cell.builtIn.file, c.cell.builtIn.export] as const] : []))
@@ -753,6 +756,39 @@ describe('the harness contract: each registered package claims a level, and is h
           } finally {
             _resetProviderRegistryForTest()
             _setRootsForTest(null)
+            rmSync(tmp, { recursive: true, force: true })
+          }
+        },
+      },
+      // Codex's sessions start through the accounts service, which brings the settings before the launch.
+      codex: {
+        user: 'model = "o3"',
+        broken: 'standInKey = "standInValue"\n  oops',
+        value: 'o3',
+        read: (written) => {
+          const r = readTomlStatements(written)
+          const found = r.ok ? r.statements.find((s) => s.kind === 'key' && s.path.join('.') === 'model') : undefined
+          return found?.kind === 'key' ? found.value.value : undefined
+        },
+        start: async (part, userText) => {
+          const tmp = mkdtempSync(join(tmpdir(), 'settings-part-'))
+          try {
+            // The harness's folders are made up and in memory; each stands for one of its own on this disk.
+            const onDisk = (folder: string): string => join(tmp, folder.replace(/[^A-Za-z0-9-]+/g, '_'))
+            const h = await harness({
+              bringSettings: (o) => {
+                for (const folder of [o.userHome, o.home]) mkdirSync(onDisk(folder), { recursive: true })
+                writeFileSync(join(onDisk(o.userHome), o.part.file), userText)
+                bringAccountSettings(o.part, onDisk(o.userHome), onDisk(o.home), o.leftOut)
+              },
+            })
+            const id = await addCodexAccount(h)
+            const launch = await h.service.prepareLaunch({ kind: 'session', providerId: 'codex', providerAccountId: id, ownerId: 'tab-1', sessionId: 'tab-1' })
+            if (!launch.ok) throw new Error(`launch: ${launch.code}`)
+            const account = join(onDisk(launch.env.CODEX_HOME), part.accountFolder, part.file)
+            return existsSync(account) ? readFileSync(account, 'utf8') : null
+          } finally {
+            _resetProviderRegistryForTest()
             rmSync(tmp, { recursive: true, force: true })
           }
         },

@@ -357,6 +357,9 @@ export interface LaunchPreparation {
   realmEnv: RealmEnvPatch
   /** Where the provider writes this realm's session transcripts. */
   sessionsDir: string
+  /** The user's own home of the program, as this preparation found it: an account the app added takes the user's
+   *  settings from it (ADR-068). Null where there is none, or where the launch's settings are not taken from it. */
+  userHome: string | null
 }
 
 /** Launching sessions and reviewer invocations in a bound realm. The account
@@ -751,12 +754,28 @@ export interface ComposedSettings {
   readonly own: readonly string[]
   /** Why nothing was taken: one sentence, with the line number where there is one; no path, no content. */
   readonly refused?: string
+  /** With `refused`: which file it was about, and the line where there is one. `result`: both files read, and what
+   *  the composition made of them did not, so nothing in either is the user's to mend. */
+  readonly refusedAt?: { readonly file: 'user' | 'account' | 'result'; readonly line?: number }
+  /** The keys this composition put in the account's file or changed there, by name only. */
+  readonly brought?: readonly string[]
+  /** Entries of the user's file that the program can not load a file with, by name only: left out, and the user is told. */
+  readonly unloadable?: readonly string[]
+  /** Entries taken out of the account's file together with settings the account had made on them, by name only. */
+  readonly tookOwn?: readonly string[]
+}
+
+/** A group of the user's settings that the user may leave out of one account: the id the app keeps, and the words. */
+export interface SettingsChoice {
+  readonly id: string
+  readonly label: string
+  readonly help: string
 }
 
 /** The user's own settings of the program, as an account the app added takes them (ADR-068). One object is the
  *  package's `settings` and its remote launch's accounts' `settings`, so what an account takes is one rule, here and
  *  on another machine. Nothing in it reads a disk, knows a machine or names an assistant: each package says the
- *  four members of its own program. */
+ *  five members of its own program. */
 export interface ProviderSettingsPart {
   /** The file's name, in the user's own folder of the program and in the account's. */
   readonly file: string
@@ -766,9 +785,12 @@ export interface ProviderSettingsPart {
   /** True: the account's file is the app's copy, written whole from the user's file. False: it is the program's own
    *  file, and the app keeps in it only the keys it brought. */
   readonly whole: boolean
+  /** The groups the user may leave out of one account; none: the account shows no switch. */
+  readonly choices: readonly SettingsChoice[]
   /** What the account's file shall hold, given the user's file and what the account's file holds (null: none).
-   *  Pure. The account's text is not used when `whole`. */
-  compose(user: string | null, account: string | null): ComposedSettings
+   *  Pure. The account's text is not used when `whole`. `leftOut`: the ids of the choices the user turned off for
+   *  this account. */
+  compose(user: string | null, account: string | null, leftOut?: readonly string[]): ComposedSettings
 }
 
 /** Managed-launch hardening a provider supplies for launches the APP owns.

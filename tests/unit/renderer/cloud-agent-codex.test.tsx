@@ -170,6 +170,8 @@ describe('New agent: a Codex agent', () => {
     expect(byTest('new-agent-codex-windows')).toBeNull()
     act(() => { permission().click() })
     expect(byTest('new-agent-codex-windows')!.textContent).toBe(CODEX_AGENT_WINDOWS_NOTE)
+    // ADR-068: folders the user's own Codex settings add are brought into the account, so the agent can change them too.
+    expect(permission().closest('label')!.textContent).toContain('It cannot change files outside the project, except in folders your own Codex settings add.')
     await act(async () => { byTest('new-agent-dispatch')!.click() })
     await flush()
     expect(api.cloudAgent.dispatch).toHaveBeenCalledWith(expect.objectContaining({ provider: 'codex', skipPermissions: true }))

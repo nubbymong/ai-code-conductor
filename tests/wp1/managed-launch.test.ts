@@ -949,8 +949,12 @@ describe('sanitising the app-owned settings copy', () => {
   it('a provider with no settings part gives none, registered or not, so nothing is written from it (FAILS CLOSED)', () => {
     _resetProviderRegistryForTest()
     expect(settingsPartFor('claude')).toBeUndefined()
-    registerProviderPackage(createCodexPackage())
     expect(settingsPartFor('codex')).toBeUndefined()
+    registerProviderPackage({ ...createCodexPackage(), settings: undefined })
+    expect(settingsPartFor('codex')).toBeUndefined()
+    _resetProviderRegistryForTest()
+    registerProviderPackage(createCodexPackage())
+    expect(settingsPartFor('codex')?.file).toBe('config.toml')
     _resetProviderRegistryForTest()
     registerProviderPackage(createClaudePackage())
     expect(settingsPartFor('claude')?.file).toBe('settings.json')

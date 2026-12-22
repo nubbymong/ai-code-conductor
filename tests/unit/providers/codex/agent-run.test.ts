@@ -64,6 +64,14 @@ describe('the argv (PB5; question 7, default A)', () => {
     }
   })
 
+  it('gives no sandbox setting of its own: the account file says what Auto may reach beyond the project (ADR-068)', () => {
+    for (const sandbox of ['read-only', 'workspace-write'] as const) {
+      const args = codexAgentArgs({ sandbox, model: 'gpt-5.5', effort: 'high' }) as string[]
+      expect(args.filter((a) => a.includes('sandbox_'))).toEqual([])
+      expect(args.filter((_, i) => args[i - 1] === '-c')).toEqual(['model_reasoning_effort=high'])
+    }
+  })
+
   it('no path, no --ephemeral, no --ignore-user-config, no -C, no sandbox bypass; every element passes PLAIN_ARG', () => {
     for (const sandbox of ['read-only', 'workspace-write'] as const) {
       const args = codexAgentArgs({ sandbox, model: 'gpt-oss:20b', effort: 'xhigh' }) as string[]

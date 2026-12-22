@@ -214,6 +214,8 @@ export interface AccountsPageActions {
   rename(key: AccountKey, name: string): Promise<string | null>
   recolour(key: AccountKey, colourKey: IdentityColorKey): Promise<string | null>
   makeReviewer(key: AccountKey): Promise<ActionResult>
+  /** A registry account: one group of the user's own settings, on or off for it. */
+  setSettingsChoice(key: AccountKey, choice: string, on: boolean): Promise<ActionResult>
   /** A registry account: the account new tabs start on. */
   makeDefault(key: AccountKey): Promise<ActionResult>
   /** A registry account: ask the provider whether it is still signed in. */

@@ -313,6 +313,7 @@ export const CLAUDE_SETTINGS: ProviderSettingsPart = Object.freeze({
   file: 'settings.json',
   accountFolder: '.claude',
   whole: true,
+  choices: Object.freeze([]),
   compose(user: string | null) {
     if (user === null) return { text: null, leftOut: [], own: [] }
     const { text, removed, refused } = sanitizeClaudeManagedSettings(user)
