@@ -19,6 +19,7 @@ const { ClaudeProvider } = await import('../../../src/main/providers/claude')
 const { CodexProvider } = await import('../../../src/main/providers/codex')
 const { setClaudeMarkerSender, resolveClaudeMarkerAnswer } = await import('../../../src/main/canvas/claude-marker-typing')
 const screens = await import('../shared/claude-screens')
+const { APP_KNOWLEDGE_SECTIONS } = await import('../../../src/shared/app-knowledge')
 import type { AttentionFacts } from '../../../src/main/attention-source'
 import type { ScreenQuestionReading } from '../../../src/main/providers/types'
 import type { HookEvent } from '../../../src/shared/hook-types'
@@ -592,5 +593,16 @@ describe('the app\'s wiring', () => {
     for (let i = 0; i < 10; i++) { questionScreenKey(SID, 'h'); await show() }
     expect(reads).toBe(n)
     codex.runScreen.close(SID)
+  })
+})
+
+// The way round the guide gives for a mark left by a permission decided with no
+// question shown: a key that does nothing else in either CLI. A letter could
+// answer a question, so it says when.
+describe('the way round the guide gives for a mark with no question on the screen', () => {
+  it('is a letter typed and deleted, with no question up, and names no key that leaves the session', () => {
+    const known = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body
+    expect(known).toContain('Workaround: with no question on the screen, type a letter in the tab and delete it; the mark goes a few seconds later.')
+    expect(known).not.toMatch(/left arrow/i)
   })
 })
