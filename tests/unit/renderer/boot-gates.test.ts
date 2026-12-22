@@ -18,7 +18,7 @@
 import { describe, it, expect } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
-import { pickBootGate, pageDueNotDrawn, type BootGateState } from '../../../src/renderer/utils/bootGates'
+import { bootChain, pickBootGate, pageDueNotDrawn, type BootGateState } from '../../../src/renderer/utils/bootGates'
 
 function makeState(overrides: Partial<BootGateState> = {}): BootGateState {
   return {
@@ -434,5 +434,15 @@ describe('a page that is due and not yet drawn', () => {
   it('the release notes before they are armed: a page due too; under another turn (the resume prompt) nothing is added', () => {
     expect(due(makeState({ whatsNewDue: true }))).toBe(true)
     expect(due(makeState({ whatsNewDue: true, resumePending: true }))).toBe(false)
+  })
+
+  it('the Codex introduction before its host opens it: due, its gates clear and not open yet: a page due too', () => {
+    const clear = makeState()
+    const intro = (s: BootGateState, at: { due: boolean; open: boolean }) => pageDueNotDrawn(pickBootGate(s), s, { ...at, gatesClear: bootChain(s).helloCodexGatesClear })
+    expect(intro(clear, { due: true, open: false })).toBe(true)
+    // Not due, or already open (it has the turn), or behind a page above it: it is not coming.
+    expect(intro(clear, { due: false, open: false })).toBe(false)
+    expect(intro(makeState({ helloCodexOpen: true }), { due: true, open: true })).toBe(false)
+    expect(intro(makeState({ resumePending: true }), { due: true, open: false })).toBe(false)
   })
 })
