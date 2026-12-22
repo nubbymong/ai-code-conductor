@@ -792,8 +792,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     const rightPress = !shellOnly && provider ? tryGetRendererProvider(provider)?.rightPress : undefined
     /** The clipboard writes (OSC 52) the program has sent. */
     let clipboardWrites = 0
-    /** The screen at the last right press the program may copy on. */
-    let pressedScreen: PressScreen | null = null
+    /** What the last right press found, for the context menu after it: Windows
+     *  sends that at the button's release, by when a key held at the press may
+     *  be up, so whose click it was is settled once. */
+    let rightPressed: { press: ProgramPress; shiftKey: boolean; screen: PressScreen | null } | null = null
     /** Advanced by every press, so a later one drops an earlier wait. */
     let presses = 0
     /** This run's output queue (hiddenOutputQueue), made
@@ -2488,8 +2490,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // on macOS Shift+Ctrl+click too) opens the menu with a selection KEPT,
       // so Copy, Copy one line and Copy as shown act on it;
       // without Shift a selection copies, as before.
-      // #854: what the program does on this press itself (programPress). Only
-      // the right button's: the menu key and Ctrl+click press it no right.
+      // #854: what the program does on this press itself (programPress), read at
+      // the right button's own mousedown. The menu key and Ctrl+click press it
+      // no right button, so on those it does nothing.
       const programPressNow = (e: MouseEvent): ProgramPress => (e.button !== 2 ? 'nothing' : programPress(rightPress, {
         version: useSessionStore.getState().sessions.find((s) => s.id === sessionId)?.launchedCliVersion,
         platform: window.electronPlatform,
@@ -2503,15 +2506,18 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         e.stopPropagation()
         if (!term) return
         const at = ++presses
+        // #854: the right press this menu came from, if one did.
+        const pressed = e.button === 2 ? rightPressed : null
+        rightPressed = null
         const classicMode = useSettingsStore.getState().settings.classicTerminalCopyPaste !== false
-        const { action, bracketedPaste } = resolveContextMenuIntent(term, classicMode, contextMenuClickRow(e, term), e.shiftKey, programPressNow(e))
+        const { action, bracketedPaste } = resolveContextMenuIntent(term, classicMode, contextMenuClickRow(e, term), pressed ? pressed.shiftKey : e.shiftKey, pressed?.press ?? 'nothing')
         // #854: the program's own press is the whole of this click.
         if (action === 'leave') return
         // #854: the menu only where the press did not copy. A later press, or a
         // tab left or gone meanwhile, opens nothing.
-        if (action === 'menu-unless-copied' && pressedScreen) {
+        if (action === 'menu-unless-copied' && pressed?.screen) {
           const wait = ssh ? PROGRAM_COPY_WAIT_MS.anotherMachine : PROGRAM_COPY_WAIT_MS.here
-          const copied = await watchProgramCopy(pressedScreen, pressScreen, wait)
+          const copied = await watchProgramCopy(pressed.screen, pressScreen, wait)
           if (copied || disposed || at !== presses || !isActiveRef.current) return
         }
         // #21: right-clicking an http/https link with nothing selected opens the
@@ -2574,7 +2580,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         if (!term) return
         presses += 1
         const press = programPressNow(e)
-        pressedScreen = press === 'copies' && isMouseTracking(term) ? pressScreen() : null
+        rightPressed = e.button !== 2 ? null : { press, shiftKey: e.shiftKey, screen: press === 'copies' && isMouseTracking(term) ? pressScreen() : null }
         if (!pressIsTheApps(e, term, press) && !mouseDownKeepsSelection(e, term)) return
         e.preventDefault()
         e.stopPropagation()
