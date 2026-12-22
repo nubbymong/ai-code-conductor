@@ -64,7 +64,8 @@
     until then a turn's end shows by silence alone (65 to 75 s after the last
     output), and where something is still drawn at the tenth minute, a kept end
     is taken then and the next thing drawn turns the card on again. An agent in
-    one command set to run longer than that is forgotten the same way.
+    one command set to run longer than that is forgotten the same way, and is not
+    counted again when next heard, as only its start counts it.
   - A sub-agent whose start and end are not heard does not hold the mark. Codex's
     hooks are asked for neither today, so a Codex sub-agent that runs on after
     the main turn does not keep the card on; what it draws after the hold does
