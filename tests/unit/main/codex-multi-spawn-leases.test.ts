@@ -185,8 +185,7 @@ const S2 = 'mc0000000000000000000002'
 const S3 = 'mc0000000000000000000003'
 const ALL = [S1, S2, S3]
 const savedConfig = (over: Record<string, unknown> = {}) => ({ id: 'cfgcodex', label: 'Codex Dev', provider: 'codex', sessionType: 'local', workingDirectory: os.tmpdir(), ...over })
-// #847: a launch here says the version it resolved too, null where it read none (this file's stand-in names none).
-const STARTED = { started: true, launched: { codexPreset: 'read-only', cliVersion: null } }
+const STARTED = { started: true, launched: { codexPreset: 'read-only' } }
 const holders = () => registry.sessionsHolding(ACCOUNT).sort()
 
 // The one folder this file made (its mkdtemp, in the setup-handlers mock) goes with it: only a
@@ -212,6 +211,20 @@ beforeEach(() => {
 
 describe('N copies of a Multi Spawn Codex config, one lease each', () => {
   beforeEach(() => { h.configs = [savedConfig({ allowMultiSpawn: true })] })
+
+  // #847: the start's answer says the version of the CLI the launch read, and
+  // leaves the member out where it read none (an older app sends none either).
+  it('says the version the launch read, and leaves the member out where it read none', async () => {
+    const { noteCodexProven } = await import('../../../src/main/providers/codex/discovery')
+    type Found = Parameters<typeof noteCodexProven>[0]
+    const unread = await spawnAs(S1)
+    expect(unread.launched).toEqual({ codexPreset: 'read-only' })
+    expect(unread.launched).not.toHaveProperty('cliVersion')
+    noteCodexProven({ state: 'found', executable: '/proven/codex', version: '0.179.0' } as Found)
+    try {
+      expect(await spawnAs(S2)).toEqual({ started: true, launched: { codexPreset: 'read-only', cliVersion: '0.179.0' } })
+    } finally { noteCodexProven({ state: 'not-found' } as Found) }
+  })
 
   it('three copies are three processes, each on its own lease of the account', async () => {
     for (const id of ALL) expect(await spawnAs(id)).toEqual(STARTED)

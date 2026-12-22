@@ -1783,14 +1783,15 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                   ? result.launched?.codexPreset : undefined
                 // A launch that started nothing (refused, cancelled) has none.
                 // #847: and the version of the CLI this run started, for the
-                // strip's Model, Effort and mode: in main's answer where its
-                // launch resolved it (null: none read). An answer without one
-                // leaves the tab's, which the session's connection tells.
+                // strip's Model, Effort and mode. Main's answer says it for a
+                // launch here, and leaves it out where none was read; a
+                // machine's tab is told by its connection instead.
                 const keptAtStart = !nothingStarted && result && typeof result === 'object' && 'keptAtStart' in result && result.keptAtStart === true
-                const ranVersion = nothingStarted ? null : result && typeof result === 'object' && 'launched' in result ? result.launched?.cliVersion : undefined
+                const ranVersion = !nothingStarted && result && typeof result === 'object' && 'launched' in result ? result.launched?.cliVersion : undefined
+                const toldByConnection = !!session?.sshConfig || session?.sessionType === 'ssh'
                 // #852: a session that was kept launched nothing, so the tab keeps
                 // the preset, and the version, it had for that run.
-                if (provider === 'codex' && !shellOnly && !keptAtStart) updateSession(sessionId, { launchedCodexPreset: nothingStarted ? undefined : launchedPreset, ...(ranVersion === undefined ? {} : { launchedCliVersion: ranVersion ?? undefined }) })
+                if (provider === 'codex' && !shellOnly && !keptAtStart) updateSession(sessionId, { launchedCodexPreset: nothingStarted ? undefined : launchedPreset, ...(nothingStarted || !toldByConnection ? { launchedCliVersion: ranVersion } : {}) })
                 // P3.8 (L2; round 2, PM1): Plan mode, Claude's launch option.
                 // Codex has no launch flag for it: the session starts read-only
                 // (main), and its own /plan is typed into its FIRST ready

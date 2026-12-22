@@ -541,8 +541,8 @@ export type RemoteStatusLine = Partial<Omit<StatuslineData, 'sessionId'>> & {
 }
 
 /** 2.1.3-beta.42 (#847): what a provider's run part may say of its launch here, read by the start's answer: the version
- *  of the CLI it resolved, null where it read none. A part with no such member says nothing. */
-export interface LaunchedRunPart { cliVersion?: string | null }
+ *  of the CLI it resolved. A part that read none leaves the member out. */
+export interface LaunchedRunPart { cliVersion?: string }
 
 /** What a tab is told of its run on another machine (ProviderRemoteLaunch.runFacts). */
 export interface RemoteRunFacts {

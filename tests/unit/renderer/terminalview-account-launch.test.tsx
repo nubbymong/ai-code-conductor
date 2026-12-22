@@ -406,6 +406,16 @@ describe("a Codex session's account reaches pty:spawn", () => {
     expect(versions()).toEqual(['0.179.0', undefined, '0.179.0'])
   })
 
+  // Main leaves the version out of its answer where the launch read none: the
+  // tab of a launch here then holds none, not the one an earlier run saved.
+  it('holds no version where a launch here read none', async () => {
+    mount(codexSession({ launchedCliVersion: '0.160.0' }))
+    await settle()
+    await act(async () => { settles[0].resolve({ started: true, launched: { codexPreset: 'standard' } }) })
+    await settle()
+    expect(H.updates.filter((u) => 'launchedCliVersion' in u.patch).map((u) => u.patch.launchedCliVersion)).toEqual([undefined])
+  })
+
   // A start main says took over a session the helper kept for this tab
   // (keptAtStart, ADR-048) launched nothing: the tab keeps the version it
   // saved for that run, though a newer one is installed now.
@@ -568,6 +578,16 @@ describe('a Codex session on another machine', () => {
     expect(opts.codexOptions).toEqual({ permissionsPreset: 'standard' })
     expect(opts.providerAccountId).toBeUndefined()
     expect(opts.acknowledgeRealmOnly).toBeUndefined()
+  })
+
+  // #847: a machine's tab is told its version by its connection; the start's
+  // answer names none and changes nothing.
+  it('the start there leaves the version the connection told the tab', async () => {
+    mountCodexSsh(codexSession({ sessionType: 'ssh', launchedCliVersion: '0.160.0' }))
+    await settle()
+    await act(async () => { settles[0].resolve({ started: true, launched: { codexPreset: 'standard' } }) })
+    await settle()
+    expect(H.updates.filter((u) => 'launchedCliVersion' in u.patch)).toEqual([])
   })
 
   // 2.1.3-beta.25 plan phase 3: on another machine main types a Plan mode

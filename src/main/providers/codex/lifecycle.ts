@@ -109,7 +109,7 @@ function bindCodexLaunch(binding: CodexLaunchBinding, core: LifecycleCore): void
   const runPart = building(sessionId, core)
   if (runPart) {
     runPart.rights = binding.rights?.unknownStart ? undefined : { since: binding.rights?.since ?? codexSpawnTimestamp, ...(binding.rights?.keepsFullAccess ? { full: true as const } : {}) }
-    runPart.cliVersion = binding.sandbox?.version ?? null
+    runPart.cliVersion = binding.sandbox?.version ?? undefined
   }
   // Start rollout watch-and-claim telemetry. Updates are dispatched to the
   // renderer (statusline:update) identically to how Claude statusline
