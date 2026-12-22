@@ -270,14 +270,16 @@ const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync
 
 /** A right click as Chromium sends it: the press, then the context menu. What
  *  reaches the screen element is what xterm would hand to the program. */
-const rightClick = async (term: any, over: { shiftKey?: boolean; ctrlKey?: boolean; after?: () => void } = {}) => {
+const rightClick = async (term: any, over: { shiftKey?: boolean; ctrlKey?: boolean; release?: { shiftKey?: boolean; ctrlKey?: boolean }; after?: () => void } = {}) => {
   let reached = 0
   const onDown = () => { reached += 1 }
   term.screen.addEventListener('mousedown', onDown)
   const at = { bubbles: true, cancelable: true, button: 2, clientX: 200, clientY: H.SCREEN.top + 10, shiftKey: !!over.shiftKey, ctrlKey: !!over.ctrlKey }
   await act(async () => {
     term.screen.dispatchEvent(new MouseEvent('mousedown', at))
-    term.screen.dispatchEvent(new MouseEvent('contextmenu', at))
+    // Windows sends the context menu on the button's release, by when a key
+    // held at the press may be up.
+    term.screen.dispatchEvent(new MouseEvent('contextmenu', { ...at, ...over.release }))
     over.after?.()
     for (let i = 0; i < 5; i++) await vi.advanceTimersByTimeAsync(0)
   })
@@ -344,6 +346,30 @@ describe('a program that copies and pastes by itself (this computer, Windows and
     const term = await mount({ version: '0.160.0', lit: SELECTED })
     await rightClick(term, { ctrlKey: true })
     await pass(500)
+    expect(menuOpen()).toBe(true)
+  })
+})
+
+describe('whose click it was is settled at the press, not at the release', () => {
+  it('Shift let go before the release still opens the menu the press was taken for', async () => {
+    const term = await mount({ version: '0.160.0' })
+    const { reachedProgram } = await rightClick(term, { shiftKey: true, release: { shiftKey: false } })
+    expect(reachedProgram).toBe(false)
+    expect(menuOpen()).toBe(true)
+  })
+
+  it('Shift held only at the release leaves the program its press, with no menu over it', async () => {
+    const term = await mount({ version: '0.160.0' })
+    const { reachedProgram } = await rightClick(term, { release: { shiftKey: true } })
+    await pass(2000)
+    expect(reachedProgram).toBe(true)
+    expect(menuOpen()).toBe(false)
+  })
+
+  it('Ctrl let go before the release does not leave a click the program ignores to the program', async () => {
+    const term = await mount({ version: '0.160.0' })
+    await rightClick(term, { ctrlKey: true, release: { ctrlKey: false } })
+    await pass(2000)
     expect(menuOpen()).toBe(true)
   })
 })
