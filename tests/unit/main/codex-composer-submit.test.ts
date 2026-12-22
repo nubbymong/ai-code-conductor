@@ -1503,13 +1503,17 @@ describe('#864: a long one-line message at the empty prompt goes as one paste, a
     expect(s.submitted).toEqual([text])
   })
 
-  it('the wait grows with the length where a paste is read as keys, past twice the slowest draw measured (8.4 s at 8,000), and is as it was elsewhere', () => {
-    expect(submitFoldedConfirmMs(8_000, false)).toBe(SUBMIT_FOLDED_CONFIRM_MS)
-    expect(submitFoldedConfirmMs(8_000, true)).toBeGreaterThanOrEqual(2 * 8_415)
-    expect(submitFoldedConfirmMs(4_000, true)).toBeGreaterThanOrEqual(2 * 4_464)
-    expect(submitFoldedConfirmMs(1_200, true)).toBeLessThan(submitFoldedConfirmMs(8_000, true))
-    expect(submitIngestionWindowMs(8_000, true)).toBeGreaterThan(8_415)
-    expect(submitIngestionWindowMs(8_000, false)).toBe(submitIngestionWindowMs(8_000))
+  // The slowest draws measured on hosted runners: Codex 0.179.0 on Windows (run 51148685577).
+  it.each([[1_200, 2_345], [4_000, 7_408], [6_000, 11_149], [8_000, 14_682]])(
+    'where a paste is read as keys, %i code points (drawn after %i ms at the slowest): the wait is past twice that, the time before a take-back past 1.4 times it',
+    (n, drawn) => {
+      expect(submitFoldedConfirmMs(n, true)).toBeGreaterThanOrEqual(2 * drawn)
+      expect(submitIngestionWindowMs(n, true)).toBeGreaterThanOrEqual(1.4 * drawn)
+    })
+
+  it('that is 30 s and 21 s at 8,000 there, and as it was elsewhere', () => {
+    expect([submitFoldedConfirmMs(8_000, true), submitIngestionWindowMs(8_000, true)]).toEqual([30_000, 21_000])
+    expect([submitFoldedConfirmMs(8_000, false), submitIngestionWindowMs(8_000, false)]).toEqual([SUBMIT_FOLDED_CONFIRM_MS, 4_600])
   })
 
   it('there the take-back comes only once that wait is over', async () => {
