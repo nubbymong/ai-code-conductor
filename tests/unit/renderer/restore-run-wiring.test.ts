@@ -117,10 +117,12 @@ describe('the cover\'s end', () => {
     expect(effect).toContain('return () => clearTimeout(timer)')
   })
 
-  it('the cover store follows the run, so the front tab says it is shown when the cover goes', () => {
-    expect(APP).toContain('useEffect(() => { setRestoreCoverUp(restoreRunOn) }, [restoreRunOn])')
+  it('the flag follows the run and the pages over the app, so the front tab says it is shown only when nothing covers it', () => {
+    expect(APP).toContain('<FrontCover restoreRunOn={restoreRunOn} dialogsHeld={launchDialogsHeld(turnGate, splashUp)} />')
+    expect(APP).toContain('useFrontCovered(restoreRunOn, dialogsHeld)')
     expect(APP).toContain('useTellFrontShown(activeSessionId)')
-    expect(APP).toContain('const beginRestoreRun = () => {\n    setRestoreCoverUp(true)\n    setRestoreRunOn(true)')
+    expect(APP).toContain('const beginRestoreRun = () => {\n    setFrontCovered(true)\n    setRestoreRunOn(true)')
+    expect(APP, 'no second writer of the flag').not.toContain('setFrontCovered(restoreRunOn)')
   })
 })
 

@@ -110,7 +110,7 @@ import ResumeSessionsPrompt from './components/ResumeSessionsPrompt'
 import { RestoringCover } from './components/RestoringCover'
 import { restoreRunner, useRestoreView, hearFirstOutput, stopHearing } from './lib/restore-run-app'
 import { coverHoldMs, type RestoreView } from './lib/restore-run'
-import { setRestoreCoverUp } from './stores/restoreCoverStore'
+import { setFrontCovered } from './stores/restoreCoverStore'
 import { useNotesRunArm } from './hooks/useNotesRunArm'
 import UpdateHandoverNotice from './components/UpdateHandoverNotice'
 import GitHubPanel from './components/github/GitHubPanel'
@@ -121,7 +121,7 @@ import type { SessionState } from './types/electron'
 import { buildSessionState, buildSessionStateWithResumeTargets, persistSessionState, hydrateDetachedFromSavedState, loadSavedStateAtStartup, closeWithNoSessions, discardAndClose, restoreForRun, refreshRestoreOffer, setUnansweredRestore, markSavedForUpdate, restorePlanAtStart, splitRestoreOffer, dropUpdateMarkOnDisk, persistAfterDontOpen, closeDeclinedTabs } from './session-persistence'
 import { reportCrashRestore, reportUpdateHandover } from './lib/update-handover'
 import { useSessionAutosave, cancelSessionAutosave } from './hooks/useSessionAutosave'
-import { useTellFrontShown } from './hooks/useTellFrontShown'
+import { useTellFrontShown, useFrontCovered } from './hooks/useTellFrontShown'
 import { listenGoToSession } from './lib/goToSession'
 import { loggingConsentDue } from './utils/logging-consent'
 import { saveConfigSecrets, tellSecretsNotSaved } from './utils/configSecrets'
@@ -397,8 +397,6 @@ export default function App() {
   const [savedSessionsRead, setSavedSessionsRead] = useState(false)
   const restoreView = useRestoreView()
   const restoreStartedRef = useRef(false)
-  // The cover store follows the run (TerminalView reads it, and the front tab says it is shown when it goes).
-  useEffect(() => { setRestoreCoverUp(restoreRunOn) }, [restoreRunOn])
   // Fix round 1: the saved order of the offer a live restore split, so the
   // rest's restore keeps it; and the tabs the load found stopped (a session
   // ended before this start), which the restore notice names after Resume.
@@ -1522,7 +1520,7 @@ export default function App() {
 
   /** The restore is decided: the restoring turn stands from now (its cover is the run's), and the tabs the restore puts in the store are not yet there. */
   const beginRestoreRun = () => {
-    setRestoreCoverUp(true)
+    setFrontCovered(true)
     setRestoreRunOn(true)
   }
 
@@ -1639,6 +1637,8 @@ export default function App() {
         {bootGate === 'restoring' && restoreView !== null && <RestoringCover view={restoreView} />}
         <RestoreCoverHold restoreRunOn={restoreRunOn} restoreView={restoreView} splashUp={splashUp} setRestoreRunOn={setRestoreRunOn} />
         <RestoreStarter turnGate={turnGate} pendingRestore={pendingRestore} restoreAtOnce={restoreAtOnce} liveAtOnce={liveAtOnce} restoreStartedRef={restoreStartedRef} resumeSaved={resumeSaved} resumeLive={resumeLive} />
+        {/* What stands over the front tab: the run's cover, then whatever holds the launch dialogs. The tab says it is shown when neither does. */}
+        <FrontCover restoreRunOn={restoreRunOn} dialogsHeld={launchDialogsHeld(turnGate, splashUp)} />
         {bootGate === 'logsWipe' && logsWipeBytes !== null && (
           <LogsWipeModal totalBytes={logsWipeBytes} onComplete={() => setLogsWipeBytes(0)} />
         )}
@@ -1999,6 +1999,11 @@ export default function App() {
  * returns is called on the render that gets past them and not on the loading render before it, so React stops the window with "Rendered more hooks than
  * during the previous render" (the first Restoring build did exactly that; every start of the built app stayed on its loading screen).
  */
+function FrontCover({ restoreRunOn, dialogsHeld }: { restoreRunOn: boolean; dialogsHeld: boolean }) {
+  useFrontCovered(restoreRunOn, dialogsHeld)
+  return null
+}
+
 function RestoreCoverHold({ restoreRunOn, restoreView, splashUp, setRestoreRunOn }: {
   restoreRunOn: boolean
   restoreView: RestoreView | null

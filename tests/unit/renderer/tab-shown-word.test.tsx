@@ -30,7 +30,7 @@ async function mount(active: string | null) {
   }
   const render = (id: string | null) => act(() => { root.render(React.createElement(Probe, { id })) })
   render(active)
-  return { render, cover: (up: boolean) => act(() => { useRestoreCoverStore.setState({ up }) }), unmount: () => { act(() => root.unmount()); container.remove() } }
+  return { render, cover: (covered: boolean) => act(() => { useRestoreCoverStore.setState({ covered }) }), unmount: () => { act(() => root.unmount()); container.remove() } }
 }
 
 beforeEach(async () => {

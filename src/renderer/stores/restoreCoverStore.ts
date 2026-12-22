@@ -1,25 +1,26 @@
 /**
- * Whether the Restoring cover is over the app (2.1.3-beta.42, WAIT42 PR 7, #825): from the moment a restore run begins until the cover has gone,
- * its hold after the end included. A plain flag in a store of its own, so the views under the cover (TerminalView) read it without knowing the
- * run, and App is the one place that sets it, from the run's state.
+ * Whether something stands over the app, so that the tab in front cannot be seen (2.1.3-beta.42, WAIT42 PR 7, #825): the Restoring cover, from the
+ * moment a restore run begins until the cover has gone (its hold after the end included), and after it the splash or a page that holds the launch
+ * dialogs (the release notes among them). A plain flag in a store of its own, so the views (TerminalView) read it without knowing either, and App
+ * is the one place that sets it (hooks/useTellFrontShown.ts useFrontCovered, and the run's beginning).
  *
  * Main's limit for a session kept for a tab (five minutes) starts at the word "shown" (pty:tabShown). A tab is shown only when it is on screen with
- * no cover over it, so a view says the word only while this is false (TerminalView fitAndSpawn), and the tab in front says it when the cover goes
+ * nothing over it, so a view says the word only while this is false (TerminalView fitAndSpawn), and the tab in front says it when this turns false
  * (hooks/useTellFrontShown).
  */
 import { create } from 'zustand'
 
-interface RestoreCoverState {
-  up: boolean
+interface FrontCoverState {
+  covered: boolean
 }
 
-export const useRestoreCoverStore = create<RestoreCoverState>(() => ({ up: false }))
+export const useRestoreCoverStore = create<FrontCoverState>(() => ({ covered: false }))
 
-/** The cover is over the app now (read at the moment a view decides what to say, not a subscription). */
-export function isRestoreCoverUp(): boolean {
-  return useRestoreCoverStore.getState().up
+/** Something is over the app now (read at the moment a view decides what to say, not a subscription). */
+export function isFrontCovered(): boolean {
+  return useRestoreCoverStore.getState().covered
 }
 
-export function setRestoreCoverUp(up: boolean): void {
-  if (useRestoreCoverStore.getState().up !== up) useRestoreCoverStore.setState({ up })
+export function setFrontCovered(covered: boolean): void {
+  if (useRestoreCoverStore.getState().covered !== covered) useRestoreCoverStore.setState({ covered })
 }

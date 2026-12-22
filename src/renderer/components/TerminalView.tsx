@@ -103,7 +103,7 @@ import { isConfigLaunchBlocked, useLaunchGateSettings, restartLaunchRefusal } fr
 import { useConfigStore } from '../stores/configStore'
 import { generateId } from '../utils/id'
 import { useTerminalSizeWaitStore, noteShownSize, lastShownSize } from './terminal/coveredPane'
-import { isRestoreCoverUp } from '../stores/restoreCoverStore'
+import { isFrontCovered } from '../stores/restoreCoverStore'
 
 // Re-export for consumers
 export { killSessionPty } from '../ptyTracker'
@@ -1362,7 +1362,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           // saved tabs behind its cover, and a start there says nothing. The
           // tab in front says it when the cover goes (useTellFrontShown), a
           // kept one nobody started at the user's first look, here.
-          if (isActiveRef.current && !isRestoreCoverUp()) {
+          if (isActiveRef.current && !isFrontCovered()) {
             try { window.electronAPI.pty.tabShown?.(sessionId) } catch { /* main keeps no limit for it then */ }
           }
           const gate = useAccountGateStore.getState()

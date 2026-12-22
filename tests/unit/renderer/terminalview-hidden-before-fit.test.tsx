@@ -411,14 +411,14 @@ describe('a tab hidden before its first fit starts its terminal at its own size'
 
     it('the tab on screen starts under the cover and says nothing; the same tab without the cover says it, just before it starts', async () => {
       const cover = await loadCover()
-      cover?.useRestoreCoverStore.setState({ up: true })
+      cover?.useRestoreCoverStore.setState({ covered: true })
       try {
         mount()
         await frames(4)
         expect(spawn).toHaveBeenCalledTimes(1)
         expect(shownTold, 'under the cover nothing is shown to the user').toEqual([])
       } finally {
-        cover?.useRestoreCoverStore.setState({ up: false })
+        cover?.useRestoreCoverStore.setState({ covered: false })
       }
       act(() => { root.unmount() })
       root = createRoot(container)
