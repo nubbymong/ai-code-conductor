@@ -180,6 +180,7 @@ import { resolveConductorMcpPort } from '../shared/mcp-ports'
 import { IPC } from '../shared/ipc-channels'
 import { safeExternalHttpsHref } from '../shared/safe-url'
 import { CSP_POLICY } from '../shared/csp-policy'
+import { PROVIDER_IDS } from '../shared/providers/ids'
 
 import { migrateRegistryKeys } from './registry'
 import { installGlobalErrorHandlers, logInfo, logWarn, logError, closeDebugLogger, setVerboseBaseline, getLogDir } from './debug-logger'
@@ -1449,6 +1450,8 @@ if (!gotTheLock) {
     // not shown) is its assistant's too.
     startAttentionSource({
       assistantOf: (id) => { const p = providerOfSession(id) ?? gatewayTokenProvider(id); return p ? tryGetProvider(p) ?? undefined : undefined },
+      // #861: the questions a CLI shows on its screen before it has a hook to tell of one.
+      screenQuestions: (sink) => { for (const id of PROVIDER_IDS) tryGetProvider(id)?.runScreen?.onQuestion?.(sink) },
     })
     // P3.10 round 1 (B4): a conversation a Codex session's own Codex started
     // (its SessionStart hook) proves another session's inferred claim of it

@@ -1488,6 +1488,11 @@ export interface SessionRunScreen {
   /** The run ended or the session went: a submission still waiting reports
    *  the session gone and types nothing more. */
   close(sessionId: string): void
+  /** #861: ask to be told when a run of this CLI shows a question that no hook
+   *  of it tells of (`showing` true, then false once it is answered or the run
+   *  is over). One sink for every run; absent: the CLI has no such question the
+   *  app reads. */
+  onQuestion?(sink: (sessionId: string, showing: boolean) => void): void
   /** Whether main reads this session's screen now: through its pane, through
    *  its holder, or (a held run before its first byte) through whichever its
    *  first byte decides. */
