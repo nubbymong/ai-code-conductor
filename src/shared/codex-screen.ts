@@ -568,13 +568,19 @@ const KEY_WORDS = String.raw`(?:\S+ \+ )*\S+(?: (?:\S+ \+ )*\S+)?`
  *  "for shortcuts" (passive_hints.rs, footer.rs), and the history search
  *  (footer.rs). A title that itself begins a row with such words refuses the
  *  screen too: the safe side. Where the words are ordinary English ("for ...",
- *  "to queue", "react to latest") they count only where Codex's row goes on as
- *  it can: to its end or to a middle dot. footer.rs draws its quit and edit
- *  reminders whatever the width, so a narrow pane cuts them: read cut too. */
+ *  "to queue", "react to latest", "to stop & leave") they count only where
+ *  Codex's row goes on as it can: to its end or to a middle dot; "to switch"
+ *  and "to cycle" only before a dot, as Codex's row always goes on so. "to
+ *  close" and "to archive" are not listed: Codex's row ends with them, and so
+ *  can a title's ("fails to close"). footer.rs draws its quit and edit
+ *  reminders whatever the width, so a narrow pane cuts them: read cut too.
+ *  Only the rows of these files are listed: another row of Codex's under a
+ *  title that ends whole near the edge can still read as title. */
 const CODEX_ROW_START_RE = new RegExp(
   String.raw`^(?:Side (?:\d+/\d+ )?from (?:main|parent)(?![\w-])|Paste pending\.|reverse-i-search:` +
   String.raw`|${KEY_WORDS} (?:to interrupt|again to quit)(?![\w-])` +
-  String.raw`|${KEY_WORDS} (?:for (?:side|Dot|agents|shortcuts)|react to latest|to queue(?: message)?)(?= ${MIDDLE_DOT}|$)` +
+  String.raw`|${KEY_WORDS} (?:for (?:side|Dot|agents|shortcuts)|react to latest|to queue(?: message)?|to stop & leave)(?= ${MIDDLE_DOT}|$)` +
+  String.raw`|${KEY_WORDS} to (?:switch|cycle)(?= ${MIDDLE_DOT})` +
   String.raw`|${KEY_WORDS} (?:again to(?: q[a-z]{0,2})?|to edit(?: p(?:re?|rev[a-z]*)?(?: m[a-z]*)?)?)$)`,
 )
 /** 2.1.3-beta.10 C5: the hint Codex draws on the row
