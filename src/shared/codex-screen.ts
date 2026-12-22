@@ -513,6 +513,12 @@ export function createCodexTitleWatch(now: () => number = () => Date.now()): Cod
 export function codexTurnOnScreen(lines: readonly ScreenLine[] | null | undefined, title?: string | null): boolean {
   return readCodexScreen(lines ? [...lines] : lines, null, { title }).screen === 'busy'
 }
+/** A turn's status row or queue hint on screen, Codex's start-up row aside.
+ *  Read row by row, so it is seen under a command's popup too, which stands in
+ *  the footer's place. */
+export function codexTurnRowShown(lines: readonly ScreenLine[] | null | undefined): boolean {
+  return !!lines && lines.some((l) => (BUSY_RE.test(l.text) && !STARTING_RE.test(l.text)) || QUEUE_FOOTER_RE.test(l.text))
+}
 /** The screen shows a turn running: its status row, or the title (above). */
 const turnShown = (lines: ScreenLine[], title?: string | null): boolean => codexTitleBusy(title) || lines.some((l) => BUSY_RE.test(l.text))
 /** Codex still starting (round 3, V1): 0.153.4 boots its MCP servers after

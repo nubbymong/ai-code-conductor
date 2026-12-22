@@ -71,7 +71,7 @@
 // (`leftOut`), as plan D24 has it.
 import {
   readCodexScreen, codexTextTyped, codexCommandTyped, codexPastedContentShown, codexComposerRows, codexComposerDraft, codexPlanModeUnderComposer,
-  codexPromptBoxText, codexPromptKeeps, codexPickerShown, codexTitleBusy, type CodexConfirmOptions, type CodexFooterModels, type ScreenLine,
+  codexPromptBoxText, codexPromptKeeps, codexPickerShown, codexTitleBusy, codexTurnRowShown, type CodexConfirmOptions, type CodexFooterModels, type ScreenLine,
 } from '../../../shared/codex-screen'
 import type { SubmitNotDeliveredReason, SubmitNotSentWhy, SubmitTextResult } from '../../../shared/types'
 
@@ -550,7 +550,9 @@ function stillHolds(draft: string, own: readonly string[], folded: boolean): boo
  * Never sends Ctrl+C. A run that ends meanwhile: `session-gone`, nothing more.
  * A first-prompt command (`firstReady`) that Codex's start-up row came up under
  * is erased and typed again, at most CODEX_FIRST_COMMAND_TRIES times in all,
- * within the one wait; then `why` is 'starting'.
+ * within the one wait; then `why` is 'starting', said only where the last
+ * take-back cleared it. Where the user's text, a key of theirs or a turn got in
+ * its way after it was written, `interrupted` is told and it is not typed again.
  */
 export async function submitToCodexComposer(text: string, deps: ComposerSubmitDeps, opts: ComposerSubmitOptions, tries = 1): Promise<ComposerSubmitResult> {
   const models = deps.models ?? null
@@ -576,7 +578,19 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   // sent: a prompt that arrived just before a read is on it (ADR-009 round 1).
   // A screen not drawn in time gives no reading. B2: each read takes the
   // window title with the screen.
-  const read = async (afterEnter = false): Promise<Shot> => {
+  /** #853: a first-prompt command's forms once it is written, and whether the
+   *  user's text or a turn has been seen in its way since. */
+  let watched: readonly string[] | null = null
+  let inTheWay = false
+  const watch = (shot: Shot): Shot => {
+    if (watched !== null && !inTheWay) {
+      const held = codexPromptBoxText(shot.lines, models)
+      inTheWay = codexTurnRowShown(shot.lines) || (held !== null && !holdsOnlyOwnText(held, watched, folded))
+    }
+    return shot
+  }
+  const read = async (afterEnter = false): Promise<Shot> => watch(await readShot(afterEnter))
+  const readShot = async (afterEnter: boolean): Promise<Shot> => {
     if (deps.settle) {
       let drawn = false
       try { drawn = (await deps.settle()) === true } catch { drawn = false }
@@ -1090,7 +1104,11 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   // 4. One write, then one read before any further key.
   if (!wanted()) return withdrawn()
   const written = marked ? `${PASTE_START}${body}${PASTE_END}` : body
+  // 2.1.3-beta.31 (#538): every form this paste can take in the composer,
+  // the paste less the characters a composer drops among them.
+  const own = marked ? [body, kept.text, written.split(String.fromCharCode(27)).join('')] : [body]
   const keys = userKeys()
+  if (opts.firstReady) watched = own
   deps.write(written)
   if (marked) log(`a text of ${codePoints} code points written as one bracketed paste`)
   const wroteAt = deps.now()
@@ -1099,10 +1117,6 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     log('a prompt came up as the text was typed; no further key sent')
     return promptAfterWrite()
   }
-
-  // 2.1.3-beta.31 (#538): every form this paste can take in the composer,
-  // the paste less the characters a composer drops among them.
-  const own = marked ? [body, kept.text, written.split(String.fromCharCode(27)).join('')] : [body]
 
   // 5. Confirm, then Enter. CODEX177: only once the text is still shown
   // SUBMIT_ENTER_AFTER_SHOWN_MS after the first read that showed it, past
@@ -1174,8 +1188,15 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   }
 
   const back = await takeBackText({ wroteAt, own, entered, tallest, turn: false, keys })
-  if (!startupRow || back.answer.delivered) return back.answer
+  if (!opts.firstReady || back.answer.delivered) return back.answer
+  // The user's text, a key of theirs or a turn was in the way: said as that
+  // (a question of Codex's is said as itself), and not typed again.
+  if (inTheWay || userKeys() !== keys) {
+    if (back.answer.reason !== 'prompt-on-screen') try { opts.firstReady.interrupted() } catch { /* the caller's own */ }
+    return back.answer
+  }
+  if (!startupRow || !back.cleared) return back.answer
   // Erased: typed again at the next ready prompt, within the same wait.
-  if (back.cleared && tries < CODEX_FIRST_COMMAND_TRIES) return submitToCodexComposer(text, deps, { ...opts, readyBy: waitUntil }, tries + 1)
+  if (tries < CODEX_FIRST_COMMAND_TRIES) return submitToCodexComposer(text, deps, { ...opts, readyBy: waitUntil }, tries + 1)
   return { ...back.answer, why: 'starting' }
 }
