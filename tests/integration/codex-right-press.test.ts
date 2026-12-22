@@ -298,6 +298,8 @@ describe.skipIf(!LIVE)(`the real Codex ${VERSION}: a right press on its own sele
       expect(tui.mouseTracked(), 'Codex tracks the mouse').toBe(true)
       tui.write(WORD)
       await until(async () => ((await draftOf(tui)).includes(WORD) ? true : null), 10_000)
+      // An Enter that follows typed text at once is read by Codex as part of a paste, a new line: wait for a still screen first.
+      await settled(tui, 500)
       tui.write('\r')
       // Sent to a port nothing listens on: the turn fails, and the message stands in the conversation over an empty composer.
       const at = await until(async () => {
