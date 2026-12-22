@@ -36,8 +36,10 @@
 //  - Codex 0.172.0 on macOS and Linux, and Codex 0.170.0 on Linux (its footer
 //    did not wrap there after the same prompt: codex170-linux-after-reply);
 //  - a footer wrapped onto three rows or more, a wrap at a space inside the
-//    folder or between the folder and the title: not recorded, so refused
-//    (below). A wrap inside the folder at a break Codex takes with no space
+//    folder, or after the dot between the folder and the title: not
+//    recorded, so refused (below). The wrap before that dot is read since
+//    2.1.3-beta.42 (codex-screen-turn.test.ts). A wrap inside the folder at
+//    a break Codex takes with no space
 //    (after "/", or at a hyphen) is read since 2.1.3-beta.35
 //    (the last block);
 //  - a row two whose first word is of wide characters: the reader counts it
