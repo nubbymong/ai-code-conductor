@@ -239,7 +239,7 @@ export interface ComposerSubmitDeps {
   /** #853: this run's Codex reads a paste as keys (Windows), so a digit, a
    *  line break or a tab could act on its own: a text holding one is never
    *  typed while a turn runs. */
-  pasteReadsAsKeys?: boolean
+  textReadsAsKeys?: boolean
   /** #853: a turn may run that the screen does not show (Codex on macOS
    *  draws no busy sign while a reply streams), so a text that may go into a
    *  turn is typed by the turn rule at a prompt that reads ready too. */
@@ -319,8 +319,8 @@ export interface ComposerSubmitOptions {
 
 /** #853: whether Codex takes `text` while a turn runs. Where it reads a paste
  *  as keys, a digit, a line break or a tab could act on its own. */
-export function takesInTurn(text: string, pasteReadsAsKeys: boolean): boolean {
-  return !(pasteReadsAsKeys && /[0-9\t\r\n]/.test(text))
+export function takesInTurn(text: string, textReadsAsKeys: boolean): boolean {
+  return !(textReadsAsKeys && /[0-9\t\r\n]/.test(text))
 }
 
 type Ready = 'ready' | 'turn' | 'blocked' | 'waiting'
@@ -853,7 +853,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     log('its wait ran out before it began (queued behind another submission); nothing typed')
     return notDelivered('busy-timeout')
   }
-  let rule: 'take' | 'after' | null = opts.whileWorking === 'take' && !takesInTurn(body, deps.pasteReadsAsKeys === true) ? 'after' : opts.whileWorking ?? null
+  let rule: 'take' | 'after' | null = opts.whileWorking === 'take' && !takesInTurn(body, deps.textReadsAsKeys === true) ? 'after' : opts.whileWorking ?? null
   const says = opts.whileWorking !== undefined || opts.explain === true
   let told = false
   const tellWaiting = (): void => {

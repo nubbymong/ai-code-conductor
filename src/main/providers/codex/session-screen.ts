@@ -112,7 +112,7 @@ interface RunScreen {
   /** #853: the submissions that wait for a turn to end, in that order. */
   afterTurn: Line
   /** #853: what may be typed into a turn of this run (ComposerSubmitDeps). */
-  turn: { pasteReadsAsKeys: boolean; turnMayGoUnseen: boolean }
+  turn: { textReadsAsKeys: boolean; turnMayGoUnseen: boolean }
   /** #853: the latest of each command line asked for, by its first word: one
    *  still waiting when the next is asked is not typed. */
   latest: Map<string, number>
@@ -296,8 +296,8 @@ export interface RemoteScreen {
  *  Windows, so any other one may be a Mac. */
 function turnFacts(remote: RemoteScreen | undefined): RunScreen['turn'] {
   return remote
-    ? { pasteReadsAsKeys: remote.system === 'windows', turnMayGoUnseen: remote.system !== 'windows' }
-    : { pasteReadsAsKeys: process.platform === 'win32', turnMayGoUnseen: process.platform === 'darwin' }
+    ? { textReadsAsKeys: remote.system === 'windows', turnMayGoUnseen: remote.system !== 'windows' }
+    : { textReadsAsKeys: process.platform === 'win32', turnMayGoUnseen: process.platform === 'darwin' }
 }
 
 /** The models a run's footer must name: a run on another machine's, where

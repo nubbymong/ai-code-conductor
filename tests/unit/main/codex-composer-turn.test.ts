@@ -331,13 +331,13 @@ describe('a text that waits for the turn to end', () => {
   it('a text with a digit or a line break, where Codex reads a paste as keys, waits too', async () => {
     for (const [text, opts] of [['take 2 of them', {}], ['one line\nand two', { paste: true }]] as const) {
       const s = codex({ turnEndsAt: 30_000 })
-      const result = await take(s, text, opts, { pasteReadsAsKeys: true })
+      const result = await take(s, text, opts, { textReadsAsKeys: true })
       expect(result).toEqual({ delivered: true })
       expect(s.sent).toEqual([{ text, inTurn: false }])
       expect(s.writes).not.toContain('/')
     }
     const plainWords = codex()
-    expect(await take(plainWords, TEXT, {}, { pasteReadsAsKeys: true })).toEqual({ delivered: true })
+    expect(await take(plainWords, TEXT, {}, { textReadsAsKeys: true })).toEqual({ delivered: true })
     expect(plainWords.sent).toEqual([{ text: TEXT, inTurn: true }])
   })
 
