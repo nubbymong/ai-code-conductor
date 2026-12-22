@@ -460,9 +460,12 @@ export function stoppedAccountText(profiles: readonly HostProfile[] | null, prof
  * (2.1.3-beta.20 fix round, NIT-11), never as an account gone. `aliases`:
  * the app's account aliases (accountAliasesOf), so the account is named as
  * the renderer names it (final review round 2, F2-1). `press`: the control
- * a refusal that a new start may mend names (NotePress).
+ * a refusal that a new start may mend names (NotePress). `place`: the
+ * setting a refused connection names, where the accounts read did not reach
+ * the machine (shared/machine-setup-rows.ts refusalPlaceOf), said before the
+ * next step; '' where none is known.
  */
-export function accountBinding(accounts: HostMachineAccounts, profileId: string, m: Pick<RemoteMachineRecord, 'home' | 'did' | 'flavour'>, name: string, profiles: readonly HostProfile[] | null, aliases?: Readonly<Record<string, string>>, press: NotePress = 'Restart'): AccountBinding {
+export function accountBinding(accounts: HostMachineAccounts, profileId: string, m: Pick<RemoteMachineRecord, 'home' | 'did' | 'flavour'>, name: string, profiles: readonly HostProfile[] | null, aliases?: Readonly<Record<string, string>>, press: NotePress = 'Restart', place = ''): AccountBinding {
   const a = accounts.accounts.find((x) => x.profileId === profileId)
   if (a?.state === 'signed-in-here') return { via: 'folder', configDir: accountFolder(m, profileId) }
   if (a?.state === 'machine-own') return { via: 'own' }
@@ -477,7 +480,7 @@ export function accountBinding(accounts: HostMachineAccounts, profileId: string,
     return { refused: { ...base, state: 'not-read', text: `This computer's accounts could not be read, so this tab started nothing. ${press} it to try again.` } }
   }
   if (!accounts.ok) {
-    return { refused: { ...base, state: 'not-read', text: `The accounts on ${name} could not be read (${accounts.why ?? 'no answer'}), so this tab started nothing. Press Check on the Machines page, then ${press}.` } }
+    return { refused: { ...base, state: 'not-read', text: `The accounts on ${name} could not be read (${accounts.why ?? 'no answer'}), so this tab started nothing.${place ? ` ${place}.` : ''} Press Check on the Machines page, then ${press}.` } }
   }
   // Final review round 3 (F3-1): named as every surface names an account this
   // computer does not hold, never by its profile id; nothing here signs it in.

@@ -2979,7 +2979,8 @@ export class RemoteDriver implements HelperPtyDriver {
     // This computer's own accounts not reading is the refusal's reason then (accountBinding), not the machine's silence: that ends as it did.
     this.accountsUnreached = profiles !== null ? read.reach : undefined
     this.accountsAnswered = accounts.ok
-    const bound = accountBinding(accounts, a.profileId, m, machineName(m), profiles, a.aliases, this.press(this.accountsAnswered))
+    // MACP41 stage 9: a read that never reached the machine names the setting to check there, as a start's note does.
+    const bound = accountBinding(accounts, a.profileId, m, machineName(m), profiles, a.aliases, this.press(this.accountsAnswered), refusalPlaceOf(m, this.accountsUnreached))
     if ('refused' in bound) return bound.refused
     if (bound.via === 'own') {
       // After the accounts read answered: the machine is there, this is the app's own decision.
@@ -3625,8 +3626,10 @@ export class RemoteDriver implements HelperPtyDriver {
         // the remote sessions switch that chose it is gone.
         : `Press Check on the Machines page, then ${this.press(answered)}${this.untilEnded ? '; a session it keeps there is listed on that page, with End.' : '.'}`
     // MACP41 stage 9: a refusal of a connection to a machine whose record knows its system names the setting no Check can read.
+    // Named once: an account's refusal that a kept tab waits on already says it (accountBinding).
     const place = this.whyReach?.why === this.why ? refusalPlaceOf(m, this.whyReach.reach) : ''
-    return new NoticePty(`This tab could not start through the session helper on ${m.host}: ${this.why || 'it did not answer'}.${place ? ` ${place}.` : ''}${next ? ` ${next}` : ''}`, this.o.spec.cols, this.o.spec.rows)
+    const add = place && !this.why.includes(place) ? ` ${place}.` : ''
+    return new NoticePty(`This tab could not start through the session helper on ${m.host}: ${this.why || 'it did not answer'}.${add}${next ? ` ${next}` : ''}`, this.o.spec.cols, this.o.spec.rows)
   }
 
   ending(sid: string, done: Promise<void>): void {
