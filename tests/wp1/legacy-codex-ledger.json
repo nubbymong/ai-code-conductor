@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "998b83408fcaa4c5eb41aa3eb0f78b76b3608cba35926228f6214e5982c1413f",
-  "manifestHead": "52ffbf70a6a103c334b787be37f5d35d4dbfd7c3",
+  "manifestPathDigest": "0aceab8495cdb7b3cf3a11772f820c6c4228a23b660e7b68ecddb3a4a4b2d41b",
+  "manifestHead": "d848eb0fc6d704fa4467b08136e86a72fd7038d8",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -8010,6 +8010,16 @@
       "note": "P13: one case name says the prove-red input is honoured the way the Codex job does; no Codex behaviour is exercised"
     },
     {
+      "path": "tests/integration/claude-question-attention.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new ASK42 test (tests/integration/claude-question-attention.test.ts): the real Claude Code CLI asks and is answered, read by the app's rule; it names the shared terminal reader only (WP1.68); 2.1.3-beta.42 (ASK42, #861) (WP1.68): the screen says an answer no event does",
+      "note": "created by ASK42 (#861)"
+    },
+    {
       "path": "tests/integration/codex-cli-compat-env.test.ts",
       "predicates": [
         "P01",
@@ -8814,6 +8824,17 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "new ASK42 test (tests/unit/main/attention-rule.test.ts): a question holds Needs you until it is answered, the same table of events for both assistants (WP1.68); 2.1.3-beta.42 (ASK42, #861) (WP1.68): one rule for every assistant, with what only Codex needs declared by its package",
+      "note": "created by ASK42 (#861)"
+    },
+    {
+      "path": "tests/unit/main/attention-screen.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new ASK42 test (tests/unit/main/attention-screen.test.ts): a question ends once the session's screen no longer shows it, the same rows for both assistants and each package's reading (WP1.68); 2.1.3-beta.42 (ASK42, #861) (WP1.68): the screen says an answer no event does",
       "note": "created by ASK42 (#861)"
     },
     {
