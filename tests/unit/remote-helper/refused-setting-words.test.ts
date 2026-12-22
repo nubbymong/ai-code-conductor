@@ -8,7 +8,8 @@
  */
 import { describe, it, expect } from 'vitest'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
-import { RemoteHelperPty, remoteLaunchSpec } from '../../../src/main/remote-helper/session'
+import { CLAUDE_REMOTE_ACCOUNTS } from '../../../src/main/providers/claude/remote-launch'
+import { RemoteHelperPty, remoteLaunchSpec, type RemoteSessionOptions } from '../../../src/main/remote-helper/session'
 import type { BundledHostHelper } from '../../../src/main/remote-helper/manifest'
 import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
 import { FakeWindowsSsh } from './fake-ssh-windows'
@@ -36,11 +37,16 @@ const WIN: RemoteMachineRecord = {
   flavour: 'windows', outerShell: 'cmd', systemRoot: 'C:\\Windows', jobReading: 'left',
 }
 
-/** What the tab of `machine` prints when its first exec ends as ssh's own failure `stderr` says. */
-async function noteOf(machine: RemoteMachineRecord, stderr: string): Promise<string> {
+/** A tab tied to one of this computer's accounts: its first exec there is the read of the machine's accounts. */
+const ON_AN_ACCOUNT: Partial<RemoteSessionOptions> = {
+  account: { profileId: 'profile-work', via: { ...CLAUDE_REMOTE_ACCOUNTS, profiles: async () => [{ id: 'profile-work', accountEmail: 'work@example.com', name: 'Work' }] }, signIn: false },
+}
+
+/** What the tab of `machine` prints when every exec of it ends as ssh's own failure `stderr` says. */
+async function noteOf(machine: RemoteMachineRecord, stderr: string, extra: Partial<RemoteSessionOptions> = {}): Promise<string> {
   const ssh = machine.flavour === 'windows' ? new FakeWindowsSsh({ answer: () => ({ code: 255, stderr }) }) : new FakeSsh({ answer: () => ({ code: 255, stderr }) })
   const spec = remoteLaunchSpec(machine, { program: machine.claudePath!, args: [], env: {} }, {}, '~', 100, 30)
-  const pty = new RemoteHelperPty({ appPtyId: 'tab-refused', machine, installId: 'f'.repeat(32), runner: ssh, spec, log: () => {}, reach: testReach({ runner: ssh, machine, installId: 'f'.repeat(32), quickMs: [10, 10] }), sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
+  const pty = new RemoteHelperPty({ appPtyId: 'tab-refused', machine, installId: 'f'.repeat(32), runner: ssh, spec, log: () => {}, reach: testReach({ runner: ssh, machine, installId: 'f'.repeat(32), quickMs: [10, 10] }), sleep: (ms) => new Promise((r) => setTimeout(r, ms)), ...extra })
   let out = ''
   pty.onData((d) => { out += d })
   let exit: number | null = null
@@ -98,6 +104,37 @@ describe('a tab that started nothing on a machine that refused the connection', 
     expect(lin).toContain('it refused the connection. Press Check on the Machines page')
     expect(lin).not.toContain('Check Remote Login')
     expect(lin).not.toContain('administrator')
+  })
+})
+
+describe('a tab on an account that started nothing because the machine refused the accounts read', () => {
+  const NOT_READ = 'so this tab started nothing.'
+  const NEXT = 'Press Check on the Machines page, then Restart.'
+
+  it('a Mac that refused the connection: the setting and its place, then the next step', async () => {
+    const note = await noteOf(MAC, REFUSED, ON_AN_ACCOUNT)
+    expect(note).toContain(`mac.lan could not be reached: it refused the connection), ${NOT_READ} ${LOGIN}. ${NEXT}`)
+  })
+
+  it('a Mac that did not answer: Remote Login and the firewall', async () => {
+    const note = await noteOf(MAC, 'ssh: connect to host mac.lan port 22: Operation timed out\r\n', ON_AN_ACCOUNT)
+    expect(note).toContain(`mac.lan could not be reached: it did not answer), ${NOT_READ} ${LOGIN}. Check the firewall: System Settings, Network, Firewall. ${NEXT}`)
+  })
+
+  it('a Windows PC that refused the key: the key file', async () => {
+    const note = await noteOf(WIN, DENIED, ON_AN_ACCOUNT)
+    expect(note).toContain(`${NOT_READ} ${KEY}. ${NEXT}`)
+  })
+
+  it('a Linux machine says the built words alone', async () => {
+    const note = await noteOf(BASE, 'ssh: connect to host rocky.lan port 22: Connection refused\r\n', ON_AN_ACCOUNT)
+    expect(note).toContain(`${NOT_READ} ${NEXT}`)
+    expect(note).not.toContain('Check Remote Login')
+  })
+
+  it('a tab its machine keeps, refused the sign-in: the setting is named once', async () => {
+    const note = await noteOf(MAC, 'dev@mac.lan: Permission denied (publickey,password,keyboard-interactive).\r\n', { ...ON_AN_ACCOUNT, kind: 'until-ended' })
+    expect(note.split(LOGIN)).toHaveLength(2)
   })
 })
 
