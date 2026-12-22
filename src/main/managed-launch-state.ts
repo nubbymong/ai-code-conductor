@@ -72,12 +72,13 @@ export function lastAmbientStripFor(home: string): readonly string[] | null {
 }
 
 /** ADR-068: what the newest start on an account the app keeps could not bring from the user's own settings, by account
- *  id: that account's line on the Accounts page. A start that brings everything takes it away. */
-const accountSettingsFindings = new Map<string, { findings: readonly PreflightFinding[]; at: number }>()
+ *  id: that account's line on the Accounts page. A start that brings everything takes away a line a start in the same
+ *  place left (`place`: '' this computer, else a machine's id), never another's: each place has its own files. */
+const accountSettingsFindings = new Map<string, { findings: readonly PreflightFinding[]; at: number; place: string }>()
 
-export function recordAccountSettingsFindings(accountId: string, findings: readonly PreflightFinding[]): void {
-  if (findings.length === 0) accountSettingsFindings.delete(accountId)
-  else accountSettingsFindings.set(accountId, { findings, at: Date.now() })
+export function recordAccountSettingsFindings(accountId: string, findings: readonly PreflightFinding[], place = ''): void {
+  if (findings.length > 0) accountSettingsFindings.set(accountId, { findings, at: Date.now(), place })
+  else if (accountSettingsFindings.get(accountId)?.place === place) accountSettingsFindings.delete(accountId)
 }
 
 export function accountSettingsFindingsFor(accountId: string): { findings: readonly PreflightFinding[]; at: number } | null {

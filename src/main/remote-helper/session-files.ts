@@ -78,8 +78,9 @@ export function hostReadsInput(cwd: string, reads: readonly RemoteHostRead[], fl
   return Buffer.from(`${folder}\n${reads.map((r) => `${r.from} ${r.path}\n`).join('')}`, 'utf8')
 }
 
-/** What the `reads` exec gave: each read's text (null when it was not read),
- *  in the reads' order, and the ones that were there and not taken, with why. */
+/** What the `reads` exec gave: each read's text and bytes (a null text when
+ *  it was not read), in the reads' order, and the ones that were there and not
+ *  taken, with why. */
 export interface HostReadsAnswer {
   files: RemoteHostFile[]
   skipped: Array<{ read: RemoteHostRead; why: string }>
@@ -103,16 +104,17 @@ export function hostReadsOf(result: ScriptResult | null, reads: readonly RemoteH
   const skipped: HostReadsAnswer['skipped'] = []
   reads.forEach((read, i) => {
     const said = result?.ok ? result.values.get(`f${i}`) : undefined
-    let content: string | null = null
     const ok = said !== undefined ? /^ok ([0-9a-f]*)$/.exec(said) : null
     const bytes = ok ? bytesOfHex(ok[1]) : null
+    const file = { from: read.from, path: read.path }
     if (bytes) {
-      content = decodeSettingsText(bytes, bytes.length)
+      files.push({ ...file, content: decodeSettingsText(bytes, bytes.length), bytes })
     } else if (said !== undefined) {
       const why = ok ? undefined : /^skip ([a-z]{1,16})$/.exec(said)?.[1]
-      skipped.push({ read, why: why && HOST_READ_SKIPS.has(why) ? why : 'unknown' })
-    }
-    files.push({ from: read.from, path: read.path, content })
+      const taken = why && HOST_READ_SKIPS.has(why) ? why : 'unknown'
+      skipped.push({ read, why: taken })
+      files.push({ ...file, content: null, skipped: taken })
+    } else files.push({ ...file, content: null })
   })
   return { files, skipped }
 }

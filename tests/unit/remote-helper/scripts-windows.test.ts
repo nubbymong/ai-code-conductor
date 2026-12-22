@@ -450,7 +450,8 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
       // 2.1.3-beta.42 (PARI42 PR 6, D45): the session's plugin tree, from the files `files` wrote flat; it starts no helper, so both forms are one text.
       plugin: ['823fc12a95c0561f1bda326daacf7ffddfc63815d004bc49f87f3fe4853291b2', '823fc12a95c0561f1bda326daacf7ffddfc63815d004bc49f87f3fe4853291b2'],
       // Its fix round (review MAJOR 1): the loader, whose `J` pins the loaded text too.
-      reads: ['adab2d61556579ad501ba44b8242f6b8aebe2f7ccd571eacf64db58803fab453', 'adab2d61556579ad501ba44b8242f6b8aebe2f7ccd571eacf64db58803fab453'],
+      // 2.1.3-beta.42 (SETC42 PR 4): a file that is there and cannot be opened or read is skipped as `mode`, never read as empty.
+      reads: ['4fbb1b57e24f9878ed1d7c97692fbb9619d4071efa384c8cb727efb7ad3b0b7f', '4fbb1b57e24f9878ed1d7c97692fbb9619d4071efa384c8cb727efb7ad3b0b7f'],
       // Its fix round (review MAJOR 2): a review's read, loaded too.
       reviewread: ['0ed52ad158b8792fbabf65b084b09d361c6549c8568ee7d106734c5f9a0c6edd', '0ed52ad158b8792fbabf65b084b09d361c6549c8568ee7d106734c5f9a0c6edd'],
       // Lane L8 part 2: the field read (part 1's open point G1) and the account scripts (step L8.1), these three loaded.

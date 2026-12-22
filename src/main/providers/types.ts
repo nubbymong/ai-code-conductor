@@ -401,7 +401,7 @@ export interface RemoteAccounts {
    *  fix round 2: `stopped`, an account this computer starts no session on
    *  now (Codex: made inactive, or blocked until its sign-in here is
    *  confirmed); it is still listed, and a tab on it starts nothing there. */
-  profiles(): Promise<ReadonlyArray<{ id: string; accountEmail?: string; name?: string; stopped?: true }>>
+  profiles(): Promise<ReadonlyArray<{ id: string; accountEmail?: string; name?: string; stopped?: true; settingsLeftOut?: readonly string[] }>>
   /** 2.1.3-beta.25 plan phase 5: the provider's archived accounts on this
    *  computer, each with its name. They are on no machine list (profiles
    *  leaves them out), but they are still on this computer, so a tab on one
@@ -455,6 +455,10 @@ export interface RemoteAccounts {
  *  followed (remote-helper/scripts.ts ONE_READ). */
 export interface RemoteHostFile extends RemoteHostRead {
   readonly content: string | null
+  /** The bytes `content` was decoded from. */
+  readonly bytes?: Buffer
+  /** Why a file that is there was not taken: a word of the machine's read. Absent with no `bytes`: there is none. */
+  readonly skipped?: string
 }
 
 /** What a remote launch starts. `program`: the CLI on the host, an absolute

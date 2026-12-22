@@ -528,7 +528,11 @@ describe('a start on an added account reads the user\'s own settings file for th
     remoteLaunchOf(via, MACHINE, { ssh: SSH_TAB }, null, () => true, remoteSessionId('set-tab'), 100, 30, false, false, launchAs).reads
 
   it('asks the file under the program\'s home, only for a session in an account\'s own folder', () => {
-    expect(reads(third, folder)).toEqual([{ from: 'home', path: '.third/prefs.toml' }])
+    // A file of the program's own (not `whole`): the account's is read too, to be composed with the user's.
+    expect(reads(third, folder)).toEqual([{ from: 'home', path: '.third/prefs.toml' }, { from: 'home', path: '.aicc/accounts/p1/prefs.toml' }])
+    // A copy of the app's: only the user's.
+    const copy = { ...third, accounts: () => ({ ...third.accounts!(), settings: { ...part, whole: true } }) } as unknown as ProviderRemoteLaunch
+    expect(reads(copy, folder)).toEqual([{ from: 'home', path: '.third/prefs.toml' }])
     expect(reads(third, {})).toEqual([])
     expect(reads(third, { ...folder, signIn: {} })).toEqual([])
     expect(reads(without, folder)).toEqual([])

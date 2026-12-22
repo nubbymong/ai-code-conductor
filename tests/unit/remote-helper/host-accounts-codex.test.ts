@@ -36,7 +36,7 @@ import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
 import { _resetRemoteSignInDoneForTest, onRemoteSignInDone } from '../../../src/main/account-web/remote-sign-in-done'
 import { adoptRun } from '../../../src/main/sessions/session-directory'
 import { CODEX_SETTINGS } from '../../../src/main/providers/codex/settings'
-import { _resetManagedLaunchStateForTest, accountSettingsFindingsFor } from '../../../src/main/managed-launch-state'
+import { _resetManagedLaunchStateForTest, accountSettingsFindingsFor, recordAccountSettingsFindings } from '../../../src/main/managed-launch-state'
 import { accountMachineState, accountStateIn } from '../../../src/shared/account-state-words'
 /** pty-manager.ts's door: the terminal remoteHelperPty returns is adopted at once as its session's run, as the spawn
  *  does (S2.6 H4: a helper tab's output reaches its tab while that run is current, the one answer every output site gives). */
@@ -626,24 +626,31 @@ describe('a Codex account\'s config.toml on a machine: that machine\'s own setti
     there.set(THEIRS, { skip: 'size' })
     expect(await run('codex-too-large')).toEqual(['keep', 'any'])
     expect(there.get(MINE)).toEqual(held)
-    expect(accountSettingsFindingsFor(WORK)?.findings).toMatchObject([{ id: 'settings-copy-refused', detail: 'Your own Codex settings on Rocky are larger than 128 KB, so nothing from them was added at this start.' }])
+    expect(accountSettingsFindingsFor(WORK)?.findings).toMatchObject([{ id: 'settings-copy-refused', detail: 'Your own Codex settings on Rocky (dev@rocky.lan:22) are larger than 128 KB, so nothing from them was added at this start.' }])
     there.set(THEIRS, file('model = "o3"\n'))
     there.set(MINE, { skip: 'mode' })
     ssh.calls.length = 0
     expect(await run('codex-unreadable')).toEqual(['keep', 'any'])
-    expect(accountSettingsFindingsFor(WORK)?.findings[0].detail).toBe('This account\'s Codex settings on Rocky could not be read, so your own settings were not added.')
+    expect(accountSettingsFindingsFor(WORK)?.findings[0].detail).toBe('This account\'s Codex settings on Rocky (dev@rocky.lan:22) could not be read, so your own settings were not added.')
     expect(logged.some((l) => l.includes('this account\'s config.toml could not be read (mode), so nothing was brought'))).toBe(true)
   })
 
   it('a broken file of the user\'s writes nothing: fixed words and its line, never its text; a later good start clears the line', async () => {
     there.set(THEIRS, file('model = "o3"\nstandInKey = "standInValue" oops\n'))
     expect(await run('codex-broken')).toEqual(['keep', 'any'])
-    expect(accountSettingsFindingsFor(WORK)?.findings[0].detail).toBe('Line 2 of your own Codex settings on Rocky could not be read, so nothing from them was added at this start.')
+    expect(accountSettingsFindingsFor(WORK)?.findings[0].detail).toBe('Line 2 of your own Codex settings on Rocky (dev@rocky.lan:22) could not be read, so nothing from them was added at this start.')
     expect(logged.join('\n')).not.toContain('standIn')
     there.set(THEIRS, file('model = "o3"\n'))
     ssh.calls.length = 0
     await run('codex-mended')
     expect(accountSettingsFindingsFor(WORK)).toBeNull()
+  })
+
+  it('a good start on a machine does not take away the line a start on this computer left', async () => {
+    recordAccountSettingsFindings(WORK, [{ id: 'settings-copy-refused', severity: 'warning', title: 'here', detail: 'here', action: 'here' }])
+    there.set(THEIRS, file('model = "o3"\n'))
+    await run('codex-here-kept')
+    expect(accountSettingsFindingsFor(WORK)?.findings[0].title).toBe('here')
   })
 
   it('a part that throws while composing is a refusal with fixed words, never its own message', async () => {

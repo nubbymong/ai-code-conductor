@@ -83,7 +83,7 @@ import { codexFooterModels, type CodexFooterModels } from '../../shared/codex-sc
 import { codexModelNames } from '../../shared/model-registry'
 import { getRegistry } from '../model-registry-service'
 import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
-import { accountAliasesOf, accountFolder, accountNamer, adoptAccountFolders, hostAccountsState, machineAccounts, ownsFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine, userSettingsReadOf, type HostProfile } from './host-accounts'
+import { accountAliasesOf, accountFolder, accountNamer, adoptAccountFolders, hostAccountsState, machineAccounts, ownsFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine, accountSettingsReadOf, userSettingsReadOf, type HostProfile } from './host-accounts'
 import { HOST_LAUNCHABLE_STATES, joinNames, namedAccounts, notHeldName, sentenceStart } from '../../shared/host-accounts'
 import { notifyRemoteSignInDone } from '../account-web/remote-sign-in-done'
 import { ACCOUNT_PROFILE_RE } from './scripts'
@@ -1243,9 +1243,13 @@ export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord
   }
   const own = via.hostReads(launchOptions, m)
   // A start on an added account reads the user's own settings file too, for the program's settings part (ADR-068),
-  // unless its launch reads it already. Asked by the app for every program whose accounts have the part, not by each.
-  const theirs = launchAs.configDir && !launchAs.signIn ? userSettingsReadOf(via.accounts?.()) : null
-  const reads = theirs && !own.some((r) => r.from === theirs.from && r.path === theirs.path) ? [...own, theirs] : own
+  // and the account's own where that file is the program's, unless its launch reads them already. Asked by the app for
+  // every program whose accounts have the part, not by each.
+  const onAccount = launchAs.configDir && !launchAs.signIn ? launchAs.configDir : null
+  const reads = [...own]
+  for (const also of onAccount ? [userSettingsReadOf(via.accounts?.()), accountSettingsReadOf(via.accounts?.(), m, onAccount)] : []) {
+    if (also && !reads.some((r) => r.from === also.from && r.path === also.path)) reads.push(also)
+  }
   if (reads.length > HOST_READS_MAX) throw new Error(`its provider asks for more than ${HOST_READS_MAX} files on the host`)
   for (const r of reads) {
     const why = hostReadProblem(r)

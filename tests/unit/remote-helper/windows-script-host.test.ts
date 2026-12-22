@@ -118,7 +118,7 @@ describe('kept.ts listKept and host-reads.ts on a Windows machine', () => {
     const reads = [{ from: 'home', path: '.claude/settings.json' }, { from: 'cwd', path: '.claude/settings.local.json' }]
     const plan = { provider: 'claude', options: { cwd: 'C:\\work\\proj' }, reads } as unknown as RemoteLaunchPlan
     const got = await readHostForStart({ runner: ssh, machine: WINDOWS, installId: INSTALL, log: (l) => logs.push(l) }, plan, remoteSessionId('win-reads'))
-    expect(got.files).toEqual([{ ...reads[0], content: null }, { ...reads[1], content: file.toString('utf8') }])
+    expect(got.files).toEqual([{ ...reads[0], content: null }, { ...reads[1], content: file.toString('utf8'), bytes: file }])
     expect(ssh.windows).toEqual([true])
     expect(ssh.calls[0].script).toBe('reads')
     // The loaded script's input is the sh table's standard input, as it was.
@@ -165,7 +165,7 @@ describe('kept.ts listKept and host-reads.ts on a Windows machine', () => {
     for (const [typed, sent] of [['\\\\files.lan\\share\\proj', '\\\\files.lan\\share\\proj'], ['\\\\files.lan\\share\\proj\\', '\\\\files.lan\\share\\proj']] as const) {
       const got = await readFrom(typed, SETTINGS, homeOnly)
       expect(got.stdin, typed).toBe(`${sent}\nhome .claude/settings.json\ncwd .claude/settings.local.json\n`)
-      expect(got.files, typed).toEqual([{ ...SETTINGS[0], content: '{"a":1}\n' }, { ...SETTINGS[1], content: null }])
+      expect(got.files, typed).toEqual([{ ...SETTINGS[0], content: '{"a":1}\n', bytes: Buffer.from('{"a":1}\n') }, { ...SETTINGS[1], content: null }])
     }
   })
 
