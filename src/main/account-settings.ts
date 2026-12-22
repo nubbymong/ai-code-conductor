@@ -66,10 +66,11 @@ export function bringAccountSettings(part: ProviderSettingsPart | undefined, use
     return
   }
 
-  // SELF-REFERENCE GUARD -- FIRST, before any read, delete or write. A session started from inside another of this app's
-  // sessions can inherit that account's home as the user's, so `src` and `dest` are ONE file: a readable one would be
-  // rewritten with what the account may not have, an unreadable one deleted. The canonicalising check, so a short name,
-  // a `\\?\` prefix or a linked shared root cannot spell its way around it.
+  // SELF-REFERENCE GUARD -- before the file is read, and before anything is written or removed because of what it
+  // holds. A session started from inside another of this app's sessions can inherit that account's home as the user's,
+  // so `src` and `dest` are ONE file: a readable one would be rewritten with what the account may not have, an
+  // unreadable one deleted. The canonicalising check, so a short name, a `\\?\` prefix or a linked shared root cannot
+  // spell its way around it.
   if (isSelfReferentialLink(src, dest)) {
     note({ removed: [], refused: 'the profile home resolves to the shared settings location, so no copy was written' },
       `shared ${part.file} and the profile copy for ${account} resolve to one file; leaving it untouched`)

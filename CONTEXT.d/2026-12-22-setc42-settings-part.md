@@ -28,10 +28,10 @@
   machine whose read path is made from `links.home` and the part's file. No
   adversarial pass in a beta.
 - Lines (git diff --numstat on src/, less changelog.ts and app-knowledge.ts):
-  399 in, 421 out, 22 down. The plan asked for 80 down: the two moved files keep
+  400 in, 421 out, 21 down. The plan asked for 80 down: the two moved files keep
   their reasons as comments (the checks move whole), the part's contract is
   documented where a third assistant reads it, and the feature map needed a node
-  and a layer. Tests: 437 in, 52 out.
+  and a layer. Tests: 438 in, 52 out.
 - Left for the later parts of the lane: the TOML statement reader; Codex's part,
   its merge (`whole` false in `bringAccountSettings`, the account's own file read
   and left when the user's is refused) and `LaunchPreparation.userHome`; the
