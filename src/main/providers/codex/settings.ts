@@ -349,7 +349,7 @@ function ownership(leaves: Leaf[], carried: Map<string, Leaf>, marks: Map<string
     const g = groupOf(l.path)
     if (g === null || groups.has(g)) continue
     const here = leaves.filter((o) => groupOf(o.path) === g)
-    const theirs = [...carried.values()].filter((o) => groupOf(o.path) === g && !marks.get(o.name)?.out && (held.has(o.name) || !codexDrops(o.path, hashOf(o.value))))
+    const theirs = [...carried.values()].filter((o) => groupOf(o.path) === g && (held.has(o.name) || (!marks.get(o.name)?.out && !codexDrops(o.path, hashOf(o.value)))))
     const whole = here.length === theirs.length && here.every((o) => theirs.some((t) => t.name === o.name))
     if (here.some((o) => !app.has(o.name) || (byValueOnly.has(o.name) && !whole))) keep(g, l.path)
   }
