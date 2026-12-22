@@ -11,8 +11,8 @@ holder's descriptor. The system's lock belongs to the open file description, not
 session start, `pty/unix.rs`, spawns with `pre_exec`, so by fork) holds a copy of every descriptor until its exec, and the lock stayed taken that long after
 `held()` read false. A second `take` then got `busy` at the moment the first turn had just ended. `Lock` now has a `Drop` that calls `unlock` (LOCK_UN)
 before the descriptor closes, which frees the description for every copy at once. The red keeps a duplicate of the lock's descriptor open across the
-release (a test-only seam, for the folder lock and the file lock). That red was not run red: there is no cargo on this PC, and the one CI run was on the
-fixed tip. It fails on the old code every time by construction (`flock(2)`: a lock lasts while any descriptor of its open file description is open), and
+release (a test-only seam, for the folder lock and the file lock). That red was not run red: there is no cargo on this PC, and no CI run was made on the red
+commit. It fails on the old code every time by construction (`flock(2)`: a lock lasts while any descriptor of its open file description is open), and
 the helper jobs ran it green on the fixed tip (ubuntu, ubuntu-arm, macOS, macOS x86-64). The picture turn is the image paste of #813, which is the headline
 of the beta.42 entry, so no line of its own is owed.
 A lock taken and then refused (the folder changed under it) goes through the same `Drop` now: it is a `Lock` from the moment the system gives it. Its red
