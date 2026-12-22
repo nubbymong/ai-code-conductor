@@ -137,7 +137,9 @@ import { PASTE_CHANNEL, PASTE_CHUNK_WAIT_MS, PASTE_PICTURE_MAX, PASTE_SESSION_MA
 import { plainTerminalOf, remoteLaunchOf, type RemoteSignalDeps } from '../../src/main/remote-helper'
 import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
 import { PLUGIN_FLAT_NAMES, PLUGIN_TREE } from '../../src/main/canvas/canvas-plugin-text'
-import { codexRemoteLaunch } from '../../src/main/providers/codex/remote-launch'
+import { codexRemoteLaunch, CODEX_REMOTE_ACCOUNTS } from '../../src/main/providers/codex/remote-launch'
+import { CODEX_SETTINGS_MARK } from '../../src/main/providers/codex/settings'
+import type { RemoteLaunchPlan } from '../../src/main/remote-helper/session'
 import { submitToCodexComposer } from '../../src/main/providers/codex/composer-submit'
 import { readBundledHostHelper, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
 import { hostTools, legOf, legTarget } from './host-tools'
@@ -146,7 +148,7 @@ import { fieldAnswerOf, readHostForStart, type HostAccountRead } from '../../src
 import { readLimitsObject, type HelperLimitsReport } from '../../src/shared/helper-limits'
 import { drawnFromLimits } from './drawn-limits'
 import { holderLabel, scriptCommand } from '../../src/main/remote-helper/scripts'
-import { accountFolder, prepareAccountFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine } from '../../src/main/remote-helper/host-accounts'
+import { accountFolder, accountSettingsMergeOf, accountSettingsReadOf, prepareAccountFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine, userSettingsReadOf } from '../../src/main/remote-helper/host-accounts'
 
 const need = (name: string): string => {
   const v = process.env[name]
@@ -2209,6 +2211,82 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     } finally {
       // Whatever a failed step left: only the run's own folders, by their marker's name.
       for (const f of [folderA, folderB, folderC]) sshRun(`test -f "${f}/.aicc-account" && rm -rf -- "${f}"`)
+      sshRun('rmdir -- "$HOME/.aicc/accounts" 2>/dev/null; true')
+    }
+  })
+
+  // 2.1.3-beta.42 (ADR-068, #846): the user's own Codex settings of a machine reach an account's folder there, through the
+  // app's own reads and account scripts in a real shell, on a stand-in Codex home of the run's own (never the user's
+  // ~/.codex): both files read, composed by the one merge, written only over the file that was read.
+  it('a stand-in Codex home\'s own settings reach an account folder there, written only over the file that was read (2.1.3-beta.42, #846)', async () => {
+    const list = current ?? machines
+    const rec = list.get(machine.did)!
+    const tag = newNonce().slice(0, 8)
+    const id = `acct-${tag}${newNonce().slice(0, 8)}`
+    const home = `.aicc-e2e-${tag}`
+    const ctx = { runner, installId: list.installId(), log: (x: string) => { sessionLog(x) } }
+    const via = { ...CODEX_REMOTE_ACCOUNTS, links: { ...CODEX_REMOTE_ACCOUNTS.links, home }, profiles: async () => [{ id, name: 'E2E Codex' }] }
+    const folder = accountFolder(rec, id)
+    const theirs = `${rec.home}/${home}/config.toml`
+    const mine = `${folder}/config.toml`
+    const put = (file: string, text: string): void => {
+      const r = sshRun(`umask 077 && cat > "${file}" && echo made`, Buffer.from(text))
+      expect(r.out.trim(), r.err).toBe('made')
+    }
+    const there = (file: string): string => sshRun(`cat "${file}"`).out
+    const sha = (text: string): string => createHash('sha256').update(text).digest('hex')
+    const plan = { via, options: { cwd: rec.home }, reads: [userSettingsReadOf(via)!, accountSettingsReadOf(via, rec, folder)!] } as unknown as RemoteLaunchPlan
+    const compose = async () => {
+      const got = await readHostForStart({ runner, machine: rec, installId: list.installId(), log: ctx.log }, plan, remoteSessionId(`e2e-cx-${tag}`))
+      return accountSettingsMergeOf(via, rec, id, got.files, [])!
+    }
+    const textOf = (m: Awaited<ReturnType<typeof compose>>): string => {
+      if ('refused' in m.merge || m.merge.text === null) throw new Error(`nothing was composed: ${JSON.stringify('refused' in m.merge ? m.merge.words : 'no change')}`)
+      return m.merge.text
+    }
+    const write = (text: string, held: string) => prepareAccountFolder(ctx, rec, via, id, 'refresh', text, held)
+    const changed = { ok: true, own: [], settingsChanged: true }
+    try {
+      expect(await prepareAccountFolder(ctx, rec, via, id, 'make', 'keep')).toEqual({ ok: true, own: [] })
+      put(theirs, 'model = "e2e-model"\n')
+      // No file of the account's: held is `-`, and the merge goes in.
+      const first = await compose()
+      expect(first.held).toBe('-')
+      expect(textOf(first)).toContain('model = "e2e-model"')
+      expect(textOf(first)).toContain(CODEX_SETTINGS_MARK)
+      expect(await write(textOf(first), first.held)).toEqual({ ok: true, own: [] })
+      expect(there(mine)).toBe(textOf(first))
+      // `-` again is refused now that the file is there.
+      expect(await write('x = 1\n', '-')).toEqual(changed)
+      expect(there(mine)).toBe(textOf(first))
+      // The account's own value wins, the user's other key comes in, written over the bytes read; a file changed after the
+      // read is left as it is.
+      put(mine, 'model = "own"\n')
+      put(theirs, 'model = "e2e-model"\nhide_agent_reasoning = true\n')
+      const second = await compose()
+      expect(second.held).toBe(sha('model = "own"\n'))
+      put(mine, 'model = "changed"\n')
+      expect(await write(textOf(second), second.held)).toEqual(changed)
+      expect(there(mine)).toBe('model = "changed"\n')
+      const third = await compose()
+      expect(await write(textOf(third), third.held)).toEqual({ ok: true, own: [] })
+      expect(there(mine)).toBe(textOf(third))
+      expect(textOf(third)).toContain('model = "changed"')
+      expect(textOf(third)).toContain('hide_agent_reasoning = true')
+      // A link where the file goes is never written through, whatever it was read as.
+      expect(sshRun(`rm -f -- "${mine}" && printf x > "${folder}/e2e-other" && ln -s "${folder}/e2e-other" "${mine}" && echo made`).out.trim()).toBe('made')
+      expect(await write('y = 2\n', sha('x'))).toEqual(changed)
+      expect(sshRun(`test -L "${mine}" && cat "${folder}/e2e-other"`).out).toBe('x')
+      // A user's file that is there and cannot be opened is not taken for none.
+      expect(sshRun(`rm -f -- "${mine}" && chmod 000 "${theirs}" && echo done`).out.trim()).toBe('done')
+      const closed = await compose()
+      expect('refused' in closed.merge && closed.merge.refused).toEqual({ file: 'user', why: 'unreadable' })
+      // No staged file is left beside it.
+      expect(sshRun(`ls -A "${folder}"`).out).not.toContain('.config.toml.')
+    } finally {
+      // Only the run's own folders: the account's by its marker's name, the stand-in home by the run's tag.
+      sshRun(`test -f "${folder}/.aicc-account" && rm -rf -- "${folder}"`)
+      sshRun(`chmod -R u+rw "\${HOME:?}/${home}" 2>/dev/null; rm -rf -- "\${HOME:?}/${home}"`)
       sshRun('rmdir -- "$HOME/.aicc/accounts" 2>/dev/null; true')
     }
   })

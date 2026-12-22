@@ -115,7 +115,10 @@ import * as os from 'os'
 import * as path from 'path'
 import { hostActions, readWindowsAnswer, windowsCommand, windowsLegOf, windowsTools } from './host-tools'
 import { drawnFromLimits } from './drawn-limits'
-import { readLimitsCopyOnHost } from '../../src/main/remote-helper/host-reads'
+import { readHostForStart, readLimitsCopyOnHost } from '../../src/main/remote-helper/host-reads'
+import { accountFolder, accountSettingsMergeOf, accountSettingsReadOf, prepareAccountFolder, signOutOnMachine, userSettingsReadOf } from '../../src/main/remote-helper/host-accounts'
+import { CODEX_REMOTE_ACCOUNTS } from '../../src/main/providers/codex/remote-launch'
+import type { RemoteLaunchPlan } from '../../src/main/remote-helper/session'
 import type { HelperLimitsReport } from '../../src/shared/helper-limits'
 import { checkTarget } from './never-hosts'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
@@ -1739,6 +1742,71 @@ afterAll(() => {
   }
 })
 
+/** 2.1.3-beta.42 (ADR-068, #846): the user's own Codex settings of the machine reach an account's folder there through the
+ *  app's reads and account scripts, on a stand-in Codex home of the run's own (never the account's ~/.codex): written only
+ *  over the file that was read. */
+async function codexSettingsOn(r: Round): Promise<void> {
+  const tag = newNonce().slice(0, 8)
+  const id = `acct-${tag}${newNonce().slice(0, 8)}`
+  const home = `.aicc-e2e-${tag}`
+  const ctx = { runner, installId: r.machines.installId(), log }
+  const via = { ...CODEX_REMOTE_ACCOUNTS, links: { ...CODEX_REMOTE_ACCOUNTS.links, home }, profiles: async () => [{ id, name: 'E2E Codex' }] }
+  const folder = accountFolder(r.m, id)
+  const standIn = `${r.m.home}\\${home}`
+  const theirs = `${standIn}\\config.toml`
+  const mine = `${folder}\\config.toml`
+  const put = (file: string, text: string): void => {
+    const done = onHost(r.a, [`[IO.File]::WriteAllBytes(${psLiteral(file)}, [Convert]::FromBase64String('${Buffer.from(text).toString('base64')}'))`])
+    expect(done.status, done.err).toBe(0)
+  }
+  const sha = (text: string): string => createHash('sha256').update(text).digest('hex')
+  const shaThere = (file: string): string | undefined => {
+    const got = onHost(r.a, TOOLS.sha256([file]))
+    expect(got.status, got.err).toBe(0)
+    return TOOLS.readSha256(got.out).get(file)
+  }
+  const plan = { via, options: { cwd: r.m.home }, reads: [userSettingsReadOf(via)!, accountSettingsReadOf(via, r.m, folder)!] } as unknown as RemoteLaunchPlan
+  const compose = async () => {
+    const got = await readHostForStart({ runner, machine: r.m, installId: r.machines.installId(), log }, plan, remoteSessionId(`e2e-cx-${tag}`))
+    return accountSettingsMergeOf(via, r.m, id, got.files, [])!
+  }
+  const textOf = (m: Awaited<ReturnType<typeof compose>>): string => {
+    if ('refused' in m.merge || m.merge.text === null) throw new Error(`nothing was composed: ${JSON.stringify('refused' in m.merge ? m.merge.words : 'no change')}`)
+    return m.merge.text
+  }
+  const write = (text: string, held: string) => prepareAccountFolder(ctx, r.m, via, id, 'refresh', text, held)
+  try {
+    const made = await prepareAccountFolder(ctx, r.m, via, id, 'make', 'keep')
+    expect(made, JSON.stringify(made)).toMatchObject({ ok: true })
+    put(theirs, 'model = "e2e-model"\n')
+    // No file of the account's: held is `-`, and the merge goes in.
+    const first = await compose()
+    expect(first.held).toBe('-')
+    expect(textOf(first)).toContain('model = "e2e-model"')
+    expect(await write(textOf(first), first.held)).not.toHaveProperty('settingsChanged')
+    expect(shaThere(mine)).toBe(sha(textOf(first)))
+    // `-` again is refused now that the file is there.
+    expect(await write('x = 1\n', '-')).toMatchObject({ ok: true, settingsChanged: true })
+    expect(shaThere(mine)).toBe(sha(textOf(first)))
+    // The account's own value wins, written over the bytes read; a file changed after the read is left as it is.
+    put(mine, 'model = "own"\n')
+    put(theirs, 'model = "e2e-model"\nhide_agent_reasoning = true\n')
+    const second = await compose()
+    expect(second.held).toBe(sha('model = "own"\n'))
+    put(mine, 'model = "changed"\n')
+    expect(await write(textOf(second), second.held)).toMatchObject({ ok: true, settingsChanged: true })
+    expect(shaThere(mine)).toBe(sha('model = "changed"\n'))
+    const third = await compose()
+    expect(await write(textOf(third), third.held)).not.toHaveProperty('settingsChanged')
+    expect(shaThere(mine)).toBe(sha(textOf(third)))
+    expect(textOf(third)).toContain('model = "changed"')
+    expect(textOf(third)).toContain('hide_agent_reasoning = true')
+  } finally {
+    await signOutOnMachine(ctx, r.m, via, { profileId: id }).catch(() => undefined)
+    onHost(r.a, [`if ([IO.Directory]::Exists(${psLiteral(standIn)})) { [IO.Directory]::Delete(${psLiteral(standIn)}, $true) }`])
+  }
+}
+
 describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
   it('1. is the leg\'s Windows system: each account with a key signs in by it, and the host answers the leg\'s architecture', () => {
     const seen: Record<string, unknown> = {}
@@ -1895,6 +1963,9 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
         if (shell === 'cmd') {
           it(`the machine's copy of the limits under ${SHELLS[shell].name}: a made-up file read by the field mode and by the holder's limits read over a tab's connection, and followed to the drawn fields`, async () => {
             await limitsCopyOn(round())
+          }, 300_000)
+          it(`a stand-in Codex home's own settings reach an account folder there under ${SHELLS[shell].name}, written only over the file that was read (2.1.3-beta.42, #846)`, async () => {
+            await codexSettingsOn(round())
           }, 300_000)
         }
         it(`E11 the scrollback reading under ${SHELLS[shell].name}: the bundled console keeps every scrolled line, the system console as the control`, async () => {
