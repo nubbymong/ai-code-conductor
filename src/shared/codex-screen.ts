@@ -1309,8 +1309,9 @@ const ELLIPSIS = String.fromCharCode(0x2026)
 /** The line of its own: two cells in, then what it says from the number on. */
 const BACKGROUND_IDLE_RE = new RegExp(`^  (([1-9]\\d{0,3}) ${BACKGROUND_WORDS}.*)$`)
 /** The status row: its header from the first cell, the elapsed time Codex
- *  writes (with the interrupt key where it has one), then the summary. */
-const BACKGROUND_STATUS_RE = new RegExp(`^\\S.*\\((?:\\d{1,4}h \\d\\dm \\d\\ds|\\d{1,4}m \\d\\ds|\\d{1,2}s)(?: ${BULLET} [^()]{1,40} to interrupt)?\\) ${MIDDLE_DOT} (([1-9]\\d{0,3}) ${BACKGROUND_WORDS}.*)$`)
+ *  writes (with the interrupt key where it has one), then the summary. The
+ *  first such time is Codex's: what follows the summary gives no number. */
+const BACKGROUND_STATUS_RE = new RegExp(`^\\S.*?\\((?:\\d{1,4}h \\d\\dm \\d\\ds|\\d{1,4}m \\d\\ds|\\d{1,2}s)(?: ${BULLET} [^()]{1,40} to interrupt)?\\) ${MIDDLE_DOT} (([1-9]\\d{0,3}) ${BACKGROUND_WORDS}.*)$`)
 /** The rows Codex may draw between that line and its composer: the previews of
  *  what waits to be sent and their wrapped rows, approvals and questions
  *  waiting, the status row's details and tip, attached images, and the model
