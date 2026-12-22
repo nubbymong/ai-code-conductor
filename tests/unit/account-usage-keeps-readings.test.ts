@@ -564,3 +564,23 @@ describe('the repair of what earlier builds filed', () => {
     expect(h.logs.some((m) => m.includes('repaired'))).toBe(true)
   })
 })
+
+// 2.1.3-beta.42 (PARI42 PR 8): a machine's saved copy of the limits, filed for a helper tab whose two names agree, with the
+// copy's own time, by a frame's own checks; it is no status of the tab's.
+describe('a machine\'s saved copy of the limits, filed for a helper tab (PARI42 PR 8)', () => {
+  it('an older copy never replaces a newer window, and adds the windows the held figure lacks, with its own time', async () => {
+    const checkedAt = Date.now() - HOUR
+    h.disk = { [P]: { buckets: [five(50), week(20)], fetchedAt: checkedAt } }
+    noteHelperTabSession('tab-1', P)
+    usage.recordHelperTabCopy('tab-1', P, { buckets: [five(10), model(30)], at: checkedAt - HOUR })
+    const r = await accountUsageNow(P)
+    expect(percents(r.buckets)).toEqual(['session:=50', 'weekly_all:=20', 'weekly:Fable=30'])
+    expect(r.buckets[2].readingAt).toBe(checkedAt - HOUR)
+    expect(r.inSession).toBeUndefined()
+  })
+
+  it('a tab not open on the account files nothing', async () => {
+    usage.recordHelperTabCopy('tab-9', P, { buckets: [five(10)], at: Date.now() })
+    expect((await accountUsageNow(P)).buckets).toEqual([])
+  })
+})

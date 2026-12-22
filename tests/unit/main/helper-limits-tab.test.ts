@@ -1,0 +1,197 @@
+// A machine's saved copy of the limits on a tab (2.1.3-beta.42, PARI42 PR 8):
+// session-signals/helper-status.ts noteHelperLimits, fed with the limits read's
+// report (the holder's `limits.report`, or an older holder's field read).
+//  - The copy belongs to the folder's sign-in when its accountUuid is the
+//    folder's account's uuid, and that sign-in is the tab's when the folder's
+//    address, in its canonical form, is the tab's. Either missing or different:
+//    neither drawn nor filed, and the tab's account never moves.
+//  - An account this computer does not hold shows its limits from the copy.
+//  - The copy is one more reading of windowsDrawn, with the age the machine's
+//    own clock gives it (now minus at), so a wrong clock there does no harm.
+//  - A held account's copy is filed with the copy's own time.
+//  - A copy older than the one held replaces nothing; a new start forgets it.
+//
+// PURE: electron and the fan-out's neighbours are mocked, as in
+// statusline-helper-account.test.ts; the account list, the usage read and the
+// filing are a stand-in usage source.
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import type { AccountUsage, UsageBucket } from '../../../src/shared/usage-types'
+import type { RemoteAccountUsage } from '../../../src/main/providers/types'
+import type { HelperLimitsReport } from '../../../src/shared/helper-limits'
+
+vi.mock('electron', () => ({ BrowserWindow: class {} }))
+vi.mock('../../../src/main/account-color', () => ({ decorateStatuslineWithColour: (d: Record<string, unknown>) => d }))
+vi.mock('../../../src/main/background-context', () => ({ isBackgroundContext: () => false }))
+vi.mock('../../../src/main/sentinel/index', () => ({ sentinelObserve: () => {} }))
+vi.mock('../../../src/main/providers', () => {
+  const provider = { deliverStatusline: () => {}, healGlobalStatusline: () => {} }
+  return { getProvider: () => provider, tryGetProvider: () => provider }
+})
+vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {}, logError: () => {}, logDebug: () => {} }))
+
+const { setHelperAccount, noteHelperLimits, dispatchHelperStatus, noteHelperStart, endHelperAccount, _resetHelperUsageForTest } = await import('../../../src/main/session-signals/helper-status')
+const { setStatusWindow } = await import('../../../src/main/session-signals/status-post')
+const { _resetTabLaunchAccountsForTest } = await import('../../../src/main/remote-helper/tab-launch-account')
+
+const NOW = Date.parse('2026-12-22T01:00:00.000Z')
+const MINUTE = 60_000
+const UUID = '00000000-0000-4000-8000-000000000001'
+const OTHER_UUID = '00000000-0000-4000-8000-000000000009'
+const SESSION_RESET = '2026-12-22T04:00:00.000Z'
+const WEEK_RESET = '2026-12-27T09:00:00.000Z'
+
+/** A report whose copy was read `ageMs` before the machine's `now`, at `skewMs` from this computer's clock. */
+function report(over: { email?: string; uuid?: string; copyUuid?: string; ageMs?: number; skewMs?: number; percent?: number; model?: number; extra?: boolean } = {}): HelperLimitsReport {
+  const now = NOW + (over.skewMs ?? 0)
+  const limit = (group: string, kind: string, percent: number, resetsAt: string, model: string | null = null) => ({ group, kind, percent, resetsAt, severity: 'normal', model })
+  return {
+    now,
+    copy: {
+      at: now - (over.ageMs ?? 30 * MINUTE),
+      accountUuid: over.copyUuid ?? UUID,
+      limits: [
+        limit('session', 'session', over.percent ?? 40, SESSION_RESET),
+        limit('weekly', 'weekly_all', 20, WEEK_RESET),
+        limit('weekly', 'weekly_scoped', over.model ?? 55, WEEK_RESET, 'Model Name'),
+      ],
+      extra: over.extra === false ? null : { is_enabled: true, utilization: 12, used_credits: 120, monthly_limit: 1000 },
+    },
+    account: { uuid: over.uuid ?? UUID, email: over.email ?? 'me@example.com' },
+  }
+}
+
+let sent: Array<Record<string, unknown>> = []
+const fakeWin = { isDestroyed: () => false, webContents: { send: (_ch: string, payload: Record<string, unknown>) => { sent.push(payload) } } }
+let filed: Array<{ tab: string; profile: string; keys: string[]; at: number }> = []
+let profiles: Array<{ id: string; accountEmail?: string }> = []
+let held: AccountUsage | null = null
+const SOURCE: RemoteAccountUsage = {
+  profiles: async () => profiles,
+  usage: async () => held ?? ({ status: 'error' } as AccountUsage),
+  tabCopy: (tab, profile, reading) => { filed.push({ tab, profile, keys: reading.buckets.map((b) => b.key), at: reading.at }) },
+}
+const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)) }
+const last = (): Record<string, unknown> => sent[sent.length - 1]
+const buckets = (): UsageBucket[] => (last().usageBuckets ?? []) as UsageBucket[]
+const shown = () => buckets().map((b) => `${b.key}=${b.percent}`)
+
+beforeEach(() => {
+  sent = []
+  filed = []
+  held = null
+  profiles = [{ id: 'profile-work', accountEmail: 'me@example.com' }]
+  _resetHelperUsageForTest({ now: () => NOW })
+  _resetTabLaunchAccountsForTest()
+  setStatusWindow(() => fakeWin as never)
+})
+
+async function start(tab: string, email = 'me@example.com'): Promise<void> {
+  setHelperAccount(tab, { account: email }, SOURCE)
+  noteHelperStart(tab, 'launch', 'machine-1')
+  await settle()
+}
+
+describe('a copy of an account this computer does not hold', () => {
+  it('shows its limits, with their age and the extra usage, and no "not available" note', async () => {
+    await start('t1', 'other@example.com')
+    expect(last().remoteUsageNotShown).toBe('own-sign-in')
+    noteHelperLimits('t1', report({ email: 'Other@Example.com' }), NOW)
+    expect(shown()).toEqual(['session:=40', 'weekly_all:=20', 'weekly_scoped:Model Name=55'])
+    expect(buckets().every((b) => b.readingAt === NOW - 30 * MINUTE)).toBe(true)
+    expect(last().remoteUsageNotShown).toBeUndefined()
+    expect(last().rateLimitExtra).toEqual({ enabled: true, utilization: 12, usedUsd: 1.2, limitUsd: 10 })
+    expect(last().rateLimitExtraAt).toBe(NOW - 30 * MINUTE)
+    expect(filed).toEqual([])
+  })
+
+  it('a clock five hours off on the machine gives the true age', async () => {
+    await start('t1', 'other@example.com')
+    noteHelperLimits('t1', report({ email: 'other@example.com', skewMs: 5 * 60 * MINUTE, ageMs: 12 * MINUTE }), NOW)
+    expect(buckets()[0].readingAt).toBe(NOW - 12 * MINUTE)
+  })
+
+  it('a reset further ahead than a limit can be is not taken', async () => {
+    await start('t1', 'other@example.com')
+    const r = report({ email: 'other@example.com' })
+    r.copy!.limits[1].resetsAt = '2027-03-01T00:00:00.000Z'
+    noteHelperLimits('t1', r, NOW)
+    expect(buckets().find((b) => b.key === 'weekly_all:')!.resetsAt).toBe('')
+  })
+})
+
+describe('both names must agree (5.2)', () => {
+  it('a copy whose accountUuid is not the folder\'s account is neither drawn nor filed', async () => {
+    await start('t1')
+    const before = shown()
+    noteHelperLimits('t1', report({ copyUuid: OTHER_UUID }), NOW)
+    await settle()
+    expect(shown()).toEqual(before)
+    expect(filed).toEqual([])
+  })
+
+  it('a folder signed in as another address than the tab\'s is neither drawn nor filed, and the tab\'s account does not move', async () => {
+    await start('t1')
+    noteHelperLimits('t1', report({ email: 'someone@else.example' }), NOW)
+    await settle()
+    expect(shown()).toEqual([])
+    expect(filed).toEqual([])
+    expect(sent.some((p) => p.accountEmail === 'someone@else.example')).toBe(false)
+  })
+
+  it('a report with no account, or with no copy, draws and files nothing', async () => {
+    await start('t1')
+    noteHelperLimits('t1', { ...report(), account: null }, NOW)
+    noteHelperLimits('t1', { ...report(), copy: null }, NOW)
+    await settle()
+    expect(shown()).toEqual([])
+    expect(filed).toEqual([])
+  })
+
+  it('a tab whose account was not read draws nothing', async () => {
+    setHelperAccount('t1', { notShown: 'not-read' }, SOURCE)
+    noteHelperStart('t1', 'launch', 'machine-1')
+    await settle()
+    noteHelperLimits('t1', report(), NOW)
+    expect(shown()).toEqual([])
+  })
+})
+
+describe('a held account: the copy is one more reading, filed with its own time', () => {
+  it('draws the copy\'s limits beside the held reading and files the copy under the account', async () => {
+    held = { profileId: 'profile-work', email: 'me@example.com', name: 'Work', isPrimary: false, active: true, status: 'ok', fetchedAt: NOW - 60 * MINUTE,
+      buckets: [{ key: 'session:', label: '5h', group: 'session', percent: 10, resetsAt: SESSION_RESET, severity: 'normal' }] }
+    await start('t1')
+    noteHelperLimits('t1', report(), NOW)
+    await settle()
+    expect(shown()).toEqual(['session:=40', 'weekly_all:=20', 'weekly_scoped:Model Name=55'])
+    expect(filed).toEqual([{ tab: 't1', profile: 'profile-work', keys: ['session:', 'weekly_all:', 'weekly_scoped:Model Name'], at: NOW - 30 * MINUTE }])
+  })
+
+  it('the tab\'s own window stands where it is higher, and a copy its windows contradict is not drawn', async () => {
+    await start('t1', 'other@example.com')
+    dispatchHelperStatus('t1', { rateLimitCurrent: 61, rateLimitCurrentResets: SESSION_RESET })
+    noteHelperLimits('t1', report({ email: 'other@example.com' }), NOW)
+    expect(shown()[0]).toBe('session:=61')
+    await start('t2', 'other@example.com')
+    dispatchHelperStatus('t2', { rateLimitCurrent: 61, rateLimitCurrentResets: '2026-12-22T02:00:00.000Z' })
+    noteHelperLimits('t2', report({ email: 'other@example.com' }), NOW)
+    expect(shown().join()).not.toContain('Model Name')
+  })
+
+  it('a copy older than the one held replaces nothing', async () => {
+    await start('t1', 'other@example.com')
+    noteHelperLimits('t1', report({ email: 'other@example.com', ageMs: 5 * MINUTE, model: 60 }), NOW)
+    noteHelperLimits('t1', report({ email: 'other@example.com', ageMs: 50 * MINUTE, model: 90 }), NOW)
+    expect(shown()).toContain('weekly_scoped:Model Name=60')
+    expect(buckets()[0].readingAt).toBe(NOW - 5 * MINUTE)
+  })
+
+  it('a new start of the tab forgets the copy', async () => {
+    await start('t1', 'other@example.com')
+    noteHelperLimits('t1', report({ email: 'other@example.com' }), NOW)
+    endHelperAccount('t1', true)
+    await start('t1', 'other@example.com')
+    expect(shown()).toEqual([])
+    expect(last().remoteUsageNotShown).toBe('own-sign-in')
+  })
+})
