@@ -66,6 +66,8 @@ interface Options {
   half?: { write: number; from: number; to: number }
   /** #864: how long Codex takes to draw a write past 1,000 characters. */
   longDrawMs?: number
+  /** How long Codex takes to act on the app's Backspace sent on its own. */
+  backspaceTakes?: number
 }
 
 const HALF: ScreenLine[] = ['  Tip: Use /mcp to list configured MCP tools.', `${P} p11 probe hold-line-1 go`].map(plain)
@@ -180,7 +182,7 @@ function codex(o: Options = {}) {
       // A question takes its keys as they come; the composer draws a moment later.
       if (question) run()
       // Codex takes its keys in the order they came.
-      else pending.push({ at: Math.max(pending.at(-1)?.at ?? 0, t + (o.longDrawMs !== undefined && data.length > 1_000 ? o.longDrawMs : data.startsWith(DELETE) ? o.enterTakes ?? 50 : 50)), run })
+      else pending.push({ at: Math.max(pending.at(-1)?.at ?? 0, t + (o.longDrawMs !== undefined && data.length > 1_000 ? o.longDrawMs : data.startsWith(DELETE) ? o.enterTakes ?? 50 : data === TAKE_BACK_JOIN_KEY ? o.backspaceTakes ?? 50 : 50)), run })
       if (o.slow?.write === n) { t += o.slow.ms; slowRead = true }
     },
     live: () => o.endsAt === undefined || writes.length <= o.endsAt,
@@ -201,6 +203,8 @@ function codex(o: Options = {}) {
     /** The user presses a key of their own at `at`: main counts it, then Codex takes it. */
     userPresses: (k: string, at: number) => { pending.push({ at, run: () => { userKeys++; key(k) } }) },
     userPressesNow: (k: string) => { settle(); userKeys++; key(k) },
+    /** A key of the user's that main counts at `counted` and Codex draws only at `drawn`. */
+    userPressesDrawnLate: (k: string, counted: number, drawn: number) => { pending.push({ at: counted, run: () => { userKeys++ } }, { at: drawn, run: () => key(k) }) },
     /** Codex puts up a command question at `at`. */
     asksAt: (at: number) => { pending.push({ at, run: () => { question = { kind: 'command', heldUntil: at + 1_000 } } }) },
   }
@@ -683,5 +687,93 @@ describe('the take-back of a text typed into a turn', () => {
     await take(s, text, {}, { textReadsAsKeys: true })
     expect(takenAt - pastedAt).toBeGreaterThanOrEqual(submitIngestionWindowMs(4_000, true))
     expect(submitIngestionWindowMs(4_000, true) - submitIngestionWindowMs(4_000)).toBeGreaterThan(5_000)
+  })
+})
+
+describe('#853: the app\'s own "/" is not taken out once the user pressed a key since it was written', () => {
+  const long = `carry on ${'abcdefghij '.repeat(110).trimEnd()}`
+  /** The first time the app writes `key`: a letter of the user's, counted `counted` ms later and drawn `drawn` ms after that. */
+  const pressesAfter = (s: ReturnType<typeof codex>, key: string, counted: number, drawn: number): void => {
+    const write = s.deps.write
+    let done = false
+    s.deps.write = (d) => {
+      write(d)
+      if (done || d !== key) return
+      done = true
+      s.userPressesDrawnLate('a', s.now + counted, s.now + counted + drawn)
+    }
+  }
+
+  // The letter is counted before the read that shows the "/" and drawn after it: that read shows the "/" alone.
+  it.each([
+    ['a short text', TEXT, {}],
+    ['a long text, whose Backspace goes alone', long, { paste: true }],
+    ['a command line', '/model --reasoning=high', { command: true }],
+  ] as const)('%s: no Backspace takes the letter, no text is typed, and the answer says text is at the prompt', async (_name, text, opts) => {
+    for (const [counted, drawn] of [[60, 60], [90, 20]]) {
+      const s = codex({ turnEndsAt: 30_000 })
+      pressesAfter(s, '/', counted, drawn)
+      expect(await take(s, text, opts)).toEqual({ delivered: false, reason: 'busy-timeout', why: 'text-at-prompt' })
+      expect(s.writes).toEqual(['/'])
+      await s.deps.sleep(200)
+      expect(s.composer).toBe('/a')
+      expect(s.sent).toEqual([])
+    }
+  })
+
+  it.each([
+    ['a short text', TEXT, {}],
+    ['a long text', long, { paste: true }],
+  ] as const)('%s: a key pressed before the "/" was written stops nothing', async (_name, text, opts) => {
+    const s = codex()
+    s.userPressesNow(`${String.fromCharCode(27)}[A`)
+    expect(await take(s, text, opts)).toEqual({ delivered: true })
+    expect(s.sent).toEqual([{ text, inTurn: true }])
+  })
+
+  // Every other path that takes the "/" out: the letter is counted before that path's Backspace and drawn after its
+  // read. Each answers that the text was not sent, types nothing more and sends nothing.
+  it('Codex shows Plan mode as the "/" is typed: said not sent, and the letter stays', async () => {
+    const s = codex({ turnEndsAt: 30_000 })
+    pressesAfter(s, '/', 60, 60)
+    expect(await take(s, TEXT, {}, { recordPlanTurn: () => s.writes.length > 0 })).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes).toEqual(['/'])
+    await s.deps.sleep(200)
+    expect(s.composer).toBe('/a')
+    expect(s.sent).toEqual([])
+  })
+
+  it('the "/" is read too long after it was written: said not sent, and the letter stays', async () => {
+    const s = codex({ stall: { after: 0, ms: 900 }, turnEndsAt: 30_000 })
+    pressesAfter(s, '/', 960, 80)
+    expect(await take(s)).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes).toEqual(['/'])
+    await s.deps.sleep(200)
+    expect(s.composer).toBe('/a')
+    expect(s.sent).toEqual([])
+  })
+
+  it('its caller no longer wants it (a newer line takes its place): no Backspace either', async () => {
+    const s = codex({ stall: { after: 0, ms: 900 }, turnEndsAt: 30_000 })
+    pressesAfter(s, '/', 960, 80)
+    expect(await take(s, TEXT, { stillWanted: () => s.writes.length === 0 })).toEqual({ delivered: false, reason: 'session-gone' })
+    expect(s.writes).toEqual(['/'])
+    await s.deps.sleep(200)
+    expect(s.composer).toBe('/a')
+    expect(s.sent).toEqual([])
+  })
+
+  // A long text's own Backspace is out, not yet acted on, and a second one would take the user's letter.
+  it.each([
+    ['Codex shows Plan mode after the long text\'s Backspace', 600, (s: ReturnType<typeof codex>) => ({ recordPlanTurn: () => s.writes.length > 1 })],
+    ['the "/" of a long text is not shown gone in time', 2_000, () => ({})],
+  ] as const)('%s: no second Backspace, said not sent, and the letter stays', async (_name, backspaceTakes, over) => {
+    const s = codex({ backspaceTakes, turnEndsAt: 30_000 })
+    pressesAfter(s, TAKE_BACK_JOIN_KEY, 50, backspaceTakes - 40)
+    expect(await take(s, long, { paste: true }, over(s))).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY])
+    await s.deps.sleep(backspaceTakes + 100)
+    expect(s.composer).toBe('a')
+    expect(s.sent).toEqual([])
   })
 })
