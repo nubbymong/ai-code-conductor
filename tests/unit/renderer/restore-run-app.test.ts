@@ -316,25 +316,26 @@ describe('a tab of another machine is not asked about the sign-in of this comput
     useProviderAccountsStore.setState({ snapshot: null })
   })
 
-  const here = () => tab('a', { provider: local.providerId })
-  const there = () => tab('b', { provider: local.providerId, sessionType: 'ssh', sshConfig: { host: 'edge-box', port: 22, username: 'me' } })
+  // Ids of their own: a size noted for a tab outlives its test, and a front tab with a size is not asked.
+  const here = () => tab('d', { provider: local.providerId })
+  const there = () => tab('e', { provider: local.providerId, sessionType: 'ssh', sshConfig: { host: 'edge-box', port: 22, username: 'me' } })
 
   it('the tab here would ask to confirm the sign-in; the same tab on a machine would ask nothing', () => {
     setTabs(here(), there())
-    expect(app.wouldAskTab('a')).toBe(app.ASK_WORDS.signIn)
-    expect(app.wouldAskTab('b')).toBeNull()
+    expect(app.wouldAskTab('d')).toBe(app.ASK_WORDS.signIn)
+    expect(app.wouldAskTab('e')).toBeNull()
   })
 
   it('in a run the tab here is kept and the tab on the machine is begun', async () => {
     vi.useFakeTimers()
     try {
       setTabs(here(), there())
-      app.hearFirstOutput(['a', 'b'])
-      const ended = app.restoreRunner.run({ ids: ['a', 'b'], front: 'a' })
-      expect(useStartNowStore.getState().ids).toEqual({ b: true })
-      markSpawned('b')
-      emit('b')
-      await expect(ended).resolves.toMatchObject({ total: 2, ready: 1, kept: 1, keptIds: ['a'] })
+      app.hearFirstOutput(['d', 'e'])
+      const ended = app.restoreRunner.run({ ids: ['d', 'e'], front: 'd' })
+      expect(useStartNowStore.getState().ids).toEqual({ e: true })
+      markSpawned('e')
+      emit('e')
+      await expect(ended).resolves.toMatchObject({ total: 2, ready: 1, kept: 1, keptIds: ['d'] })
     } finally {
       app.restoreRunner.release()
       vi.useRealTimers()

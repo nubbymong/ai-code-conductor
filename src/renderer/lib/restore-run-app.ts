@@ -29,7 +29,7 @@ import { useExcalidrawStore } from '../stores/excalidrawStore'
 import { noteShownSize, lastShownSize, onShownSize, useStartNowStore } from '../components/terminal/coveredPane'
 import { hasSpawned, onSpawned } from '../ptyTracker'
 import { shouldGateAccountChoice } from '../utils/sessionLaunch'
-import { resolveLaunchAccount, launchStep, providerOffForLaunch } from '../utils/launchAccount'
+import { resolveLaunchAccount, launchStep, providerOffForLaunch, launchStepRunsHere } from '../utils/launchAccount'
 
 /** What the cover says of a session waiting for the user. */
 export const ASK_WORDS = Object.freeze({
@@ -113,7 +113,7 @@ export function wouldAskTab(id: string): string | null {
   const off = providerOffForLaunch(provider, snapshot)
   if (eligible && !gate.predetermined.includes(id) && !off) return ASK_WORDS.account
   // The launch step: a sign-in the user has not confirmed for this launch (the snapshot not loaded yet is read by the view; a question it opens is read as an ask).
-  if (!s.shellOnly && snapshot && !off) {
+  if (launchStepRunsHere({ shellOnly: s.shellOnly, isSsh: !!s.sshConfig }) && snapshot && !off) {
     const plan = resolveLaunchAccount(snapshot, provider, s.providerAccountId)
     if (launchStep(snapshot, plan, false).kind === 'ask') return ASK_WORDS.signIn
   }
