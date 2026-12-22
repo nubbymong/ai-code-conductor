@@ -141,11 +141,13 @@ pub fn run(args: &[String]) {
 }
 
 /// The instant the hook mode may run until (`budget` from `born` and
-/// `now_ms`, counted from `instant`). The clocks are passed in so a test can
-/// say what each reads, and in which order they are asked.
+/// `now_ms`, counted from `instant`). The budget is worked out before the
+/// instant is read, so a pause between the two is not taken twice. The clocks
+/// are passed in so a test can say what each reads, and in which order they
+/// are asked.
 fn deadline_from(born: impl FnOnce() -> Option<u64>, now_ms: impl FnOnce() -> u64, instant: impl FnOnce() -> Instant) -> Instant {
-    let from = instant();
-    from + budget(born(), now_ms())
+    let left = budget(born(), now_ms());
+    instant() + left
 }
 
 /// How long from now the hook mode may run: `DEADLINE` less the time since its
@@ -153,7 +155,9 @@ fn deadline_from(born: impl FnOnce() -> Option<u64>, now_ms: impl FnOnce() -> u6
 /// time the process took to start comes out of the wait Claude Code sees
 /// (2.1.3-beta.42). Never less than `LEAST_BUDGET`. With no birth known, one
 /// after now, or one over `BIRTH_TOO_OLD` ago (the clock moved), all of
-/// `DEADLINE`.
+/// `DEADLINE`. A wall clock moved between the birth and this read can so cut
+/// the time to `LEAST_BUDGET` or give all of `DEADLINE`: both are bounded,
+/// and that is accepted.
 fn budget(born_ms: Option<u64>, now_ms: u64) -> Duration {
     match born_ms.and_then(|born| now_ms.checked_sub(born)).map(Duration::from_millis) {
         Some(age) if age <= BIRTH_TOO_OLD => DEADLINE.saturating_sub(age).max(LEAST_BUDGET),
