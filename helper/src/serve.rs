@@ -972,7 +972,7 @@ struct Serve {
     /// (`codex_status::Watch`, from helper 0.5.0): set by a launch that asked
     /// for its status from that file. Taken alone, never with another lock
     /// held.
-    codex: Mutex<Option<codex_status::Watch>>,
+    turn_watch: Mutex<Option<codex_status::Watch>>,
 }
 
 /// The sudo asks the holder passed to the app (`sudo.rs`), each open until
@@ -2248,7 +2248,7 @@ impl Serve {
     /// changed. The file is read on a thread of its own, so a slow disk never
     /// holds the clock.
     fn codex_look(self: &Arc<Self>) {
-        let named = match lock(&self.codex).as_mut() {
+        let named = match lock(&self.turn_watch).as_mut() {
             Some(watch) => watch.due(Instant::now()),
             None => None,
         };
@@ -2257,7 +2257,7 @@ impl Serve {
         let serve = Arc::clone(self);
         let looked = thread::Builder::new().spawn(move || {
             let len = codex_status::file_len(&named);
-            let read = lock(&serve.codex).as_mut().is_some_and(|watch| watch.looked_at(len));
+            let read = lock(&serve.turn_watch).as_mut().is_some_and(|watch| watch.looked_at(len));
             if read {
                 if let Some(status) = codex_status::status_of(&named, Some(started)) {
                     let _ = serve.post_status(status);
@@ -2265,7 +2265,7 @@ impl Serve {
             }
         });
         if looked.is_err() {
-            if let Some(watch) = lock(&self.codex).as_mut() {
+            if let Some(watch) = lock(&self.turn_watch).as_mut() {
                 watch.looked_at(None);
             }
         }
@@ -2922,7 +2922,7 @@ impl Serve {
                 // connection that ends without saying it printed them puts
                 // them back (`disconnected`), and so does a session that is
                 // ending, which queues nothing.
-                if let Some(watch) = lock(&self.codex).as_mut() {
+                if let Some(watch) = lock(&self.turn_watch).as_mut() {
                     watch.hook(&kind, &payload, Instant::now());
                 }
                 let may_offer = conn.inbox.load(Ordering::SeqCst) && inbox::is_main_turn_end(&kind, &payload);
@@ -3102,7 +3102,7 @@ impl Serve {
         *lock(&self.picture_why) = why;
         *lock(&self.picture_reader) = l.pictures;
         // A Codex session's file is watched while its turns run.
-        *lock(&self.codex) = codex_status::Watch::new(&env, l.own_env.is_some());
+        *lock(&self.turn_watch) = codex_status::Watch::new(&env, l.own_env.is_some());
         // A launch on the bundled ConPTY that cannot load it fails here,
         // before anything is started, and is answered `io` below.
         let opts = SpawnOptions {
@@ -3588,7 +3588,7 @@ pub fn run(opts: Options) -> io::Result<()> {
         inbox: Mutex::new(inbox::Inbox::new()),
         health: meter,
         began: Instant::now(),
-        codex: Mutex::new(None),
+        turn_watch: Mutex::new(None),
     });
     let clock = Arc::clone(&serve);
     if let Err(e) = thread::Builder::new().spawn(move || clock.clock()) {

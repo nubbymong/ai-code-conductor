@@ -282,7 +282,7 @@ describe('an older holder: the start asks the installed helper\'s field mode for
 // PARI42 PR 8 (D15): how the machine's CLI is signed in is one more field the start reads, from an installed helper that knows the
 // name, for a provider that names its file. One of two words reaches the tab; anything else reaches nothing.
 describe('how the machine\'s CLI is signed in, read at the start (PARI42 PR 8, D15)', () => {
-  const via: ProviderRemoteLaunch = { ...claudeRemoteLaunch, limitsCopyFile: undefined, signInMethodField: () => ({ file: '.codex/auth.json', key: 'signIn.method' }) }
+  const via: ProviderRemoteLaunch = { ...claudeRemoteLaunch, limitsCopyFile: undefined, signInMethodField: () => ({ file: '.tool/sign-in.json', key: 'signIn.method' }) }
   const newer = { ...MACHINE, helper: { ...MACHINE.helper, version: '0.5.0' } }
   let word = 'apiKey'
   let methods: string[]

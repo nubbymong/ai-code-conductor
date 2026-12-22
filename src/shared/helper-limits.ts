@@ -8,7 +8,7 @@ export const HELPER_LIMITS_READ = 'limits.read'
 export const HELPER_LIMITS_REPORT = 'limits.report'
 /** The field mode's name for the same object, for a holder from before the capability. */
 export const HELPER_LIMITS_FIELD_KEY = 'usageLimits'
-/** The field mode's name for how Codex is signed in: one of the two words below (PARI42 D15). */
+/** The field mode's name for how a CLI is signed in: one of the two words below (PARI42 D15). */
 export const HELPER_SIGN_IN_METHOD_KEY = 'signIn.method'
 export const HELPER_SIGN_IN_API_KEY = 'apiKey'
 export const HELPER_SIGN_IN_ACCOUNT = 'account'
