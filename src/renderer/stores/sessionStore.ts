@@ -342,6 +342,14 @@ export interface Session {
    *  with, as main reported it at the spawn; per run and not persisted. The
    *  command bar compares the choice for the next start with it. */
   launchedCodexPreset?: CodexOptions['permissionsPreset']
+  /** #852: the permissions the tab's last start was given (saved), where the
+   *  harness keeps them (RendererProviderDescriptor.conversationRights). A
+   *  Restart does not clear it: it is about the conversation, not the run. */
+  lastStartMode?: string
+  /** #852: the next start follows a Restart of the CLI on its machine, which
+   *  ends the session there and launches anew. One start only: TerminalView
+   *  consumes it at the spawn. Never saved. */
+  replacesKept?: true
   /** 2.1.3-beta.38 (lane PICKM38; ADR-053): the version of the CLI this run
    *  started, where the app knows it: stamped at a fresh start on this
    *  computer from the installed CLI's reading (the one Restart reads), and

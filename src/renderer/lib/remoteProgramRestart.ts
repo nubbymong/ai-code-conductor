@@ -78,7 +78,9 @@ const defaultDeps: RestartProgramDeps = {
     if (typeof door !== 'function') return Promise.resolve({ ok: false, message: 'This app cannot restart a CLI on another machine here.' })
     return mark === false ? door(sessionId, false) : door(sessionId)
   },
-  restart: (session, options) => restartSessionNow(session, undefined, { ...options, keepPartner: true }),
+  // #852: the start this asks for ends the session on the machine and launches
+  // anew, so it is not one that may only attach (replacesKept).
+  restart: (session, options) => restartSessionNow(session, { replacesKept: true }, { ...options, keepPartner: true }),
   refuse: (sessionId) => refuseRestart(sessionId),
 }
 

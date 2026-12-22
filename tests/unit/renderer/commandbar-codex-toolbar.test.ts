@@ -645,6 +645,16 @@ describe('the Codex Model and Effort controls on a live session (P3.8 round 1)',
     expect(mockUpdate).toHaveBeenLastCalledWith('s-1', { codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' } })
   })
 
+  it("on 'default', leaving Unrestricted, the pill's title says the conversation goes on as Standard", () => {
+    const sel = () => container.querySelector('[data-testid="codex-permissions-pill"]') as HTMLSelectElement
+    mockSessions = [liveCodex({ launchedCodexPreset: 'unrestricted', lastStartMode: 'unrestricted', codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' } })]
+    show()
+    expect(sel().title).toContain('goes on as Standard')
+    mockSessions = [liveCodex({ createdAt: 2000, launchedCodexPreset: 'standard', lastStartMode: 'standard', codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' } })]
+    show()
+    expect(sel().title).not.toContain('goes on as Standard')
+  })
+
   it('both hints go with a session that started again on its own, its view alone mounted again (the same createdAt, a new sessionGeneration)', () => {
     const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!
     const pick = (option: string, value: string) => {

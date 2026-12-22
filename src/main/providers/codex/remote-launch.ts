@@ -80,7 +80,7 @@ import { codexExtraArgsProblem, codexExtraArgWords } from '../../../shared/extra
 import { CODEX_MIN_SUPPORTED_VERSION, classifyCodexVersion, codexSignInEmail } from './cli-contract'
 import { CODEX_HOOK_EVENTS, codexHookConfigArgs } from './hooks'
 import { CODEX_CONVERSATION_ID_RE } from './rollout-lookup'
-import { codexConductorToolFlags, codexDaemonAutoStartOffArgs, codexLeadingFlags, codexRelayEntries, codexWindowsSandboxChoice, type CodexWindowsSandboxFacts } from './session-flags'
+import { codexConductorToolFlags, codexDaemonAutoStartOffArgs, codexLeadingFlags, codexRelayEntries, codexResumeRights, codexWindowsSandboxChoice, type CodexWindowsSandboxFacts } from './session-flags'
 import { CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_STATUS_KEEP, codexRemoteHookFields, codexRemoteStatusLine } from './remote-status'
 import { CODEX_NO_CLAIM_DEADLINE_MS } from './no-reading-deadline'
 import { isOpaqueId } from '../../../shared/providers/ids'
@@ -159,13 +159,16 @@ export function codexRemoteArgs(o: RemoteLaunchOptions, helper: RemoteHelperComm
     flags.push(...codexConductorToolFlags())
   }
   flags.push(...codexHookConfigArgs(codexRemoteHookCommand(helper)))
-  flags.push(...codexDaemonAutoStartOffArgs(flags, co.extraArgs))
+  // #852: a resumed conversation's words (codexResumeRights).
+  const rights = codexResumeRights(co)
+  flags.push(...codexDaemonAutoStartOffArgs([...rights, ...flags], co.extraArgs))
   if (co.extraArgs !== undefined) {
     const problem = codexExtraArgsProblem(co.extraArgs)
     if (problem) throw new Error(`its extra CLI arguments are refused: ${problem}`)
     flags.push(...codexExtraArgWords(co.extraArgs))
   }
-  return [...codexRemoteResume(o), ...flags]
+  const resume = codexRemoteResume(o)
+  return resume.length > 0 ? [...resume, ...rights, ...flags] : flags
 }
 
 /** CXSB (2.1.3-beta.35, Part 5.1): what a Windows machine's choice is made

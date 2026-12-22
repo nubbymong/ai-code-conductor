@@ -88,6 +88,20 @@ export interface ProviderActionRequest {
   reason?: string
 }
 
+/** 2.1.3-beta.42 (#852): for a harness whose conversation keeps its own
+ *  permissions when it is resumed, what a start asks about them and what the
+ *  tab's record keeps of each start. The record is left open here, as the
+ *  model control's is: the harness writes its own fields on the session. */
+export interface ConversationRights {
+  /** What this start's spawn request takes from the tab's record, over the
+   *  request as built; nothing where there is nothing to ask. */
+  readonly request: (record: object) => object
+  /** What the record keeps once main has answered the start: the permissions
+   *  it was given (`given`), whether it may only have attached to a running
+   *  session, and whether its conversation was picked from a list. */
+  readonly keep: (record: object, start: { readonly given?: string; readonly attached: boolean; readonly list: boolean }) => object
+}
+
 export interface RendererProviderDescriptor {
   readonly id: ProviderId
   readonly displayName: string
@@ -118,6 +132,8 @@ export interface RendererProviderDescriptor {
    *  this at restore). Main asks its own registry the same
    *  (ProviderRemoteLaunch.helperOnly). Absent: the usual path is open to it. */
   readonly remoteHelperOnly?: true
+  /** #852: absent, its resumed conversations take what the launch names. */
+  readonly conversationRights?: ConversationRights
   /** 2.1.3-beta.42 (PARI42 PR 4, D28 and D40): its launch on another machine can open the CLI's own list of conversations for a
    *  pick (Restart and pick a conversation), as main's package says the same: its remote launch's `resumeArgs` for a pick are not
    *  empty (tests/wp1/provider-conformance.test.ts holds both). The Restart warning offers the choice on a tab on a machine for a

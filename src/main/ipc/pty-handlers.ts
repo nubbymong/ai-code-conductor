@@ -1046,6 +1046,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       model?: string
       reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra'
       permissionsPreset: import('../../shared/types').CodexPermissionsPreset
+      /** #852: what a conversation this start resumes is given (CodexOptions). */
+      resumePermissions?: 'standard'
       /** P3.11 (row 62): checked by the schema (codexExtraArgsProblem). */
       extraArgs?: string
     }
@@ -1798,9 +1800,12 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // P3.8 round 3 (PB1): the permissions preset this run launched with,
       // main's record of what it started, so the renderer's pill compares a
       // choice for the next start with what is running.
-      const launched = options?.provider === 'codex' && !options?.shellOnly && resolvedOptions?.codexOptions
-        ? { codexPreset: resolvedOptions.codexOptions.permissionsPreset }
-        : undefined
+      // #852: a start that asked for Standard on a resumed conversation answers
+      // Standard when this launch resumed one here (never for a session kept
+      // for the tab, which launched nothing).
+      const chosen = options?.provider === 'codex' && !options?.shellOnly ? resolvedOptions?.codexOptions : undefined
+      const resumedAs = chosen?.permissionsPreset === 'default' && claim.keptAtStart !== true && getKeptCodexConversation(sessionId) ? chosen.resumePermissions : undefined
+      const launched = chosen ? { codexPreset: resumedAs ?? chosen.permissionsPreset } : undefined
       // P3.6: what the terminal says when the conversation did not come
       // along whole, from what the launch actually did (it resumed that
       // conversation, from a copy already in the account, or started anew).

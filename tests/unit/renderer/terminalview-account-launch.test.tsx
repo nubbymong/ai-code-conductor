@@ -2148,3 +2148,67 @@ describe("Start from this: a session's opening text reaches pty:spawn under its 
     expect(spawn.mock.calls[0][1]).not.toHaveProperty('startFrom')
   })
 })
+
+// 2.1.3-beta.42 (#852): a Codex tab that leaves Unrestricted for Default asks
+// that a resumed conversation go on as Standard, and its record keeps what
+// each start was given: not from a start that may only have attached to a
+// session already running, here or on another machine.
+describe('a Codex start that leaves Unrestricted', () => {
+  beforeEach(() => { composeRendererProviders() })
+  afterEach(() => { _resetRendererProviderRegistryForTest() })
+
+  it('a start that leaves Unrestricted asks for Standard on a resume, and the record keeps what it was given', async () => {
+    const kept = () => H.updates.filter((u) => 'lastStartMode' in u.patch).map((u) => u.patch.lastStartMode)
+    const leaving = () => codexSession({ codexOptions: { permissionsPreset: 'default' }, lastStartMode: 'unrestricted' })
+    mount(leaving())
+    await settle()
+    expect((spawn.mock.calls[0][1].codexOptions as Record<string, unknown>).resumePermissions).toBe('standard')
+    await act(async () => { settles[0].resolve({ started: true, launched: { codexPreset: 'standard' } }) })
+    await settle()
+    expect(kept()).toEqual(['standard'])
+    // Kept through an app update: nothing was launched, so nothing changes.
+    await restartTo(leaving(), 'b')
+    await act(async () => { settles[1].resolve({ started: true, launched: { codexPreset: 'default' }, keptAtStart: true }) })
+    await settle()
+    expect(kept()).toEqual(['standard'])
+    // Nor from a start that started nothing.
+    await restartTo(leaving(), 'c')
+    await act(async () => { settles[2].resolve({ started: false }) })
+    await settle()
+    expect(kept()).toEqual(['standard'])
+    // A choice of its own asks nothing.
+    await restartTo(codexSession({ lastStartMode: 'unrestricted' }), 'd')
+    expect((spawn.mock.calls[3][1].codexOptions as Record<string, unknown>).resumePermissions).toBeUndefined()
+    await act(async () => { settles[3].resolve({ started: true, launched: { codexPreset: 'standard' } }) })
+    await settle()
+    expect(kept()).toEqual(['standard', 'standard'])
+  })
+
+  it('on another machine: a kept session attached to changes nothing; the CLI\'s own Restart there does', async () => {
+    const kept = () => H.updates.filter((u) => 'lastStartMode' in u.patch).map((u) => u.patch.lastStartMode)
+    const away = (over: Record<string, unknown> = {}) => codexSession({
+      sessionType: 'ssh', remoteVia: 'helper', sshConfig: { host: 'h', port: 22, username: 'u', remotePath: '~' },
+      codexOptions: { permissionsPreset: 'default' }, lastStartMode: 'unrestricted', remoteDid: 'a'.repeat(32), ...over,
+    })
+    const run = async (session: Record<string, unknown>, key: string) => {
+      const n = spawn.mock.calls.length
+      H.sessionState.sessions = [session]
+      H.spawned.delete('s-1')
+      act(() => { root.render(React.createElement(TerminalView as any, { key, sessionId: 's-1', cwd: 'C:/proj', isActive: true, provider: 'codex', codexOptions: session.codexOptions, ssh: session.sshConfig })) })
+      await settle()
+      expect(spawn.mock.calls.length).toBe(n + 1)
+      expect((spawn.mock.calls[n][1].codexOptions as Record<string, unknown>).resumePermissions).toBe('standard')
+      await act(async () => { settles[n].resolve({ started: true, launched: { codexPreset: 'default' } }) })
+      await settle()
+    }
+    await run(away(), 'a')
+    expect(kept()).toEqual([])
+    await run(away({ replacesKept: true }), 'b')
+    expect(kept()).toEqual(['default'])
+    // A tab whose machine keeps no session of its own yet (a new tab) has
+    // nothing to attach to: its first start is what it was given.
+    await run(away({ lastStartMode: undefined, remoteDid: undefined }), 'c')
+    expect(kept()).toEqual(['default', 'default'])
+    expect(H.updates.some((u) => 'replacesKept' in u.patch && u.patch.replacesKept === undefined)).toBe(true)
+  })
+})

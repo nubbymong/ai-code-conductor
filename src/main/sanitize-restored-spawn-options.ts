@@ -141,6 +141,11 @@ export function sanitizeRestoredSpawnOptions<T>(
       log('[pty] dropping invalid persisted Codex extra CLI arguments; the session launches without them')
       out.codexOptions = { ...out.codexOptions, extraArgs: undefined }
     }
+    // #852: the window asks for Standard or nothing (never saved).
+    if (out.codexOptions.resumePermissions !== undefined && out.codexOptions.resumePermissions !== 'standard') {
+      log('[pty] dropping an invalid Codex resume permissions request')
+      out.codexOptions = { ...out.codexOptions, resumePermissions: undefined }
+    }
   }
 
   // Phase 5 started PERSISTING these two, so a corrupt-but-parseable file can

@@ -176,7 +176,8 @@ function launchCodex(resumeUuid, sourceCwd) {
   // Every Codex the picker starts gets the app's flags as they came: the
   // app passes no launch-time guidance (its canvas skills are in the
   // account's own skills folder), so nothing depends on the folder.
-  const result = run(lib.buildResumeArgs(resumeUuid, forwarded))
+  // A resumed conversation also gets the app's resume words (lib.resumeWords).
+  const result = run(lib.buildResumeArgs(resumeUuid, forwarded, lib.resumeWords(process.env)))
 
   // spawnSync failed to launch (ENOENT, EACCES, etc.). status is null when
   // this happens; result.error carries the cause. Surface and exit non-zero

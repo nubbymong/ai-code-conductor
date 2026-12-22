@@ -244,6 +244,17 @@ export function codexLeadingFlags(co: Pick<CodexOptions, 'model' | 'reasoningEff
   return flags
 }
 
+/** 2.1.3-beta.42 (#852): the permission words a start gives a conversation it
+ *  RESUMES, where the start is on Default and the window asked for Standard
+ *  there (CodexOptions.resumePermissions: the tab leaves Unrestricted, and a
+ *  resumed conversation keeps its own permissions). They go right after the
+ *  `resume` words. None for any other start, and none on a conversation the
+ *  start begins. */
+export function codexResumeRights(co: Pick<CodexOptions, 'permissionsPreset' | 'resumePermissions'>): string[] {
+  if (co.permissionsPreset !== 'default' || co.resumePermissions !== 'standard') return []
+  return ['--sandbox', sandboxFor(co.resumePermissions), '--ask-for-approval', approvalFor(co.resumePermissions), '-c', `approvals_reviewer=${reviewerFor(co.resumePermissions)}`]
+}
+
 /** What follows the `conductor` server's own entries on a launch that names
  *  it, here and on another machine: the tool timeout, then the three tools
  *  every permissions choice runs without asking (CODEX_PREALLOWED_TOOLS).

@@ -98,6 +98,7 @@ export function buildSessionState(): SessionState {
       loggingEnabled: s.loggingEnabled,
     } : undefined,
     codexOptions: s.codexOptions,
+    ...(s.lastStartMode ? { lastStartMode: s.lastStartMode } : {}),
     // WP2: a reopened Codex session keeps the account it ran under. The
     // account id only: a launch acknowledgement is never saved, so the
     // reopened session asks again if its account needs one.
@@ -782,6 +783,7 @@ export async function restoreSavedSessions(
         resumeUuid: saved.resumeUuid,
         resumeCwd: saved.resumeCwd,
         codexOptions: saved.codexOptions,
+        ...(typeof saved.lastStartMode === 'string' ? { lastStartMode: saved.lastStartMode } : {}),
         providerAccountId: saved.provider === 'codex' && typeof saved.providerAccountId === 'string' ? saved.providerAccountId : undefined,
         // Its provider cannot launch now (off, or Codex not set up: the launch
         // rule): main will start nothing for it, so it is Not started from

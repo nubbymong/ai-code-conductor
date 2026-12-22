@@ -6,7 +6,7 @@ import { execFile } from 'child_process'
 import { getResourcesDirectory, getDataDirectory } from '../../ipc/setup-handlers'
 import type { SpawnOptions, ProviderSpawnCommand, PickFolderIdentity } from '../types'
 import { getConductorMcpPort, issueMcpSessionToken } from '../../conductor-mcp-server'
-import { codexConductorToolFlags, codexDaemonAutoStartOffArgs, codexLeadingFlags, codexLoopbackToolEntries, codexWindowsSandboxChoice, type CodexWindowsSandbox } from './session-flags'
+import { codexConductorToolFlags, codexDaemonAutoStartOffArgs, codexLeadingFlags, codexLoopbackToolEntries, codexResumeRights, codexWindowsSandboxChoice, type CodexWindowsSandbox } from './session-flags'
 import { getConfigDir } from '../../config-manager'
 import { readConductorToolSwitches } from '../../conductor-tools-switch'
 import { colorFgBgValue } from '../host-color-scheme'
@@ -526,6 +526,9 @@ export function codexHookDataDir(): string | null {
  *  open tabs of this app are on (comma-separated ids), and how many it
  *  carries at most. */
 export const CODEX_OPEN_ELSEWHERE_ENV = 'CCC_CODEX_OPEN_ELSEWHERE'
+/** What the resume picker adds to a conversation it resumes, as a JSON list
+ *  (scripts/lib/codex-resume-picker-lib.js resumeWords reads it). */
+export const CODEX_RESUME_WORDS_ENV = 'CCC_CODEX_RESUME_WORDS'
 export const CODEX_OPEN_ELSEWHERE_MAX = 64
 
 /** A value that must reach cmd.exe exactly as written holds no control character. */
@@ -816,6 +819,9 @@ const CODEX_WINDOW_PART = z.object({
     // then Codex's own /plan is typed into its first ready prompt (renderer,
     // lib/codexComposer.ts).
     permissionsPreset: z.enum(CODEX_PRESETS),
+    // 2.1.3-beta.42 (#852): the one choice the window may ask for on a resumed
+    // conversation (CodexOptions.resumePermissions); never a wider one.
+    resumePermissions: z.literal('standard').optional(),
     // P3.11 (row 62): the extraArgs field for Codex -- the same cap and
     // charset, plus Codex's own refusals (the flags the app sets, the account,
     // provider and endpoint settings, and a word Codex reads as a command);
@@ -1054,7 +1060,10 @@ function buildCodexSpawnCommand(opts: SpawnOptions, part: CodexSpawnPart, sandbo
   // so with the server's auto-start off, so Codex does not also warn about
   // it on the hint row. Last of the app's flags, before the user's, on every
   // route below (the picker and a held launch keep it as it is).
-  flags.push(...codexDaemonAutoStartOffArgs(flags, co.extraArgs))
+  // #852: the words a resumed conversation gets on top (codexResumeRights);
+  // their -c counts for the daemon key too.
+  const resumeRights = codexResumeRights(co)
+  flags.push(...codexDaemonAutoStartOffArgs([...resumeRights, ...flags], co.extraArgs))
 
   // P3.11 (row 62): the user's extra CLI arguments, after every flag the app
   // sets (so none of the app's arguments can become the value of one of
@@ -1092,7 +1101,7 @@ function buildCodexSpawnCommand(opts: SpawnOptions, part: CodexSpawnPart, sandbo
     if (!CODEX_CONVERSATION_ID_RE.test(resumed.resumeId)) {
       throw new Error('Cannot resume the Codex conversation: its id is not a conversation id.')
     }
-    const args = ['resume', resumed.resumeId, ...flags]
+    const args = ['resume', resumed.resumeId, ...resumeRights, ...flags]
     const cwd = resumed.cwd || undefined
     // Where it starts: the conversation's folder, else the configured one.
     refuseCmdExeNetworkFolder(viaCmdExe, cwd ?? opts.cwd)
@@ -1128,8 +1137,12 @@ function buildCodexSpawnCommand(opts: SpawnOptions, part: CodexSpawnPart, sandbo
       // line may resume a conversation (`resume <id>` before the flags). The
       // picker itself (node) starts in any folder; where it would start the
       // npm launcher in a network folder, it refuses that with the reason.
-      if (viaCmdExe) codexCmdExeTarget(executable, flags, env)
+      if (viaCmdExe) codexCmdExeTarget(executable, ['resume', '00000000-0000-0000-0000-000000000000', ...resumeRights, ...flags], env)
       const pickerEnv = { ...env }
+      // #852: what the picker adds to a conversation it resumes; a new one it
+      // starts gets `flags` alone. Never one this app inherited.
+      dropVariable(pickerEnv, CODEX_RESUME_WORDS_ENV, win32)
+      if (resumeRights.length > 0) setOwned(pickerEnv, CODEX_RESUME_WORDS_ENV, JSON.stringify(resumeRights), win32)
       setOwned(pickerEnv, 'CCC_CODEX_EXECUTABLE', executable, win32)
       // P3.5 (rows 32, 38): where the picker records each decision it makes,
       // so the status line and the tab follow what the session runs: a file

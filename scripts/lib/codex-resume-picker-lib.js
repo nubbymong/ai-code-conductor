@@ -820,7 +820,7 @@ function childEnv(env) {
   const out = {}
   for (const k of Object.keys(env || {})) {
     const name = k.toUpperCase()
-    if (name === 'CCC_CODEX_PICK_FILE' || name === 'CCC_CODEX_PICK_DIR_ID' || name === OPEN_ELSEWHERE_VAR) continue
+    if (name === 'CCC_CODEX_PICK_FILE' || name === 'CCC_CODEX_PICK_DIR_ID' || name === 'CCC_CODEX_RESUME_WORDS' || name === OPEN_ELSEWHERE_VAR) continue
     out[k] = env[k]
   }
   return out
@@ -846,14 +846,26 @@ function resolveRetargetCwd(resumeId, sourceCwd, currentCwd, isDirFn, platform) 
   return { cwd: sourceCwd }
 }
 
+// -- resumeWords ----------------------------------------------------
+// What the app adds to a conversation the picker resumes, on top of the
+// flags every start gets (2.1.3-beta.42: a tab leaving Unrestricted goes on
+// as Standard there). From CCC_CODEX_RESUME_WORDS, a JSON list of strings;
+// none when it is absent or not such a list.
+function resumeWords(env) {
+  try {
+    const words = JSON.parse((env || {}).CCC_CODEX_RESUME_WORDS || '[]')
+    return Array.isArray(words) && words.every((w) => typeof w === 'string') ? words : []
+  } catch { return [] }
+}
+
 // -- buildResumeArgs ------------------------------------------------
 // Returns argv for `codex` (or the picker's wrapping spawn).
-//   uuid != null -> ['resume', uuid, ...flags]
+//   uuid != null -> ['resume', uuid, ...words, ...flags]
 //   uuid == null -> [...flags] (fresh session)
 // The id comes from a transcript file: only a UUID resumes (WP2), anything
 // else -- an option-shaped string included -- starts a fresh session.
-function buildResumeArgs(uuid, flags) {
-  if (isResumeId(uuid)) return ['resume', uuid, ...flags]
+function buildResumeArgs(uuid, flags, words = []) {
+  if (isResumeId(uuid)) return ['resume', uuid, ...words, ...flags]
   return [...flags]
 }
 
@@ -938,7 +950,7 @@ function isResumeId(id) {
 }
 
 module.exports = {
-  parseRollout, walkRollouts, walkRolloutsAsync, realPathLookup, realPathDriveOf, buildResumeArgs, shouldFallback, shouldUseShell, launchTarget, launchRefusal, isResumeId,
+  parseRollout, walkRollouts, walkRolloutsAsync, realPathLookup, realPathDriveOf, buildResumeArgs, resumeWords, shouldFallback, shouldUseShell, launchTarget, launchRefusal, isResumeId,
   samePath, parseWorktrees, listWorktrees, worktreeLabelFor, displayText, buildPickerRows, loadWorkNames, readRolloutName, pickDecision, writePick, recordPick, folderIdOf, childEnv, isDirectory, resolveRetargetCwd, timeAgo,
   openElsewhereIds, fallbackNotice,
 }

@@ -30,7 +30,7 @@
  * Pure: it reads nothing and writes nothing.
  */
 import { SID_RE } from '../../session-helper/protocol'
-import { CMD_EXE_LINE_MAX, codexCmdExeTarget } from './spawn'
+import { CMD_EXE_LINE_MAX, CODEX_RESUME_WORDS_ENV, codexCmdExeTarget } from './spawn'
 import { codexRelayEntries, codexLoopbackUrlTail, CODEX_LOOPBACK_URL_HEAD, CODEX_TOOL_ENABLED_ENTRY, CODEX_TOOL_TOKEN_VAR_ENTRY } from './session-flags'
 import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay } from '../types'
 
@@ -42,6 +42,16 @@ const PICKER_EXECUTABLE_ENV = 'CCC_CODEX_EXECUTABLE'
 /** What the resume list may put before the flags it hands on: an exact
  *  resume's `resume <id>`, as spawn.ts measures the picker's line. */
 const PICKER_PREFIX = ['resume', '00000000-0000-0000-0000-000000000000']
+
+/** What the resume list adds after that id (spawn.ts CODEX_RESUME_WORDS_ENV),
+ *  in any spelling of the name; none when it is not a list of words. */
+function pickerResumeWords(env: HeldToolLaunch['env']): string[] {
+  const key = Object.keys(env).find((k) => k.toUpperCase() === CODEX_RESUME_WORDS_ENV)
+  try {
+    const words: unknown = JSON.parse((key && env[key]) || '[]')
+    return Array.isArray(words) && words.every((w) => typeof w === 'string') ? words : []
+  } catch { return [] }
+}
 /** A control character anywhere (C0, DEL, C1). */
 const CONTROL_RE = /[\u0000-\u001f\u007f-\u009f]/
 /** Half of a surrogate pair on its own: not Unicode, so Codex cannot read it back. */
@@ -146,7 +156,7 @@ export function codexHeldToolLaunch(sessionId: string, launch: HeldToolLaunch, r
     for (const exe of pickerExecutables(launch.env)) {
       if (!WIN_BATCH_NAME_RE.test(exe)) continue
       try {
-        if (codexCmdExeTarget(exe, [...PICKER_PREFIX, ...args.slice(1)], launch.env).commandLine.length >= CMD_EXE_LINE_MAX) return { refused: 'cmd-line' }
+        if (codexCmdExeTarget(exe, [...PICKER_PREFIX, ...pickerResumeWords(launch.env), ...args.slice(1)], launch.env).commandLine.length >= CMD_EXE_LINE_MAX) return { refused: 'cmd-line' }
       } catch {
         return { refused: 'cmd-line' }
       }

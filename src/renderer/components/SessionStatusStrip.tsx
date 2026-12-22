@@ -157,7 +157,7 @@ function useCodexFooterReading(session: Session | null, active: boolean): CodexF
   return session?.codexFooter ?? null
 }
 
-function PermissionsPresetDropdown({ footer, live, launched, value, onChange }: { footer: CodexFooterReading | null; live: boolean; launched?: CodexPermissionsPreset; value: CodexPermissionsPreset; onChange: (next: CodexPermissionsPreset) => void }) {
+function PermissionsPresetDropdown({ footer, live, launched, goesOnAsStandard, value, onChange }: { footer: CodexFooterReading | null; live: boolean; launched?: CodexPermissionsPreset; goesOnAsStandard: boolean; value: CodexPermissionsPreset; onChange: (next: CodexPermissionsPreset) => void }) {
   const [dirty, setDirty] = React.useState(false)
   // P3.8 round 3 (PB1): a live run is compared with the preset it launched
   // with (main's record, per run), so the hint and the label survive a
@@ -176,6 +176,9 @@ function PermissionsPresetDropdown({ footer, live, launched, value, onChange }: 
   // there (Codex gives it back its own permissions), so the note says that.
   const note = value === 'default' ? FOR_NEW_CONVERSATIONS : RESTART_TO_APPLY
   const planTitle = truthful ? (planShown === true ? "In Codex's Plan mode (read-only)" : 'Read-only; Codex is not in Plan mode: type /plan to plan, /permissions to change what it may do') : 'Permissions'
+  // #852: leaving Unrestricted, a conversation that is resumed goes on as Standard.
+  const title = value === 'default' && goesOnAsStandard ? `Permissions. ${FOR_NEW_CONVERSATIONS}; this conversation goes on as Standard`
+    : pendingRestart ? `${planTitle}. ${note}` : planTitle
   return (
     <>
       <select
@@ -184,7 +187,7 @@ function PermissionsPresetDropdown({ footer, live, launched, value, onChange }: 
         className={`${CONTROL_PILL} shrink-0`}
         style={PILL_STYLE}
         aria-label="Permissions"
-        title={pendingRestart ? `${planTitle}. ${note}` : planTitle}
+        title={title}
         data-testid="codex-permissions-pill"
       >
         {CODEX_PERMISSION_PRESETS.map((p) => (<option key={p} value={p}>{label(p)}</option>))}
@@ -844,6 +847,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
                 footer={codexFooter}
                 live={!session.ptyExited && !session.neverStarted}
                 launched={session.launchedCodexPreset}
+                goesOnAsStandard={session.lastStartMode === 'unrestricted'}
                 value={codexOptions.permissionsPreset ?? 'standard'}
                 onChange={(next) => updateSession(session.id, { codexOptions: { ...codexOptions, permissionsPreset: next } })}
               />

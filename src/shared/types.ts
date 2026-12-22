@@ -202,6 +202,11 @@ export interface CodexOptions {
    *  CODEX_EFFORTS (sanitize-restored-spawn-options.ts). */
   reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra'
   permissionsPreset: CodexPermissionsPreset
+  /** 2.1.3-beta.42 (#852): on a start's request only, never saved. A conversation
+   *  keeps its own permissions, so a tab that leaves Unrestricted for Default asks
+   *  that a conversation this start resumes go on as Standard; a conversation the
+   *  start begins follows Codex's own settings as any Default one does. */
+  resumePermissions?: 'standard'
   /** P3.11 (row 62): the extraArgs field for Codex. Each word is one launch
    *  argument, after every flag the app sets. One rule (codexExtraArgsProblem,
    *  src/shared/extra-args.ts) in the dialog, which says why and holds Save
@@ -287,6 +292,10 @@ export interface SavedSession {
   pendingResumeUuid?: string
   claudeOptions?: ClaudeOptions
   codexOptions?: CodexOptions
+  /** #852: the permissions the tab's last start was given, kept where the
+   *  harness's resumed conversations keep their own (the renderer provider's
+   *  conversationRights). */
+  lastStartMode?: string
   /** WP2: the provider account a Codex session runs under -- an opaque
    *  registry id, never a path or a credential. Absent = the provider
    *  default. A launch acknowledgement is never stored here or anywhere. */

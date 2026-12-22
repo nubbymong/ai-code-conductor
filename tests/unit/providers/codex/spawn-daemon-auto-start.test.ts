@@ -997,7 +997,7 @@ describe('the scan: every launch kind\'s -c entries against the closed list the 
     // grow back unseen.
     const ALLOWED: Record<string, number> = {
       'agent-run.ts': 1, 'cli-runner.ts': 17, 'held-tool-launch.ts': 3, 'hooks.ts': 1,
-      'process-env.ts': 1, 'session-flags.ts': 15, 'spawn.ts': 2,
+      'process-env.ts': 1, 'session-flags.ts': 16, 'spawn.ts': 2,
     }
     const dir = path.resolve(__dirname, '../../../../src/main/providers/codex')
     const found: Record<string, number> = {}
@@ -1128,5 +1128,100 @@ describe('the words of each permissions choice, on every route', () => {
     const out = buildCodexSpawn({ sessionId: SID, realmLaunch: linuxLaunch, codexOptions: { ...co('default'), reasoningEffort: 'high', extraArgs: '--search' } })
     expect(out.args.join(' ')).not.toMatch(/--sandbox|--ask-for-approval|approvals_reviewer/)
     expect(out.args).toContain('model_reasoning_effort=high')
+  })
+})
+
+// 2.1.3-beta.42 (#852): LEAVING UNRESTRICTED. A resumed conversation keeps its own permissions, so a tab that goes from
+// Unrestricted to Default would keep full access. The window then asks for Standard on a conversation the start resumes
+// (codexOptions.resumePermissions); a conversation the start begins follows Codex's own settings as any Default one does.
+describe('a start on Default that leaves Unrestricted (resumePermissions)', () => {
+  const RIGHTS = ['--sandbox', 'workspace-write', '--ask-for-approval', 'on-request', '-c', 'approvals_reviewer=user']
+  const LEAVING: CodexOptions = { model: 'gpt-5.5', permissionsPreset: 'default', resumePermissions: 'standard' }
+  const HEAD = ['-m', 'gpt-5.5']
+  const RELAY = { helperPath: '/home/u/.ai-code-conductor/helper/0.1.0-0123456789ab/aicc-helper', store: '/home/u/.ai-code-conductor/helper/store', sid: 'ag0123456789abcdef0123456789abcd' }
+  const UUID = '019dd000-0001-7000-8000-0000000000c1'
+
+  /** A realm that holds the conversation, and a staged picker. */
+  function withConversation(run: (at: { realm: typeof linuxLaunch; cwd: string; script: string; note: (pickFile?: string) => void }) => void): void {
+    const res = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-das-leave-')))
+    const picks: string[] = []
+    try {
+      fs.mkdirSync(path.join(res, 'scripts'), { mode: 0o700 })
+      const script = path.join(res, 'scripts', 'codex-resume-picker.js')
+      fs.writeFileSync(script, '// staged for the test\n', { mode: 0o600 })
+      __markScriptFoldersCheckedForTests(res)
+      ;(globalThis as { __dasResDir?: string }).__dasResDir = res
+      const home = path.join(res, 'home')
+      const cwd = fs.realpathSync.native(os.tmpdir())
+      const at = new Date(Date.now() - 2 * 24 * 3600 * 1000)
+      const day = path.join(home, 'sessions', String(at.getUTCFullYear()), String(at.getUTCMonth() + 1).padStart(2, '0'), String(at.getUTCDate()).padStart(2, '0'))
+      fs.mkdirSync(day, { recursive: true })
+      fs.writeFileSync(path.join(day, `rollout-2026-11-21T10-00-00-${UUID}.jsonl`), JSON.stringify({ timestamp: at.toISOString(), type: 'session_meta', payload: { id: UUID, cwd, cli_version: '0.157.1' } }) + '\n')
+      const realm = { ...linuxLaunch, sessionsDir: path.join(home, 'sessions'), env: { ...linuxLaunch.env, CODEX_HOME: home, PATH: process.platform === 'win32' ? 'C:\\ccc-test-only\\nodejs' : '/usr/bin' } }
+      run({ realm, cwd, script, note: (f) => { if (f) picks.push(path.dirname(f)) } })
+    } finally {
+      delete (globalThis as { __dasResDir?: string }).__dasResDir
+      for (const dir of picks) { try { fs.rmSync(path.join(dir, 'pick.json'), { force: true }); fs.rmdirSync(dir) } catch { /* left for the OS */ } }
+      fs.rmSync(res, { recursive: true, force: true })
+    }
+  }
+
+  it('an exact resume gets Standard, right after the conversation it names', () => {
+    withConversation(({ realm, cwd }) => {
+      const out = buildCodexSpawn({ sessionId: SID, realmLaunch: realm, cwd, codexOptions: LEAVING, resume: { uuid: UUID, cwd } })
+      expect(out.args).toEqual(['resume', UUID, ...RIGHTS, ...HEAD, '-c', KEY])
+    })
+  })
+
+  it('the resume list is given the words for a pick, and a new conversation from it gets none', () => {
+    withConversation(({ realm, script, note }) => {
+      const out = buildCodexSpawn({ sessionId: SID, realmLaunch: realm, codexOptions: LEAVING, useResumePicker: true })
+      note(out.pickFile)
+      expect(out.args).toEqual([script, ...HEAD, '-c', KEY])
+      expect(JSON.parse(out.env.CCC_CODEX_RESUME_WORDS)).toEqual(RIGHTS)
+      const plain = buildCodexSpawn({ sessionId: SID, realmLaunch: { ...realm, env: { ...realm.env, CCC_CODEX_RESUME_WORDS: '["--sandbox","danger-full-access"]' } }, codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' }, useResumePicker: true })
+      note(plain.pickFile)
+      // Nothing asked: the list gets no words, and one this app inherited is dropped.
+      expect(plain.env.CCC_CODEX_RESUME_WORDS).toBeUndefined()
+    })
+  })
+
+  it('a start with no conversation to resume carries no permission flag', () => {
+    const out = buildCodexSpawn({ sessionId: SID, realmLaunch: linuxLaunch, codexOptions: LEAVING })
+    expect(out.args.join(' ')).not.toMatch(/--sandbox|--ask-for-approval|approvals_reviewer/)
+  })
+
+  it('nothing is added where nothing is asked, or where the start names a choice of its own', () => {
+    withConversation(({ realm, cwd }) => {
+      const quiet = buildCodexSpawn({ sessionId: SID, realmLaunch: realm, cwd, codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' }, resume: { uuid: UUID, cwd } })
+      expect(quiet.args).toEqual(['resume', UUID, ...HEAD])
+      const named = buildCodexSpawn({ sessionId: SID, realmLaunch: realm, cwd, codexOptions: { ...LEAVING, permissionsPreset: 'unrestricted' }, resume: { uuid: UUID, cwd } })
+      expect(named.args.slice(0, 8)).toEqual(['resume', UUID, ...HEAD, '--sandbox', 'danger-full-access', '--ask-for-approval', 'never'])
+      expect(named.args.join(' ')).not.toContain('workspace-write')
+    })
+  })
+
+  it('the npm launcher\'s cmd.exe line on Windows carries them too', () => {
+    withConversation(({ realm, cwd }) => {
+      withWin32(() => {
+        const out = buildCodexSpawn({ sessionId: SID, realmLaunch: { ...realm, executable: SHIM, env: { ...winEnv, CODEX_HOME: realm.env.CODEX_HOME } }, cwd, codexOptions: LEAVING, resume: { uuid: UUID, cwd }, codexSandbox: { windows: true, version: '0.155.1' } })
+        expect(cmdLineWords(out.commandLine!)).toEqual(['resume', UUID, ...RIGHTS, ...HEAD, '-c', 'windows.sandbox=unelevated', '-c', KEY])
+      })
+    })
+  })
+
+  it('on another machine: its resume and its resume list get them, a new conversation does not', () => {
+    const helper = { ...RELAY, folder: '/home/dev/.aicc/0123456789abcdef0123456789abcdef/sessions/ag0123456789abcdef0123456789abcd' }
+    const base = { codexOptions: LEAVING, reconnect: false, cwd: '/home/dev/proj', settings: null, tools: false }
+    const machine = { flavour: 'posix', codex: { path: '/home/dev/.local/bin/codex', version: '0.155.1' } } as never
+    expect(codexRemoteArgs({ ...base, conversation: UUID }, helper, machine).slice(0, 10)).toEqual(['resume', UUID, ...RIGHTS, ...HEAD])
+    expect(codexRemoteArgs({ ...base, pickConversation: true }, helper, machine).slice(0, 9)).toEqual(['resume', ...RIGHTS, ...HEAD])
+    expect(codexRemoteArgs(base, helper, machine).join(' ')).not.toMatch(/--sandbox|--ask-for-approval|approvals_reviewer/)
+  })
+
+  it('the window may ask for Standard and for nothing else, and what it asks is kept', () => {
+    const ask = (resumePermissions: unknown) => CODEX_SPAWN_PART.parse({ codexOptions: { permissionsPreset: 'default', resumePermissions } }, 'window')
+    expect(ask('standard')).toMatchObject({ ok: true, part: { codexOptions: { resumePermissions: 'standard' } } })
+    for (const bad of ['unrestricted', 'auto', 'default', '']) expect(ask(bad).ok, bad).toBe(false)
   })
 })

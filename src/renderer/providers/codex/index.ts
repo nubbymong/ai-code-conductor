@@ -1,6 +1,6 @@
 // Codex renderer provider package: public entry point (WP1, design 7.1).
 // Descriptor and copy only; every action is a provider-neutral request.
-import type { ConfigForm, PermissionChoice, RendererProviderDescriptor } from '../core'
+import type { ConfigForm, ConversationRights, PermissionChoice, RendererProviderDescriptor } from '../core'
 import { defaultProviderActions } from '../core'
 import type { Session, SessionModelControl } from '../../stores/sessionStore'
 import type { TerminalConfig } from '../../stores/configStore'
@@ -201,7 +201,7 @@ const codexConfigForm: ConfigForm<TerminalConfig> = {
     permissionsPreset: 'permissions-mode',
     extraArgs: 'startup-arguments',
     loggingEnabled: 'session-logs',
-  } satisfies Record<keyof Opts, string>,
+  } satisfies Record<keyof Omit<Opts, 'resumePermissions'>, string>,
   permissions: CODEX_PRESETS,
   // 2.1.3-beta.42 (#852): a new session leaves the permissions to Codex's own
   // settings; a config already saved keeps what it says (read below).
@@ -244,6 +244,31 @@ const codexConfigForm: ConfigForm<TerminalConfig> = {
   extraArgsWarnings: () => [],
 }
 
+// 2.1.3-beta.42 (#852): a Codex conversation keeps its own permissions when it
+// is resumed, so a tab moved from Unrestricted to Default would keep full
+// access on it. Each tab's record keeps what its last start was given; a start
+// on Default asks for Standard on a resumed conversation when that was
+// Unrestricted, or is not known, and after it the conversation carries
+// Standard itself.
+type RightsRecord = { codexOptions?: Opts; lastStartMode?: string }
+const codexConversationRights: ConversationRights = {
+  request: (record) => {
+    const { codexOptions, lastStartMode } = record as RightsRecord
+    if (!codexOptions) return {}
+    const leaving = codexOptions.permissionsPreset === 'default' && (lastStartMode === undefined || lastStartMode === 'unrestricted')
+    return { codexOptions: { ...codexOptions, resumePermissions: leaving ? 'standard' : undefined } }
+  },
+  keep: (record, { given, attached, list }) => {
+    if (!given) return {}
+    // Full access is always kept. Anything narrower is kept only for a start
+    // sure to have launched with it: not one that may have attached to a
+    // running session, and not, over Unrestricted, one from the list (the
+    // conversation picked there may be a new one).
+    if (given !== 'unrestricted' && (attached || (list && (record as RightsRecord).lastStartMode === 'unrestricted'))) return {}
+    return { lastStartMode: given }
+  },
+}
+
 export const codexDescriptor: RendererProviderDescriptor = {
   id: 'codex',
   displayName: 'Codex CLI',
@@ -283,6 +308,7 @@ export const codexDescriptor: RendererProviderDescriptor = {
   // 2.1.3-beta.25 phase 2: on another machine, through the session helper
   // only, as the main package's remote launch says (helperOnly).
   remoteHelperOnly: true,
+  conversationRights: codexConversationRights,
   // 2.1.3-beta.42 (PARI42 PR 4, D28 and D40): on another machine its launch opens its own list for a pick (main's package: resumeArgs).
   remoteConversationList: true,
   // 2.1.3-beta.25 plan phase 4: its accounts sign in on a machine, each a
