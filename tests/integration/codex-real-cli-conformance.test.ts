@@ -108,7 +108,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { Terminal } from '@xterm/headless'
 import { spawn as spawnPty, type IPty } from 'node-pty'
-import { readXtermScreen, readCodexScreen, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, codexCommandTyped, codexFooterReading, codexFooterModels, codexModelLine, codexBackgroundTerminals, CODEX_MODEL_LINE_MIN_VERSION, codexPlanModeUnderComposer, type ScreenLine } from '../../src/shared/codex-screen'
+import { readXtermScreen, readCodexScreen, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, codexCommandTyped, codexFooterReading, codexFooterModels, codexModelLine, codexBackgroundTerminals, CODEX_MODEL_LINE_MIN_VERSION, codexPlanModeUnderComposer, codexPastedContentShown, type ScreenLine } from '../../src/shared/codex-screen'
 import { codexLeadingFlags, codexDenyProfileArgs, codexWindowsSandboxArgs, codexConductorToolFlags, codexLoopbackToolEntries, codexRelayEntries, codexDaemonAutoStartOffArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
 import { codexHookConfigArgs, codexHookCommand, CODEX_HOOK_SCRIPT, CODEX_HOOK_WRAPPER } from '../../src/main/providers/codex/hooks'
 import { routeAttentionEvent } from '../../src/main/attention-source'
@@ -1433,8 +1433,8 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
 //       where nothing is typed, and in a folder so long that the screen may
 //       not say Plan mode. Nothing is answered and the question is still
 //       there;
-//   (h) 8,000, 6,000 and 4,000 characters pasted at the idle prompt: what the
-//       composer shows over the next ten seconds.
+//   (h) 1,200, 4,000, 6,000 and 8,000 characters pasted at the idle prompt:
+//       how long until the composer shows them.
 // The screens read are kept in turn.json (the reader's unit tests take theirs
 // from there). Prove-red: the cases expect the wrong words, and "approval of a
 // tool, before the Enter" is typed with the Delete left out, so the tool runs.
@@ -1911,25 +1911,21 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     expect(stillAsked, 'the question is still there').toBe(true)
   }, 'long'), TURN_CASE_MS)
 
-  const SIZES = [['8,000', 8_000], ['6,000', 6_000], ['4,000', 4_000]] as const
-  it.each(SIZES)('(h) %s characters pasted at the idle prompt: what the composer shows over ten seconds', (name, size) => withTui(async (tui) => {
+  // #864: how long the real Codex takes to draw a long paste at its idle prompt,
+  // by the door's own reader of the placeholder; the door's wait is set from it.
+  const SIZES = [['1,200', 1_200], ['4,000', 4_000], ['6,000', 6_000], ['8,000', 8_000]] as const
+  const DRAW_MAX_MS = 120_000
+  it.each(SIZES)('(h) %s characters pasted at the idle prompt are drawn, and how long that takes', (name, size) => withTui(async (tui) => {
     const started = Date.now()
     tui.write(`${PASTE_START}${letters(size)}${PASTE_END}`)
-    const at: Array<{ ms: number; screen: string; length: number | null; starts: string | null }> = []
-    for (const ms of [500, 1_000, 2_000, 5_000, 10_000]) {
-      await sleep(Math.max(0, started + ms - Date.now()))
+    let ms: number | null = null
+    while (ms === null && Date.now() - started < DRAW_MAX_MS) {
+      await sleep(200)
       await tui.settled()
-      const draft = codexComposerDraft(tui.screen(), null)
-      at.push({ ms, screen: readCodexScreen(tui.screen(), null, { title: tui.title() }).screen, length: draft?.length ?? null, starts: draft?.slice(0, 40) ?? null })
+      if (codexPastedContentShown(tui.screen(), size, null, tui.title())) ms = Date.now() - started
     }
-    record({ case: `(h) ${name} characters at the idle prompt`, at, rows: lastRows(tui) })
-    // The smaller sizes of the Codex that draws 8,000 late are read, not asserted.
-    if (!LATE_DRAWN_8000) {
-      expect((at.at(-1)!.length ?? 0) > 0, PROVE_RED ? WRONG : 'shown in the composer').toBe(!PROVE_RED)
-    } else if (size === 8_000) {
-      // Read at two seconds: what is on screen later than that depends on the machine.
-      expect((at.find((r) => r.ms === 2_000)!.length ?? 0) > 0, PROVE_RED ? WRONG : 'not drawn at two seconds').toBe(PROVE_RED)
-    }
+    record({ case: `(h) ${name} characters pasted: drawn after`, ms, draft: codexComposerDraft(tui.screen(), null)?.slice(0, 40) ?? null, rows: lastRows(tui) })
+    expect(ms !== null, PROVE_RED ? WRONG : 'drawn').toBe(!PROVE_RED)
   }), TURN_CASE_MS)
 
   it('(h) 8,000 characters at the idle prompt through the app\'s own door: whole and once, or said not drawn and never sent', () => withTui(async (tui) => {
