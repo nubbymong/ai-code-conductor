@@ -16,10 +16,11 @@
   no flag and no agent running, unless a prompt or a tool of the main agent came
   since. "Something runs" is the Watchdog's flag, or, on a card that is on, an
   agent whose SubagentStart the window heard: its own events keep it counted and
-  its end removes it. One not heard of for 65 s is forgotten, so a lost end
-  holds a turn for no longer than that and one check. The flag going keeps the
-  agents heard in the last 10 s, as one may have started after the Watchdog read
-  the screen.
+  its end removes it. Silence in its events is not its end, as one command can
+  run for minutes: it is forgotten, its end taken as lost, only when not heard of
+  for ten minutes (the longest a command of an agent runs by default in Claude
+  Code). The flag going keeps the agents heard in the last 10 s, as one may have
+  started after the Watchdog read the screen.
 - A tab that is opening is not working: output drawn while its start is on its
   way or its link attaches or restarts (the link's own store), a tab's first
   output, and what follows either, or a link that clears (a Reconnect), within
@@ -59,10 +60,11 @@
     for about a minute.
   - A workflow whose first agent starts just after the turn's end still reads
     idle for the moment between (about 80 ms in the recording).
-  - With the Session Watchdog off, an agent silent in its events for more than
-    65 s is forgotten although it may still run: the turn's end, kept or new, is
-    then taken, and the card reads idle until the next thing drawn after the 3 s
-    hold (3.5 s in a replay of the repository's recording with no Watchdog).
+  - An agent whose end is lost stays counted for ten minutes from its last event:
+    until then a turn's end shows by silence alone (65 to 75 s after the last
+    output), and where something is still drawn at the tenth minute, a kept end
+    is taken then and the next thing drawn turns the card on again. An agent in
+    one command set to run longer than that is forgotten the same way.
   - A sub-agent whose start and end are not heard does not hold the mark. Codex's
     hooks are asked for neither today, so a Codex sub-agent that runs on after
     the main turn does not keep the card on; what it draws after the hold does
@@ -71,7 +73,8 @@
     tab missed can start the mark.
   - With no sub-flow flag yet (the Watchdog off, or not yet looked), a check that
     falls between an agent's end and the prompt it wakes the main agent with
-    (about 0.1 s in the recording) shows idle for that moment.
+    (about 0.1 s in the recording) shows idle for that moment (48 ms in a replay
+    of the recording with no Watchdog).
   - With two pictures on their way at once, the first answer ends the hold for
     both.
   - A turn that ends with no Stop (Claude Code documents none for a turn you
