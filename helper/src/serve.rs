@@ -1003,6 +1003,24 @@ enum Flow {
     Close,
 }
 
+/// A build with debug assertions only, the one `cargo test` runs: an attach
+/// waits here, after its reply and replay and before its connection takes hook
+/// events and tool streams, while the file `AICC_HELPER_ATTACH_GATE` names is
+/// there (30 s at the most), so a test can act in that gap (#842). A release
+/// build does nothing, whatever the environment says.
+fn debug_attach_gate() {
+    if !cfg!(debug_assertions) {
+        return;
+    }
+    let Some(gate) = std::env::var_os("AICC_HELPER_ATTACH_GATE").map(PathBuf::from) else {
+        return;
+    };
+    let until = Instant::now() + Duration::from_secs(30);
+    while gate.exists() && Instant::now() < until {
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
 fn reply(t: &str, re: u64, more: Vec<(&str, Value)>) -> Value {
     let mut members = vec![("t", Value::str(t)), ("re", Value::uint(re))];
     members.extend(more);
@@ -3227,6 +3245,7 @@ impl Serve {
             if conn.send_json(reply("term.attached", id, more)).is_err() || conn.send_terminal(&attachment.replay.bytes).is_err() {
                 return Flow::Close;
             }
+            debug_attach_gate();
             // The hook events go to this attach from here: the hook pump
             // writes the waiting ones, and each new one, after the reply and
             // its replay, under this gate.
