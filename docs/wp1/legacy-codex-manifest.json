@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-22T19:09:04.686Z",
-  "head": "14fc38283e0c67b4f7f899961cb4a3ccf6af3182",
-  "tree": "0c17e11c916ec02e37325e5cbc7d3d942ecc5fdb",
+  "generatedAt": "2026-12-22T21:09:41.955Z",
+  "head": "6b4eb8f1d414009959252ba6c597aaa25902b478",
+  "tree": "edee45490804dc00f45f7cdb8f9d23da6d7eec68",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,8 +116,8 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6197,
-  "excludedFileCount": 1142,
+  "trackedFileCount": 6198,
+  "excludedFileCount": 1143,
   "scannedFileCount": 5055,
   "unscopedFileCount": 16,
   "unscoped": [
@@ -2266,7 +2266,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 125
+      "lineCount": 130
     },
     {
       "path": "src/main/providers/codex/conversation-carry.ts",
@@ -2521,7 +2521,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 105
+      "lineCount": 107
     },
     {
       "path": "src/main/providers/codex/session-screen.ts",
@@ -4179,7 +4179,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 282
+      "lineCount": 298
     },
     {
       "path": "src/shared/container-command.ts",
@@ -5282,7 +5282,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 29
+      "lineCount": 33
     },
     {
       "path": "tests/integration/codex-conformance-lib.ts",
@@ -5290,7 +5290,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 14
+      "lineCount": 18
     },
     {
       "path": "tests/integration/codex-own-home.mjs",
@@ -5317,7 +5317,8 @@
         "P07",
         "P13"
       ],
-      "lineCount": 393
+      "lineCount": 420,
+      "truncated": true
     },
     {
       "path": "tests/integration/codex-right-press.test.ts",
@@ -5394,7 +5395,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 102
+      "lineCount": 98
     },
     {
       "path": "tests/live/remote-restart.live.ts",
@@ -6027,7 +6028,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 47
+      "lineCount": 49
     },
     {
       "path": "tests/unit/main/codex-composer-submit.test.ts",
@@ -6089,7 +6090,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 222
+      "lineCount": 236
     },
     {
       "path": "tests/unit/main/codex-history-copy-not-link.test.ts",
@@ -10402,7 +10403,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 124
+      "lineCount": 123
     },
     {
       "path": "tests/unit/scripts/snap-e2e-job.test.ts",
@@ -10499,7 +10500,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 816,
+      "lineCount": 817,
       "truncated": true
     },
     {
@@ -10531,7 +10532,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 117
+      "lineCount": 120
     },
     {
       "path": "tests/unit/shared/codex-screen-shortcuts-hint.test.ts",
@@ -10547,7 +10548,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 29
+      "lineCount": 44
     },
     {
       "path": "tests/unit/shared/codex-screen-title.test.ts",
@@ -10571,7 +10572,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 89
+      "lineCount": 111
     },
     {
       "path": "tests/unit/shared/codex-screen-wrapped-footer.test.ts",
@@ -10579,7 +10580,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 294
+      "lineCount": 348
     },
     {
       "path": "tests/unit/shared/codex-text-typed-wrap.test.ts",
@@ -10595,7 +10596,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 32
+      "lineCount": 55
     },
     {
       "path": "tests/unit/shared/extra-args.test.ts",
