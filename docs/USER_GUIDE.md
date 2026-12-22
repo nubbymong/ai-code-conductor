@@ -1094,17 +1094,23 @@ confirm it (see *Sign-in recovery* below).
 - **Permissions.** *Default*, *Read-only*, *Standard*, *Plan mode*, *Approve
   for me*, *Auto* and *Unrestricted*. A new config starts on *Default*, which
   gives Codex no permission setting, so a new conversation follows Codex's own
-  `config.toml`. For a conversation that is already there Codex decides (Codex
-  0.179.0 keeps its approval setting, and Full access if it had that, but can
-  take the sandbox from `config.toml`, full access included; an older one reads
-  `config.toml` again); `/permissions` shows and sets it. A tab moved from
-  *Unrestricted* to *Default* resumes as *Standard* on that start, and follows
-  Codex's rule after it. *Approve for me* has Codex's own reviewer answer the
-  approval questions. *Plan mode* starts the
-  session read-only and turns on Codex's own Plan mode once Codex is ready; if
-  it cannot, a note says so (type `/plan`, or `/permissions` to change what
-  Codex may do). The permission pill reads *plan* only while Codex shows its
-  Plan mode.
+  `config.toml`. On *Default*, a conversation that is already there keeps how
+  it asks, and full access if it was given that in Codex, and takes its
+  sandbox from `config.toml` at each restart (an older Codex takes all of it
+  from `config.toml`); a settings file with full access therefore gives full
+  access. Pick a named choice to fix it whatever the file says;
+  `/permissions` shows and sets it in the session. A tab you move from
+  *Unrestricted* to *Default* restarts as *Standard*, every time; from the list
+  of conversations on this computer that holds for a picked conversation that
+  last had full access. On another machine the list is Codex's own, so every
+  conversation picked there on *Default* starts as *Standard*. In a folder that
+  is not a project, a newer Codex on *Default* does not ask before it refuses a
+  command its sandbox blocks; pick *Standard* if you want to be asked.
+  *Approve for me* has Codex's own reviewer answer the approval questions.
+  *Plan mode* starts the session read-only and turns on Codex's own Plan mode
+  once Codex is ready; if it cannot, a note says so (type `/plan`, or
+  `/permissions` to change what Codex may do). The permission pill reads
+  *plan* only while Codex shows its Plan mode.
 - **Restart.** **Restart**, at the right of a Codex session's status line,
   carries on with the same conversation (a new one if the session had none
   yet). Its warning offers **Pick a conversation**: with it on, Restart lists
