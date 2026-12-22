@@ -274,7 +274,7 @@ describe('a user\'s instructions file in an added account', () => {
 })
 
 describe('at a start: the account\'s line', () => {
-  const at = (): void => bringSettingsAtStart({ part, userHome: userDir, home, providerAccountId: 'acct-1', displayName: 'Prog', leftOut: [] })
+  const at = (): void => bringSettingsAtStart({ part, userHome: userDir, home, providerAccountId: 'acct-1', displayName: 'Prog', leftOut: [], settings: true })
 
   it('says it beside the settings line, in fixed words, and takes it away when a start brings it', () => {
     give(Buffer.alloc(128 * 1024 + 1, 0x61))

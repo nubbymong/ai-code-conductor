@@ -383,6 +383,9 @@ const COPY_RECORD_PREFIX = '.aicc-copy.'
 const BLANK = /^\p{White_Space}*$/u
 const sha256 = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex')
 
+/** The ids of the Accounts page's lines about the instructions. */
+const INSTRUCTIONS_LINES: readonly string[] = ['instructions-copy-refused']
+
 /** Why the user's instructions did not reach an account at a start. */
 export interface AccountInstructionsRefusal {
   readonly file: 'user' | 'account'
@@ -522,11 +525,13 @@ export function accountInstructionsFindings(refused: AccountInstructionsRefusal 
   }]
 }
 
-/** The accounts service's writer: brings the user's own settings and instructions into an account before a program
- *  starts in it, and keeps what could not be done as that account's lines. */
-export function bringSettingsAtStart(o: { part: ProviderSettingsPart; userHome: string; home: string; providerAccountId: string; displayName: string; leftOut: readonly string[] }): void {
+/** The accounts service's writer: brings the user's own instructions, and with `settings` the user's own settings, into
+ *  an account before a program starts in it, and keeps what could not be done as that account's lines. */
+export function bringSettingsAtStart(o: { part: ProviderSettingsPart; userHome: string; home: string; providerAccountId: string; displayName: string; leftOut: readonly string[]; settings: boolean }): void {
   // The instructions first: they never throw, so a settings file that cannot be written does not stop them.
   const instructions = accountInstructionsFindings(bringAccountInstructions(o.part, o.userHome, o.home), o.displayName)
+  // A run that takes no settings speaks of the instructions only: the settings' lines stay as the last start left them.
+  if (!o.settings) return recordAccountSettingsFindings(o.providerAccountId, instructions, '', INSTRUCTIONS_LINES)
   const settings = accountSettingsFindings(bringAccountSettings(o.part, o.userHome, o.home, o.leftOut), o.displayName)
   recordAccountSettingsFindings(o.providerAccountId, [...settings, ...instructions])
 }
