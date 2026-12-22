@@ -177,6 +177,39 @@ describe('the worker puts stored price names right when a list arrives (#843)', 
   })
 })
 
+describe('the worker does not read the tables again for the list it last re-keyed (#843)', () => {
+  const BOTH_OLD = ['claude-opus-5-6 under claude-opus-5', 'claude-sonnet-5-6 under claude-sonnet-5']
+  const BOTH_NEW = ['claude-opus-5-6 under claude-opus-5-6', 'claude-sonnet-5-6 under claude-sonnet-5-6']
+
+  it('the same list again reads nothing, and a different one reads again', async () => {
+    const w = await startWorker(projects(), OLD)
+    await until(() => w.completed() > 0)
+    w.fake.post({ type: 'set-pricing', pricing: NEW })
+    // A row under an older name, written beside the worker: a read would move it.
+    const other = openTkDb()
+    other.insertEvents([ev(9, 'planted', 'claude-opus-5-6', 'claude-opus-5')])
+
+    w.fake.post({ type: 'set-pricing', pricing: { ...NEW } })
+    expect(names(other, 'tk_events')).toContain('claude-opus-5-6 under claude-opus-5')
+
+    w.fake.post({ type: 'set-pricing', pricing: { ...NEW, 'claude-haiku-6': NEW['claude-opus-5'] } })
+    expect(names(other, 'tk_events')).toEqual(BOTH_NEW)
+  })
+
+  it('after a re-key that failed, the same list is read again', async () => {
+    const w = await startWorker(projects(), OLD)
+    await until(() => w.completed() > 0)
+    const other = openTkDb()
+    other.raw.exec("CREATE TRIGGER no_name BEFORE UPDATE OF priceModel ON tk_session_models BEGIN SELECT RAISE(ABORT, 'read-only'); END")
+    w.fake.post({ type: 'set-pricing', pricing: NEW })
+    expect(names(other, 'tk_events')).toEqual(BOTH_OLD)
+
+    other.raw.exec('DROP TRIGGER no_name')
+    w.fake.post({ type: 'set-pricing', pricing: { ...NEW } })
+    expect(names(other, 'tk_events')).toEqual(BOTH_NEW)
+  })
+})
+
 // ── a dated id at its undated name's rates ──
 
 /** The shipped table holds undated names only; a fetched list also holds the
@@ -335,8 +368,9 @@ describe('putting stored price names right in the database (#843)', () => {
     // The last of the four tables refuses: the three before it go back too.
     db.raw.exec("CREATE TRIGGER no_name BEFORE UPDATE OF priceModel ON tk_session_models BEGIN SELECT RAISE(ABORT, 'read-only'); END")
 
-    expect(db.rekeyPriceModels(closer(NEW))).toBe(0)
-    expect(db.rekeyPriceModels(closer(NEW))).toBe(0)
+    // null: not run to its end, which is not the same as nothing to move.
+    expect(db.rekeyPriceModels(closer(NEW))).toBeNull()
+    expect(db.rekeyPriceModels(closer(NEW))).toBeNull()
     expect(log).toHaveLength(1)
     expect(log[0]).toMatch(/price names.*read-only/)
     for (const t of LIVE_TABLES) expect(names(db, t), t).toEqual(OLD_NAME)
