@@ -973,7 +973,8 @@ impl Drop for Gate {
 /// there for as long as it stands, and is opened from another thread a while
 /// after: the wait does not make this pass (a right `attach()` waits however
 /// long the gate stands), it gives one that returns at the reply the time to
-/// show that it did.
+/// show that it did. Needs a holder built with debug assertions, as
+/// `cargo test` builds it: a release one has no gate.
 #[test]
 fn once_attached_a_connection_takes_the_tool_stream_opened_next() {
     let _serial = one_at_a_time();
@@ -1007,7 +1008,9 @@ fn once_attached_a_connection_takes_the_tool_stream_opened_next() {
 /// does not take tool streams yet. One that did not ack `away` is
 /// `not-connected`; one that did is kept, and the attach gives it to the new
 /// connection when it gets there (`give_kept`). The gate holds the holder in
-/// between, so the order does not rest on how much a connection buffers.
+/// between, so the order does not rest on how much a connection buffers. Needs
+/// a holder built with debug assertions, as `cargo test` builds it: a release
+/// one has no gate.
 #[test]
 fn until_an_attach_is_over_a_relay_is_refused_or_kept_and_then_given_to_it() {
     let _serial = one_at_a_time();
