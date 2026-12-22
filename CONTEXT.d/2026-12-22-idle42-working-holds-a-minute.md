@@ -18,9 +18,10 @@
   agent whose SubagentStart the window heard: its own events keep it counted and
   its end removes it. Silence in its events is not its end, as one command can
   run for minutes: it is forgotten, its end taken as lost, only when not heard of
-  for ten minutes (the longest a command of an agent runs by default in Claude
-  Code). The flag going keeps the agents heard in the last 10 s, as one may have
-  started after the Watchdog read the screen.
+  for eleven minutes (one more than the ten a command of an agent may run by
+  default in Claude Code, so that a command that uses all of them is not taken
+  for a lost end). The flag going keeps the agents heard in the last 10 s, as one
+  may have started after the Watchdog read the screen.
 - A tab that is opening is not working: output drawn while its start is on its
   way or its link attaches or restarts (the link's own store), a tab's first
   output, and what follows either, or a link that clears (a Reconnect), within
@@ -60,9 +61,9 @@
     for about a minute.
   - A workflow whose first agent starts just after the turn's end still reads
     idle for the moment between (about 80 ms in the recording).
-  - An agent whose end is lost stays counted for ten minutes from its last event:
+  - An agent whose end is lost stays counted for eleven minutes from its last event:
     until then a turn's end shows by silence alone (65 to 75 s after the last
-    output), and where something is still drawn at the tenth minute, a kept end
+    output), and where something is still drawn at the eleventh minute, a kept end
     is taken then and the next thing drawn turns the card on again. An agent in
     one command set to run longer than that is forgotten the same way, and is not
     counted again when next heard, as only its start counts it.

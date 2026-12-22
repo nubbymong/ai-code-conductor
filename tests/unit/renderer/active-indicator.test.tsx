@@ -21,8 +21,8 @@
  *    ends the run and its mark.
  *  - THE TURN: the main agent's Stop or StopFailure makes the session idle at
  *    once, unless its sub-flows or a heard agent run (from its SubagentStart to
- *    its end, or until it is not heard of for ten minutes: a command of an
- *    agent can run for minutes with no event): then the end is kept, for the
+ *    its end, or until it is not heard of for eleven minutes: a command of an
+ *    agent can run for ten with no event): then the end is kept, for the
  *    flag or the one check to take. What is drawn in the next moments does not
  *    make it working; a prompt sent or a tool about to run does, at once.
  *  - Subscriptions reconcile against the live session list (new subscribed,
@@ -85,7 +85,7 @@ const isWorking = (id: string): boolean => useActiveStore.getState().activeIds.h
 const START = 1_000_000
 
 /** How long an agent is counted with no event of it: AGENT_LOST_MS, held to this by a test. */
-const TEN_MINUTES = 600_000
+const ELEVEN_MINUTES = 660_000
 
 /** Tabs past their opening: each has drawn once, long ago, and any mark of it
  *  is long gone. The clock comes back to where it was. */
@@ -576,19 +576,19 @@ describe('activeStore — the end of a turn', () => {
   it('a heard agent\'s own events keep it counted past the age of its start', () => {
     emit('cl')
     hook('cl', 'SubagentStart', 'a1')
-    vi.advanceTimersByTime(TEN_MINUTES - 1)
+    vi.advanceTimersByTime(ELEVEN_MINUTES - 1)
     hook('cl', 'PostToolUse', 'a1')
-    vi.advanceTimersByTime(TEN_MINUTES - 1)
+    vi.advanceTimersByTime(ELEVEN_MINUTES - 1)
     emit('cl')
     hook('cl', 'Stop')
     expect(isWorking('cl')).toBe(true)
   })
 
-  it('an agent not heard of for ten minutes is not counted: its end was lost', () => {
-    expect(AGENT_LOST_MS).toBe(TEN_MINUTES)
+  it('an agent not heard of for eleven minutes is not counted: its end was lost', () => {
+    expect(AGENT_LOST_MS).toBe(ELEVEN_MINUTES)
     emit('cl')
     hook('cl', 'SubagentStart', 'a1')
-    vi.advanceTimersByTime(TEN_MINUTES - 1)
+    vi.advanceTimersByTime(ELEVEN_MINUTES - 1)
     emit('cl')
     hook('cl', 'Stop')
     expect(isWorking('cl')).toBe(true)
@@ -596,10 +596,22 @@ describe('activeStore — the end of a turn', () => {
     expect(isWorking('cl')).toBe(false)
   })
 
+  it('a command that uses all of its ten minutes is not taken for a lost end', () => {
+    emit('cl')
+    hook('cl', 'SubagentStart', 'a1')
+    vi.advanceTimersByTime(600_000)     // the longest a command runs by default, with no event of its agent
+    emit('cl')
+    hook('cl', 'Stop')
+    expect(isWorking('cl')).toBe(true)
+    hook('cl', 'SubagentStop', 'a1')
+    vi.advanceTimersByTime(CHECK_EVERY_MS)
+    expect(isWorking('cl')).toBe(false)
+  })
+
   it('an agent too old to count takes no other with it: the end of the turn is still held', () => {
     emit('cl')
-    hook('cl', 'SubagentStart', 'a1')    // silent for the ten minutes
-    vi.advanceTimersByTime(TEN_MINUTES)
+    hook('cl', 'SubagentStart', 'a1')    // silent for the eleven minutes
+    vi.advanceTimersByTime(ELEVEN_MINUTES)
     hook('cl', 'SubagentStart', 'a2')    // just heard
     emit('cl')
     hook('cl', 'Stop')
@@ -634,11 +646,11 @@ describe('activeStore — the end of a turn', () => {
     seen.stop()
   })
 
-  it('an agent that never says it ended: under redraws the kept end is taken at the check after ten minutes', () => {
+  it('an agent that never says it ended: under redraws the kept end is taken at the check after eleven minutes', () => {
     emit('cl')
     hook('cl', 'SubagentStart', 'a1')
     hook('cl', 'Stop')
-    for (let t = 60_000; t < TEN_MINUTES; t += 60_000) { vi.advanceTimersByTime(60_000); emit('cl') }
+    for (let t = 60_000; t < ELEVEN_MINUTES; t += 60_000) { vi.advanceTimersByTime(60_000); emit('cl') }
     expect(isWorking('cl')).toBe(true)
     vi.advanceTimersByTime(60_000)
     expect(isWorking('cl')).toBe(false)
@@ -665,18 +677,18 @@ describe('activeStore — the end of a turn', () => {
     seen.stop()
   })
 
-  it('an agent whose end was lost: for ten minutes a turn ends by silence, 65 to 75 s after the last output; then at once', () => {
+  it('an agent whose end was lost: for eleven minutes a turn ends by silence, 65 to 75 s after the last output; then at once', () => {
     const turn = (): void => { hook('cl', 'UserPromptSubmit'); emit('cl'); hook('cl', 'Stop') }
     hook('cl', 'SubagentStart', 'a1')    // its end is never heard
-    for (let at = 0; at < TEN_MINUTES; at += 150_000) {
+    for (let at = 0; at < ELEVEN_MINUTES; at += 132_000) {
       turn()
       vi.advanceTimersByTime(IDLE_AFTER_MS - 1)
       expect(isWorking('cl')).toBe(true)
       vi.advanceTimersByTime(CHECK_EVERY_MS + 1)
       expect(isWorking('cl')).toBe(false)
-      vi.advanceTimersByTime(150_000 - IDLE_AFTER_MS - CHECK_EVERY_MS)
+      vi.advanceTimersByTime(132_000 - IDLE_AFTER_MS - CHECK_EVERY_MS)
     }
-    turn()                               // ten minutes after the agent was last heard
+    turn()                               // eleven minutes after the agent was last heard
     expect(isWorking('cl')).toBe(false)
   })
 
@@ -690,8 +702,8 @@ describe('activeStore — the end of a turn', () => {
     expect(isWorking('cl')).toBe(false)
     vi.advanceTimersByTime(60_000)
     emit('cl')                           // work no event was heard of
-    const seen = recordFlips('cl')       // and it goes on past the agent's ten minutes
-    for (let t = 0; t < TEN_MINUTES; t += 60_000) { vi.advanceTimersByTime(60_000); emit('cl') }
+    const seen = recordFlips('cl')       // and it goes on past the agent's eleven minutes
+    for (let t = 0; t < ELEVEN_MINUTES; t += 60_000) { vi.advanceTimersByTime(60_000); emit('cl') }
     expect(seen.flips).toEqual([])
     seen.stop()
   })
@@ -701,8 +713,8 @@ describe('activeStore — the end of a turn', () => {
     hook('cl', 'Stop')
     vi.advanceTimersByTime(IDLE_AFTER_MS)
     emit('cl')
-    const seen = recordFlips('cl')       // work that goes on past the agent's ten minutes
-    for (let t = 0; t < TEN_MINUTES; t += 60_000) { vi.advanceTimersByTime(60_000); emit('cl') }
+    const seen = recordFlips('cl')       // work that goes on past the agent's eleven minutes
+    for (let t = 0; t < ELEVEN_MINUTES; t += 60_000) { vi.advanceTimersByTime(60_000); emit('cl') }
     expect(seen.flips).toEqual([])
     seen.stop()
   })

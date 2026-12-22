@@ -66,8 +66,8 @@ import type { HookEventSignal } from '../../shared/hook-types'
 export const IDLE_AFTER_MS = 65_000
 /** The one check is never set for sooner than this. */
 export const CHECK_EVERY_MS = 10_000
-/** Ten minutes unheard and an agent's end is taken as lost: one of its commands may run that long, silent. */
-export const AGENT_LOST_MS = 600_000
+/** Eleven minutes unheard and an agent's end is taken as lost: one more than the ten a command of an agent runs by default at most, silent. */
+export const AGENT_LOST_MS = 660_000
 /** Activation grace (RC8): after a session click/switch or a terminal resize,
  *  the TUI repaints (focus-report response, ConPTY redraw) — output that is a
  *  REDRAW, not work. Chunks within this window of such a trigger are ignored,
