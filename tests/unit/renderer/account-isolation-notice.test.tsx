@@ -388,7 +388,8 @@ describe('what a start could not bring from the user\'s own settings (ADR-068)',
   const refused = warning('settings-copy-refused')
   const leftOut = warning('settings-entry-left-out')
 
-  it('says that settings were not added, not that the session went unchecked', async () => {
+  it('says that settings or instructions were not added, not that the session went unchecked', async () => {
+    expect(ISOLATION_SETTINGS_NOT_ADDED).toBe('Settings or instructions were not added')
     const instructions = warning('instructions-copy-refused')
     for (const findings of [[refused], [leftOut], [refused, leftOut], [instructions], [refused, instructions]]) {
       mockApi([report(P1, 1, findings)])
