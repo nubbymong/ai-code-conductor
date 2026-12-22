@@ -135,7 +135,6 @@ interface RunScreen {
   /** Review round 2: the launch was given MXC (onCodexSandboxScreen), so
    *  Codex's MXC refusal is read on its screen; no other run reads it. */
   sandboxMxc?: boolean
-
   /** When the run last SET a window title (its opening until the first one): a title that is a spinner
    *  frame counts as a turn running only while the session keeps setting its title (createCodexTitleWatch).
    *  The run's output does not count as such: the screen Codex draws after the app's key is output too. */

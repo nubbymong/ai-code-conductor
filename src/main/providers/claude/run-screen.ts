@@ -117,7 +117,7 @@ async function readPromptOnce(sessionId: string, typing: RunScreenTyping): Promi
 }
 
 /** #861: what a screen of the session says of a question: none where its prompt
- *  is up (ready, or busy with a turn), one where a question\'s or a picker\'s
+ *  is up (ready, or busy with a turn), one where a question's or a picker's
  *  words or rows are, else nothing; null where no screen was read. */
 function questionReading(up: boolean, why: ClaudeNotReadyWhy | null): ScreenQuestionReading | null {
   if (up) return { shows: 'none', composer: true }
@@ -125,9 +125,9 @@ function questionReading(up: boolean, why: ClaudeNotReadyWhy | null): ScreenQues
   return { shows: why !== null && QUESTION_WHYS.has(why) ? 'question' : null }
 }
 
-/** #861: that reading of this session\'s screen now: its holder\'s where a helper
+/** #861: that reading of this session's screen now: its holder's where a helper
  *  holds the run (a cut one shows only its bottom rows, so says nothing), else
- *  its terminal view\'s, asked as every other read of its prompt is. */
+ *  its terminal view's, asked as every other read of its prompt is. */
 async function readClaudeQuestion(sessionId: string, held?: () => Promise<HeldScreenRows>): Promise<ScreenQuestionReading | null> {
   if (held) {
     try {
