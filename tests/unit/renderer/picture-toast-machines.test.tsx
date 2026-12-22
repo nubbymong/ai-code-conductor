@@ -357,6 +357,20 @@ describe('a page whose list is older than the app\'s', () => {
     await flush()
     expect($('machines-bar-title')).toBeNull()
   })
+
+  it('the list alone settles the press: the other machine\'s bar closes when it is in, not when the reads after it end', async () => {
+    const f = await openWithReads('tab-b', [MAC_A])
+    await click(card(MAC_A))
+    listed([MAC_A, MAC_B])
+    const land = held(f)
+    // The kept sessions, which a refresh reads after the list, never answer.
+    f.remote.sessions.mockImplementation(() => new Promise(() => {}))
+    await answer('tab-b', 'signed-out')
+    await click(action())
+    expect(barName()).toContain('mac-studio')
+    await land([MAC_A])
+    expect($('machines-bar-title')).toBeNull()
+  })
 })
 
 describe('the wish to light a row ends with the arrival', () => {
