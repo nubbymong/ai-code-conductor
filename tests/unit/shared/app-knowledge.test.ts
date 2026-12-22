@@ -1995,7 +1995,9 @@ describe('surfaces for the Codex review fix and the last 2.1.1-beta.3 text', () 
 
   it('the Feature Guide says your own Codex instructions go before every run on an added account (#866)', () => {
     const codex = body('codex')
-    expect(codex).toContain("Before every Codex run on such an account (a session, an agent, a code review, Sentinel's analysis or an Insights report), the app copies your AGENTS.md")
+    expect(codex).toContain("Before every Codex run on such an account (a session, a code review, Sentinel's analysis or an Insights report), the app copies your AGENTS.md")
+    // Cloud agents is retired: no Codex agent starts, so no surface says one does.
+    for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toMatch(/Codex agents|a session, an agent|session or agent/)
     expect(codex).toContain("So each of these runs follows your instructions, as it does on your own sign-in. It follows your file at the account's next run and goes when you remove yours.")
     // A copy put there by hand is followed from then on: the guide and the changelog line both say so.
     const clause = 'says the same as yours follows yours from then on, and goes when yours goes.'
@@ -2386,15 +2388,15 @@ it('a known issue names a FreeBSD host and a 32-bit Arm Linux machine, what Add 
   expect(issue).toContain('a Terminal only config on This computer and set its Command (More, Startup) to ssh user@host')
 })
 
-// The saved configs paragraph and the training card say what a dropped link does: the away clock's two minutes, then Persistent.
+// The saved configs paragraph and the training card say what a dropped link does: the app's own tries (about 95 seconds, the release notes' words), or Persistent.
 it('a session on a machine is not said to end when the connection drops unless Persistent is on', () => {
   const sessions = APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'sessions')!.body
   expect(sessions).not.toContain('ends when the connection drops, unless Persistent is on')
-  expect(sessions).toContain('A session on a machine comes back by itself when a dropped connection returns within two minutes, and ends after that, or when you close its tab or quit; with Persistent on in the Session behaviour group the machine keeps it until you end it. A machine that cannot keep sessions')
+  expect(sessions).toContain('A session on a machine comes back by itself when a dropped connection returns within about 95 seconds, and ends after that, or when you close its tab or quit; with Persistent on in the Session behaviour group the machine keeps it until you end it, and the app goes on trying the machine however long the link is down. A machine that cannot keep sessions')
   expect(sessions).toContain('ends one when the connection drops, Persistent or not.')
   const card = trainingSteps.find((x) => x.id === 'session-options')!.summary
   expect(card).not.toContain('survives a dropped link')
-  expect(card).toContain('a remote session comes back when a dropped link returns within two minutes, and with **Persistent** on a machine that can keep sessions holds it until you end it')
+  expect(card).toContain('with **Persistent** on, a machine that can keep sessions holds it until you end it, and the app goes on trying the machine after a dropped link; without it, the session comes back when the link returns within about 95 seconds')
 })
 
 // A Restart under tmux whose End the machine did not answer leaves the old session on the machine; the known issue says so and how to end it.
