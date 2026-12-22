@@ -72,9 +72,9 @@
  *   section and the Ungrouped loose row are measured equal in the Saved shot,
  *   with the same mutant, under the pointer, and in the compact view.
  *
- * - left-running-default.png, left-running-light.png, left-running-narrow.png, left-running-compact.png and left-running-window.png
- *   (2.1.3-beta.42, REACH41 PR 7): the Left running group with one card of each state, in a second app of its own (the last describe of this
- *   file), against the approved "Machine setup and Left running" v1, section 2.
+ * - left-running-default.png, left-running-light.png, left-running-narrow.png, left-running-compact.png, left-running-window.png and
+ *   left-running-end.png (2.1.3-beta.42, REACH41 PR 7): the Left running group with one card of each state, in a second app of its own (the
+ *   last describe of this file), against the approved "Machine setup and Left running" v1, section 2.
  *
  * Four Claude Code tabs are restored from a seeded session list, each on a
  * stand-in for the CLI first on the app's PATH (as window-motion.spec.ts
@@ -865,8 +865,10 @@ test.describe('The sidebar, beside mockup v8', () => {
  *
  * - left-running-default.png, left-running-light.png, left-running-narrow.png and left-running-compact.png: the Running tab with nothing
  *   running and the five cards, newest first: Ready (the cap Open), Checking (no cap, the dot breathes), Unreachable (Next try, no cap),
- *   Needs Check (no cap) and Ended (the hollow dot, the cap Continue). left-running-window.png is the whole window, for the title bar's
- *   Statuses, where the Unreachable and Needs Check machines that only these cards wait on are news.
+ *   Needs Check (no cap) and Ended (the hollow dot, the cap Continue). The group keeps to half the sidebar's height, so on the runner's
+ *   window the list is cut and these show its first cards only: left-running-end.png is the list scrolled to its end, with the Ended card
+ *   whole. left-running-window.png is the whole window, for the title bar's Statuses, where the Unreachable and Needs Check machines that
+ *   only these cards wait on are news.
  *
  * Main holds no machine here (nothing is tried, nothing changes by itself): the app's list of machines is a stand-in for main's answer to
  * machines:remote:state, and each card's state is pushed as main pushes it (remote:reach), again before each shot. It is a second app of its
@@ -971,7 +973,8 @@ test.describe('Left running, beside the approved "Machine setup and Left running
     }, leftMachinesState())
     const area = await ctx.app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
     const win = await ctx.app.browserWindow(ctx.page)
-    // Tall enough for the group's five cards whole (the group keeps to half the sidebar's height).
+    // As tall as the display allows, up to 1000. The group keeps to half the sidebar's height, so on the runner's 720 px window the list of
+    // cards is cut all the same: left-running-end.png shows its end.
     await win.evaluate((w, b) => { w.setBounds(b); w.show() }, { x: area.x, y: area.y, width: Math.min(1280, area.width), height: Math.min(1000, area.height) })
     // The app read its list of machines at its start (and kept it): opening the Machines page reads it again, so the stand-in's four are the
     // ones the cards name, as the Machines page does. The page is closed again, as the page tabs' test above closes its own.
@@ -1020,6 +1023,25 @@ test.describe('Left running, beside the approved "Machine setup and Left running
     // The whole window, for the title bar's Statuses (the Unreachable and Needs Check machines that only these cards wait on).
     await page().screenshot({ path: path.join(OUT, 'left-running-window.png'), animations: 'disabled' })
     record('left-running-statuses', { machines: await texts('status-out-machine'), words: await texts('status-out-machine-state'), sessions: await texts('status-out-session-name') })
+    // The list scrolled to its end, for the Ended card: whole inside the list, its dot hollow, its cap Continue. Back to the top after it.
+    const cardList = page().getByTestId('left-running-cards')
+    await cardList.evaluate((el) => { el.scrollTop = el.scrollHeight })
+    const last = await cardList.evaluate((el) => {
+      const card = [...el.querySelectorAll('[data-testid="left-running-card"]')].pop() as HTMLElement
+      const box = card.getBoundingClientRect()
+      const view = el.getBoundingClientRect()
+      return {
+        cutAbove: Math.floor(Math.max(0, view.top - box.top)),
+        cutBelow: Math.floor(Math.max(0, box.bottom - view.bottom)),
+        word: card.querySelector('[data-testid="left-running-state"]')?.textContent ?? null,
+        hollow: card.querySelector('[data-testid="left-running-dot"]')?.hasAttribute('data-hollow') ?? null,
+        cap: card.querySelector('[data-testid="left-running-cap"]')?.textContent ?? null,
+      }
+    })
+    record('left-running-end', last)
+    expect(last, JSON.stringify(last)).toEqual({ cutAbove: 0, cutBelow: 0, word: 'Ended', hollow: true, cap: 'Continue' })
+    await shootSide('left-running-end.png')
+    await cardList.evaluate((el) => { el.scrollTop = 0 })
     const was = await page().evaluate(() => document.documentElement.dataset.theme ?? 'dark')
     await page().evaluate(() => { document.documentElement.dataset.theme = 'light' })
     await pushLeft()
