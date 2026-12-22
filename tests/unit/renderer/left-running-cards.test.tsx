@@ -27,6 +27,8 @@
  * that asks again; the dead dialog; a state that moves a card; a user name or an address on the card.
  */
 import React from 'react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
@@ -266,6 +268,28 @@ describe('the card by its state', () => {
       // Not on any other state.
       await at(4 * 60_000, 'checking'); expect(next()).toBeUndefined()
     } finally { vi.useRealTimers() }
+  })
+
+  it('the dot before the next try is drawn only after a machine name: a card that names none has no stray dot', async () => {
+    // jsdom draws no pseudo-element, so the stylesheet's own selectors are read and asked of the card the app renders.
+    const css = readFileSync(resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const before = [...css.matchAll(/([^{}]+)\{[^{}]*\}/g)]
+      .flatMap((m) => m[1].split(','))
+      .map((s) => s.trim())
+      .filter((s) => /\.lr-next::before$/.test(s))
+      .map((s) => s.replace(/::before$/, ''))
+    expect(before.length, 'no rule draws the dot').toBeGreaterThan(0)
+    useDetachedRemotesStore.setState({ entries: [helper()] })
+    await mount()
+    await act(async () => { applyReachView({ ...EMPTY_REACH_VIEW, machines: [{ did: DID, state: 'unreachable', since: 1, nextAt: Date.now() + 4 * 60_000 }] } as any) })
+    const dotted = (): boolean => before.some((sel) => q('[data-testid="left-running-next"]')!.matches(sel))
+    expect(q('[data-testid="left-running-machine"]')).toBeTruthy()
+    expect(dotted(), 'after a name').toBe(true)
+    // The Machines page's list not read yet: the card names no machine, and the next try stands alone.
+    await act(async () => { useHostAccountsStore.setState({ loaded: false, machines: [] }) })
+    expect(q('[data-testid="left-running-machine"]')).toBeNull()
+    expect(q('[data-testid="left-running-next"]')).toBeTruthy()
+    expect(dotted(), 'with no name before it').toBe(false)
   })
 
   it('unreachable reads Unreachable in the danger tone; needs-check reads Needs Check in the warning tone', async () => {
