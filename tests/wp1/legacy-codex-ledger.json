@@ -2,7 +2,7 @@
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "manifestPathDigest": "c0d43156c50b7c121e78ec3fa1d52eb536e67d2ba8759e8ca79916657c6e23fb",
-  "manifestHead": "794ccea594aff0f4f8b4370c1318a6ddfc436995",
+  "manifestHead": "45e4a212431e02f19feeb4f71ae101e257c00276",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
