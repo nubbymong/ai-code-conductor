@@ -49,8 +49,7 @@ describe('Pick one on a tab on a machine', () => {
     answer({ ok: true, message: 'Restarting Claude Code on its machine.' })
     await flush()
     expect(restartSessionNow).toHaveBeenCalledTimes(1)
-    // #852: the CLI there was ended, so this start replaces the kept session.
-    expect(restartSessionNow).toHaveBeenCalledWith(FAR, { replacesKept: true }, { pickConversation: true, keepPartner: true })
+    expect(restartSessionNow).toHaveBeenCalledWith(FAR, undefined, { pickConversation: true, keepPartner: true })
     expect(restartProgram.mock.invocationCallOrder[0]).toBeLessThan(restartSessionNow.mock.invocationCallOrder[0])
   })
 

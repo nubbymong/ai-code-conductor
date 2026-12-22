@@ -1,63 +1,65 @@
 // @vitest-environment jsdom
-// 2.1.3-beta.42 (#852): LEAVING UNRESTRICTED. A conversation keeps its own
-// permissions, so a tab moved from Unrestricted to Default would keep full
-// access on the conversation it resumes. The harness's renderer package says
-// what each start asks for and what the tab's record keeps of it; the record is
-// saved with the tab.
+// 2.1.3-beta.42 (#852): THE APP TAKES BACK THE FULL ACCESS IT GAVE. A resumed
+// Codex conversation can keep full access, so a tab's record holds whether the
+// app ever gave it any, and a start on Default then asks that the conversation
+// it resumes go on as Standard. The harness's renderer package says, once
+// before each start, what the start asks for and what the record keeps.
 import { describe, it, expect } from 'vitest'
 import { composeRendererProviders } from '../../../src/renderer/providers'
 import { getRendererProvider } from '../../../src/renderer/providers/core'
 import { useSessionStore, NEW_RUN_CLEARED, type Session } from '../../../src/renderer/stores/sessionStore'
 import { buildSessionState, restoreSavedSessions } from '../../../src/renderer/session-persistence'
+import type { SavedSession } from '../../../src/renderer/types/electron'
 
 composeRendererProviders()
 const rights = getRendererProvider('codex').conversationRights!
 type Opts = NonNullable<Session['codexOptions']>
-const record = (permissionsPreset: Opts['permissionsPreset'], lastStartMode?: string) => ({ codexOptions: { permissionsPreset, model: 'gpt-5.5' }, ...(lastStartMode === undefined ? {} : { lastStartMode }) })
-const asked = (r: object): unknown => (rights.request(r) as { codexOptions?: Opts }).codexOptions?.resumePermissions
+const record = (permissionsPreset: Opts['permissionsPreset'], fullAccessGiven?: boolean) => ({ codexOptions: { permissionsPreset, model: 'gpt-5.5' }, ...(fullAccessGiven === undefined ? {} : { fullAccessGiven }) })
+const asked = (r: object, list = false): unknown => (rights(r, list).request as { codexOptions?: Opts }).codexOptions?.resumePermissions
+const NAMED = ['read-only', 'standard', 'plan', 'approve-for-me', 'auto', 'unrestricted'] as const
 
-describe('what a start asks for a resumed conversation', () => {
-  it('Standard, on Default, when the last start was Unrestricted or is not known', () => {
-    expect(asked(record('default', 'unrestricted'))).toBe('standard')
-    expect(asked(record('default'))).toBe('standard')
-    expect(rights.request(record('default', 'unrestricted'))).toEqual({ codexOptions: { permissionsPreset: 'default', model: 'gpt-5.5', resumePermissions: 'standard' } })
+describe('what the record keeps of a start', () => {
+  it('yes for a start on Unrestricted, from the list or not', () => {
+    for (const list of [false, true]) {
+      expect(rights(record('unrestricted'), list).keep, String(list)).toEqual({ fullAccessGiven: true })
+      expect(rights(record('unrestricted', false), list).keep, String(list)).toEqual({ fullAccessGiven: true })
+    }
   })
 
-  it('nothing after a last start on anything else, or on a named choice', () => {
-    for (const last of ['default', 'standard', 'read-only', 'plan', 'auto', 'approve-for-me']) expect(asked(record('default', last)), last).toBeUndefined()
-    for (const preset of ['read-only', 'standard', 'plan', 'approve-for-me', 'auto', 'unrestricted'] as const) expect(asked(record(preset, 'unrestricted')), preset).toBeUndefined()
-    // A record with no options of its own gets none added.
-    expect(rights.request({})).toEqual({})
+  it('a yes stays a yes, whatever the tab starts on next', () => {
+    for (const preset of ['default', ...NAMED] as const) expect(rights(record(preset, true), false).keep, preset).toEqual({ fullAccessGiven: true })
+  })
+
+  it('no while the app has given none', () => {
+    for (const preset of ['default', 'read-only', 'standard', 'plan', 'approve-for-me', 'auto'] as const) {
+      expect(rights(record(preset), false).keep, preset).toEqual({ fullAccessGiven: false })
+      expect(rights(record(preset, false), true).keep, preset).toEqual({ fullAccessGiven: false })
+    }
   })
 })
 
-describe('what the record keeps of a start', () => {
-  const kept = (last: string | undefined, given: string | undefined, attached = false, list = false) =>
-    rights.keep(record('default', last), { given, attached, list })
-
-  it('the mode main answers it gave', () => {
-    expect(kept('unrestricted', 'standard')).toEqual({ lastStartMode: 'standard' })
-    expect(kept(undefined, 'default')).toEqual({ lastStartMode: 'default' })
-    expect(kept('default', 'unrestricted')).toEqual({ lastStartMode: 'unrestricted' })
-    expect(kept('standard', undefined)).toEqual({})
+describe('what a start asks for the conversation it resumes', () => {
+  it('Standard on Default, at every start of a tab the app gave full access', () => {
+    const given = record('default', true)
+    const first = rights(given, false)
+    expect(first.request).toEqual({ codexOptions: { permissionsPreset: 'default', model: 'gpt-5.5', resumePermissions: 'standard' } })
+    expect(asked({ ...given, ...first.keep })).toBe('standard')
   })
 
-  it('a start that may only have attached to a running session changes nothing, unless it names Unrestricted', () => {
-    for (const last of [undefined, 'unrestricted', 'standard']) expect(kept(last, 'default', true), String(last)).toEqual({})
-    expect(kept('standard', 'unrestricted', true)).toEqual({ lastStartMode: 'unrestricted' })
+  it('Standard on Default for a start from the list, which says for itself which conversations take it', () => {
+    expect(asked(record('default'), true)).toBe('standard')
+    expect(asked(record('default', false), true)).toBe('standard')
   })
 
-  it('a start from the list of conversations does not clear an Unrestricted it may not have resumed', () => {
-    expect(kept('unrestricted', 'default', false, true)).toEqual({})
-    expect(kept(undefined, 'default', false, true)).toEqual({ lastStartMode: 'default' })
-    expect(kept('standard', 'default', false, true)).toEqual({ lastStartMode: 'default' })
-  })
-
-  it('once: after the start that gave Standard, the next asks nothing', () => {
-    const first = record('default', 'unrestricted')
-    expect(asked(first)).toBe('standard')
-    const after = { ...first, ...rights.keep(first, { given: 'standard', attached: false, list: false }) }
-    expect(asked(after)).toBeUndefined()
+  it('nothing on Default otherwise, and nothing on a named choice', () => {
+    expect(asked(record('default'))).toBeUndefined()
+    expect(asked(record('default', false))).toBeUndefined()
+    for (const preset of NAMED) {
+      expect(asked(record(preset, true)), preset).toBeUndefined()
+      expect(asked(record(preset, true), true), preset).toBeUndefined()
+    }
+    // A record with no options of its own gets none added.
+    expect(rights({}, true).request).toEqual({})
   })
 })
 
@@ -66,20 +68,48 @@ describe('the record is saved with the tab', () => {
     id: 'codex-1', label: 'Codex', workingDirectory: 'C:/work', color: '#89B4FA', status: 'idle', createdAt: 1, sessionType: 'local',
     provider: 'codex', codexOptions: { permissionsPreset: 'default' }, ...over,
   } as Session)
-
-  it('saved, brought back, and kept by a Restart', async () => {
-    useSessionStore.setState({ sessions: [tab({ lastStartMode: 'unrestricted' })], activeSessionId: 'codex-1', isRestoring: false })
+  const restore = async (over: Record<string, unknown>): Promise<Session> => {
+    useSessionStore.setState({ sessions: [tab({})], activeSessionId: 'codex-1', isRestoring: false })
     const state = buildSessionState()
-    expect(state.sessions[0].lastStartMode).toBe('unrestricted')
+    state.sessions = [{ ...state.sessions[0], ...over } as SavedSession]
     ;(window as unknown as { electronAPI: unknown }).electronAPI = { session: { save: async () => true }, logsdb: { getResumeTarget: async () => null }, pty: { tabsRestored: () => {}, tabsComingBack: () => {} } }
     useSessionStore.setState({ sessions: [], activeSessionId: null, isRestoring: true })
     await restoreSavedSessions(state, { current: true }, {})
-    expect(useSessionStore.getState().sessions[0].lastStartMode).toBe('unrestricted')
-    expect(NEW_RUN_CLEARED).not.toHaveProperty('lastStartMode')
+    return useSessionStore.getState().sessions[0]
+  }
+
+  it('saved as it stands, and kept by a Restart', () => {
+    for (const given of [true, false]) {
+      useSessionStore.setState({ sessions: [tab({ fullAccessGiven: given })], activeSessionId: 'codex-1', isRestoring: false })
+      expect(buildSessionState().sessions[0].fullAccessGiven).toBe(given)
+    }
+    expect(NEW_RUN_CLEARED).not.toHaveProperty('fullAccessGiven')
+    useSessionStore.setState({ sessions: [tab({})], activeSessionId: 'codex-1', isRestoring: false })
+    expect(buildSessionState().sessions[0]).not.toHaveProperty('fullAccessGiven')
   })
 
-  it('a tab with none saves none', () => {
-    useSessionStore.setState({ sessions: [tab({})], activeSessionId: 'codex-1', isRestoring: false })
-    expect(buildSessionState().sessions[0]).not.toHaveProperty('lastStartMode')
+  it('a saved yes or no is brought back as it is', async () => {
+    expect((await restore({ fullAccessGiven: true })).fullAccessGiven).toBe(true)
+    expect((await restore({ fullAccessGiven: false })).fullAccessGiven).toBe(false)
+    expect((await restore({ fullAccessGiven: false, codexOptions: { permissionsPreset: 'unrestricted' } })).fullAccessGiven).toBe(false)
   })
+
+  it('a tab an earlier version saved is a yes when it is saved on Unrestricted, else a no', async () => {
+    expect((await restore({ codexOptions: { permissionsPreset: 'unrestricted' } })).fullAccessGiven).toBe(true)
+    for (const preset of ['default', 'read-only', 'standard', 'auto'] as const) {
+      expect((await restore({ codexOptions: { permissionsPreset: preset } })).fullAccessGiven, preset).toBe(false)
+    }
+  })
+
+  it('any other saved value is a yes', async () => {
+    for (const other of ['standard', 'no', 0, 1, null, {}]) {
+      expect((await restore({ fullAccessGiven: other })).fullAccessGiven, JSON.stringify(other)).toBe(true)
+    }
+  })
+
+  it('a tab with no Codex options is given no record', async () => {
+    const back = await restore({ provider: 'claude', codexOptions: undefined })
+    expect(back).not.toHaveProperty('fullAccessGiven')
+  })
+
 })
