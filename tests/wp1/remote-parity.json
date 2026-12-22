@@ -676,7 +676,7 @@
    "what": "The session's environment",
    "state": "different",
    "natural": true,
-   "why": "Natural, by reason: It runs there. Here: This computer's. On a machine: The machine's: src/main/remote-helper/session.ts. Scan B finds these for the second assistant’s start (src/main/providers/codex/spawn.ts against src/main/providers/codex/remote-launch.ts), each a variable of one side’s own machinery: here the resume list’s program of this computer (CCC_CODEX_EXECUTABLE, CCC_CODEX_PICK_FILE, CCC_CODEX_PICK_DIR_ID, CCC_CODEX_OPEN_ELSEWHERE, CCC_CONFIG_DIR), the hook forwarder’s file and the session id it names the session by (CCC_CODEX_HOOK_FILE, CLAUDE_MULTI_SESSION_ID), the token of this computer’s tool server (CONDUCTOR_MCP_TOKEN) and, on Windows, the setting that has cmd.exe look programs up on PATH only (NoDefaultCurrentDirectoryInExePath); on a machine the helper’s hook mode names the session and its store (AICC_HELPER_SESSION, AICC_HELPER_STORE, AICC_HELPER_STATUS_FROM) and the tools go through its relay with no token. pty-manager.ts finishes Claude Code’s start with two more of this computer’s own: the app’s config folder for the resume list (CCC_CONFIG_DIR) and the folders the project gate checked, which the resume list may relaunch in (CCC_GATED_DIRS); the second assistant’s start does not pass through that finish, sets the config folder itself (above) and sets nothing for the gate’s folders; a machine has no such list. Claude Code’s own start function (src/main/providers/claude/local-launch.ts) sets one more: the tab’s name (CCC_SESSION_NAME), for the line it types into this computer’s shell, which names the variable after --name so that no shell parses the name; both starts give Claude Code the name with --name, but a direct start on Windows and a machine’s launch (src/main/providers/claude/remote-launch.ts, src/main/session-name-launch.ts) pass it as an argument of their own, so a machine sets no variable for it. On a Windows host the machine’s launch writes that argument into the one line Windows hands the program (session-name-launch.ts remoteSessionNameArgs; src/main/remote-helper/session.ts checkWindowsLineValues and windowsLineArgs), as a direct start writes its own (src/main/claude-direct-launch.ts). Claude Code’s start sets two more of this computer’s own, the twins of the second assistant’s above. On Windows, the setting that has a program looked up only in the folders PATH names in full, never in the project folder (NoDefaultCurrentDirectoryInExePath, src/main/windows-programs.ts withFullyQualifiedProgramLookup, which buildClaudeLocalSpawn in src/main/providers/claude/spawn.ts applies to every Windows start of Claude Code and to the app’s install or update tab). On every system where the resume list runs, the Claude Code the list starts (CCC_CLAUDE_BIN, src/main/spawn-claude-command.ts CLAUDE_BIN_ENV): the line typed for the list sets it (buildClaudeLaunchCommand, in PowerShell or in a POSIX shell), and on Windows a direct start that runs the list sets it too (src/main/claude-direct-launch.ts buildClaudeDirectLaunch), which is where scan B reads it. A machine’s launch sets neither.",
+   "why": "Natural, by reason: It runs there. Here: This computer's. On a machine: The machine's: src/main/remote-helper/session.ts. Scan B finds these for the second assistant’s start (src/main/providers/codex/spawn.ts against src/main/providers/codex/remote-launch.ts), each a variable of one side’s own machinery: here the resume list’s program of this computer (CCC_CODEX_EXECUTABLE, CCC_CODEX_PICK_FILE, CCC_CODEX_PICK_DIR_ID, CCC_CODEX_OPEN_ELSEWHERE, CCC_CONFIG_DIR, and CCC_CODEX_RESUME_WORDS, what that list adds to a conversation it resumes, which a machine’s launch writes on its own line after `resume`), the hook forwarder’s file and the session id it names the session by (CCC_CODEX_HOOK_FILE, CLAUDE_MULTI_SESSION_ID), the token of this computer’s tool server (CONDUCTOR_MCP_TOKEN) and, on Windows, the setting that has cmd.exe look programs up on PATH only (NoDefaultCurrentDirectoryInExePath); on a machine the helper’s hook mode names the session and its store (AICC_HELPER_SESSION, AICC_HELPER_STORE, AICC_HELPER_STATUS_FROM) and the tools go through its relay with no token. pty-manager.ts finishes Claude Code’s start with two more of this computer’s own: the app’s config folder for the resume list (CCC_CONFIG_DIR) and the folders the project gate checked, which the resume list may relaunch in (CCC_GATED_DIRS); the second assistant’s start does not pass through that finish, sets the config folder itself (above) and sets nothing for the gate’s folders; a machine has no such list. Claude Code’s own start function (src/main/providers/claude/local-launch.ts) sets one more: the tab’s name (CCC_SESSION_NAME), for the line it types into this computer’s shell, which names the variable after --name so that no shell parses the name; both starts give Claude Code the name with --name, but a direct start on Windows and a machine’s launch (src/main/providers/claude/remote-launch.ts, src/main/session-name-launch.ts) pass it as an argument of their own, so a machine sets no variable for it. On a Windows host the machine’s launch writes that argument into the one line Windows hands the program (session-name-launch.ts remoteSessionNameArgs; src/main/remote-helper/session.ts checkWindowsLineValues and windowsLineArgs), as a direct start writes its own (src/main/claude-direct-launch.ts). Claude Code’s start sets two more of this computer’s own, the twins of the second assistant’s above. On Windows, the setting that has a program looked up only in the folders PATH names in full, never in the project folder (NoDefaultCurrentDirectoryInExePath, src/main/windows-programs.ts withFullyQualifiedProgramLookup, which buildClaudeLocalSpawn in src/main/providers/claude/spawn.ts applies to every Windows start of Claude Code and to the app’s install or update tab). On every system where the resume list runs, the Claude Code the list starts (CCC_CLAUDE_BIN, src/main/spawn-claude-command.ts CLAUDE_BIN_ENV): the line typed for the list sets it (buildClaudeLaunchCommand, in PowerShell or in a POSIX shell), and on Windows a direct start that runs the list sets it too (src/main/claude-direct-launch.ts buildClaudeDirectLaunch), which is where scan B reads it. A machine’s launch sets neither.",
    "scans": [
     "B:claude:env:CCC_CLAUDE_BIN",
     "B:claude:env:CCC_CONFIG_DIR",
@@ -691,6 +691,7 @@
     "B:codex:env:CCC_CODEX_OPEN_ELSEWHERE",
     "B:codex:env:CCC_CODEX_PICK_DIR_ID",
     "B:codex:env:CCC_CODEX_PICK_FILE",
+    "B:codex:env:CCC_CODEX_RESUME_WORDS",
     "B:codex:env:CCC_CONFIG_DIR",
     "B:codex:env:CLAUDE_MULTI_SESSION_ID",
     "B:codex:env:CONDUCTOR_MCP_TOKEN",
@@ -771,6 +772,14 @@
    "what": "Codex: what is sent while it works, and what waits for the turn to end",
    "state": "same",
    "why": "Since 2.1.3-beta.42 (#853, #851) one rule serves a tab here and a tab on a machine, in src/main/providers/codex/composer-submit.ts over the screen of the session: what goes into the running turn, what waits for it to end and says so, and the reasons for not typing. Only the facts of the system that runs Codex differ (a Windows Codex reads a paste as keys; where a turn may show no sign the text is typed by the turn rule), set in src/main/providers/codex/session-screen.ts. Tested in tests/unit/main/codex-session-turn.test.ts."
+  },
+  {
+   "id": "N8",
+   "what": "A pick from the Codex conversation list on Default always goes on as Standard on a machine",
+   "state": "different",
+   "issues": [852],
+   "closes": "later",
+   "why": "Found by the second round of CTRL42 PR 3, not in the comparison of 20 December: on this computer the list is the app's own, reads the conversation picked, and gives Codex the words that resume it on Standard only where it last had full access or cannot be read (scripts/codex-resume-picker.js). On a machine the list is Codex's own and the words are on the line before the pick, so every pick on Default goes on as Standard (src/renderer/providers/codex/index.ts codexConversationRights). It is the careful side. Ending it needs the machine's record of the conversation read before the start."
   },
   {
    "id": "S1",
@@ -1066,7 +1075,8 @@
     "D48",
     "D84",
     "N1",
-    "N6"
+    "N6",
+    "N8"
    ],
    "why": "A start is built by one function here and by another there, so the settings, permissions, variables and flags each gives, and every name scan B finds, fall under this kind; it is the same only when the two builders give the same."
   },
@@ -2740,6 +2750,13 @@
    "nth": 2,
    "entry": "D73",
    "why": "A remote tab through the helper is marked, so the handover knows it is kept by the machine."
+  },
+  {
+   "file": "src/renderer/providers/codex/index.ts",
+   "in": "codexConversationRights",
+   "asks": "sessionType === 'ssh'",
+   "entry": "N8",
+   "why": "What the tab keeps of a pick given the resume words: on another machine the list is Codex's own and the words go before the pick, so every pick on Default takes them; on this computer the list decides for each conversation and its mark says so."
   },
   {
    "file": "src/renderer/session-persistence.ts",

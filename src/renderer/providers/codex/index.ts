@@ -1,12 +1,13 @@
 // Codex renderer provider package: public entry point (WP1, design 7.1).
 // Descriptor and copy only; every action is a provider-neutral request.
-import type { ConfigForm, PermissionChoice, RendererProviderDescriptor } from '../core'
+import type { ConfigForm, ConversationRights, PermissionChoice, RendererProviderDescriptor } from '../core'
 import { defaultProviderActions } from '../core'
 import type { Session, SessionModelControl } from '../../stores/sessionStore'
 import type { TerminalConfig } from '../../stores/configStore'
 import type { CliBarCommand } from '../../../shared/types'
 import { codexEffortSupported, codexNewConfigModel } from '../../codex-models'
 import { codexExtraArgsProblem } from '../../../shared/extra-args'
+import { CODEX_PERMISSION_PRESETS, type CodexPermissionsPreset } from '../../../shared/types'
 import { buildEffortRows, buildModelPickerRows, codexModelShown, type ModelRegistry } from '../../../shared/model-registry'
 import { codexModelLine, codexTurnOnScreen, CODEX_MODEL_LINE_MIN_VERSION } from '../../../shared/codex-screen'
 import { compareVersions } from '../../../shared/version-order'
@@ -171,16 +172,22 @@ const codexModelControl: SessionModelControl = {
 // permission presets, the rule its extra arguments are held to, the rows it
 // adds (an account, the launch confirmation, logs on both places) and where each
 // option field is set.
-const CODEX_PRESETS: readonly PermissionChoice[] = [
-  { value: 'read-only', label: 'Read-only', hint: 'Safe browsing -- no file writes' },
-  { value: 'standard', label: 'Standard', hint: 'Recommended -- workspace writes, prompts on tool use' },
+// 2.1.3-beta.42 (#852): a row for every name of the one list, in its order
+// (src/shared/types.ts): the Record holds it to the list, a name without a row
+// or a row without a name is a type error.
+const CODEX_PRESET_ROWS: Record<CodexPermissionsPreset, Omit<PermissionChoice, 'value'>> = {
+  default: { label: 'Default', hint: "Codex's own settings (config.toml)" },
+  'read-only': { label: 'Read-only', hint: 'Safe browsing -- no file writes' },
+  standard: { label: 'Standard', hint: 'Workspace writes, prompts on tool use' },
   // Codex has no launch flag for Plan mode: the session starts read-only and
   // Codex's own /plan is typed into its first ready prompt.
-  { value: 'plan', label: 'Plan mode', hint: 'Starts read-only in Codex Plan mode -- plans first; /permissions lets it write' },
+  plan: { label: 'Plan mode', hint: 'Starts read-only in Codex Plan mode -- plans first; /permissions lets it write' },
+  'approve-for-me': { label: 'Approve for me', hint: "Workspace writes, Codex's own reviewer answers its questions" },
   // The two presets that never ask: a red state on the row and on the shut line (the editor's notes).
-  { value: 'auto', label: 'Auto', hint: 'Workspace writes, no prompts', tone: 'danger' },
-  { value: 'unrestricted', label: 'Unrestricted', hint: 'Full machine access -- rare', tone: 'danger' },
-]
+  auto: { label: 'Auto', hint: 'Workspace writes, no prompts', tone: 'danger' },
+  unrestricted: { label: 'Unrestricted', hint: 'Full machine access -- rare', tone: 'danger' },
+}
+const CODEX_PRESETS: readonly PermissionChoice[] = CODEX_PERMISSION_PRESETS.map((value) => ({ value, ...CODEX_PRESET_ROWS[value] }))
 
 type Opts = NonNullable<TerminalConfig['codexOptions']>
 
@@ -194,9 +201,11 @@ const codexConfigForm: ConfigForm<TerminalConfig> = {
     permissionsPreset: 'permissions-mode',
     extraArgs: 'startup-arguments',
     loggingEnabled: 'session-logs',
-  } satisfies Record<keyof Opts, string>,
+  } satisfies Record<keyof Omit<Opts, 'resumePermissions'>, string>,
   permissions: CODEX_PRESETS,
-  defaultPermission: 'standard',
+  // 2.1.3-beta.42 (#852): a new session leaves the permissions to Codex's own
+  // settings; a config already saved keeps what it says (read below).
+  defaultPermission: 'default',
   hasAccount: true,
   read: (config, registry) => {
     // An edit reopens what is stored ('' is Default), a new config starts on
@@ -207,7 +216,8 @@ const codexConfigForm: ConfigForm<TerminalConfig> = {
     return {
       model,
       effort: codexEffortSupported(registry, model, saved) ? saved : '',
-      permission: o?.permissionsPreset ?? 'standard',
+      // A saved config without the field still reads Standard.
+      permission: o?.permissionsPreset ?? (config ? 'standard' : 'default'),
       extraArgs: o?.extraArgs ?? '',
       logging: o?.loggingEnabled !== false,
       autoMemory: true,
@@ -232,6 +242,35 @@ const codexConfigForm: ConfigForm<TerminalConfig> = {
   launchHost: () => undefined,
   extraArgsProblem: (value) => codexExtraArgsProblem(value),
   extraArgsWarnings: () => [],
+}
+
+// #852: the yes or no a record holds. A saved yes or no stands. A record with
+// none (an earlier version wrote it) is a yes when it is on Unrestricted; any
+// other value is a yes.
+const codexFullAccess = (saved: unknown, preset: unknown): boolean =>
+  typeof saved === 'boolean' ? saved : saved !== undefined || preset === 'unrestricted'
+
+const codexRestoredRights = (record: object): object => {
+  const { codexOptions, fullAccessGiven } = record as { codexOptions?: Opts; fullAccessGiven?: unknown }
+  return codexOptions || fullAccessGiven !== undefined ? { fullAccessGiven: codexFullAccess(fullAccessGiven, codexOptions?.permissionsPreset) } : {}
+}
+
+// 2.1.3-beta.42 (#852): the app takes back only the full access it gave. A
+// tab's record says whether it gave that tab any: yes from the start on
+// Unrestricted on, and never back while the tab lives, so every later start on
+// Default asks for Standard on the conversation it resumes. A start from the
+// list asks too: the list says which conversations take it. On this computer
+// its mark says which conversation picked may have had full access; on another
+// machine every pick takes the words.
+const codexConversationRights: ConversationRights = (record, list) => {
+  const { codexOptions, fullAccessGiven, sessionType } = record as { codexOptions?: Opts; fullAccessGiven?: unknown; sessionType?: string }
+  const preset = codexOptions?.permissionsPreset
+  const given = codexFullAccess(fullAccessGiven, preset) || preset === 'unrestricted'
+  const words = !!codexOptions && preset === 'default' && (given || list)
+  return {
+    request: words ? { codexOptions: { ...codexOptions, resumePermissions: 'standard' } } : {},
+    keep: { fullAccessGiven: given || (words && sessionType === 'ssh') },
+  }
 }
 
 export const codexDescriptor: RendererProviderDescriptor = {
@@ -273,6 +312,8 @@ export const codexDescriptor: RendererProviderDescriptor = {
   // 2.1.3-beta.25 phase 2: on another machine, through the session helper
   // only, as the main package's remote launch says (helperOnly).
   remoteHelperOnly: true,
+  conversationRights: codexConversationRights,
+  restoredRights: codexRestoredRights,
   // 2.1.3-beta.42 (PARI42 PR 4, D28 and D40): on another machine its launch opens its own list for a pick (main's package: resumeArgs).
   remoteConversationList: true,
   // 2.1.3-beta.25 plan phase 4: its accounts sign in on a machine, each a

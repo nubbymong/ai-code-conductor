@@ -202,7 +202,7 @@ export default function LeftRunningSection({ liveSessionIds, onRevealSession }: 
     // 2.1.3-beta.19: a session the session helper keeps: the tab is marked, so
     // it attaches to it (or, with the switch off, says so and starts nothing).
     // 2.1.3-beta.42 (REACH41 PR 4): and the start can only attach.
-    const id = reattach(config, { sessionId: entry.sessionId, reconnect: true, ...(entry.mux === 'helper' && entry.did ? { keptOn: entry.did } : {}) })
+    const id = reattach(config, { sessionId: entry.sessionId, reconnect: true, fullAccessGiven: entry.fullAccessGiven, ...(entry.mux === 'helper' && entry.did ? { keptOn: entry.did } : {}) })
     if (!id) return
     dropEntry(entry.sessionId)
     onRevealSession(id)
@@ -218,6 +218,7 @@ export default function LeftRunningSection({ liveSessionIds, onRevealSession }: 
     const id = reattach(config, {
       sessionId: entry.sessionId,
       reconnect: true,
+      fullAccessGiven: entry.fullAccessGiven,
       ...(entry.did ? { keptOn: entry.did, mayLaunch: true as const } : {}),
       ...(carries ? { resume: { uuid: entry.resumeUuid as string, cwd: entry.resumeCwd as string } } : {}),
     })

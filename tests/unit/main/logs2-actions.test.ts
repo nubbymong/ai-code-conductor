@@ -92,9 +92,9 @@ let dir: string
 let project: string
 const win = { isDestroyed: () => false, webContents: { send: vi.fn(), mainFrame: { name: 'main' } } }
 /** The actions registered as logs2-handlers.ts does: `carries` says whether a harness's launch keeps the opening text of a Start from this. */
-function register(carries: (provider: string) => boolean): void {
+function register(carries: (provider: string) => boolean, reads?: (provider: string, file: string) => Promise<boolean> | undefined): void {
   handlers.clear()
-  registerLogs2Actions((ch, fn) => { handlers.set(ch, fn as (...a: any[]) => any) }, fakeQuery as any, () => win as any, carries)
+  registerLogs2Actions((ch, fn) => { handlers.set(ch, fn as (...a: any[]) => any) }, fakeQuery as any, () => win as any, carries, reads)
 }
 const invoke = (ch: string, ...args: any[]) => handlers.get(ch)!({}, ...args)
 
@@ -156,6 +156,22 @@ describe('Resume: what a new tab needs', () => {
     const target = await invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 1 })
     expect(target).not.toHaveProperty('startText')
     expect(reads()).toEqual([])
+  })
+
+  it('the press also says whether the conversation last had full access, by the resume list\'s own reading, where its harness reads that', async () => {
+    const list = require('../../../scripts/lib/codex-resume-picker-lib.js') as { mayHaveFullAccess(file: string): boolean | Promise<boolean> }
+    register(() => true, (provider, file) => (provider === 'codex' ? Promise.resolve(list.mayHaveFullAccess(file)) : undefined))
+    const file = join(dir, 'a.jsonl')
+    const turn = (sandbox: string) => JSON.stringify({ type: 'turn_context', payload: { sandbox_policy: { type: sandbox } } }) + '\n'
+    fake.places.set(1, place({ provider: 'codex' }))
+    for (const [written, fullAccess] of [[turn('danger-full-access'), true], [turn('workspace-write'), false], ['{}\n', true]] as const) {
+      writeFileSync(file, written)
+      expect((await invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 1, text: true })).fullAccess, written).toBe(fullAccess)
+    }
+    // the head's own read asks for nothing of it, and a harness that reads none says none
+    expect(await invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 1 })).not.toHaveProperty('fullAccess')
+    fake.places.set(1, place())
+    expect(await invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 1, text: true })).not.toHaveProperty('fullAccess')
   })
 
   it('nothing that crosses is a path of a file or a folder of the owner but the folder the conversation lives in', async () => {

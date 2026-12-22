@@ -169,7 +169,7 @@ describe('the npm .cmd shim through cmd.exe', () => {
   const shim = { ...posix, executable: 'C:\\npm\\codex.cmd', env: winEnv }
   it('carries the words at the end of the one verbatim line', () => {
     const out = withWin32(() => build({ realmLaunch: shim, codexOptions: { permissionsPreset: 'standard', extraArgs: '--add-dir=F:\\shared_libs --search' } }))
-    expect(out.commandLine).toBe('/d /v:off /s /c ""C:\\npm\\codex.cmd" --sandbox workspace-write --ask-for-approval on-request --add-dir=F:\\shared_libs --search"')
+    expect(out.commandLine).toBe('/d /v:off /s /c ""C:\\npm\\codex.cmd" --sandbox workspace-write --ask-for-approval on-request -c approvals_reviewer=user -c features.daemon_auto_start=false --add-dir=F:\\shared_libs --search"')
   })
   it('the picker on that route carries them too', () => {
     resources(['codex-resume-picker.js'])
@@ -180,7 +180,7 @@ describe('the npm .cmd shim through cmd.exe', () => {
   it('a resume by id carries them at the end of the line, after resume, the id and the app flags', () => {
     const out = withWin32(() => build({ realmLaunch: shim, resume: { uuid: RESUME_ID, cwd: 'C:\\w' }, codexOptions: { permissionsPreset: 'standard', extraArgs: '--search --add-dir=F:\\shared_libs' } }))
     expect(out.resumeId).toBe(RESUME_ID)
-    expect(out.commandLine).toBe(`/d /v:off /s /c ""C:\\npm\\codex.cmd" resume ${RESUME_ID} --sandbox workspace-write --ask-for-approval on-request --search --add-dir=F:\\shared_libs"`)
+    expect(out.commandLine).toBe(`/d /v:off /s /c ""C:\\npm\\codex.cmd" resume ${RESUME_ID} --sandbox workspace-write --ask-for-approval on-request -c approvals_reviewer=user -c features.daemon_auto_start=false --search --add-dir=F:\\shared_libs"`)
   })
   // Round 1 (A3): the picker starts the same executable through cmd.exe, so the
   // launch is refused before the picker is started when that line could not
@@ -200,13 +200,13 @@ describe('words carrying every allowed punctuation character arrive exactly', ()
   const value = WORDS.join(' ')
   it('as argv on the direct route', () => {
     const out = withWin32(() => build({ realmLaunch: { ...posix, executable: 'C:\\codex\\codex.exe', env: winEnv }, codexOptions: { permissionsPreset: 'standard', extraArgs: value } }))
-    expect(out.args).toEqual(['--sandbox', 'workspace-write', '--ask-for-approval', 'on-request', ...WORDS])
+    expect(out.args).toEqual(['--sandbox', 'workspace-write', '--ask-for-approval', 'on-request', '-c', 'approvals_reviewer=user', '-c', 'features.daemon_auto_start=false', ...WORDS])
     const posixOut = withPlatform('linux', () => build({ codexOptions: { permissionsPreset: 'standard', extraArgs: value } }))
-    expect(posixOut.args).toEqual(['--sandbox', 'workspace-write', '--ask-for-approval', 'on-request', ...WORDS])
+    expect(posixOut.args).toEqual(['--sandbox', 'workspace-write', '--ask-for-approval', 'on-request', '-c', 'approvals_reviewer=user', '-c', 'features.daemon_auto_start=false', ...WORDS])
   })
   it('in the one cmd.exe line', () => {
     const out = withWin32(() => build({ realmLaunch: { ...posix, executable: 'C:\\npm\\codex.cmd', env: winEnv }, codexOptions: { permissionsPreset: 'standard', extraArgs: value } }))
-    expect(out.commandLine).toBe(`/d /v:off /s /c ""C:\\npm\\codex.cmd" --sandbox workspace-write --ask-for-approval on-request ${value}"`)
+    expect(out.commandLine).toBe(`/d /v:off /s /c ""C:\\npm\\codex.cmd" --sandbox workspace-write --ask-for-approval on-request -c approvals_reviewer=user -c features.daemon_auto_start=false ${value}"`)
   })
 })
 

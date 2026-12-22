@@ -15,7 +15,7 @@ import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 import { trainingSteps } from '../../../src/renderer/training-steps'
 import { changelog } from '../../../src/renderer/changelog'
-import { CODEX_CONDUCTOR_TOOLS } from '../../../src/main/providers/codex/conductor-tools'
+import { AGENT_TOOL_ROWS } from '../../../src/main/conductor-tools-groups'
 import { CODEX_PREALLOWED_TOOLS } from '../../../src/main/providers/codex/session-flags'
 import { codexModelOptions, codexNewConfigModel } from '../../../src/renderer/codex-models'
 import type { ModelRegistry } from '../../../src/shared/model-registry'
@@ -541,7 +541,22 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     expect(c).toMatch(/the session card shows the same model, with a level only once Codex has shown or reported one/)
     expect(body('known-issues')).toMatch(/that prompt must also name it, the model the config names, or a model the app's model list names/)
     expect(c).toMatch(/only the effort levels it runs/)
-    expect(c).toMatch(/Read-only, Standard, Plan mode, Auto and Unrestricted/)
+    // 2.1.3-beta.42 (#852): the seven choices, what Default leaves to Codex,
+    // the tab that leaves Unrestricted, and the folder with no project.
+    expect(c).toMatch(/Default, Read-only, Standard, Plan mode, Approve for me, Auto and Unrestricted, and a new config starts on Default/)
+    expect(c).toMatch(/On Default, a conversation that is already there keeps how it asks, and full access if it was given that in Codex, and takes its sandbox from config\.toml at each restart/)
+    expect(c).toMatch(/a settings file with full access therefore gives full access\. Pick a named choice to fix it whatever the file says/)
+    expect(c).toMatch(/A tab you move from Unrestricted to Default restarts as Standard, every time/)
+    expect(c).toMatch(/on another machine the list is Codex's own, so every conversation picked there on Default starts as Standard/)
+    // The same tab opened again from its card, and Resume on the Transcripts page.
+    expect(c).toMatch(/also a tab you left on another machine and open again from Left running/)
+    expect(c).toMatch(/and from Resume on the Transcripts page, that holds for a conversation that last had full access/)
+    expect(c).toMatch(/In a folder that is not a project, a newer Codex on Default does not ask before it refuses a command its sandbox blocks; pick Standard if you want to be asked/)
+    expect(c).not.toMatch(/For new conversations/)
+    const change = changelog.find((e) => e.version === '2.1.3-beta.42')!.changes.find((x) => x.description.startsWith('New Codex sessions start on Default'))!.description
+    expect(change.split(/(?<=\.)\s+/).length, change).toBeLessThanOrEqual(3)
+    expect(change).not.toMatch(/\d+\.\d+\.\d+/)
+    expect(change).toMatch(/restarts as Standard\.$/)
     expect(c).toMatch(/Compact on the status line types Codex's own \/compact/)
     expect(c).toMatch(/On Codex 0\.164\.0 or later a pick in Model or Effort types Codex's \/model line with the model and its reasoning level, so it applies at once; on an older Codex, one whose version the app did not read when the session started \(a session it restored, until its next Restart\), or a session on another machine, either opens Codex's own model and effort picker \(see Known issues\)/)
     expect(c).toMatch(/On a session that is not running, both list Default first, and a pick is saved on the session for its next start; a saved level the new model cannot run goes back to Default\./)
@@ -778,7 +793,10 @@ describe('app knowledge after the PR 4 VM checkpoint (F1)', () => {
     }
     // 2.1.3-beta.31: the pre-allowed list (canvas_inbox joined
     // it), so a tool Auto lets run is not asked a phrase here.
-    const refused = CODEX_CONDUCTOR_TOOLS.map((t) => t.name).filter((n) => !CODEX_PREALLOWED_TOOLS.includes(n))
+    // What a Codex connection is offered (conductor-mcp-provider-binding.test.ts
+    // holds the server to it).
+    const offered = ['claude_review', 'open_in_app_browser', ...AGENT_TOOL_ROWS.canvas, ...AGENT_TOOL_ROWS.vision]
+    const refused = offered.filter((n) => !CODEX_PREALLOWED_TOOLS.includes(n))
     expect(refused.length).toBeGreaterThan(20)
     for (const tool of refused) expect(line, tool).toMatch(named[tool] ?? (tool.startsWith('vision_') ? /the Vision tools/ : /a phrase for this tool/))
     expect(line).toMatch(/other than the canvas snapshot and review/)

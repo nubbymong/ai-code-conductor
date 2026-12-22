@@ -32,9 +32,7 @@ export type { AgentToolRow }
  * canvas tools under Agent Canvas (no switch of its own: the master's), and
  * each review tool under its own review switch, a row each (the saved keys'
  * own names). A session counts for a row from its first call of one of its
- * tools in its launch (conductor-mcp-server.ts noteAgentToolCall). The vision
- * and canvas lists are also the ones a launch on another machine reads
- * (providers/codex/conductor-tools.ts).
+ * tools in its launch (conductor-mcp-server.ts noteAgentToolCall).
  */
 export const AGENT_TOOL_ROWS: Readonly<Record<AgentToolRow, readonly string[]>> = Object.freeze({
   vision: [

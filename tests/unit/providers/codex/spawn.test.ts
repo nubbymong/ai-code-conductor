@@ -422,7 +422,7 @@ describe('CodexProvider', () => {
       })
       expect(out.cmd).toBe('C:\\Windows\\System32\\cmd.exe')
       expect(out.args).toEqual([])
-      expect(out.commandLine).toBe('/d /v:off /s /c ""C:\\npm\\codex.cmd" -m gpt-5.5 --sandbox workspace-write --ask-for-approval on-request"')
+      expect(out.commandLine).toBe('/d /v:off /s /c ""C:\\npm\\codex.cmd" -m gpt-5.5 --sandbox workspace-write --ask-for-approval on-request -c approvals_reviewer=user -c features.daemon_auto_start=false"')
       expect(out.env.NoDefaultCurrentDirectoryInExePath).toBe('1')
     })
   })

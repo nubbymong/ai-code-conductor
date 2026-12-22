@@ -20,6 +20,7 @@ import { useSwitchDialogStore } from './switch-account/SwitchAccountDialog'
 import { machineOwnAccountName, nameByEmail, sessionProviderAccount } from '../utils/accountChip'
 import { useProviderAccountChip, useEmailChipColourKey, useSwitchAccountItems } from '../hooks/useAccountChip'
 import { resolveIdentityColor } from '../../shared/identity-colors'
+import { CODEX_PERMISSION_PRESETS, type CodexPermissionsPreset } from '../../shared/types'
 import { TabToast } from './TabToast'
 import { ModelEffortControls } from './strip/ModelEffortControls'
 import { PILL_STYLE, PillNote, RESTART_TO_APPLY } from './strip/stripParts'
@@ -111,11 +112,6 @@ export const CODEX_NOTE_MS = 6000
 // its native model select went in 2.1.3-beta.38 for the Model and Effort
 // controls every harness has: strip/ModelEffortControls.tsx.)
 
-/** P3.8 (L2; round 2, PM1): 'plan' is Claude's Plan mode launch option
- *  (read-only, then Codex's own /plan in its first ready prompt). */
-const CODEX_PRESETS = ['read-only', 'standard', 'plan', 'auto', 'unrestricted'] as const
-type CodexPreset = typeof CODEX_PRESETS[number]
-
 /** How often the shown live Codex session's footer is read. */
 const FOOTER_READ_MS = 1000
 
@@ -155,7 +151,7 @@ function useCodexFooterReading(session: Session | null, active: boolean): CodexF
   return session?.codexFooter ?? null
 }
 
-function PermissionsPresetDropdown({ footer, live, launched, value, onChange }: { footer: CodexFooterReading | null; live: boolean; launched?: CodexPreset; value: CodexPreset; onChange: (next: CodexPreset) => void }) {
+function PermissionsPresetDropdown({ footer, live, launched, goesOnAsStandard, value, onChange }: { footer: CodexFooterReading | null; live: boolean; launched?: CodexPermissionsPreset; goesOnAsStandard: boolean; value: CodexPermissionsPreset; onChange: (next: CodexPermissionsPreset) => void }) {
   const [dirty, setDirty] = React.useState(false)
   // P3.8 round 3 (PB1): a live run is compared with the preset it launched
   // with (main's record, per run), so the hint and the label survive a
@@ -169,20 +165,24 @@ function PermissionsPresetDropdown({ footer, live, launched, value, onChange }: 
   // reads as chosen.
   const truthful = known && launched === 'plan' && value === 'plan'
   const planShown = truthful && footer ? footer.planMode : null
-  const label = (p: CodexPreset): string => (p === 'plan' && truthful && planShown !== true ? 'read-only (Plan mode off)' : p)
+  const label = (p: CodexPermissionsPreset): string => (p === 'plan' && truthful && planShown !== true ? 'read-only (Plan mode off)' : p)
   const planTitle = truthful ? (planShown === true ? "In Codex's Plan mode (read-only)" : 'Read-only; Codex is not in Plan mode: type /plan to plan, /permissions to change what it may do') : 'Permissions'
+  // #852: where the app gave the tab full access, the conversation it resumes
+  // on Default goes on as Standard.
+  const title = value === 'default' && goesOnAsStandard ? 'Permissions. This conversation restarts as Standard'
+    : pendingRestart ? `${planTitle}. ${RESTART_TO_APPLY}` : planTitle
   return (
     <>
       <select
         value={value}
-        onChange={(e) => { setDirty(true); onChange(e.target.value as CodexPreset) }}
+        onChange={(e) => { setDirty(true); onChange(e.target.value as CodexPermissionsPreset) }}
         className={`${CONTROL_PILL} shrink-0`}
         style={PILL_STYLE}
         aria-label="Permissions"
-        title={pendingRestart ? `${planTitle}. ${RESTART_TO_APPLY}` : planTitle}
+        title={title}
         data-testid="codex-permissions-pill"
       >
-        {CODEX_PRESETS.map((p) => (<option key={p} value={p}>{label(p)}</option>))}
+        {CODEX_PERMISSION_PRESETS.map((p) => (<option key={p} value={p}>{label(p)}</option>))}
       </select>
       {pendingRestart && <PillNote text={RESTART_TO_APPLY} />}
     </>
@@ -847,6 +847,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
                 footer={codexFooter}
                 live={!session.ptyExited && !session.neverStarted}
                 launched={session.launchedCodexPreset}
+                goesOnAsStandard={session.fullAccessGiven === true}
                 value={codexOptions.permissionsPreset ?? 'standard'}
                 onChange={(next) => updateSession(session.id, { codexOptions: { ...codexOptions, permissionsPreset: next } })}
               />

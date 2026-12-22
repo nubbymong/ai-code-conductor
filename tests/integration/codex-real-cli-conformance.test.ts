@@ -77,6 +77,9 @@
 //      model picked is one this Codex lists. On an older version the same
 //      run is recorded and not asserted (the app opens Codex's own picker
 //      there). Prove-red: Codex is expected to name another level.
+//  11. (2.1.3-beta.42, #852) what a session may do, read from its record:
+//      a launch on Default, the named modes' reviewer and resumed
+//      conversations (codex-rights-conformance.ts, called at the end).
 //   9. the sign-in guard (owner, 12 Dec 2026): whether `codex login`'s own
 //      browser launch runs BROWSER in the app's form (a program with one
 //      switch, the sign-in link appended). In a fresh home, `codex login`
@@ -127,6 +130,7 @@ import {
 } from './codex-conformance-lib'
 import { CODEX_LOGIN_BROWSER_PROVEN } from '../../src/main/providers/codex/cli-env'
 import { recorderSource, recorderBrowserValue, browserLaunchVerdict, browserExpectation, printedHttpsLink } from './browser-recorder-lib'
+import { describeCodexRights } from './codex-rights-conformance'
 
 const BIN = process.env.CCC_CODEX_CONFORMANCE_BIN ?? ''
 const LIVE = BIN.length > 0
@@ -473,15 +477,15 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
     const routes = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../fixtures/cli-config-routes.json'), 'utf8')) as { keys: Array<{ key: string; route: string; emittedBy: string[] }> }
     const sid = 'cf0123456789abcdef0123456789abcd'
     const head = codexLeadingFlags({ reasoningEffort: 'high', permissionsPreset: 'unrestricted' })
-    const tools = codexConductorToolFlags('unrestricted', {})
+    const tools = codexConductorToolFlags()
     const hooks = codexHookConfigArgs(process.platform === 'win32' ? '"C:\\Program Files\\nodejs\\node.exe" "C:\\aicc\\scripts\\ccc-codex-hook.js"' : "node '/opt/aicc/scripts/ccc-codex-hook.js'")
     const withDaemonKey = (flags: string[]): string[] => [...flags, ...codexDaemonAutoStartOffArgs(flags, undefined)]
     const helperPath = process.platform === 'win32' ? 'C:\\aicc\\helper\\aicc-helper.exe' : '/opt/aicc/helper/aicc-helper'
     const background = codexCommandLine('C:\\ci\\codex.exe', 'analysis', 'win32', { SystemRoot: 'C:\\Windows' })
     if ('refused' in background) throw new Error(background.refused)
     const sets: Array<[string, string[]]> = [
-      ['a session here', withDaemonKey([...head, ...codexLoopbackToolEntries(19333, sid), ...tools.fixed, ...tools.presetKeys, ...hooks])],
-      ['a held session, or one on another machine', withDaemonKey([...head, ...codexRelayEntries({ helperPath, store: path.join(path.dirname(helperPath), 'store'), sid }), ...tools.fixed, ...tools.presetKeys, ...hooks])],
+      ['a session here', withDaemonKey([...head, ...codexLoopbackToolEntries(19333, sid), ...tools, ...hooks])],
+      ['a held session, or one on another machine', withDaemonKey([...head, ...codexRelayEntries({ helperPath, store: path.join(path.dirname(helperPath), 'store'), sid }), ...tools, ...hooks])],
       ['a background run on Windows', settingsOf(background.args)],
     ]
     if (PROVE_RED) sets[0][1].push('-c', 'mcp_servers.conductor.enabled=notabool')
@@ -1823,3 +1827,6 @@ describe.skipIf(!LIVE || process.platform !== 'win32')(`the Windows sandbox on t
     expect(r.sandbox).not.toBe('unread')
   }, SBX_CASE_MS)
 })
+
+// Check 11 (2.1.3-beta.42, #852): in its own module.
+describeCodexRights({ bin: BIN, version: VERSION, kind: KIND, osTag: OS_TAG, out: OUT, live: LIVE, proveRed: PROVE_RED, note, ptyOptions: f6PtyOptions })

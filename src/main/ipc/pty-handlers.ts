@@ -1074,7 +1074,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     codexOptions?: {
       model?: string
       reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra'
-      permissionsPreset: 'read-only' | 'standard' | 'auto' | 'unrestricted' | 'plan'
+      permissionsPreset: import('../../shared/types').CodexPermissionsPreset
+      /** #852: what a conversation this start resumes is given (CodexOptions). */
+      resumePermissions?: 'standard'
       /** P3.11 (row 62): checked by the schema (codexExtraArgsProblem). */
       extraArgs?: string
     }
@@ -1827,9 +1829,12 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // P3.8 round 3 (PB1): the permissions preset this run launched with,
       // main's record of what it started, so the renderer's pill compares a
       // choice for the next start with what is running.
-      const launched = options?.provider === 'codex' && !options?.shellOnly && resolvedOptions?.codexOptions
-        ? { codexPreset: resolvedOptions.codexOptions.permissionsPreset }
-        : undefined
+      // #852: the chosen preset, also where a resumed conversation is given other
+      // rights on top of it, here or on another machine. None for a session this
+      // computer's helper kept for the tab, which launched nothing: the tab keeps
+      // what it had. A start on another machine is answered the chosen preset.
+      const chosen = options?.provider === 'codex' && !options?.shellOnly && claim.keptAtStart !== true ? resolvedOptions?.codexOptions : undefined
+      const launched = chosen ? { codexPreset: chosen.permissionsPreset } : undefined
       // P3.6: what the terminal says when the conversation did not come
       // along whole, from what the launch actually did (it resumed that
       // conversation, from a copy already in the account, or started anew).

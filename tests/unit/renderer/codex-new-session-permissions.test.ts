@@ -1,0 +1,49 @@
+// 2.1.3-beta.42 (#852): a new Codex session starts on Default, which gives
+// Codex no permission flag, so the user's own Codex settings decide. A config
+// that is already saved keeps what it says, and one saved without the field
+// still reads Standard.
+import { describe, it, expect } from 'vitest'
+import { composeRendererProviders } from '../../../src/renderer/providers'
+import { getRendererProvider } from '../../../src/renderer/providers/core'
+import { sanitizeRestoredSpawnOptions } from '../../../src/main/sanitize-restored-spawn-options'
+import { CODEX_PERMISSION_PRESETS } from '../../../src/shared/types'
+import type { ModelRegistry } from '../../../src/shared/model-registry'
+import baselineJson from '../../../resources/model-registry.json'
+
+composeRendererProviders()
+const form = getRendererProvider('codex').configForm!
+const registry = baselineJson as unknown as ModelRegistry
+const saved = (codexOptions?: Record<string, unknown>) => ({ provider: 'codex' as const, ...(codexOptions ? { codexOptions } : {}) })
+
+describe('the permissions a Codex config starts on', () => {
+  it('a new config starts on Default, which heads the list', () => {
+    expect(form.defaultPermission).toBe('default')
+    expect(form.permissions[0]).toMatchObject({ value: 'default', label: 'Default' })
+    expect(form.read(undefined, registry).permission).toBe('default')
+    expect(form.write(true, form.read(undefined, registry), undefined)).toMatchObject({ codexOptions: { permissionsPreset: 'default' } })
+  })
+
+  it('a saved Standard stays Standard, and so does every other saved choice', () => {
+    for (const preset of CODEX_PERMISSION_PRESETS) {
+      expect(form.read(saved({ permissionsPreset: preset }) as never, registry).permission, preset).toBe(preset)
+    }
+  })
+
+  it('a config saved without the field still reads Standard', () => {
+    expect(form.read(saved({ model: 'gpt-5.5' }) as never, registry).permission).toBe('standard')
+    expect(form.read(saved() as never, registry).permission).toBe('standard')
+  })
+})
+
+describe('the permissions a restored session is given', () => {
+  const restored = (permissionsPreset: unknown) => sanitizeRestoredSpawnOptions({ provider: 'codex', codexOptions: { permissionsPreset } }).codexOptions.permissionsPreset
+
+  it('keeps every choice of the list, the two new ones among them', () => {
+    for (const preset of CODEX_PERMISSION_PRESETS) expect(restored(preset), preset).toBe(preset)
+  })
+
+  it('a missing or unknown value becomes Read-only, never Default', () => {
+    for (const bad of [undefined, null, '', 'Default', 'full-access', 'unrestricted ', 7]) expect(restored(bad), String(bad)).toBe('read-only')
+    expect(sanitizeRestoredSpawnOptions({ provider: 'codex' } as { provider: string; codexOptions?: { permissionsPreset: string } }).codexOptions).toEqual({ permissionsPreset: 'read-only' })
+  })
+})

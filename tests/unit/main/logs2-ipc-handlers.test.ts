@@ -61,6 +61,13 @@ const wipe = vi.hoisted(() => ({
 }))
 vi.mock('../../../src/main/logging/logs-wipe', () => wipe)
 
+// A harness of the test's own, for the one test that needs one; none otherwise, as here nothing composes the providers.
+const harness = vi.hoisted(() => ({ provider: null as null | object }))
+vi.mock('../../../src/main/providers/core', async (orig) => {
+  const core = await orig<typeof import('../../../src/main/providers/core')>()
+  return { ...core, tryGetProvider: (id: Parameters<typeof core.tryGetProvider>[0]) => (harness.provider as ReturnType<typeof core.tryGetProvider>) ?? core.tryGetProvider(id) }
+})
+
 import { registerLogs2Handlers, registerLogsWipeHandlers } from '../../../src/main/ipc/logs2-handlers'
 
 // P3.12 round 1: the app's own window and its main frame, as the handlers
@@ -106,6 +113,18 @@ describe('logs2 IPC handlers', () => {
   // -------------------------------------------------------------------------
   // Happy paths — route to the correct worker query kind with mapped args
   // -------------------------------------------------------------------------
+
+  it('the resume target of a press says what the conversation\'s own harness reads of it', async () => {
+    const read: string[] = []
+    harness.provider = { localLaunch: { conversationMayHaveFullAccess: async (file: string) => { read.push(file); return true } } }
+    querySpy.mockResolvedValue([{ conversationId: 7, provider: 'codex', projectCwd: null, machineId: null, configId: null, files: [{ key: '019dd000-0001-7000-8000-0000000000f7', path: __filename }] }])
+    try {
+      expect(await invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 7, text: true })).toMatchObject({ fileThere: true, fullAccess: true })
+      expect(read).toEqual([__filename])
+    } finally {
+      harness.provider = null
+    }
+  })
 
   it('conversationGroups routes to query(conversation-groups) and unwraps the single row', async () => {
     querySpy.mockResolvedValue([{ building: false, groups: [{ key: 'live', name: null, count: 1, live: 1, lastTs: 5 }] }])

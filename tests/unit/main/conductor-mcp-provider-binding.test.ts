@@ -50,7 +50,9 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => {
 })
 
 const server = await import('../../../src/main/conductor-mcp-server')
-const { CODEX_CONDUCTOR_TOOLS, CANVAS_TOOL_NAMES, VISION_TOOL_NAMES } = await import('../../../src/main/providers/codex/conductor-tools')
+const { AGENT_TOOL_ROWS } = await import('../../../src/main/conductor-tools-groups')
+const CANVAS_TOOL_NAMES = AGENT_TOOL_ROWS.canvas
+const VISION_TOOL_NAMES = AGENT_TOOL_ROWS.vision
 
 const nextPort = mcpTestPorts('conductor-mcp-provider-binding')
 
@@ -248,17 +250,13 @@ describe('SSE route: the tool set follows the issued provider', () => {
     for (const name of CANVAS_TOOL_NAMES) expect(tools).toContain(name)
   })
 
-  // The table a Codex launch's per-preset approvals read
-  // (providers/codex/conductor-tools.ts) is held to what a Codex connection
-  // really lists: no tool is offered that it does not name.
-  it('every tool a Codex connection is offered is in the launch\'s tool table', async () => {
+  // What a Codex connection lists with every switch on and a Claude review
+  // ready: the canvas tools, the vision tools, the in-app browser push and the
+  // Claude review, and nothing else.
+  it('a Codex connection is offered exactly its own tools', async () => {
     const token = server.issueMcpSessionToken('pb-codex-table', 'codex')
     const tools = await toolsOffered('pb-codex-table', token)
-    const table = CODEX_CONDUCTOR_TOOLS.map((t) => t.name)
-    expect(tools.filter((t) => !table.includes(t))).toEqual([])
-    // ...and, with every switch on and a Claude review ready, it names
-    // nothing the connection lacks.
-    expect(table.filter((t) => !tools.includes(t))).toEqual([])
+    expect([...tools].sort()).toEqual(['claude_review', 'open_in_app_browser', ...CANVAS_TOOL_NAMES, ...VISION_TOOL_NAMES].sort())
   })
 
   // WP2 PR 4, P4.2 (row 52): the vision tools and the push to the user's

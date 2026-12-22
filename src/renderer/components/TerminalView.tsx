@@ -1622,6 +1622,14 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             // ways on (stores/hostAccountsStore).
             if (ssh) noteStartCarried(sessionId, carry, freshConversation)
             const sshWithReconnect = ssh ? { ...ssh, reconnect: !!session?.sshReachedClaudeRunning || carry } : ssh
+            // #852: what a harness whose resumed conversation can keep rights of
+            // its own asks of this start (Codex: Standard on Default, where the
+            // app gave the tab full access), and what the record keeps of it,
+            // written before the start is issued.
+            const rightsOf = shellOnly ? undefined : tryGetRendererProvider(provider ?? DEFAULT_PROVIDER_ID)?.conversationRights
+            const record = useSessionStore.getState().sessions.find((s) => s.id === sessionId) ?? session
+            const rights = record ? rightsOf?.({ ...record, codexOptions }, useResumePicker) : undefined
+            if (rights) updateSession(sessionId, rights.keep)
             // 2.1.3-beta.20 section 5: a sign-in tab (utils/hostSignIn.ts):
             // main runs the CLI's own sign-in for its account on that machine.
             const remoteAccountSignIn = ssh && session?.remoteAccountSignIn === true ? true as const : undefined
@@ -1644,7 +1652,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             exitHold.begin()
             noteStartIssued(sessionId, spawnToken)
             window.electronAPI.pty
-              .spawn(sessionId, { cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session?.remoteVia === 'helper' ? 'helper' : undefined, shellOnly, plainTerminal, ...(remoteAccountSignIn ? { remoteAccountSignIn } : {}), ...(localAccountSignIn ? { localAccountSignIn } : {}), elevated, terminalOptions, configId, configLabel, useResumePicker, ...(freshConversation ? { freshConversation: true } : {}), ...attachOnlyOption(attachOnlyMark, { keptOnMachine: !!ssh && session?.remoteVia === 'helper', shellOnly: !!shellOnly, signIn: !!remoteAccountSignIn || !!localAccountSignIn }), legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, profileId: resolvedProfileId, resume, askPrompt, ...(startFrom ? { startFrom: true } : {}), isAsk: session?.kind === 'ask', ...account })
+              .spawn(sessionId, { cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session?.remoteVia === 'helper' ? 'helper' : undefined, shellOnly, plainTerminal, ...(remoteAccountSignIn ? { remoteAccountSignIn } : {}), ...(localAccountSignIn ? { localAccountSignIn } : {}), elevated, terminalOptions, configId, configLabel, useResumePicker, ...(freshConversation ? { freshConversation: true } : {}), ...attachOnlyOption(attachOnlyMark, { keptOnMachine: !!ssh && session?.remoteVia === 'helper', shellOnly: !!shellOnly, signIn: !!remoteAccountSignIn || !!localAccountSignIn }), legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, profileId: resolvedProfileId, resume, askPrompt, ...(startFrom ? { startFrom: true } : {}), isAsk: session?.kind === 'ask', ...account, ...rights?.request })
               .then((result) => {
                 const nothingStarted = !!result && typeof result === 'object' && result.started === false
                 // WP2: main refused the launch because its provider is off
@@ -1741,7 +1749,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 const ranVersion = !nothingStarted && !resume && !keptAtStart && !session?.sshConfig && session?.sessionType !== 'ssh'
                   ? useProviderAccountsStore.getState().snapshot?.providers.find((p) => p.providerId === provider)?.version || undefined
                   : undefined
-                if (provider === 'codex' && !shellOnly) updateSession(sessionId, { launchedCodexPreset: nothingStarted ? undefined : launchedPreset, launchedCliVersion: ranVersion })
+                // #852: a session that was kept launched nothing, so the tab keeps
+                // the preset it had for that run.
+                if (provider === 'codex' && !shellOnly) updateSession(sessionId, { ...(keptAtStart ? {} : { launchedCodexPreset: nothingStarted ? undefined : launchedPreset }), launchedCliVersion: ranVersion })
                 // P3.8 (L2; round 2, PM1): Plan mode, Claude's launch option.
                 // Codex has no launch flag for it: the session starts read-only
                 // (main), and its own /plan is typed into its FIRST ready

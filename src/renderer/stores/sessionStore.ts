@@ -344,9 +344,14 @@ export interface Session {
   sshRemoteAccount?: string
   codexOptions?: CodexOptions
   /** P3.8 round 3 (PB1): the permissions preset this Codex run launched
-   *  with, as main reported it at the spawn; per run and not persisted. The
-   *  command bar compares the choice for the next start with it. */
+   *  with, as main reported it at the spawn; per run, saved for a session an
+   *  app update keeps (#852). The strip compares the choice for the next
+   *  start with it. */
   launchedCodexPreset?: CodexOptions['permissionsPreset']
+  /** #852: whether the app gave this tab full access (saved), where the
+   *  harness keeps it (RendererProviderDescriptor.conversationRights). Never
+   *  set back while the tab lives: it is about the conversation, not the run. */
+  fullAccessGiven?: boolean
   /** 2.1.3-beta.38 (lane PICKM38; ADR-053): the version of the CLI this run
    *  started, where the app knows it: stamped at a fresh start on this
    *  computer from the installed CLI's reading (the one Restart reads), and

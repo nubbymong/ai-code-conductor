@@ -93,7 +93,9 @@ vi.mock('../../../src/main/webview-manager', async (importOriginal) => ({
 }))
 
 const server = await import('../../../src/main/conductor-mcp-server')
-const { CODEX_CONDUCTOR_TOOLS, CANVAS_TOOL_NAMES, VISION_TOOL_NAMES } = await import('../../../src/main/providers/codex/conductor-tools')
+const { AGENT_TOOL_ROWS } = await import('../../../src/main/conductor-tools-groups')
+const CANVAS_TOOL_NAMES = AGENT_TOOL_ROWS.canvas
+const VISION_TOOL_NAMES = AGENT_TOOL_ROWS.vision
 
 type Json = Record<string, any>
 
@@ -146,7 +148,7 @@ class FakeLink {
  *  route for Claude Code, /mcp for Codex): every tool on, each offered the
  *  other provider's review (conductor-mcp-provider-binding.test.ts holds the
  *  Codex list to what that route lists). */
-const CODEX_NAMES = CODEX_CONDUCTOR_TOOLS.map((t) => t.name).sort()
+const CODEX_NAMES = ['claude_review', 'open_in_app_browser', ...CANVAS_TOOL_NAMES, ...VISION_TOOL_NAMES].sort()
 const CLAUDE_NAMES = ['codex_review', 'open_in_app_browser', ...CANVAS_TOOL_NAMES, ...VISION_TOOL_NAMES].sort()
 
 /** The browser the vision tools reach: it says which session each command was for. */

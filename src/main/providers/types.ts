@@ -917,6 +917,9 @@ export interface ProviderLocalLaunch {
    *  file is gone; spawn option startFrom) and delivers it as the Ask question is. A launch that does not say so drops
    *  the text, so the Logs page offers no Start from this on this harness's conversations. */
   readonly carriesStartFrom?: true
+  /** #852: whether the conversation in this file may have had full access last (the Logs page's Resume, whose new tab
+   *  knows nothing else of it). A harness that does not say so reads none. */
+  readonly conversationMayHaveFullAccess?: (file: string) => Promise<boolean>
 }
 
 /** A kept session as the session helper's record gives it to a take-over

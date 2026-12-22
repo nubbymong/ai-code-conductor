@@ -76,13 +76,12 @@
 // Pure, with no import that reaches Electron: core asks this launch under
 // plain Node too (tests/live/remote-helper-device.live.ts).
 import { helperHookCommandForPowerShell, helperHookCommandFromEnv, hostHookLauncher } from '../../hooks/helper-hook-commands'
-import { conductorToolGroupSwitches } from '../../conductor-tools-groups'
 import { HOOK_MODE_ENV, SID_RE } from '../../session-helper/protocol'
 import { codexExtraArgsProblem, codexExtraArgWords } from '../../../shared/extra-args'
 import { CODEX_MIN_SUPPORTED_VERSION, classifyCodexVersion, codexSignInEmail } from './cli-contract'
 import { CODEX_HOOK_EVENTS, codexHookConfigArgs } from './hooks'
 import { CODEX_CONVERSATION_ID_RE } from './rollout-lookup'
-import { codexConductorToolFlags, codexDaemonAutoStartOffArgs, codexLeadingFlags, codexRelayEntries, codexWindowsSandboxChoice, type CodexWindowsSandboxFacts } from './session-flags'
+import { codexConductorToolFlags, codexDaemonAutoStartOffArgs, codexLeadingFlags, codexRelayEntries, codexResumeRights, codexWindowsSandboxChoice, type CodexWindowsSandboxFacts } from './session-flags'
 import { CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_STATUS_KEEP, codexRemoteHookFields, codexRemoteStatusLine } from './remote-status'
 import { CODEX_NO_CLAIM_DEADLINE_MS } from './no-reading-deadline'
 import { HELPER_SIGN_IN_METHOD_KEY } from '../../../shared/helper-limits'
@@ -92,7 +91,6 @@ import type { AccountUsage, UsageBucket } from '../../../shared/usage-types'
 import { helperFrameMayBeFiled } from '../../usage/helper-frame-check'
 import { allowanceOfFrame, codexCheckedWindows } from './rate-limits'
 import type { TabUsageSession } from '../core'
-import type { ConductorToolSwitches } from './conductor-tools'
 import { codexImagePasteKey } from './clipboard-paste'
 import { remoteCliNotFoundWhere } from '../types'
 import { codexRemoteUpdateArgv } from './install-recipes'
@@ -134,13 +132,6 @@ export function codexRemoteProgram(m: RemoteLaunchMachine): string {
   return found.path
 }
 
-/** The built-in tools' group switches as the app's settings hold them (an
- *  absent group is on), for a launch the app serves its tools to, by the one
- *  rule the settings read on this computer uses (conductor-tools-groups.ts). */
-function toolSwitchesOf(settings: RemoteLaunchOptions['settings']): ConductorToolSwitches {
-  return { conductorToolsEnabled: true, conductorTools: conductorToolGroupSwitches(settings?.conductorTools) }
-}
-
 /** Where the launch starts in the conversation: `resume` alone (Codex's own
  *  list of conversations) when the user asked to pick one, `resume <id>` for
  *  the one the tab's hook events named (an id of Codex's own shape only),
@@ -162,22 +153,24 @@ export function codexRemoteArgs(o: RemoteLaunchOptions, helper: RemoteHelperComm
   if (!co) throw new Error('a Codex session needs its config\'s Codex options')
   // CXSB (2.1.3-beta.35, Part 5.1): the Windows sandbox, by the rule a
   // launch on this computer takes, from the same function.
-  const flags = codexLeadingFlags(co, { choice: codexWindowsSandboxChoice(co.permissionsPreset, codexRemoteSandboxFacts(m)) })
+  const flags = codexLeadingFlags(co, { choice: codexWindowsSandboxChoice(codexRemoteSandboxFacts(m)) })
   if (o.tools) {
     // The session helper's relay in place of the loopback address, its
     // credential variable and the switch on (as a held session's launch).
     flags.push(...codexRelayEntries(helper))
-    const tail = codexConductorToolFlags(co.permissionsPreset, toolSwitchesOf(o.settings))
-    flags.push(...tail.fixed, ...tail.presetKeys)
+    flags.push(...codexConductorToolFlags())
   }
   flags.push(...codexHookConfigArgs(codexRemoteHookCommand(helper)))
-  flags.push(...codexDaemonAutoStartOffArgs(flags, co.extraArgs))
+  // #852: a resumed conversation's words (codexResumeRights).
+  const rights = codexResumeRights(co)
+  flags.push(...codexDaemonAutoStartOffArgs([...rights, ...flags], co.extraArgs, m?.codex?.version))
   if (co.extraArgs !== undefined) {
     const problem = codexExtraArgsProblem(co.extraArgs)
     if (problem) throw new Error(`its extra CLI arguments are refused: ${problem}`)
     flags.push(...codexExtraArgWords(co.extraArgs))
   }
-  return [...codexRemoteResume(o), ...flags]
+  const resume = codexRemoteResume(o)
+  return resume.length > 0 ? [...resume, ...rights, ...flags] : flags
 }
 
 /** CXSB (2.1.3-beta.35, Part 5.1): what a Windows machine's choice is made

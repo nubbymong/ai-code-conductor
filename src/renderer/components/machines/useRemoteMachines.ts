@@ -165,7 +165,8 @@ export function useRemoteMachines(active: boolean): RemoteMachines {
   const reattachKept = useCallback((did: string, row: KeptRow): RemoteResult => {
     const id = row.session.appSessionId
     if (!id || !row.config) return { ok: false, code: 'not-held' }
-    if (!launch(row.config, { sessionId: id, reconnect: true, keptOn: did })) return { ok: false, code: 'refused' }
+    const fullAccessGiven = useDetachedRemotesStore.getState().entries.find((e) => e.sessionId === id)?.fullAccessGiven
+    if (!launch(row.config, { sessionId: id, reconnect: true, keptOn: did, fullAccessGiven })) return { ok: false, code: 'refused' }
     removeEntry(id)
     void persistSessionState()
     return { ok: true }

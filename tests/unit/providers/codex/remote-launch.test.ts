@@ -140,10 +140,11 @@ describe('the arguments on the machine are the launch here\'s, except the named 
     expect(args.slice(0, 6)).toEqual(['-m', 'gpt-5.5', '--sandbox', 'danger-full-access', '--ask-for-approval', 'never'])
   })
 
-  it('a tool group switched off in the app\'s settings is not approved on an Unrestricted launch there either', () => {
+  // 2.1.3-beta.42 (#852): Unrestricted there gets the three keys every launch
+  // gets and no other, whatever the tool group switches say.
+  it('an Unrestricted launch there carries the three tool approvals and no other', () => {
     const args = codexRemoteArgs(opts({ permissionsPreset: 'unrestricted' }, { settings: { conductorTools: { vision: false } } }), HELPER)
-    expect(args.some((a) => a.startsWith('mcp_servers.conductor.tools.vision_'))).toBe(false)
-    expect(args).toContain('mcp_servers.conductor.tools.canvas_render.approval_mode=approve')
+    expect(args.filter((a) => a.startsWith('mcp_servers.conductor.tools.'))).toEqual(['canvas_snapshot', 'canvas_review', 'canvas_inbox'].map((t) => `mcp_servers.conductor.tools.${t}.approval_mode=approve`))
   })
 
   it('names nothing of this computer: no loopback address, no credential variable, no Windows shape', () => {
@@ -849,9 +850,12 @@ describe('CXSB: the Windows sandbox on another machine', () => {
     expect(cAfter(args)).toContain('features.daemon_auto_start=false')
   })
 
-  it('a Windows machine on Unrestricted, and a POSIX machine: no Windows sandbox entry', () => {
+  // 2.1.3-beta.42 (#852): every Windows launch carries the sandbox entry,
+  // Unrestricted's too, so a session that goes back from full access in the
+  // tab has a real sandbox.
+  it('a Windows machine carries the Windows sandbox entry on Unrestricted too; a POSIX machine carries none', () => {
     const unrestricted = codexRemoteLaunch.launch(opts({ permissionsPreset: 'unrestricted' }, { cwd: 'C:\\Users\\dev\\proj' }), WINDOWS, WIN_HELPER, []).args
-    expect(cAfter(unrestricted).some((v) => v.startsWith('windows.'))).toBe(false)
+    expect(cAfter(unrestricted).filter((v) => v.startsWith('windows.sandbox='))).toHaveLength(1)
     const posix = codexRemoteLaunch.launch(opts({ permissionsPreset: 'standard' }), MACHINE, HELPER, []).args
     expect(cAfter(posix).some((v) => v.startsWith('windows.'))).toBe(false)
   })

@@ -182,6 +182,18 @@ export interface TerminalOptions {
   noCommandSecrets?: boolean
 }
 
+/** The permission choices a Codex session can be set to, in the order they
+ *  are shown: the ONE list (2.1.3-beta.42, #852). The spawn's schema, the
+ *  restored-session floor, the session dialog and the strip import it, and
+ *  tests/unit/architecture/codex-preset-list.test.ts fails on a second one.
+ *  'default' gives Codex no permission flag, so its own settings
+ *  (config.toml) decide for a new conversation; a conversation that is there
+ *  keeps how it asks and full access if it was given that, and from 0.160.0
+ *  takes its sandbox from config.toml again. Every other name says at the
+ *  launch what it is. */
+export const CODEX_PERMISSION_PRESETS = ['default', 'read-only', 'standard', 'plan', 'approve-for-me', 'auto', 'unrestricted'] as const
+export type CodexPermissionsPreset = typeof CODEX_PERMISSION_PRESETS[number]
+
 export interface CodexOptions {
   /** A Codex model id: one the Codex picker offers (the installed Codex's own
    *  list once main has read it; else the registry's Codex
@@ -191,7 +203,13 @@ export interface CodexOptions {
   /** Absent (or 'none') = the model's own default; the spawn allowlist is
    *  CODEX_EFFORTS (sanitize-restored-spawn-options.ts). */
   reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra'
-  permissionsPreset: 'read-only' | 'standard' | 'auto' | 'unrestricted' | 'plan'
+  permissionsPreset: CodexPermissionsPreset
+  /** 2.1.3-beta.42 (#852): on a start's request only, never saved. A resumed
+   *  conversation keeps full access if it was given that, so a tab the app gave
+   *  full access asks on Default that a conversation this start resumes go on as
+   *  Standard; a conversation the start begins follows Codex's own settings as
+   *  any Default one does. */
+  resumePermissions?: 'standard'
   /** P3.11 (row 62): the extraArgs field for Codex. Each word is one launch
    *  argument, after every flag the app sets. One rule (codexExtraArgsProblem,
    *  src/shared/extra-args.ts) in the dialog, which says why and holds Save
@@ -277,6 +295,13 @@ export interface SavedSession {
   pendingResumeUuid?: string
   claudeOptions?: ClaudeOptions
   codexOptions?: CodexOptions
+  /** #852: the permissions preset the tab's run was started with, for a
+   *  session that is kept across the restart. */
+  launchedCodexPreset?: CodexPermissionsPreset
+  /** #852: whether the app gave this tab full access, where the harness's
+   *  resumed conversations can keep it (the renderer provider's
+   *  conversationRights). */
+  fullAccessGiven?: boolean
   /** WP2: the provider account a Codex session runs under -- an opaque
    *  registry id, never a path or a credential. Absent = the provider
    *  default. A launch acknowledgement is never stored here or anywhere. */
@@ -307,6 +332,8 @@ export interface SavedSession {
  * capped host-side), never a credential.
  */
 export interface DetachedRemote {
+  /** #852: the tab record's yes or no of full access; the tab made from the card starts with it. */
+  fullAccessGiven?: boolean
   /** The CCC session id the detached remote was running under. Reused verbatim
    *  on resume so the tmux target `ccc-<sessionId>` matches again. */
   sessionId: string
@@ -507,6 +534,8 @@ export interface StatuslineData {
    *  nothing files them (session-signals/helper-status.ts). Main's own:
    *  dropped from every payload a host or a file sends (status-post.ts). */
   windowsTimeUnknown?: boolean
+  /** #852: the resume list on this computer says this run's pick may have had full access; the tab keeps it. Main's own. */
+  fullAccessGiven?: true
   /** When the extra usage in `rateLimitExtra` was read (epoch ms, this
    *  computer's clock), where it is not as current as the status that carries
    *  it: the time of the reading a tab through the session helper takes it

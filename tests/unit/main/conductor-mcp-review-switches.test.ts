@@ -244,9 +244,11 @@ describe('fetch_host_screenshot is gone, and a saved hostTransfer is read by not
     }
   })
 
-  it('the Codex list names no such tool, and the master off still takes every tool away', async () => {
-    const { CODEX_CONDUCTOR_TOOLS } = await import('../../../src/main/providers/codex/conductor-tools')
-    expect(CODEX_CONDUCTOR_TOOLS.map((t) => t.name)).not.toContain('fetch_host_screenshot')
+  it('a Codex connection lists no such tool, and the master off still takes every tool away', async () => {
+    settings.value = { ...CODEX_ON }
+    const offered = await codexSessionTools('rs-host-codex-list')
+    expect(offered.length).toBeGreaterThan(0)
+    expect(offered).not.toContain('fetch_host_screenshot')
     settings.value = { ...CODEX_ON, conductorToolsEnabled: false, conductorTools: { hostTransfer: true } }
     try {
       expect(await claudeSessionTools('rs-host-master-off-claude')).toEqual([])

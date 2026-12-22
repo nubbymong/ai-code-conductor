@@ -282,10 +282,6 @@ export function codexHomeOf(env: Readonly<Record<string, string | undefined>>): 
   return values.size === 1 ? [...values][0] : undefined
 }
 
-/** CXSB (Part 5.2): an agent run's preset for the Windows sandbox rule:
- *  its two sandboxes are Read Only's and Auto's. */
-const agentPreset = (sandbox: CodexAgentSandbox): string => (sandbox === 'workspace-write' ? 'auto' : 'read-only')
-
 export function createCodexBackgroundOperations(deps: { platform?: NodeJS.Platform; runDeps?: () => CodexRunDeps; sandboxFacts?: (executable: string, home: string | undefined) => CodexWindowsSandboxFacts } = {}): ProviderBackgroundOperations {
   const platform = deps.platform ?? process.platform
   return {
@@ -304,7 +300,7 @@ export function createCodexBackgroundOperations(deps: { platform?: NodeJS.Platfo
       if (win32) {
         let facts: CodexWindowsSandboxFacts = { windows: true }
         try { facts = (deps.sandboxFacts ?? codexWindowsSandboxFactsFor)(input.executable, codexHomeOf(input.env)) } catch { facts = { windows: true } }
-        windowsSandbox = codexWindowsSandboxChoice(agentPreset(sandbox), { ...facts, windows: true })
+        windowsSandbox = codexWindowsSandboxChoice({ ...facts, windows: true })
       }
       const cmd = codexAgentCommandLine(input.executable, { model: input.model, effort: input.effort, sandbox, windowsSandbox }, platform, env)
       if ('refused' in cmd) return { ok: false, code: 'not-started', message: `Codex could not be started: ${cmd.refused}.` }

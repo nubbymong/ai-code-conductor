@@ -66,7 +66,9 @@ const H = vi.hoisted(() => {
   const persisted: unknown[][] = []
   /** persistLastUsedAccount calls: [sessionId, profileId, options?]. */
   const lastUsed: unknown[][] = []
-  return { MockTerminal, sessionState, updates, spawned, tokens, counter, cleared, persisted, lastUsed }
+  /** Whether the launch asks for the list of conversations. */
+  const usePicker = { on: false }
+  return { MockTerminal, sessionState, updates, spawned, tokens, counter, cleared, persisted, lastUsed, usePicker }
 })
 
 vi.mock('@xterm/xterm/css/xterm.css', () => ({ default: {} }))
@@ -124,7 +126,7 @@ vi.mock('../../../src/renderer/components/SshFlowOverlay', async () => {
   const R = await import('react')
   return { default: () => R.createElement('div', { 'data-testid': 'ssh-flow-overlay' }) }
 })
-vi.mock('../../../src/renderer/utils/resumePicker', () => ({ shouldUseResumePicker: () => false }))
+vi.mock('../../../src/renderer/utils/resumePicker', () => ({ shouldUseResumePicker: () => H.usePicker.on }))
 // P3.8 round 1 (L2): the Plan mode wait, observed (its own behaviour is
 // tests/unit/renderer/codex-composer.test.ts).
 const planWait = vi.hoisted(() => ({ calls: [] as Array<{ id: string; cmd: string; opts: { timeoutMs: number; onGiveUp: (why: 'timeout' | 'interrupted' | 'not-sent') => void } }>, cancels: 0 }))
@@ -427,6 +429,21 @@ describe("a Codex session's account reaches pty:spawn", () => {
     await act(async () => { settles[2].resolve({ started: true, launched: { codexPreset: 'standard' }, keptAtStart: true }) })
     await settle()
     expect(versions()).toEqual([undefined, '0.155.1', undefined])
+  })
+
+  // #852 (beta.42): a start that took over a kept session launched nothing, so
+  // the tab keeps the preset it had for that run.
+  it('keeps the launched preset the tab had where main says the session was kept', async () => {
+    const launched = () => H.updates.filter((u) => 'launchedCodexPreset' in u.patch).map((u) => u.patch.launchedCodexPreset)
+    mount(codexSession({ launchedCodexPreset: 'unrestricted', codexOptions: { permissionsPreset: 'default' } }))
+    await settle()
+    await act(async () => { settles[0].resolve({ started: true, keptAtStart: true }) })
+    await settle()
+    expect(launched()).toEqual([])
+    await restartTo(codexSession(), 'b')
+    await act(async () => { settles[1].resolve({ started: true, launched: { codexPreset: 'standard' } }) })
+    await settle()
+    expect(launched()).toEqual(['standard'])
   })
 
   it('Plan mode: the view going away cancels the wait', async () => {
@@ -2146,5 +2163,71 @@ describe("Start from this: a session's opening text reaches pty:spawn under its 
     expect(spawn).toHaveBeenCalledTimes(1)
     expect(spawn.mock.calls[0][1].askPrompt).toBeUndefined()
     expect(spawn.mock.calls[0][1]).not.toHaveProperty('startFrom')
+  })
+})
+
+// 2.1.3-beta.42 (#852): a tab's record holds whether the app gave it full
+// access, written before the start is issued, so it holds whatever becomes of
+// that start; on Default every later start then asks that the conversation it
+// resumes go on as Standard, here and on another machine.
+describe('the full access a Codex tab was given', () => {
+  beforeEach(() => { composeRendererProviders(); H.usePicker.on = false })
+  afterEach(() => { _resetRendererProviderRegistryForTest(); H.usePicker.on = false })
+
+  /** What the tab's record holds after the writes so far (the store mock records them and applies none). */
+  const written = (): Record<string, unknown> => Object.assign({}, ...H.updates.filter((u) => 'fullAccessGiven' in u.patch).map((u) => ({ fullAccessGiven: u.patch.fullAccessGiven })))
+  const asked = (n: number) => (spawn.mock.calls[n][1].codexOptions as Record<string, unknown>).resumePermissions
+  const away = (over: Record<string, unknown> = {}) => codexSession({ sessionType: 'ssh', remoteVia: 'helper', remoteDid: 'a'.repeat(32), sshConfig: { host: 'h', port: 22, username: 'u', remotePath: '~' }, ...over })
+  const start = async (session: Record<string, unknown>, key: string) => {
+    H.sessionState.sessions = [session]
+    H.spawned.delete('s-1')
+    act(() => { root.render(React.createElement(TerminalView as any, { key, sessionId: 's-1', cwd: 'C:/proj', isActive: true, provider: 'codex', codexOptions: session.codexOptions, ssh: session.sshConfig })) })
+    await settle()
+  }
+  const answer = async (n: number, value: unknown) => {
+    await act(async () => { settles[n].resolve(value) })
+    await settle()
+  }
+
+  for (const [where, tab] of [['here', codexSession], ['on another machine', away]] as const) {
+    it(`${where}: written before the start is issued, and Standard at every later start on Default, whatever the starts before came to`, async () => {
+      const atIssue: unknown[] = []
+      spawn.mockImplementationOnce((_id: string, _opts: Record<string, unknown>) => { atIssue.push(written()); return new Promise((resolve, reject) => { settles.push({ resolve, reject }) }) })
+      await start(tab({ codexOptions: { permissionsPreset: 'unrestricted' } }), 'a')
+      expect(atIssue).toEqual([{ fullAccessGiven: true }])
+      expect(asked(0)).toBeUndefined()
+      // It ends before its conversation loads.
+      await answer(0, { started: false })
+      await start(tab({ codexOptions: { permissionsPreset: 'default' }, ...written() }), 'b')
+      expect(asked(1)).toBe('standard')
+      await answer(1, { started: true, launched: { codexPreset: 'default' } })
+      await start(tab({ codexOptions: { permissionsPreset: 'default' }, ...written() }), 'c')
+      expect(asked(2)).toBe('standard')
+      expect(written()).toEqual({ fullAccessGiven: true })
+    })
+  }
+
+  it('a view replaced while the start is under way: the record is written all the same', async () => {
+    await start(codexSession({ codexOptions: { permissionsPreset: 'unrestricted' } }), 'a')
+    await start(codexSession({ codexOptions: { permissionsPreset: 'default' }, ...written() }), 'b')
+    expect(asked(1)).toBe('standard')
+    await answer(0, { started: true, launched: { codexPreset: 'unrestricted' } })
+    expect(written()).toEqual({ fullAccessGiven: true })
+  })
+
+  it('a start from the list on Default asks for Standard, and keeps a no', async () => {
+    H.usePicker.on = true
+    await start(codexSession({ codexOptions: { permissionsPreset: 'default' }, fullAccessGiven: false }), 'a')
+    expect(spawn.mock.calls[0][1].useResumePicker).toBe(true)
+    expect(asked(0)).toBe('standard')
+    expect(written()).toEqual({ fullAccessGiven: false })
+  })
+
+  it('a tab the app gave none asks nothing on Default, and a named choice asks nothing', async () => {
+    await start(codexSession({ codexOptions: { permissionsPreset: 'default' }, fullAccessGiven: false }), 'a')
+    expect(asked(0)).toBeUndefined()
+    await start(codexSession({ codexOptions: { permissionsPreset: 'standard' }, fullAccessGiven: true }), 'b')
+    expect(asked(1)).toBeUndefined()
+    expect(written()).toEqual({ fullAccessGiven: true })
   })
 })

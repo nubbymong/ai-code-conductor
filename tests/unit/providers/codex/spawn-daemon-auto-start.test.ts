@@ -129,6 +129,37 @@ describe('which launches carry the key (codexDaemonAutoStartOffArgs)', () => {
   })
 })
 
+// 2.1.3-beta.42: a session of the app runs Codex embedded, never in its shared
+// background server. Where no entry of the app's already runs it so, the flag
+// says so, from the version that knows it.
+describe('a launch with nothing that runs Codex embedded', () => {
+  const NONE = ['-m', 'gpt-5.5']
+
+  it.each(['0.156.0', '0.157.1', '0.171.0', '0.177.4', '0.179.0'])('takes --no-daemon at %s', (version) => {
+    expect(codexDaemonAutoStartOffArgs(NONE, undefined, version)).toEqual(['--no-daemon'])
+    expect(codexDaemonAutoStartOffArgs([...NONE, '-c', 'tui.fullscreen_transcript=true'], '--search', version)).toEqual(['--no-daemon'])
+  })
+
+  it.each(['0.153.4', '0.155.1', null, undefined, '', 'unknown'])('takes nothing at %s, which does not know the flag or is not known', (version) => {
+    expect(codexDaemonAutoStartOffArgs(NONE, undefined, version)).toEqual([])
+  })
+
+  it('an entry that runs Codex embedded takes the key, as before, at every version', () => {
+    for (const version of ['0.155.1', '0.179.0', null]) expect(codexDaemonAutoStartOffArgs([...NONE, '-c', 'model_reasoning_effort=high'], undefined, version), String(version)).toEqual(['-c', KEY])
+  })
+
+  it('is not given twice where the user gives it', () => {
+    expect(codexDaemonAutoStartOffArgs(NONE, '--search --no-daemon', '0.179.0')).toEqual([])
+  })
+
+  it('here: the version of the program the launch runs decides', () => {
+    const launch = (version?: string) => buildCodexSpawn({ sessionId: SID, realmLaunch: linuxLaunch, codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' }, codexSandbox: { windows: false, ...(version ? { version } : {}) } }).args
+    expect(launch('0.179.0')).toEqual([...NONE, '--no-daemon'])
+    expect(launch('0.155.1')).toEqual(NONE)
+    expect(launch()).toEqual(NONE)
+  })
+})
+
 describe('the direct route', () => {
   it('an app -c: the key once, after every app -c and before the user\'s arguments', () => {
     const out = buildCodexSpawn({ sessionId: SID, realmLaunch: linuxLaunch, codexOptions: { ...EFFORT, extraArgs: '--add-dir=/srv/shared --search' } })
@@ -146,9 +177,9 @@ describe('the direct route', () => {
     expect(out.args.lastIndexOf('-c')).toBe(at)
   })
 
-  it('no app -c: the launch is as before, with no key (Codex keeps whatever it does with its server)', () => {
-    const out = buildCodexSpawn({ sessionId: SID, realmLaunch: linuxLaunch, codexOptions: PLAIN })
-    expect(out.args).toEqual(['-m', 'gpt-5.5', '--sandbox', 'workspace-write', '--ask-for-approval', 'on-request'])
+  it('no app -c (Default, no effort, tools off), with no known version: no key, and Codex keeps whatever it does with its server', () => {
+    const out = buildCodexSpawn({ sessionId: SID, realmLaunch: linuxLaunch, codexOptions: { ...PLAIN, permissionsPreset: 'default' } })
+    expect(out.args).toEqual(['-m', 'gpt-5.5'])
   })
 
   it('the user\'s --strict-config: no key, and their arguments as given', () => {
@@ -171,7 +202,7 @@ describe('the npm launcher\'s cmd.exe line', () => {
     withWin32(() => {
       const out = buildCodexSpawn({ sessionId: SID, realmLaunch: { ...linuxLaunch, executable: SHIM, env: winEnv }, codexOptions: { ...EFFORT, extraArgs: '--search' } })
       expect(out.args).toEqual([])
-      expect(out.commandLine).toContain(`-c model_reasoning_effort=high --sandbox workspace-write --ask-for-approval on-request -c ${KEY} --search"`)
+      expect(out.commandLine).toContain(`-c model_reasoning_effort=high --sandbox workspace-write --ask-for-approval on-request -c approvals_reviewer=user -c ${KEY} --search"`)
       expect(out.commandLine!.split(` -c ${KEY}`)).toHaveLength(2)
     })
   })
@@ -271,32 +302,34 @@ describe('CXSB: the Windows sandbox choice (codexWindowsSandboxChoice)', () => {
   const MXC_OK = { available: true, denyRead: true }
   const MXC_NO = { available: false, denyRead: false }
   it.each([
-    ['not Windows', 'standard', { windows: false, version: '0.170.0', mxc: MXC_OK, elevated: 'complete' as const }, null],
-    ['no facts at all', 'standard', undefined, null],
-    ['Unrestricted (no sandbox at all)', 'unrestricted', { windows: true, version: '0.170.0', mxc: MXC_OK }, null],
-    ['MXC: 0.162.0 with the check passed', 'standard', { windows: true, version: '0.162.0', mxc: MXC_OK }, 'mxc'],
-    ['MXC: a newer Codex with the check passed', 'auto', { windows: true, version: '0.177.1', mxc: MXC_OK, elevated: 'complete' as const }, 'mxc'],
-    ['MXC: below 0.162.0 even with a passed reading', 'standard', { windows: true, version: '0.161.9', mxc: MXC_OK }, 'unelevated'],
-    ['MXC: a prerelease of 0.162.0 is below it', 'standard', { windows: true, version: '0.162.0-alpha.1', mxc: MXC_OK }, 'unelevated'],
-    ['MXC: the version not known', 'standard', { windows: true, version: null, mxc: MXC_OK }, 'unelevated'],
-    ['MXC: the check did not pass', 'standard', { windows: true, version: '0.170.0', mxc: MXC_NO }, 'unelevated'],
-    ['MXC: not asked yet', 'standard', { windows: true, version: '0.170.0', mxc: null }, 'unelevated'],
-    ['administrator: complete, no saved choice', 'standard', { windows: true, version: '0.155.1', elevated: 'complete' as const }, 'elevated'],
-    ['administrator: complete, saved elevated', 'read-only', { windows: true, version: '0.153.4', elevated: 'complete' as const, savedChoice: 'elevated' }, 'elevated'],
-    ['administrator: complete, MXC not passed', 'plan', { windows: true, version: '0.170.0', mxc: MXC_NO, elevated: 'complete' as const }, 'elevated'],
-    ['administrator: complete but saved unelevated', 'standard', { windows: true, version: '0.155.1', elevated: 'complete' as const, savedChoice: 'unelevated' }, 'unelevated'],
-    ['administrator: complete but failed on this account', 'standard', { windows: true, version: '0.155.1', elevated: 'complete' as const, elevatedFailed: true }, 'unelevated'],
-    ['administrator: not complete', 'standard', { windows: true, version: '0.155.1', elevated: 'incomplete' as const }, 'unelevated'],
-    ['administrator: marker unreadable', 'standard', { windows: true, version: '0.155.1', elevated: 'unreadable' as const }, 'unelevated'],
-    ['nothing known on Windows', 'standard', { windows: true }, 'unelevated'],
-  ])('%s', (_name, preset, facts, want) => {
-    expect(codexWindowsSandboxChoice(preset, facts)).toBe(want)
+    ['not Windows', { windows: false, version: '0.170.0', mxc: MXC_OK, elevated: 'complete' as const }, null],
+    ['no facts at all', undefined, null],
+    ['MXC: 0.162.0 with the check passed', { windows: true, version: '0.162.0', mxc: MXC_OK }, 'mxc'],
+    ['MXC: a newer Codex with the check passed', { windows: true, version: '0.177.1', mxc: MXC_OK, elevated: 'complete' as const }, 'mxc'],
+    ['MXC: below 0.162.0 even with a passed reading', { windows: true, version: '0.161.9', mxc: MXC_OK }, 'unelevated'],
+    ['MXC: a prerelease of 0.162.0 is below it', { windows: true, version: '0.162.0-alpha.1', mxc: MXC_OK }, 'unelevated'],
+    ['MXC: the version not known', { windows: true, version: null, mxc: MXC_OK }, 'unelevated'],
+    ['MXC: the check did not pass', { windows: true, version: '0.170.0', mxc: MXC_NO }, 'unelevated'],
+    ['MXC: not asked yet', { windows: true, version: '0.170.0', mxc: null }, 'unelevated'],
+    ['administrator: complete, no saved choice', { windows: true, version: '0.155.1', elevated: 'complete' as const }, 'elevated'],
+    ['administrator: complete, saved elevated', { windows: true, version: '0.153.4', elevated: 'complete' as const, savedChoice: 'elevated' }, 'elevated'],
+    ['administrator: complete, MXC not passed', { windows: true, version: '0.170.0', mxc: MXC_NO, elevated: 'complete' as const }, 'elevated'],
+    ['administrator: complete but saved unelevated', { windows: true, version: '0.155.1', elevated: 'complete' as const, savedChoice: 'unelevated' }, 'unelevated'],
+    ['administrator: complete but failed on this account', { windows: true, version: '0.155.1', elevated: 'complete' as const, elevatedFailed: true }, 'unelevated'],
+    ['administrator: not complete', { windows: true, version: '0.155.1', elevated: 'incomplete' as const }, 'unelevated'],
+    ['administrator: marker unreadable', { windows: true, version: '0.155.1', elevated: 'unreadable' as const }, 'unelevated'],
+    ['nothing known on Windows', { windows: true }, 'unelevated'],
+  ])('%s', (_name, facts, want) => {
+    expect(codexWindowsSandboxChoice(facts)).toBe(want)
   })
 
-  it('every preset but Unrestricted takes the same rule', () => {
-    for (const preset of ['read-only', 'standard', 'auto', 'plan']) {
-      expect(codexWindowsSandboxChoice(preset, { windows: true, version: '0.155.1', elevated: 'complete' })).toBe('elevated')
-      expect(codexWindowsSandboxChoice(preset, { windows: true, version: '0.155.1' })).toBe('unelevated')
+  // 2.1.3-beta.42 (#852): the choice is every launch's, Unrestricted's too, so
+  // a session that goes back from full access in the tab has a real sandbox.
+  it('is the same whatever the permissions choice: every one of them carries it', async () => {
+    const { CODEX_PERMISSION_PRESETS } = await import('../../../../src/shared/types')
+    for (const preset of CODEX_PERMISSION_PRESETS) {
+      const out = withWin32(() => buildCodexSpawn({ sessionId: SID, realmLaunch: { ...linuxLaunch, executable: EXE, env: winEnv }, codexOptions: { ...PLAIN, permissionsPreset: preset }, codexSandbox: { windows: true, version: '0.155.1', elevated: 'complete' } }))
+      expect(cValues(out.args), preset).toContain('windows.sandbox=elevated')
     }
   })
 
@@ -324,7 +357,7 @@ describe('CXSB: every route carries the chosen sandbox right after the leading f
   it('the direct route (codex.exe): the entry, and the daemon key though it is the only app -c', () => {
     withWin32(() => {
       const out = buildCodexSpawn({ sessionId: SID, realmLaunch: { ...linuxLaunch, executable: EXE, env: winEnv }, codexOptions: PLAIN, codexSandbox: WIN })
-      expect(out.args).toEqual(['-m', 'gpt-5.5', '--sandbox', 'workspace-write', '--ask-for-approval', 'on-request', '-c', ENTRY, '-c', KEY])
+      expect(out.args).toEqual(['-m', 'gpt-5.5', '--sandbox', 'workspace-write', '--ask-for-approval', 'on-request', '-c', ENTRY, '-c', 'approvals_reviewer=user', '-c', KEY])
       expect(entryAt(out.args)).toBeLessThan(keyAt(out.args))
       expect(out.logLine).toContain(`-c ${ENTRY}`)
     })
@@ -346,15 +379,15 @@ describe('CXSB: every route carries the chosen sandbox right after the leading f
         entryAt(out.args, `windows.sandbox=${want}`)
       }
       const free = buildCodexSpawn({ sessionId: SID, realmLaunch: { ...linuxLaunch, executable: EXE, env: winEnv }, codexOptions: { ...PLAIN, permissionsPreset: 'unrestricted' }, codexSandbox: WIN })
-      expect(free.codexWindowsSandbox).toBeNull()
-      expect(cValues(free.args).some((v) => v.startsWith('windows.sandbox='))).toBe(false)
+      expect(free.codexWindowsSandbox).toBe('unelevated')
+      expect(cValues(free.args)).toContain('windows.sandbox=unelevated')
     })
   })
 
   it('the npm launcher\'s cmd.exe line: the entry as plain words the line takes unchanged', () => {
     withWin32(() => {
       const out = buildCodexSpawn({ sessionId: SID, realmLaunch: { ...linuxLaunch, executable: SHIM, env: winEnv }, codexOptions: { ...EFFORT, extraArgs: '--search' }, codexSandbox: { ...WIN, version: '0.170.0', mxc: { available: true, denyRead: false } } })
-      expect(out.commandLine).toContain('--ask-for-approval on-request -c windows.sandbox=mxc -c features.daemon_auto_start=false --search"')
+      expect(out.commandLine).toContain('--ask-for-approval on-request -c windows.sandbox=mxc -c approvals_reviewer=user -c features.daemon_auto_start=false --search"')
       expect(() => codexCmdExeTarget(SHIM, ['-c', 'windows.sandbox=mxc', '-c', 'windows.sandbox=elevated', '-c', ENTRY], winEnv)).not.toThrow()
     })
   })
@@ -413,11 +446,9 @@ describe('CXSB: every route carries the chosen sandbox right after the leading f
     }
   })
 
-  it('Unrestricted, or a launch off Windows: no entry', () => {
-    const unrestricted = buildCodexSpawn({ sessionId: SID, realmLaunch: linuxLaunch, codexOptions: { ...PLAIN, permissionsPreset: 'unrestricted' }, codexSandbox: WIN })
-    expect(cValues(unrestricted.args).some((v) => v.startsWith('windows.'))).toBe(false)
+  it('a launch off Windows: no entry', () => {
     const off = buildCodexSpawn({ sessionId: SID, realmLaunch: linuxLaunch, codexOptions: PLAIN, codexSandbox: { windows: false } })
-    expect(off.args).toEqual(['-m', 'gpt-5.5', '--sandbox', 'workspace-write', '--ask-for-approval', 'on-request'])
+    expect(off.args).toEqual(['-m', 'gpt-5.5', '--sandbox', 'workspace-write', '--ask-for-approval', 'on-request', '-c', 'approvals_reviewer=user', '-c', KEY])
   })
 })
 
@@ -997,7 +1028,7 @@ describe('the scan: every launch kind\'s -c entries against the closed list the 
     // grow back unseen.
     const ALLOWED: Record<string, number> = {
       'agent-run.ts': 1, 'cli-runner.ts': 17, 'held-tool-launch.ts': 3, 'hooks.ts': 1,
-      'process-env.ts': 1, 'session-flags.ts': 15, 'spawn.ts': 2,
+      'process-env.ts': 1, 'session-flags.ts': 16, 'spawn.ts': 2,
     }
     const dir = path.resolve(__dirname, '../../../../src/main/providers/codex')
     const found: Record<string, number> = {}
@@ -1010,5 +1041,232 @@ describe('the scan: every launch kind\'s -c entries against the closed list the 
       expect(n, `${name}: a different number of quoted -c or --config than the list records (a drop shrinks the list in the same commit)`).toBe(ALLOWED[name])
     }
     for (const name of Object.keys(ALLOWED)) expect(found[name] ?? 0, `${name}: listed but has none (shrink the list)`).toBeGreaterThan(0)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 2.1.3-beta.42 (#852): the words each permissions choice puts on the line.
+// 'default' gives Codex no permission flag, so its own settings decide for a
+// new conversation. From 0.160.0 a conversation already there keeps how it
+// asks, and full access if it was given that (its sandbox is config.toml's
+// again); before it, config.toml decides all three. Every named choice gives its
+// sandbox, its approval policy and who answers its
+// questions (approvals_reviewer), on every route a launch takes: the direct
+// one, the npm launcher's cmd.exe line, a held launch, an exact resume, the
+// resume list, and a session on another machine of either kind.
+// ---------------------------------------------------------------------------
+describe('the words of each permissions choice, on every route', () => {
+  type Row = [import('../../../../src/shared/types').CodexPermissionsPreset, string[], 'user' | 'auto_review' | null]
+  const ROWS: Row[] = [
+    ['default', [], null],
+    ['read-only', ['--sandbox', 'read-only', '--ask-for-approval', 'on-request'], 'user'],
+    ['standard', ['--sandbox', 'workspace-write', '--ask-for-approval', 'on-request'], 'user'],
+    ['plan', ['--sandbox', 'read-only', '--ask-for-approval', 'on-request'], 'user'],
+    ['approve-for-me', ['--sandbox', 'workspace-write', '--ask-for-approval', 'on-request'], 'auto_review'],
+    ['auto', ['--sandbox', 'workspace-write', '--ask-for-approval', 'never'], 'user'],
+    ['unrestricted', ['--sandbox', 'danger-full-access', '--ask-for-approval', 'never'], 'user'],
+  ]
+  /** Everything of a line before the tool server, the hooks and the user's
+   *  words: the model, the permissions, the Windows sandbox, who answers. */
+  const head = (flags: string[], who: Row[2], sandbox: string | null): string[] =>
+    ['-m', 'gpt-5.5', ...flags, ...(sandbox ? ['-c', `windows.sandbox=${sandbox}`] : []), ...(who ? ['-c', `approvals_reviewer=${who}`] : [])]
+  /** The daemon key follows wherever the app has a -c of its own. */
+  const whole = (flags: string[], who: Row[2], sandbox: string | null): string[] => {
+    const h = head(flags, who, sandbox)
+    return h.includes('-c') ? [...h, '-c', KEY] : h
+  }
+  const names = ROWS.map((r) => r[0])
+  const rowOf = (p: (typeof names)[number]): Row => ROWS.find((r) => r[0] === p)!
+  const co = (permissionsPreset: (typeof names)[number]): CodexOptions => ({ model: 'gpt-5.5', permissionsPreset })
+  const WIN = { windows: true, version: '0.155.1' }
+  const RELAY = { helperPath: '/home/u/.ai-code-conductor/helper/0.1.0-0123456789ab/aicc-helper', store: '/home/u/.ai-code-conductor/helper/store', sid: 'ag0123456789abcdef0123456789abcd' }
+
+  it('names every choice of the one list', async () => {
+    const { CODEX_PERMISSION_PRESETS } = await import('../../../../src/shared/types')
+    expect([...names].sort()).toEqual([...CODEX_PERMISSION_PRESETS].sort())
+  })
+
+  it.each(names)('%s: the direct route', (preset) => {
+    const [, flags, who] = rowOf(preset)
+    const out = buildCodexSpawn({ sessionId: SID, realmLaunch: linuxLaunch, codexOptions: co(preset) })
+    expect(out.args).toEqual(whole(flags, who, null))
+  })
+
+  it.each(names)('%s: the npm launcher\'s cmd.exe line on Windows', (preset) => {
+    const [, flags, who] = rowOf(preset)
+    withWin32(() => {
+      const out = buildCodexSpawn({ sessionId: SID, realmLaunch: { ...linuxLaunch, executable: SHIM, env: winEnv }, codexOptions: co(preset), codexSandbox: WIN })
+      expect(cmdLineWords(out.commandLine!)).toEqual(whole(flags, who, 'unelevated'))
+    })
+  })
+
+  it.each(names)('%s: a launch the session helper holds', (preset) => {
+    ;(globalThis as { __dasPort?: number }).__dasPort = 19333
+    const [, flags, who] = rowOf(preset)
+    const b = buildCodexSpawn({ sessionId: SID, realmLaunch: linuxLaunch, codexOptions: co(preset) })
+    const held = codexHeldToolLaunch(SID, { file: b.cmd, args: b.args, env: b.env }, RELAY, 'linux') as { args: string[] }
+    const before = head(flags, who, null)
+    expect(held.args.slice(0, before.length)).toEqual(before)
+    expect(held.args[before.length + 1]).toMatch(/^mcp_servers\.conductor\.command=/)
+  })
+
+  it.each(names)('%s: an exact resume and the resume list', (preset) => {
+    const [, flags, who] = rowOf(preset)
+    const res = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-das-words-')))
+    let pickDir: string | null = null
+    try {
+      fs.mkdirSync(path.join(res, 'scripts'), { mode: 0o700 })
+      const script = path.join(res, 'scripts', 'codex-resume-picker.js')
+      fs.writeFileSync(script, '// staged for the test\n', { mode: 0o600 })
+      __markScriptFoldersCheckedForTests(res)
+      ;(globalThis as { __dasResDir?: string }).__dasResDir = res
+      const home = path.join(res, 'home')
+      const uuid = '019dd000-0001-7000-8000-0000000000b7'
+      const cwd = fs.realpathSync.native(os.tmpdir())
+      const at = new Date(Date.now() - 2 * 24 * 3600 * 1000)
+      const day = path.join(home, 'sessions', String(at.getUTCFullYear()), String(at.getUTCMonth() + 1).padStart(2, '0'), String(at.getUTCDate()).padStart(2, '0'))
+      fs.mkdirSync(day, { recursive: true })
+      fs.writeFileSync(path.join(day, `rollout-2026-11-21T10-00-00-${uuid}.jsonl`), JSON.stringify({ timestamp: at.toISOString(), type: 'session_meta', payload: { id: uuid, cwd, cli_version: '0.157.1' } }) + '\n')
+      const realm = { ...linuxLaunch, sessionsDir: path.join(home, 'sessions'), env: { ...linuxLaunch.env, CODEX_HOME: home, PATH: process.platform === 'win32' ? 'C:\\ccc-test-only\\nodejs' : '/usr/bin' } }
+      const exact = buildCodexSpawn({ sessionId: SID, realmLaunch: realm, cwd, codexOptions: co(preset), resume: { uuid, cwd } })
+      expect(exact.args).toEqual(['resume', uuid, ...whole(flags, who, null)])
+      const list = buildCodexSpawn({ sessionId: SID, realmLaunch: realm, codexOptions: co(preset), useResumePicker: true })
+      pickDir = list.pickFile ? path.dirname(list.pickFile) : null
+      expect(list.args).toEqual([script, ...whole(flags, who, null)])
+    } finally {
+      delete (globalThis as { __dasResDir?: string }).__dasResDir
+      if (pickDir) {
+        try { fs.rmSync(path.join(pickDir, 'pick.json'), { force: true }); fs.rmdirSync(pickDir) } catch { /* left for the OS */ }
+      }
+      fs.rmSync(res, { recursive: true, force: true })
+    }
+  })
+
+  it.each(names)('%s: a session on another machine, Linux or macOS, and Windows', (preset) => {
+    const [, flags, who] = rowOf(preset)
+    const opts = { codexOptions: co(preset), reconnect: false, cwd: '/home/dev/proj', settings: null, tools: true }
+    const helper = { ...RELAY, folder: '/home/dev/.aicc/0123456789abcdef0123456789abcdef/sessions/ag0123456789abcdef0123456789abcd' }
+    const posix = codexRemoteArgs(opts, helper, { flavour: 'posix', codex: { path: '/home/dev/.local/bin/codex', version: '0.155.1' } } as never)
+    const linux = head(flags, who, null)
+    expect(posix.slice(0, linux.length)).toEqual(linux)
+    expect(posix[linux.length + 1]).toMatch(/^mcp_servers\.conductor\.command=/)
+    const windows = codexRemoteArgs(opts, helper, { flavour: 'windows', codex: { path: 'C:\\codex\\codex.exe', version: '0.155.1' } })
+    const win = head(flags, who, 'unelevated')
+    expect(windows.slice(0, win.length)).toEqual(win)
+    expect(windows[win.length + 1]).toMatch(/^mcp_servers\.conductor\.command=/)
+  })
+
+  it("'default' gives no permission flag at all, whatever else the line carries", () => {
+    ;(globalThis as { __dasPort?: number }).__dasPort = 19333
+    const out = buildCodexSpawn({ sessionId: SID, realmLaunch: linuxLaunch, codexOptions: { ...co('default'), reasoningEffort: 'high', extraArgs: '--search' } })
+    expect(out.args.join(' ')).not.toMatch(/--sandbox|--ask-for-approval|approvals_reviewer/)
+    expect(out.args).toContain('model_reasoning_effort=high')
+  })
+})
+
+// 2.1.3-beta.42 (#852): LEAVING UNRESTRICTED. A resumed conversation keeps how it asks, and full access if it was given
+// that, so a tab that goes from Unrestricted to Default would keep it. The window then asks for Standard on a conversation the start resumes
+// (codexOptions.resumePermissions); a conversation the start begins follows Codex's own settings as any Default one does.
+describe('a start on Default that leaves Unrestricted (resumePermissions)', () => {
+  const RIGHTS = ['--sandbox', 'workspace-write', '--ask-for-approval', 'on-request', '-c', 'approvals_reviewer=user']
+  const LEAVING: CodexOptions = { model: 'gpt-5.5', permissionsPreset: 'default', resumePermissions: 'standard' }
+  const HEAD = ['-m', 'gpt-5.5']
+  const RELAY = { helperPath: '/home/u/.ai-code-conductor/helper/0.1.0-0123456789ab/aicc-helper', store: '/home/u/.ai-code-conductor/helper/store', sid: 'ag0123456789abcdef0123456789abcd' }
+  const UUID = '019dd000-0001-7000-8000-0000000000c1'
+
+  /** A realm that holds the conversation, and a staged picker. */
+  function withConversation(run: (at: { realm: typeof linuxLaunch; cwd: string; script: string; note: (pickFile?: string) => void }) => void): void {
+    const res = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-das-leave-')))
+    const picks: string[] = []
+    try {
+      fs.mkdirSync(path.join(res, 'scripts'), { mode: 0o700 })
+      const script = path.join(res, 'scripts', 'codex-resume-picker.js')
+      fs.writeFileSync(script, '// staged for the test\n', { mode: 0o600 })
+      __markScriptFoldersCheckedForTests(res)
+      ;(globalThis as { __dasResDir?: string }).__dasResDir = res
+      const home = path.join(res, 'home')
+      const cwd = fs.realpathSync.native(os.tmpdir())
+      const at = new Date(Date.now() - 2 * 24 * 3600 * 1000)
+      const day = path.join(home, 'sessions', String(at.getUTCFullYear()), String(at.getUTCMonth() + 1).padStart(2, '0'), String(at.getUTCDate()).padStart(2, '0'))
+      fs.mkdirSync(day, { recursive: true })
+      fs.writeFileSync(path.join(day, `rollout-2026-11-21T10-00-00-${UUID}.jsonl`), JSON.stringify({ timestamp: at.toISOString(), type: 'session_meta', payload: { id: UUID, cwd, cli_version: '0.157.1' } }) + '\n')
+      const realm = { ...linuxLaunch, sessionsDir: path.join(home, 'sessions'), env: { ...linuxLaunch.env, CODEX_HOME: home, PATH: process.platform === 'win32' ? 'C:\\ccc-test-only\\nodejs' : '/usr/bin' } }
+      run({ realm, cwd, script, note: (f) => { if (f) picks.push(path.dirname(f)) } })
+    } finally {
+      delete (globalThis as { __dasResDir?: string }).__dasResDir
+      for (const dir of picks) { try { fs.rmSync(path.join(dir, 'pick.json'), { force: true }); fs.rmdirSync(dir) } catch { /* left for the OS */ } }
+      fs.rmSync(res, { recursive: true, force: true })
+    }
+  }
+
+  it('an exact resume gets Standard, right after the conversation it names', () => {
+    withConversation(({ realm, cwd }) => {
+      const out = buildCodexSpawn({ sessionId: SID, realmLaunch: realm, cwd, codexOptions: LEAVING, resume: { uuid: UUID, cwd } })
+      expect(out.args).toEqual(['resume', UUID, ...RIGHTS, ...HEAD, '-c', KEY])
+    })
+  })
+
+  it('the resume list is given the words for a pick, and a new conversation from it gets none', () => {
+    withConversation(({ realm, script, note }) => {
+      const out = buildCodexSpawn({ sessionId: SID, realmLaunch: realm, codexOptions: LEAVING, useResumePicker: true })
+      note(out.pickFile)
+      // The words are not on the line until a pick takes them, so they do not
+      // decide the server: a new conversation from the list gets the line as is.
+      expect(out.args).toEqual([script, ...HEAD])
+      const newer = buildCodexSpawn({ sessionId: SID, realmLaunch: realm, codexOptions: LEAVING, useResumePicker: true, codexSandbox: { windows: false, version: '0.179.0' } })
+      note(newer.pickFile)
+      expect(newer.args).toEqual([script, ...HEAD, '--no-daemon'])
+      expect(JSON.parse(out.env.CCC_CODEX_RESUME_WORDS)).toEqual(RIGHTS)
+      const plain = buildCodexSpawn({ sessionId: SID, realmLaunch: { ...realm, env: { ...realm.env, CCC_CODEX_RESUME_WORDS: '["--sandbox","danger-full-access"]' } }, codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' }, useResumePicker: true })
+      note(plain.pickFile)
+      // Nothing asked: the list gets no words, and one this app inherited is dropped.
+      expect(plain.env.CCC_CODEX_RESUME_WORDS).toBeUndefined()
+    })
+  })
+
+  it('a start with no conversation to resume carries no permission flag', () => {
+    const out = buildCodexSpawn({ sessionId: SID, realmLaunch: linuxLaunch, codexOptions: LEAVING })
+    expect(out.args.join(' ')).not.toMatch(/--sandbox|--ask-for-approval|approvals_reviewer/)
+  })
+
+  it('nothing is added where nothing is asked, or where the start names a choice of its own', () => {
+    withConversation(({ realm, cwd }) => {
+      const quiet = buildCodexSpawn({ sessionId: SID, realmLaunch: realm, cwd, codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' }, resume: { uuid: UUID, cwd } })
+      expect(quiet.args).toEqual(['resume', UUID, ...HEAD])
+      const named = buildCodexSpawn({ sessionId: SID, realmLaunch: realm, cwd, codexOptions: { ...LEAVING, permissionsPreset: 'unrestricted' }, resume: { uuid: UUID, cwd } })
+      expect(named.args.slice(0, 8)).toEqual(['resume', UUID, ...HEAD, '--sandbox', 'danger-full-access', '--ask-for-approval', 'never'])
+      expect(named.args.join(' ')).not.toContain('workspace-write')
+    })
+  })
+
+  it('an exact resume with nothing to add runs without the shared server, by the version', () => {
+    withConversation(({ realm, cwd }) => {
+      const out = buildCodexSpawn({ sessionId: SID, realmLaunch: realm, cwd, codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' }, resume: { uuid: UUID, cwd }, codexSandbox: { windows: false, version: '0.179.0' } })
+      expect(out.args).toEqual(['resume', UUID, ...HEAD, '--no-daemon'])
+    })
+  })
+
+  it('the npm launcher\'s cmd.exe line on Windows carries them too', () => {
+    withConversation(({ realm, cwd }) => {
+      withWin32(() => {
+        const out = buildCodexSpawn({ sessionId: SID, realmLaunch: { ...realm, executable: SHIM, env: { ...winEnv, CODEX_HOME: realm.env.CODEX_HOME } }, cwd, codexOptions: LEAVING, resume: { uuid: UUID, cwd }, codexSandbox: { windows: true, version: '0.155.1' } })
+        expect(cmdLineWords(out.commandLine!)).toEqual(['resume', UUID, ...RIGHTS, ...HEAD, '-c', 'windows.sandbox=unelevated', '-c', KEY])
+      })
+    })
+  })
+
+  it('on another machine: its resume and its resume list get them, a new conversation does not', () => {
+    const helper = { ...RELAY, folder: '/home/dev/.aicc/0123456789abcdef0123456789abcdef/sessions/ag0123456789abcdef0123456789abcd' }
+    const base = { codexOptions: LEAVING, reconnect: false, cwd: '/home/dev/proj', settings: null, tools: false }
+    const machine = { flavour: 'posix', codex: { path: '/home/dev/.local/bin/codex', version: '0.155.1' } } as never
+    expect(codexRemoteArgs({ ...base, conversation: UUID }, helper, machine).slice(0, 10)).toEqual(['resume', UUID, ...RIGHTS, ...HEAD])
+    expect(codexRemoteArgs({ ...base, pickConversation: true }, helper, machine).slice(0, 9)).toEqual(['resume', ...RIGHTS, ...HEAD])
+    expect(codexRemoteArgs(base, helper, machine).join(' ')).not.toMatch(/--sandbox|--ask-for-approval|approvals_reviewer/)
+  })
+
+  it('the window may ask for Standard and for nothing else, and what it asks is kept', () => {
+    const ask = (resumePermissions: unknown) => CODEX_SPAWN_PART.parse({ codexOptions: { permissionsPreset: 'default', resumePermissions } }, 'window')
+    expect(ask('standard')).toMatchObject({ ok: true, part: { codexOptions: { resumePermissions: 'standard' } } })
+    for (const bad of ['unrestricted', 'auto', 'default', '']) expect(ask(bad).ok, bad).toBe(false)
   })
 })

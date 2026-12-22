@@ -7,9 +7,8 @@
 // takes (held-tool-launch.ts) with them. Pure: it reads nothing and writes
 // nothing, and it imports nothing that reaches Electron, so core asks the
 // remote launch under plain Node too (tests/live/remote-helper-device.live.ts).
-import { sandboxFor, approvalFor } from './permissions'
+import { sandboxFor, approvalFor, reviewerFor } from './permissions'
 import { CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from './cli-contract'
-import { CODEX_CONDUCTOR_TOOLS, type ConductorToolSwitches } from './conductor-tools'
 import { codexExtraArgWords } from '../../../shared/extra-args'
 import type { CodexOptions } from '../../../shared/types'
 import type { HeldToolRelay } from '../types'
@@ -36,14 +35,19 @@ export const CONDUCTOR_TOOL_TIMEOUT_SEC = '1000.0'
  *  server start and no such warning, and only log a feature key they do not
  *  know (codex-rs/features/src/lib.rs `apply_map`), except under
  *  `--strict-config`, where they refuse it (codex-rs/config/src/loader/
- *  mod.rs): see codexDaemonAutoStartOffArgs. Not
- *  `--no-daemon` or `--disable daemon_auto_start`: 0.153.4 to 0.155.1 exit
- *  on both. From 0.175.0 `-c` is deprecated but still takes every key the
+ *  mod.rs): see codexDaemonAutoStartOffArgs. Not `--disable
+ *  daemon_auto_start`: 0.153.4 to 0.155.1 exit on it, as on `--no-daemon`,
+ *  which is given only from CODEX_NO_DAEMON_MIN_VERSION. From 0.175.0 `-c` is deprecated but still takes every key the
  *  app sets (Codex's frozen list of legacy fields has each; the read in
  *  tests/fixtures/cli-config-routes.json), and no key has a flag or
  *  a per-launch layer the app can use at every supported version, so each
  *  stays on `-c`. */
 export const CODEX_DAEMON_AUTO_START_OFF = 'features.daemon_auto_start=false'
+
+/** The first version whose `codex` and `codex resume` take `--no-daemon`
+ *  (codex-rs/tui/src/cli.rs and codex-rs/cli/src/main.rs, rust-v0.156.0 and
+ *  rust-v0.179.0): the session runs embedded and warns of nothing. */
+export const CODEX_NO_DAEMON_MIN_VERSION = '0.156.0'
 
 /** Whether a `-c` entry leaves Codex free to use its shared background
  *  server: the keys `config_exclusion` allows (codex-rs/tui/src/
@@ -61,19 +65,22 @@ function codexOverrideKeepsServer(entry: string): boolean {
     || key === 'tui' || key === 'features' || /^features\.[^.]+$/.test(key)
 }
 
-/** The entry above, for a launch that the app's own `-c` keys (`appFlags`,
- *  before the user's arguments) already run embedded, so Codex does the same
- *  as before; nothing for any other launch, which keeps whatever Codex does
- *  with its server. Nothing either when the user's own arguments name
- *  `--strict-config`: a Codex before 0.156.0 refuses the key under it, and
- *  from 0.156.0 that flag alone makes Codex run embedded (and warn while its
- *  automatic server start is on, the default from 0.157.0). */
-export function codexDaemonAutoStartOffArgs(appFlags: readonly string[], extraArgs: unknown): string[] {
+/** What has a session of the app run Codex embedded, never in its shared
+ *  background server (2.1.3-beta.42). `appFlags`: what the app's line
+ *  carries, before the user's arguments.
+ *  - A launch one of the app's own `-c` keys already runs embedded gets the
+ *    entry above, so Codex does not warn of it. Not the entry alone: at
+ *    0.179.0 a launch that only turns the feature off is refused beside a
+ *    server already running with it on. Nor under the user's own
+ *    `--strict-config`: a Codex before 0.156.0 refuses the key under it, and
+ *    from 0.156.0 that flag alone runs Codex embedded.
+ *  - Any other launch gets `--no-daemon`, where `version` is known to take
+ *    it and the user's arguments do not give it already. */
+export function codexDaemonAutoStartOffArgs(appFlags: readonly string[], extraArgs: unknown, version?: string | null): string[] {
+  const user = typeof extraArgs === 'string' ? codexExtraArgWords(extraArgs).map((w) => w.replace(/\\/g, '').toLowerCase()) : []
   const embedded = appFlags.some((a, i) => i > 0 && appFlags[i - 1] === '-c' && !codexOverrideKeepsServer(a))
-  if (!embedded) return []
-  const strict = typeof extraArgs === 'string'
-    && codexExtraArgWords(extraArgs).some((w) => w.replace(/\\/g, '').toLowerCase().startsWith('--strict-config'))
-  return strict ? [] : ['-c', CODEX_DAEMON_AUTO_START_OFF]
+  if (embedded) return user.some((w) => w.startsWith('--strict-config')) ? [] : ['-c', CODEX_DAEMON_AUTO_START_OFF]
+  return codexVersionAtLeast(version, CODEX_NO_DAEMON_MIN_VERSION) && !user.includes('--no-daemon') ? ['--no-daemon'] : []
 }
 
 /** WP2 PR 4, P4.1 (PB2): the app's tools a Codex session runs without
@@ -92,28 +99,6 @@ export const CODEX_PREALLOWED_TOOLS: readonly string[] = ['canvas_snapshot', 'ca
 export function codexToolApprovalArg(tool: string): string {
   if (!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(tool)) throw new Error(`not a conductor tool name: ${tool}`)
   return `mcp_servers.conductor.tools.${tool}.approval_mode=approve`
-}
-
-/** WP2 PR 4, P4.1 (by parity per preset): the further tools a Codex preset
- *  runs without asking -- exactly the tools the matching Claude mode does not
- *  ask before. Matched by the presets' own words: Unrestricted ("Full
- *  machine access") with Claude's Bypass ("Skip every permission prompt"),
- *  which asks before nothing, so every conductor tool the connection is
- *  offered; Auto ("Workspace writes, no prompts") with Claude's Auto, for
- *  which the app approves none of these tools (a Claude session's allow list
- *  is the same two in every mode; Claude Code's own auto mode decides each
- *  call), so Auto gets no key until OR4's check of a real Claude session in
- *  Auto mode: there Codex runs with `--ask-for-approval never`, cannot ask,
- *  and refuses these calls (the PR 4 VM checkpoint, both versions; the
- *  Feature Guide's known issues say so, with the workaround). Read Only,
- *  Standard and Plan keep Codex's prompt, as Claude's Ask, Accept edits and
- *  Plan mode ask. Nothing wider: never a server-wide default, never a session
- *  or always approval. */
-export function codexPresetApprovedTools(preset: string, switches: ConductorToolSwitches): string[] {
-  if (preset !== 'unrestricted') return []
-  return CODEX_CONDUCTOR_TOOLS
-    .filter((t) => t.offered(switches) && !CODEX_PREALLOWED_TOOLS.includes(t.name))
-    .map((t) => t.name)
 }
 
 /** CXSB (2.1.3-beta.35): the Windows sandbox an app launch of Codex runs
@@ -165,9 +150,10 @@ export interface CodexWindowsSandboxFacts {
   readonly elevatedFailed?: boolean
 }
 
-/** The Windows sandbox a launch of `preset` runs in, or null for none (not
- *  on Windows, or the Unrestricted preset, which runs with no sandbox).
- *  The first rule that holds: (1) MXC, on Codex CODEX_MXC_MIN_VERSION or
+/** The Windows sandbox a launch runs in, or null for none (not on Windows).
+ *  The same for every permissions choice (2.1.3-beta.42, #852): Unrestricted
+ *  runs with no sandbox, and still carries the entry, so a session that goes
+ *  back from full access has a real sandbox. The first rule that holds: (1) MXC, on Codex CODEX_MXC_MIN_VERSION or
  *  later where this machine's check of that program passed (strict on
  *  purpose: one decision maker, no fallback inside Codex); (2) the
  *  administrator sandbox, only where it is complete for this account's
@@ -176,8 +162,8 @@ export interface CodexWindowsSandboxFacts {
  *  runs only its refresh, which never asks for the administrator prompt;
  *  (3) otherwise the non-admin sandbox. Never "no choice": an app launch
  *  never leaves Codex's menu to come up. */
-export function codexWindowsSandboxChoice(preset: string, facts: CodexWindowsSandboxFacts | null | undefined): CodexWindowsSandbox | null {
-  if (!facts || facts.windows !== true || preset === 'unrestricted') return null
+export function codexWindowsSandboxChoice(facts: CodexWindowsSandboxFacts | null | undefined): CodexWindowsSandbox | null {
+  if (!facts || facts.windows !== true) return null
   if (codexVersionAtLeast(facts.version, CODEX_MXC_MIN_VERSION) && facts.mxc?.available === true) return 'mxc'
   if (facts.elevated === 'complete' && facts.savedChoice !== 'unelevated' && facts.elevatedFailed !== true) return 'elevated'
   return 'unelevated'
@@ -243,42 +229,61 @@ export interface CodexLaunchSandbox {
  *  machine: the config's model and reasoning effort (none for Codex's own
  *  default, or `none`), then the sandbox and the approval policy its
  *  permissions preset gives, then (CXSB, 2.1.3-beta.35) the Windows
- *  sandbox the app chose for the launch (`sandbox`), so every builder (the
- *  direct route, the npm launcher's cmd.exe line, the resume list, a held
- *  launch, another machine) carries the same words from this one place. */
+ *  sandbox the app chose for the launch (`sandbox`), then who answers
+ *  Codex's questions (reviewerFor), so every builder (the direct route, the
+ *  npm launcher's cmd.exe line, the resume list, a held launch, another
+ *  machine) carries the same words from this one place. 2.1.3-beta.42
+ *  (#852): 'default' gives no sandbox, approval policy or reviewer, so
+ *  Codex's own settings (config.toml) decide for a new conversation. From
+ *  0.160.0 a conversation already there keeps how it asks, and full access if
+ *  it was given that, and takes its sandbox from config.toml again; before it,
+ *  config.toml decides all three. */
 export function codexLeadingFlags(co: Pick<CodexOptions, 'model' | 'reasoningEffort' | 'permissionsPreset'>, sandbox?: CodexLaunchSandbox | null): string[] {
   const flags: string[] = []
   if (co.model) flags.push('-m', co.model)
   if (co.reasoningEffort && co.reasoningEffort !== 'none') {
     flags.push('-c', `model_reasoning_effort=${co.reasoningEffort}`)
   }
-  flags.push('--sandbox', sandboxFor(co.permissionsPreset))
-  flags.push('--ask-for-approval', approvalFor(co.permissionsPreset))
+  const named = co.permissionsPreset !== 'default'
+  if (named) {
+    flags.push('--sandbox', sandboxFor(co.permissionsPreset))
+    flags.push('--ask-for-approval', approvalFor(co.permissionsPreset))
+  }
   flags.push(...codexWindowsSandboxArgs(sandbox?.choice))
+  if (named) flags.push('-c', `approvals_reviewer=${reviewerFor(co.permissionsPreset)}`)
   return flags
 }
 
+/** 2.1.3-beta.42 (#852): the permission words a start gives a conversation it
+ *  RESUMES, where the start is on Default and the window asked for Standard
+ *  there (CodexOptions.resumePermissions: the app gave the tab full access, and
+ *  a resumed conversation keeps that). They go right after the
+ *  `resume` words. None for any other start, and none on a conversation the
+ *  start begins. */
+export function codexResumeRights(co: Pick<CodexOptions, 'permissionsPreset' | 'resumePermissions'>): string[] {
+  if (co.permissionsPreset !== 'default' || co.resumePermissions !== 'standard') return []
+  return ['--sandbox', sandboxFor(co.resumePermissions), '--ask-for-approval', approvalFor(co.resumePermissions), '-c', `approvals_reviewer=${reviewerFor(co.resumePermissions)}`]
+}
+
 /** What follows the `conductor` server's own entries on a launch that names
- *  it, here and on another machine: the tool timeout, the two tools every
- *  preset runs without asking, then (`presetKeys`, apart: a cmd.exe line
- *  that would be too long drops these alone, spawn.ts) the further tools the
- *  preset runs without asking (codexPresetApprovedTools). */
-export function codexConductorToolFlags(preset: string, switches: ConductorToolSwitches): { fixed: string[]; presetKeys: string[] } {
+ *  it, here and on another machine: the tool timeout, then the three tools
+ *  every permissions choice runs without asking (CODEX_PREALLOWED_TOOLS).
+ *  No further tool gets a key (2.1.3-beta.42, #852): a key given at the start
+ *  stays in force whatever mode the session is changed to, and Unrestricted
+ *  needs none, since with full access and never asking Codex lets a call
+ *  through by itself (codex-rs/core/src/mcp_tool_call.rs, proved with the
+ *  real CLI). Under Auto (`--ask-for-approval never` in a sandbox) Codex
+ *  cannot ask and refuses the other tools. */
+export function codexConductorToolFlags(): string[] {
   // WP2 5b: a claude_review call runs for as long as its timeoutSeconds
   // (up to 900 s) plus the diff, the launch and the kill's settle bound.
   // The pinned Codex waits 300 s for a tool by default (DEFAULT_TOOL_TIMEOUT,
   // codex-rs/codex-mcp/src/rmcp_client.rs, rust-v0.155.1) and would give up
   // on a longer review first; seconds, read as a float.
-  const fixed = ['-c', `mcp_servers.conductor.tool_timeout_sec=${CONDUCTOR_TOOL_TIMEOUT_SEC}`]
-  // WP2 PR 4, P4.1 (PB2): Codex asks before every call of a tool without
-  // annotations under Read Only, Standard and Plan; under Auto
-  // (`--ask-for-approval never`) it cannot ask and refuses such a call (the
-  // PR 4 VM checkpoint). The two Claude pre-allows in every mode run without
-  // asking on every preset; under a preset whose matching Claude mode asks
-  // before nothing, every tool the connection is offered does too
-  // (codexPresetApprovedTools). Per tool, never server-wide.
-  for (const tool of CODEX_PREALLOWED_TOOLS) fixed.push('-c', codexToolApprovalArg(tool))
-  return { fixed, presetKeys: codexPresetApprovedTools(preset, switches).flatMap((tool) => ['-c', codexToolApprovalArg(tool)]) }
+  const flags = ['-c', `mcp_servers.conductor.tool_timeout_sec=${CONDUCTOR_TOOL_TIMEOUT_SEC}`]
+  // Per tool, never server-wide.
+  for (const tool of CODEX_PREALLOWED_TOOLS) flags.push('-c', codexToolApprovalArg(tool))
+  return flags
 }
 
 /** One TOML string: literal (single quotes, nothing escaped) unless the text

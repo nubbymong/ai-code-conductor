@@ -226,6 +226,8 @@ export function useConversationActions(a: {
         if (fresh.fileThere) {
           if (!fresh.uuid || !fresh.cwd) { say('Gone'); return }
           opening = { resume: { uuid: fresh.uuid, cwd: fresh.cwd } }
+          // #852: the yes follows the conversation: the tab keeps what main read of it, whatever this start names.
+          if (fresh.fullAccess !== undefined) opening = { ...opening, fullAccessGiven: fresh.fullAccess }
         } else {
           if (!fresh.startText) { say('Gone'); return }
           opening = { startFrom: fresh.startText }

@@ -822,7 +822,7 @@ describe('Hello Codex: review round 1', () => {
     // P3.16 sweep: the table names every Codex permission choice the session
     // dialog offers, Plan mode (P3.8) included, in the dialog's order.
     for (const opts of [off, { claudeReview: true, claudeOn: true }]) {
-      expect(helloCodexComparison(opts).find(([w]) => w === 'Permissions')![2]).toBe('Read-only, Standard, Plan mode, Auto, Unrestricted')
+      expect(helloCodexComparison(opts).find(([w]) => w === 'Permissions')![2]).toBe('Default, Read-only, Standard, Plan mode, Approve for me, Auto, Unrestricted')
     }
     // The Claude-review line needs BOTH the build and Claude Code on.
     for (const [claudeReview, claudeOn, shown] of [[true, true, true], [true, false, false], [false, true, false], [false, false, false]] as const) {

@@ -241,7 +241,7 @@ function codexReviewCell(opts: HelloCodexCopyInputs): string {
 export function helloCodexComparison(opts: HelloCodexCopyInputs): Array<[string, string, string]> {
   return [
     ['Instructions file', '`CLAUDE.md`', '`AGENTS.md`'],
-    ['Permissions', 'Claude permission settings', 'Read-only, Standard, Plan mode, Auto, Unrestricted'],
+    ['Permissions', 'Claude permission settings', 'Default, Read-only, Standard, Plan mode, Approve for me, Auto, Unrestricted'],
     ['Runs over SSH', 'Yes', 'Through the session helper (preview)'],
     ['Vision, browser, canvas', 'Yes', 'Yes'],
     ['Code review', 'Asks Codex', codexReviewCell(opts)],

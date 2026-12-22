@@ -206,6 +206,8 @@ export interface LaunchSessionOptions {
    * user's own press on an Ended card sets it.
    */
   mayLaunch?: true
+  /** #852: the yes or no of full access the tab starts with (a card's, or a resume from the Logs page). */
+  fullAccessGiven?: boolean
   /** The Logs page (LOGS40): the conversation this tab carries on, by the id of its newest file and the folder
    *  it ran in. Read by TerminalView at the first spawn only, as a restored tab's target is. */
   resume?: { uuid: string; cwd: string }
@@ -215,7 +217,7 @@ export interface LaunchSessionOptions {
 }
 
 /** What a launch from the Logs page adds to a plain launch of a config: the conversation to resume, or the words to open with. */
-export type LaunchOpening = Pick<LaunchSessionOptions, 'resume' | 'startFrom'>
+export type LaunchOpening = Pick<LaunchSessionOptions, 'resume' | 'startFrom' | 'fullAccessGiven'>
 
 /**
  * Build the Session object for a config launch, or `null` when the config is
@@ -295,6 +297,10 @@ export function buildLaunchSession(config: TerminalConfig, opts?: LaunchSessionO
   // here makes the resumed spawn a reconnect — attach reattaches the live claude,
   // and if the remote session is gone the fresh-create branch adds `--continue`.
   if (opts?.reconnect) session.sshReachedClaudeRunning = true
+  // #852: a tab made from a card or by Re-attach (a reconnect) with no saved yes or no starts with a yes: on Default its
+  // starts then ask for Standard. Only a tab whose harness holds options for the conversation keeps one.
+  const given = opts?.fullAccessGiven ?? (opts?.reconnect && session.codexOptions ? true : undefined)
+  if (given !== undefined) session.fullAccessGiven = given
   if (opts?.keptOn && session.sessionType === 'ssh') {
     session.remoteVia = 'helper'
     session.remoteDid = opts.keptOn

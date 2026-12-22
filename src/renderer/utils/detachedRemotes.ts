@@ -17,7 +17,7 @@ import { detachedDestinationAgrees, effectiveRuntimeOf, normalizeSshPort } from 
 export type DetachableSession = Pick<
   Session,
   'id' | 'configId' | 'sessionType' | 'sshConfig' | 'sshRemoteAccount' | 'customName' | 'label'
-> & Partial<Pick<Session, 'remoteVia' | 'remoteDid' | 'resumeUuid' | 'resumeCwd'>>
+> & Partial<Pick<Session, 'remoteVia' | 'remoteDid' | 'resumeUuid' | 'resumeCwd' | 'fullAccessGiven'>>
 
 /** The TerminalConfig fields the match logic reads. */
 export type LaunchableConfig = Pick<TerminalConfig, 'id' | 'sessionType' | 'sshConfig'>
@@ -55,6 +55,7 @@ export function buildDetachedRemote(session: DetachableSession | undefined | nul
     accountEmail: session.sshRemoteAccount,
     label: session.customName?.trim() || session.label,
     detachedAt: now,
+    ...(session.fullAccessGiven === undefined ? {} : { fullAccessGiven: session.fullAccessGiven }),
     ...(carries ? { resumeUuid: session.resumeUuid, resumeCwd: session.resumeCwd } : {}),
   }
 }

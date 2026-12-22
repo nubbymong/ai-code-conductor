@@ -531,3 +531,46 @@ describe('fixtures', () => {
     expect(ms).toEqual([7_345, 6_364])
   })
 })
+
+// 2.1.3-beta.42 (#852): the list's mark of a pick of a conversation that may
+// have had full access reaches the tab, also when the run ends before the mark
+// was read.
+describe('the resume list\'s word that the conversation picked may have had full access', () => {
+  const launched = (mark: object) => {
+    vi.useFakeTimers()
+    const sessions = realm()
+    const pickFile = join(sessions, '..', 'pick.json')
+    const w = watch(sessions, '/p/demo', { pickFile, pickFolder: codexFolderIdentity(dirname(pickFile)) ?? undefined })
+    writeFileSync(pickFile, JSON.stringify(mark))
+    return { ...w, pickFile }
+  }
+  const told = (updates: StatuslineData[]) => updates.filter((u) => u.fullAccessGiven !== undefined)
+
+  it('is told to the tab once, for a resumed conversation and for the new one after a failed resume', async () => {
+    for (const mark of [{ id: ID, full: true }, { fresh: true, full: true }]) {
+      const { updates, src } = launched(mark)
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(told(updates), JSON.stringify(mark)).toEqual([{ sessionId: 'sess-duration', fullAccessGiven: true }])
+      src.stop()
+      expect(told(updates)).toHaveLength(1)
+    }
+  })
+
+  it('is told when the run ends before the mark was read, and not while an update keeps the list running', () => {
+    const ended = launched({ id: ID, full: true })
+    ended.src.stop()
+    expect(told(ended.updates)).toEqual([{ sessionId: 'sess-duration', fullAccessGiven: true }])
+    const kept = launched({ id: ID, full: true })
+    kept.src.stop({ keepPickFolder: true })
+    expect(told(kept.updates)).toEqual([])
+  })
+
+  it('is not told for a mark that does not say it', async () => {
+    for (const mark of [{ id: ID }, { fresh: true }, { id: ID, full: 'yes' }]) {
+      const { updates, src } = launched(mark)
+      await vi.advanceTimersByTimeAsync(1_000)
+      src.stop()
+      expect(told(updates), JSON.stringify(mark)).toEqual([])
+    }
+  })
+})

@@ -31,11 +31,13 @@
 import { UUID_RE } from './logging/transcript-discovery'
 import { CODEX_MODEL_ID_MAX, CODEX_MODEL_ID_RE } from '../shared/model-registry'
 import { claudeExtraArgsProblem, codexExtraArgsProblem, type ClaudeLaunchHost } from '../shared/extra-args'
+import { CODEX_PERMISSION_PRESETS } from '../shared/types'
 
-/** The Codex permission presets. 'plan' (P3.8, L2; round 2, PM1) is Claude's
- *  Plan mode launch option: it launches read-only, as 'read-only' does, then
- *  Codex's own /plan is typed into its first ready prompt. */
-export const CODEX_PRESETS = ['read-only', 'standard', 'auto', 'unrestricted', 'plan'] as const
+/** The Codex permission presets (the one list, src/shared/types.ts). 'plan'
+ *  (P3.8, L2; round 2, PM1) is Claude's Plan mode launch option: it launches
+ *  read-only, as 'read-only' does, then Codex's own /plan is typed into its
+ *  first ready prompt. */
+export const CODEX_PRESETS = CODEX_PERMISSION_PRESETS
 
 // ── The spawn schema's own rules for the two persisted claude fields ─────────
 // Exported and consumed by spawnOptionsSchema (pty-handlers) so the sanitizer
@@ -138,6 +140,11 @@ export function sanitizeRestoredSpawnOptions<T>(
     if (extraArgs !== undefined && codexExtraArgsProblem(extraArgs) !== null) {
       log('[pty] dropping invalid persisted Codex extra CLI arguments; the session launches without them')
       out.codexOptions = { ...out.codexOptions, extraArgs: undefined }
+    }
+    // #852: the window asks for Standard or nothing (never saved).
+    if (out.codexOptions.resumePermissions !== undefined && out.codexOptions.resumePermissions !== 'standard') {
+      log('[pty] dropping an invalid Codex resume permissions request')
+      out.codexOptions = { ...out.codexOptions, resumePermissions: undefined }
     }
   }
 

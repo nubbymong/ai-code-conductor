@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "910a1914d06dc37a9f9d7523999574299d9eeb5ce6b92ce7f444aa1930293c19",
-  "manifestHead": "71b34e99def67694e50b479c2dbf5c862b7f9425",
+  "manifestPathDigest": "b82c1e7225ebaa5d96c07c738313be4f59d51a1340d65ad2b671f5048586b8b3",
+  "manifestHead": "08e2e4b22d8166d38f2aab46c10c58cd6e64d344",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -3572,17 +3572,6 @@
       "note": ""
     },
     {
-      "path": "src/main/providers/codex/conductor-tools.ts",
-      "predicates": [
-        "P01",
-        "P14"
-      ],
-      "category": "REVIEW-MCP",
-      "disposition": "added",
-      "evidence": "new WP2 PR 4 P4.1/P4.2 module: the conductor tools a Codex connection is offered, by switch, read by spawn.ts's per-preset approvals (WP1.68); tests/unit/main/conductor-mcp-provider-binding.test.ts, tests/unit/providers/codex/spawn-canvas.test.ts",
-      "note": ""
-    },
-    {
       "path": "src/main/providers/codex/conversation-carry.ts",
       "predicates": [
         "P01",
@@ -3750,11 +3739,12 @@
     {
       "path": "src/main/providers/codex/permissions.ts",
       "predicates": [
-        "P01"
+        "P01",
+        "P14"
       ],
       "category": "LAUNCH",
       "disposition": "replace",
-      "evidence": "unchanged observable behaviour; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md); runs unchanged in the merge-candidate suite (WP1.33); WP1.68 PTY launch flags UNCHANGED; tests/unit/providers/codex/permissions.test.ts; WP2 PR 3 P3.8 round 1 (row 69, parity with Claude's Plan mode launch option): a plan preset launches with the standard preset's sandbox and approvals, no flag of its own; the four existing presets are unchanged (WP1.68); tests/unit/providers/codex/spawn.test.ts, tests/unit/providers/codex/permissions.test.ts; WP2 PR 3 P3.8 round 2 (row 69): the plan preset launches read-only, as read-only does (WP1.68); tests/unit/providers/codex/spawn.test.ts",
+      "evidence": "unchanged observable behaviour; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md); runs unchanged in the merge-candidate suite (WP1.33); WP1.68 PTY launch flags UNCHANGED; tests/unit/providers/codex/permissions.test.ts; WP2 PR 3 P3.8 round 1 (row 69, parity with Claude's Plan mode launch option): a plan preset launches with the standard preset's sandbox and approvals, no flag of its own; the four existing presets are unchanged (WP1.68); tests/unit/providers/codex/spawn.test.ts, tests/unit/providers/codex/permissions.test.ts; WP2 PR 3 P3.8 round 2 (row 69): the plan preset launches read-only, as read-only does (WP1.68); tests/unit/providers/codex/spawn.test.ts; 2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): Default gives no sandbox or approval value, and each named choice its reviewer (WP1.68); tests/unit/providers/codex/permissions.test.ts",
       "note": "re-dispositioned in WP2 PR 3 P3.8 round 1 (was retain)"
     },
     {
@@ -8104,6 +8094,41 @@
       "note": "P04: each run's CODEX_HOME is a fresh temp folder of the run's own, never a user's"
     },
     {
+      "path": "tests/integration/codex-rights-conformance.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): the codex-conformance job reads the real Codex's own record for the app's launch lines on Default, the named modes and resumed conversations (WP1.71); tests/integration/codex-rights-conformance.ts",
+      "note": "P04: CODEX_HOME is a fresh temp folder of each case's own (isolation, not a resolver); runs only on GitHub Actions or a test VM"
+    },
+    {
+      "path": "tests/integration/codex-rights-lib.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): host-safe tests of the pure readers of that check, on records and requests written by hand (WP1.71); tests/integration/codex-rights-lib.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/integration/codex-rights-lib.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): the pure readers of that check: a turn_context line's rights, a menu's rows, what a model request asks (WP1.71); tests/integration/codex-rights-lib.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/live/remote-helper-device.live.ts",
       "predicates": [
         "P04",
@@ -8202,6 +8227,17 @@
       "disposition": "added",
       "evidence": "new beta.40 test (issue 816): once a claude.ai or a chatgpt.com sign-in is recorded, that account's own partition is asked to write its cookies, once; a run with no session, or whose record could not be written, is not flushed, and a flush that fails or never ends leaves the sign-in done (WP1.33); tests/unit/account-web-cookie-flush.test.ts",
       "note": "P02 and P13: the codexWeb sign-in channel and a Codex account's partition"
+    },
+    {
+      "path": "tests/unit/architecture/codex-preset-list.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): one list of Codex permission choices, in src/shared/types.ts, and no copy of it elsewhere (WP1.33); tests/unit/architecture/codex-preset-list.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/architecture/menus-register-over-native-panes.test.ts",
@@ -9208,6 +9244,18 @@
       "note": "created by WP2 PR 3 P3.5"
     },
     {
+      "path": "tests/unit/main/codex-resume-rights-launched.test.ts",
+      "predicates": [
+        "P01",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): what main answers a start gave when it leaves Unrestricted on a resume (WP1.68); tests/unit/main/codex-resume-rights-launched.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/main/codex-review-mcp-tool.test.ts",
       "predicates": [
         "P01",
@@ -9868,6 +9916,17 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.12 round 1 (rows 31, 32, 65; ADR-009 pass 1, spec, quality and VM findings) test (tests/unit/main/logging-switch-wiring.test.ts): saved settings and saved configs reach applyLoggingSwitches, which stops indexing running sessions of both assistants (WP1.68)",
       "note": "created by WP2 PR 3 P3.12 round 1"
+    },
+    {
+      "path": "tests/unit/main/logs2-actions.test.ts",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): what a press of Resume on the Transcripts page says of full access, by the Codex resume list's own reading (WP1.68); tests/unit/main/logs2-actions.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/main/logs2-ipc-handlers.test.ts",
@@ -11478,6 +11537,17 @@
       "note": "created by 2.1.3-beta.17 section B1.2; real temp folders only, no link planted (host-safe)"
     },
     {
+      "path": "tests/unit/providers/codex/local-launch-reading.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): the Codex package hands main the reading its resume list uses, one function (WP1.68); tests/unit/providers/codex/local-launch-reading.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/providers/codex/mcp-config.test.ts",
       "predicates": [
         "P01",
@@ -13015,6 +13085,18 @@
       "note": "re-dispositioned in WP2 PR 3 P3.8 (was retain)"
     },
     {
+      "path": "tests/unit/renderer/codex-new-session-permissions.test.ts",
+      "predicates": [
+        "P01",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): a new Codex config starts on Default, and a saved one keeps what it says (WP1.33); tests/unit/renderer/codex-new-session-permissions.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/renderer/codex-reconfirm-gate.test.ts",
       "predicates": [
         "P01",
@@ -13059,6 +13141,19 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "O5 adopter path (owner-agreed 2026-10-11): the gate decision and its turn in the boot chain, the page copy, Not now and Escape stamping it, an account added through the dialog closing it, a dialog closed with nothing added leaving it up, nothing signed out or archived, and the App wiring (WP1.34, WP1.60 enable/disable); tests/unit/renderer/codex-replace-page.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/codex-resume-rights.test.ts",
+      "predicates": [
+        "P01",
+        "P05",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): what a start on Default asks, and what the tab's record, its card and its saved file keep (WP1.33); tests/unit/renderer/codex-resume-rights.test.ts",
       "note": ""
     },
     {
@@ -13633,6 +13728,18 @@
       "disposition": "replace",
       "evidence": "WP2 PR 3 P3.12 (rows 31, 32, 65; logs and GitHub context; parity) (WP1.68): a Codex run's assistant turn reads codex; tests/unit/renderer/logs/chat-transcript.test.tsx",
       "note": "newly names Codex in WP2 PR 3 P3.12"
+    },
+    {
+      "path": "tests/unit/renderer/logs/conversation-actions.test.tsx",
+      "predicates": [
+        "P05",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): what Resume on the Transcripts page gives a Codex tab on Default and on a named choice (WP1.33); tests/unit/renderer/logs/conversation-actions.test.tsx",
+      "note": ""
     },
     {
       "path": "tests/unit/renderer/logs/log-empty-state.test.tsx",
@@ -14993,6 +15100,17 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.10 round 1 test (tests/unit/scripts/codex-resume-picker-open-elsewhere.test.ts): the Codex resume picker marks a conversation another open tab is on and says so when Codex refuses its resume, rather than that it is gone; Codex never gets the list (V2) (WP1.68); tests/unit/scripts/codex-resume-picker-open-elsewhere.test.ts",
       "note": "created by WP2 PR 3 P3.10 round 1"
+    },
+    {
+      "path": "tests/unit/scripts/codex-resume-picker-pick.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): what the Codex resume list hands Codex for a pick and what its mark says (WP1.68); tests/unit/scripts/codex-resume-picker-pick.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/scripts/codex-resume-picker-real-path.test.ts",
