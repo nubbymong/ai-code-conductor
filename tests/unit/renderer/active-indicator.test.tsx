@@ -541,6 +541,29 @@ describe('activeStore — the end of a turn', () => {
     expect(isWorking('cx')).toBe(false)
   })
 
+  // An agent is counted from its start only: a launch may ask for an agent's tool events and for neither its start
+  // nor its end, and that agent would stay counted long after it ran.
+  it('tools of an agent whose start was not heard hold nothing: the turn\'s end ends the mark at once', () => {
+    emit('cx')
+    hook('cx', 'PreToolUse', 'agent-1')
+    vi.advanceTimersByTime(3_000)
+    hook('cx', 'PostToolUse', 'agent-1')
+    vi.advanceTimersByTime(5_000)
+    hook('cx', 'Stop')
+    expect(isWorking('cx')).toBe(false)
+  })
+
+  it('a heard agent\'s own events keep it counted past the age of its start', () => {
+    emit('cl')
+    hook('cl', 'SubagentStart', 'a1')
+    vi.advanceTimersByTime(IDLE_AFTER_MS - 1)
+    hook('cl', 'PostToolUse', 'a1')
+    vi.advanceTimersByTime(IDLE_AFTER_MS - 1)
+    emit('cl')
+    hook('cl', 'Stop')
+    expect(isWorking('cl')).toBe(true)
+  })
+
   it('an agent not heard of for as long as the mark lasts is not counted: its end was lost', () => {
     emit('cl')
     hook('cl', 'SubagentStart', 'a1')
