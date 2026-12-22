@@ -4,7 +4,8 @@
 // question waits and something can have ended it (a key into the session, or an
 // event that names no answer), and, for a CLI that can ask before its first
 // hook, from a run's open until its composer is seen. The read is at the next
-// output of the session, one in QUESTION_READ_DELAY_MS at most; after a key
+// output of the session, one in QUESTION_READ_DELAY_MS at most; what is drawn
+// while it is read brings one more, once for each key or event. After a key
 // that finds a question no read has shown, it reads on its own for
 // KEY_READ_FOR_MS. A session with no watch costs the data path, and a key, one
 // look at a map. A key never waits for a read. What is read, and what a
@@ -71,6 +72,9 @@ interface Watch {
   /** Counts what armed it: a read asked before the latest may not show it. */
   cause: number
   drawn: boolean
+  /** The one more read for something drawn during a read is used, until the
+   *  next key or event. */
+  redrawn: boolean
   /** A read is wanted without waiting for more to be drawn. */
   soon: boolean
   misses: number
@@ -126,8 +130,13 @@ async function readNow(sessionId: string, w: Watch): Promise<void> {
   const soonAfterKey = got.shows === 'question' && Date.now() - w.keyAt < KEY_SETTLE_MS
   // The one more reading a verdict asks for, and a key's own reads, wait for no output.
   if (verdict === 'once' || w.byKey) w.soon = true
-  // Something drawn while it was read is not in what was read.
-  w.armed = ((verdict !== 'done' || w.drawn) && !gaveUp) || w.cause !== cause || soonAfterKey || w.soon
+  const wanted = (verdict !== 'done' && !gaveUp) || w.cause !== cause || soonAfterKey || w.soon
+  // Something drawn while it was read is not in what was read: one more read for
+  // it. Only one, as a screen that keeps drawing would else be read for as long
+  // as the question stands.
+  const more = !wanted && !gaveUp && w.drawn && !w.redrawn
+  if (more) w.redrawn = true
+  w.armed = wanted || more
   // What was drawn while it was read, or came to be seen, is read in turn.
   if (w.armed && (w.drawn || w.soon)) schedule(sessionId, w)
 }
@@ -140,12 +149,13 @@ export function watchQuestionScreen(sessionId: string, deps: QuestionWatchDeps, 
   let w = watches.get(sessionId)
   if (!w || how.start) {
     if (w?.timer) clearTimeout(w.timer)
-    w = { deps, state: { start: how.start === true, noneOnce: false, many: false }, armed: true, timer: null, reading: false, cause: 0, drawn: false, soon: false, misses: 0, unseen: 0, keyAt: Number.NEGATIVE_INFINITY, byKey: null }
+    w = { deps, state: { start: how.start === true, noneOnce: false, many: false }, armed: true, timer: null, reading: false, cause: 0, drawn: false, redrawn: false, soon: false, misses: 0, unseen: 0, keyAt: Number.NEGATIVE_INFINITY, byKey: null }
     watches.set(sessionId, w)
   }
   w.deps = deps
   w.armed = true
   w.cause++
+  w.redrawn = false
   w.unseen = 0
   w.misses = 0
   if ((how.open ?? 0) > 1) w.state.many = true
@@ -166,6 +176,7 @@ export function questionScreenKey(sessionId: string, data: string): void {
   w.keyAt = Date.now()
   w.armed = true
   w.cause++
+  w.redrawn = false
   w.unseen = 0
   w.misses = 0
   // A question no read has shown may be answered before one does. The key itself waits for nothing.
