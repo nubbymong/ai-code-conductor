@@ -258,6 +258,19 @@ describe('a name at the same four rates is not moved (#843)', () => {
     expect(haikuFigures(second.ask)).toEqual(haikuAt(HAIKU_COST))
   })
 
+  it('a stored name the list does not hold is left for the dated id it does: the turn has its price', async () => {
+    const w = await startWorker(haikuProjects(), SHIPPED)
+    await until(() => w.completed() > 0)
+    const other = openTkDb()
+    expect(names(other, 'tk_events')).toEqual([`${DATED} under claude-haiku-4-5`])
+
+    // The dated id alone: nothing in this list charges for the undated name.
+    w.fake.post({ type: 'set-pricing', pricing: { [DATED]: { ...HAIKU } } })
+
+    expect(haikuFigures(w.ask)).toEqual(haikuAt(HAIKU_COST))
+    expect(names(other, 'tk_events')).toEqual([`${DATED} under ${DATED}`])
+  })
+
   it.each(['input', 'output', 'cacheRead', 'cacheWrite'] as const)(
     'a later list in which the two names differ in %s moves the turn to its own', async (rate) => {
       const w = await startWorker(haikuProjects(), SHIPPED)
