@@ -39,15 +39,17 @@ spelling where only the letter case differs (#867).
 - After a part of the record was passed over, the mode reads Not known until the
   running turn is read.
 - One record of the latest pick (the tab's `modePick`) says what was asked and
-  how it goes; no path gives the next start more access than that pick.
+  how it goes. Once Codex's latest setting is read, the next start gets no wider
+  sandbox than the last choice, on the pill or in Codex (a kept Default and a
+  pick that waits for the next start aside).
 - The real-Codex cases on Windows gave the child the test runner's TMPDIR in its
   short spelling, which a usual session has not; they now give none.
 
 **After the second review.**
 
-- A mode set inside Codex before the record's first line was read is told from
-  the mode the run was started with; the next start keeps the one that may do
-  strictly less. Standard picked over Approve for me or Auto is kept at once.
+- A mode set inside Codex that may do less than the kept one is kept from any
+  report, the record's first too: the mode the run was started with takes no
+  part. Standard picked over Approve for me or Auto is kept at once.
 - Plan mode's second line is typed though the tab is left; a line refused then
   ends the pick and the pill says why when it is seen again.
 - A machine's Stop posts the conversation's rights only.

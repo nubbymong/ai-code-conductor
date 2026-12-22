@@ -10,8 +10,10 @@
 // for the next start. A pick is kept for the tab, never written to a config.
 //
 // The latest pick is on the session's record (modePick), written and read here
-// alone: an answer to an older pick changes nothing, and nothing gives the next
-// start more access than the latest pick asked for.
+// alone: an answer to an older pick changes nothing. Once Codex's latest
+// setting is read, the next start gets no wider sandbox than the last choice,
+// on the pill or in Codex, save a kept Default and a pick that waits for the
+// next start (observed).
 import type { PermissionChoice } from '../core'
 import type { Session, SessionModeControl } from '../../stores/sessionStore'
 import { CODEX_PERMISSION_PRESETS, type CodexPermissionsPreset, type CliBarCommand, type RunRights } from '../../../shared/types'

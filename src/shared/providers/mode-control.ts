@@ -49,8 +49,9 @@ export interface ModeReading {
 /** The latest pick of the mode menu, as the harness's control keeps it on the
  *  session's record: what was asked for, and how it goes (a line being typed,
  *  one waiting for the running turn, typed, saved for the next start, or one
- *  not typed while no pill was there, with the door's reason in `why`). `n`
- *  names it: an answer that names an older pick changes nothing. */
+ *  refused, its line not typed). `why` holds the door's reason where no pill
+ *  was there to say it. `n` names the pick: an answer that names an older one
+ *  changes nothing. */
 export interface ModePick {
   readonly n: number
   readonly mode: string
