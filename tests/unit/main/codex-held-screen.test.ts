@@ -39,7 +39,7 @@ vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi
 vi.mock('../../../src/main/hooks/index', () => ({ getGateway: () => null }))
 
 const screen = await import('../../../src/main/providers/codex/session-screen')
-const { TAKE_BACK_KEY } = await import('../../../src/main/providers/codex/composer-submit')
+const { TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, PASTE_START, PASTE_END, TURN_ENTER } = await import('../../../src/main/providers/codex/composer-submit')
 const { clampAnsiChunk } = await import('../../../src/main/watchdog/watchdog-manager')
 const { readCodexScreen, readXtermScreen, codexTitleBusy } = await import('../../../src/shared/codex-screen')
 const { logInfo } = await import('../../../src/main/debug-logger')
@@ -446,8 +446,13 @@ function pictureCodex(sessionId: string) {
     write: (data) => {
       sent.push(data)
       if (data === KEY) { images++; composer += `${composer && !composer.endsWith(' ') ? ' ' : ''}[Image #${images}] ` }
-      else if (data === '\r') { if (composer) submitted.push(composer); composer = ''; images = 0 }
+      else if (data === '\r' || data === TURN_ENTER) { if (composer) submitted.push(composer); composer = ''; images = 0 }
       else if (data === TAKE_BACK_KEY) { composer = ''; images = 0 }
+      // The door's typing into a turn: a Backspace, the text as one paste (in one write or each in its own), then its Enter.
+      else if (data.startsWith(TAKE_BACK_JOIN_KEY) || data.startsWith(PASTE_START)) {
+        if (data.startsWith(TAKE_BACK_JOIN_KEY)) composer = composer.slice(0, -1)
+        composer += data.split(TAKE_BACK_JOIN_KEY).join('').split(PASTE_START).join('').split(PASTE_END).join('')
+      }
       else composer += data
       setTimeout(redraw, 20)
     },
@@ -527,14 +532,27 @@ describe('7. a turn that ends on one lone frame', () => {
     codex.dispose()
   }, 30_000)
 
-  // #853 with #859: a message Codex would take in a turn goes the same soon after one, typed into the turn the frame looks
-  // like, or (on Windows, where a digit can read as keys) once the frame has stood its 2 seconds.
-  it.each([['plain words', NOTE], ['words with a digit', 'run step 2']])('a message the door takes while Codex works, %s, is sent once within its own 5 s wait', async (_what, text) => {
-    const codex = ended()
-    expect(await screen.submitCodexText(SID, text, { readyWaitMs: 5_000, whileWorking: 'take' })).toMatchObject({ delivered: true })
-    expect(codex.sent).toEqual([text, '\r'])
-    expect(infos().filter((l) => l.includes('the wait for a ready prompt gave up'))).toEqual([])
-    codex.dispose()
+  // #853 with #859: a message Codex would take in a turn goes the same soon after one. On Windows, where a digit can
+  // read as keys, it waits until the lone frame has stood its 2 seconds; on the others it is typed into the turn the
+  // frame looks like ("/", then Backspace and the text as one paste). The system is set for each case, so every rule
+  // runs wherever the tests do.
+  const inTurn = (text: string): string[] => ['/', `${TAKE_BACK_JOIN_KEY}${PASTE_START}${text}${PASTE_END}`, TURN_ENTER]
+  it.each([
+    ['win32', 'plain words', NOTE], ['win32', 'words with a digit', 'run step 2'],
+    ['linux', 'plain words', NOTE], ['darwin', 'plain words', NOTE],
+  ])('on %s, a message the door takes while Codex works, %s, is sent once within its own 5 s wait', async (system, _what, text) => {
+    const real = Object.getOwnPropertyDescriptor(process, 'platform')!
+    Object.defineProperty(process, 'platform', { value: system, configurable: true })
+    try {
+      const codex = ended()
+      expect(await screen.submitCodexText(SID, text, { readyWaitMs: 5_000, whileWorking: 'take' })).toMatchObject({ delivered: true })
+      expect(codex.sent).toEqual(system === 'win32' ? [text, '\r'] : inTurn(text))
+      expect(codex.submitted).toEqual([text])
+      expect(infos().filter((l) => l.includes('the wait for a ready prompt gave up'))).toEqual([])
+      codex.dispose()
+    } finally {
+      Object.defineProperty(process, 'platform', real)
+    }
   }, 30_000)
 
   it('a wait too short for it gives up, and the log says a spinner title stood alone, with no word of the screen', async () => {
