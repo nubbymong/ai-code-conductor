@@ -28,6 +28,7 @@ import { CODEX_CONVERSATION_ID_RE } from './rollout-lookup'
 import { computeCodexCostUsd } from './pricing'
 import { effortWord } from '../../../shared/effort-word'
 import type { RemoteStatusLine } from '../types'
+import type { RunRights } from '../../../shared/types'
 
 /** What of a hook event the app keeps for a Codex session on another machine. */
 export const CODEX_REMOTE_HOOK_KEEP: readonly string[] = ['hook_event_name', 'session_id', 'turn_id', 'tool_name', 'tool_use_id']
@@ -78,7 +79,25 @@ export const CODEX_REMOTE_STATUS_KEEP: readonly string[] = [
   'reports[].secondary.used', 'reports[].secondary.minutes', 'reports[].secondary.resets',
   'reports[].credits.has', 'reports[].credits.unlimited', 'reports[].credits.balance', 'reports[].credits.none',
   'lines.added', 'lines.removed', 'ms',
+  // 2.1.3-beta.42 (#847): from helper 0.5.0, what the conversation's settings say the session may do, labels alone.
+  'rights.turn.sandbox', 'rights.turn.asks', 'rights.turn.reviewer', 'rights.turn.wider', 'rights.turn.plan',
+  'rights.conv.sandbox', 'rights.conv.asks', 'rights.conv.reviewer', 'rights.conv.wider', 'rights.conv.plan',
 ]
+
+/** The words a set of rights may be said in (shared/types.ts RunRights); any other is none. */
+const SANDBOX_WORDS: readonly RunRights['sandbox'][] = ['read-only', 'workspace', 'none', 'other']
+const ASKS_WORDS: readonly RunRights['asks'][] = ['on-request', 'never', 'other']
+const REVIEWER_WORDS: readonly RunRights['reviewer'][] = ['user', 'assistant', 'other']
+
+/** One set of rights from a machine, each field of its closed list, else none at all. */
+function rightsOf(raw: unknown): RunRights | undefined {
+  const r = objectAt(raw)
+  const sandbox = SANDBOX_WORDS.find((w) => w === r.sandbox)
+  const asks = ASKS_WORDS.find((w) => w === r.asks)
+  const reviewer = REVIEWER_WORDS.find((w) => w === r.reviewer)
+  if (!sandbox || !asks || !reviewer) return undefined
+  return { sandbox, asks, reviewer, ...(r.wider === true ? { wider: true as const } : {}), ...(r.plan === true ? { plan: true as const } : {}) }
+}
 
 /** The most reports read of one status (the helper sends at most 8). */
 const REPORTS_MAX = 8
@@ -228,6 +247,10 @@ export function codexRemoteStatusLine(payload: Readonly<Record<string, unknown>>
   }
   const ms = count(payload.ms)
   if (ms !== undefined) s.totalDurationMs = ms
+  const rights = objectAt(payload.rights)
+  const turn = rightsOf(rights.turn)
+  const conv = rightsOf(rights.conv)
+  if (turn || conv) s.machineRights = { ...(turn ? { turn } : {}), ...(conv ? { conv } : {}) }
   const reading = reportsReading(payload, now)
   if (reading) {
     const { usageBuckets, allowanceCredits, windowsTimeUnknown, ...allowance } = withAllowance<RemoteStatusLine>({}, reading, true)

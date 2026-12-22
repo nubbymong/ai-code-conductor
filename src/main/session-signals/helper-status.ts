@@ -12,7 +12,8 @@ import { EXTRA_USAGE_OFF, RemoteTabUsageReader, heldProfileFor, helperFrameBucke
 import { CHECKED_WINDOW_KEYS, windowsAgainstHeld, windowsDrawn } from '../usage/reset-agreement'
 import type { UsageBucket } from '../../shared/usage-types'
 import { forgetTabLaunch, launchAddressDigest, noteTabLaunch, setFilesOnAgreement, tabLaunchRecord } from '../remote-helper/tab-launch-account'
-import { setRunAccount } from '../sessions/session-directory'
+import { launchProviderOf, setRunAccount } from '../sessions/session-directory'
+import { tryGetProvider } from '../providers/core'
 import { deliverStatus } from './status'
 import { getStatusWindow, sanitiseRateLimitExtra, sanitiseRemoteAccountEmail, sanitiseStatusPayload, sanitiseUsageBuckets } from './status-post'
 
@@ -49,10 +50,17 @@ export function dispatchHelperStatus(appPtyId: string, line: Readonly<Record<str
   const {
     transcriptPath: _path, usageBuckets: _buckets, rateLimitExtra: _extra, rateLimitExtraAt: _extraAt, accountEmail: _account,
     remoteAccountNotShown: _accountWhy, remoteUsageNotShown: _usageWhy, allowanceCredits: _credits, machineLimits, machineCredits,
-    machineTimeUnknown, ...shown
+    machineTimeUnknown, machineRights, ...shown
   } = line
   const data = sanitiseStatusPayload({ ...shown, sessionId: appPtyId })
   if (!data) return
+  // 2.1.3-beta.42 (#847): the mapping's labels are the tab's rights, told to the tab and to the screen's door, which
+  // reads the running turn's Plan mode from them.
+  if (machineRights && typeof machineRights === 'object') {
+    data.rights = machineRights as StatuslineData['rights']
+    const launched = launchProviderOf(appPtyId)
+    if (launched) tryGetProvider(launched)?.runScreen?.noteRights?.(appPtyId, data.rights!)
+  }
   // The provider mapping's own two names (RemoteStatusLine), bounded as every bucket and credit is.
   const limits = machineLimits === undefined ? undefined : (sanitiseUsageBuckets(machineLimits) as UsageBucket[] | null) ?? undefined
   const credits = machineCreditsOf(machineCredits)

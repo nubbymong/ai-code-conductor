@@ -23,7 +23,11 @@
 //! for a file of at most `MAX_COUNT_FILE_BYTES`. No text of the conversation,
 //! no path, no folder.
 //! Each label must be of its own short shape and each number a plain one
-//! within its bounds; anything else is left out.
+//! within its bounds; anything else is left out. From 0.5.0 also what the
+//! conversation's settings say the session may do (`rights`: the running
+//! turn's and the conversation's, each label from a closed list), which the
+//! app shows on the session's mode pill (`status_at` leaves it out at a
+//! start and a prompt).
 //!
 //! The file is read only when all of this holds, else nothing is posted:
 //!
@@ -136,6 +140,19 @@ pub fn look_for(kind: &str) -> Look {
     }
 }
 
+/// The status one hook event's read posts. At a session's start and at a
+/// prompt the record's newest rights may be the last run's (this run has
+/// written none yet), so none are sent then.
+pub fn status_at(named: &Named, started: Option<u64>, kind: &str) -> Option<Value> {
+    let status = status_of(named, started, look_for(kind))?;
+    if !matches!(kind, "SessionStart" | "UserPromptSubmit") {
+        return Some(status);
+    }
+    let Value::Obj(mut members) = status else { return None };
+    members.retain(|(k, _)| k != "rights");
+    members.iter().any(|(k, _)| k != "now").then(|| Value::Obj(members))
+}
+
 /// The session file one event named, with the home it is under and, when
 /// there is one, the user's own sessions folder. Nothing of it is opened yet.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -236,6 +253,9 @@ pub fn status_of(named: &Named, started: Option<u64>, look: Look) -> Option<Valu
     // it would replace what the whole file said of the other limits.
     if !whole && look == Look::End {
         let mut members = members_of(found_in(&bytes));
+        if let Some(rights) = rights_in(&bytes, false) {
+            members.push(("rights", rights));
+        }
         if members.is_empty() {
             return None;
         }
@@ -254,6 +274,9 @@ pub fn status_from_file(bytes: &[u8], whole: bool, started: Option<u64>, now: u6
         start += bytes[start..].iter().position(|&b| b == b'\n').map_or(bytes.len() - start, |i| i + 1);
     }
     let mut members = members_of(found_in(&bytes[start..]));
+    if let Some(rights) = rights_in(bytes, whole) {
+        members.push(("rights", rights));
+    }
     let reports = reports_of(bytes);
     if !reports.is_empty() {
         members.push(("reports", Value::Arr(reports)));
@@ -1105,9 +1128,279 @@ fn members_of(found: Found) -> Vec<(&'static str, Value)> {
     members
 }
 
+// -- what the session may do (2.1.3-beta.42, #847) ----------------------------
+//
+// The app reads the same lines on the user's own computer
+// (src/shared/codex-rights.ts, which says why each rule is as it is); both are
+// held to one table of lines (tests/fixtures/codex/rights-lines.json). Only
+// labels from closed lists leave the file.
+
+/// The rights one record's settings name. Anything not known is `other`,
+/// never a named mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Rights {
+    sandbox: &'static str,
+    asks: &'static str,
+    reviewer: &'static str,
+    wider: bool,
+    plan: bool,
+}
+
+impl Rights {
+    fn to_value(self) -> Value {
+        let mut members = vec![("sandbox", Value::str(self.sandbox)), ("asks", Value::str(self.asks)), ("reviewer", Value::str(self.reviewer))];
+        if self.wider {
+            members.push(("wider", Value::Bool(true)));
+        }
+        if self.plan {
+            members.push(("plan", Value::Bool(true)));
+        }
+        Value::obj(members)
+    }
+}
+
+fn object(v: Option<&Value>) -> Option<&Value> {
+    v.filter(|v| matches!(v, Value::Obj(_)))
+}
+
+fn text<'a>(v: Option<&'a Value>, key: &str) -> Option<&'a str> {
+    v.and_then(|v| v.get(key)).and_then(Value::as_str)
+}
+
+/// A path as compared: one separator, no end one, and no case on a Windows
+/// drive path.
+fn plain_path(p: &str) -> String {
+    let s = p.replace('\\', "/");
+    let s = s.trim_end_matches('/');
+    let drive = s.len() >= 2 && s.as_bytes()[0].is_ascii_alphabetic() && s.as_bytes()[1] == b':';
+    if drive {
+        s.to_lowercase()
+    } else {
+        s.to_string()
+    }
+}
+
+fn under(p: Option<&Value>, cwd: Option<&Value>) -> bool {
+    let (Some(p), Some(cwd)) = (p.and_then(Value::as_str), cwd.and_then(Value::as_str)) else { return false };
+    if cwd.is_empty() {
+        return false;
+    }
+    let (a, b) = (plain_path(p), plain_path(cwd));
+    !a.split('/').any(|part| part == "..") && (a == b || a.starts_with(&format!("{b}/")))
+}
+
+/// Whether a write entry of a permission profile is inside the project folder
+/// or a temporary folder.
+fn inside(entry: &Value, cwd: Option<&Value>) -> bool {
+    let path = entry.get("path");
+    match text(path, "type") {
+        Some("special") => matches!(text(path.and_then(|p| p.get("value")), "kind"), Some("project_roots" | "current_working_directory" | "tmpdir" | "slash_tmp")),
+        Some("path") => under(path.and_then(|p| p.get("path")), cwd),
+        _ => false,
+    }
+}
+
+/// The sandbox a permission profile gives, and whether it reaches further than
+/// the project; None when it says nothing of the file system.
+fn from_profile(profile: Option<&Value>, cwd: Option<&Value>) -> Option<(&'static str, bool)> {
+    let p = object(profile)?;
+    let network = text(Some(p), "network") == Some("enabled");
+    match text(Some(p), "type") {
+        Some("disabled") => return Some(("none", false)),
+        Some("managed") => {}
+        _ => return Some(("other", network)),
+    }
+    let fs = object(p.get("file_system"))?;
+    match text(Some(fs), "type") {
+        Some("unrestricted") => return Some(("none", false)),
+        Some("restricted") => {}
+        _ => return Some(("other", network)),
+    }
+    let Some(entries) = fs.get("entries").and_then(Value::as_array) else { return Some(("other", network)) };
+    let writes: Vec<&Value> = entries.iter().filter(|e| text(Some(e), "access") == Some("write")).collect();
+    let root = |e: &&Value| text(e.get("path"), "type") == Some("special") && text(e.get("path").and_then(|p| p.get("value")), "kind") == Some("root");
+    if writes.iter().any(root) {
+        return Some(("none", false));
+    }
+    let sandbox = if writes.is_empty() { "read-only" } else { "workspace" };
+    Some((sandbox, network || writes.iter().any(|e| !inside(e, cwd))))
+}
+
+/// The older form, `sandbox_policy`.
+fn from_policy(policy: Option<&Value>, cwd: Option<&Value>) -> Option<(&'static str, bool)> {
+    let p = object(policy)?;
+    let sandbox = match text(Some(p), "type") {
+        Some("read-only") => "read-only",
+        Some("workspace-write") => "workspace",
+        Some("danger-full-access") => "none",
+        _ => "other",
+    };
+    let network = p.get("network_access").and_then(Value::as_bool) == Some(true);
+    let outside = p.get("writable_roots").and_then(Value::as_array).is_some_and(|roots| roots.iter().any(|r| !under(Some(r), cwd)));
+    Some((sandbox, sandbox != "none" && (network || outside)))
+}
+
+fn width(sandbox: &str) -> u8 {
+    match sandbox {
+        "read-only" => 0,
+        "workspace" => 1,
+        "none" => 2,
+        _ => 3,
+    }
+}
+
+/// The rights one record's settings name (a `turn_context`'s payload, or a
+/// settings line's `thread_settings`); None when they name none at all.
+fn rights_of(settings: Option<&Value>) -> Option<Rights> {
+    let s = object(settings)?;
+    if s.get("approval_policy").is_none() && s.get("permission_profile").is_none() && s.get("sandbox_policy").is_none() {
+        return None;
+    }
+    let cwd = s.get("cwd");
+    let read: Vec<(&'static str, bool)> = [from_profile(s.get("permission_profile"), cwd), from_policy(s.get("sandbox_policy"), cwd)].into_iter().flatten().collect();
+    // The wider of the two forms, where a line has both.
+    let mut widest: Option<&'static str> = None;
+    for &(sandbox, _) in &read {
+        if widest.map_or(true, |w| width(sandbox) > width(w)) {
+            widest = Some(sandbox);
+        }
+    }
+    let sandbox = widest.unwrap_or("other");
+    Some(Rights {
+        sandbox,
+        asks: match s.get("approval_policy").and_then(Value::as_str) {
+            Some("on-request") => "on-request",
+            Some("never") => "never",
+            _ => "other",
+        },
+        reviewer: match s.get("approvals_reviewer") {
+            None | Some(Value::Null) => "user",
+            Some(v) => match v.as_str() {
+                Some("user") => "user",
+                Some("auto_review" | "guardian_subagent") => "assistant",
+                _ => "other",
+            },
+        },
+        wider: sandbox != "none" && read.iter().any(|&(_, wider)| wider),
+        plan: text(object(s.get("collaboration_mode")), "mode") == Some("plan"),
+    })
+}
+
+/// A line of the record that bears on the rights.
+enum RightsEvent {
+    Start,
+    End,
+    Turn(Rights),
+    Set(Rights),
+}
+
+fn rights_event(line: &Value) -> Option<RightsEvent> {
+    let p = object(line.get("payload"))?;
+    match line.get("type").and_then(Value::as_str)? {
+        "turn_context" => rights_of(Some(p)).map(RightsEvent::Turn),
+        "event_msg" => match text(Some(p), "type")? {
+            "task_started" => Some(RightsEvent::Start),
+            "task_complete" | "turn_aborted" => Some(RightsEvent::End),
+            "thread_settings_applied" => rights_of(p.get("thread_settings")).map(RightsEvent::Set),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// A turn's last line carries its whole answer, so these are read to the
+/// longer bound.
+fn bears_on_rights(line: &[u8]) -> bool {
+    const MARKS: [&[u8]; 5] = [b"\"turn_context\"", b"\"task_started\"", b"\"task_complete\"", b"\"turn_aborted\"", b"\"thread_settings_applied\""];
+    line.len() <= MAX_EDIT_LINE_BYTES && MARKS.iter().any(|m| holds(line, m))
+}
+
+/// `{"turn":..,"conv":..}` from what was read of a file, the newest line
+/// first: the running turn's rights (none when no turn runs) and the
+/// conversation's. A change of the settings is the conversation's at once; a
+/// turn's own settings are the conversation's where no change came between the
+/// turn's start and them. `whole`: the bytes are the whole file. None when
+/// nothing reads, or a part of a file does not decide both (the app then keeps
+/// what it had).
+fn rights_in(bytes: &[u8], whole: bool) -> Option<Value> {
+    // None until decided.
+    let mut turn: Option<Option<Rights>> = None;
+    let mut conv: Option<Rights> = None;
+    // The newest turn's settings, waiting for its start.
+    let mut pending: Option<Rights> = None;
+    for line in bytes.split(|&b| b == b'\n').rev() {
+        if turn.is_some() && conv.is_some() {
+            break;
+        }
+        if !bears_on_rights(line) {
+            continue;
+        }
+        let Some(event) = json::parse(line).ok().and_then(|v| rights_event(&v)) else { continue };
+        match event {
+            RightsEvent::End => {
+                turn.get_or_insert(None);
+            }
+            RightsEvent::Start => {
+                turn.get_or_insert(None);
+                if conv.is_none() {
+                    conv = pending.take();
+                }
+            }
+            RightsEvent::Turn(rights) => {
+                turn.get_or_insert(Some(rights));
+                pending.get_or_insert(rights);
+            }
+            RightsEvent::Set(rights) => {
+                conv.get_or_insert(rights);
+            }
+        }
+    }
+    if whole {
+        conv = conv.or(pending);
+    } else if turn.is_none() || conv.is_none() {
+        return None;
+    }
+    let mut members = Vec::new();
+    if let Some(Some(rights)) = turn {
+        members.push(("turn", rights.to_value()));
+    }
+    if let Some(rights) = conv {
+        members.push(("conv", rights.to_value()));
+    }
+    (!members.is_empty()).then(|| Value::obj(members))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The one table of lines the app's reading is held to as well
+    /// (tests/unit/shared/codex-rights.test.ts).
+    #[test]
+    fn the_rights_read_as_the_apps_reading_does() {
+        let table = json::parse(include_bytes!("../../tests/fixtures/codex/rights-lines.json")).expect("the table");
+        let cases = table.get("cases").and_then(Value::as_array).expect("cases");
+        assert!(cases.len() >= 20, "{} cases", cases.len());
+        for case in cases {
+            let name = case.get("name").and_then(Value::as_str).expect("a name");
+            let lines: Vec<String> = case.get("lines").and_then(Value::as_array).expect("lines").iter().map(Value::to_json).collect();
+            let got = rights_in(&file_of(&lines), true);
+            for part in ["turn", "conv"] {
+                let want = case.get(part).filter(|v| matches!(v, Value::Obj(_))).map(Value::to_json);
+                assert_eq!(got.as_ref().and_then(|g| g.get(part)).map(Value::to_json), want, "{name}: {part}");
+            }
+        }
+    }
+
+    /// A part of a long file says nothing unless it decides both.
+    #[test]
+    fn a_part_of_a_file_that_decides_only_the_turn_says_nothing() {
+        let turn = r#"{"type":"turn_context","payload":{"cwd":"/w","approval_policy":"never","sandbox_policy":{"type":"danger-full-access"}}}"#.to_string();
+        let begun = r#"{"type":"event_msg","payload":{"type":"task_started"}}"#.to_string();
+        assert_eq!(rights_in(&file_of(&[turn.clone()]), false), None);
+        let full = r#"{"sandbox":"none","asks":"never","reviewer":"user"}"#;
+        assert_eq!(rights_in(&file_of(&[begun, turn]), false).map(|v| v.to_json()), Some(format!(r#"{{"turn":{full},"conv":{full}}}"#)));
+    }
 
     const CONVERSATION: &str = "019a1b2c-3d4e-7f80-9a1b-2c3d4e5f6a7b";
 

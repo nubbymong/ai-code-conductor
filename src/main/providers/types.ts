@@ -528,6 +528,9 @@ export type RemoteStatusLine = Partial<Omit<StatuslineData, 'sessionId'>> & {
   machineCredits?: AllowanceCredits | null
   /** The five-hour and weekly pair's time is not known (its report has none that reads): drawn so, and filed nowhere. */
   machineTimeUnknown?: true
+  /** 2.1.3-beta.42 (#847): what the machine's session record says it may do, its labels read from closed lists. Only a
+   *  provider's mapping sets it, and main alone makes it the tab's `rights`. */
+  machineRights?: RunRightsReport
 }
 
 /** A provider's launch of a session on another machine through the session
