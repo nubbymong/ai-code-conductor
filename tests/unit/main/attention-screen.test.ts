@@ -924,6 +924,19 @@ describe.each(ASSISTANTS)('a session this app did not start: %s', (_name, facts,
     expect([s.reads(), s.marked()]).toEqual([10, false])
   })
 
+  // A Codex take-over and a tab that attaches both open the run's screen first, and only then ask for it to be read as kept.
+  it('a run\'s own start watch, opened before, gives way to it', async () => {
+    const s = kept()
+    s.shows(Q)
+    s.run(true)
+    watchKeptScreen(SID)
+    await drawn()
+    await drawn()
+    expect([s.marked(), s.raised()]).toEqual([true, 1])
+    s.run(false)
+    expect(s.marked()).toBe(false)
+  })
+
   it('a session this app starts is not touched: a question on a new run\'s screen is still its hooks\' to tell', async () => {
     const s = kept()
     s.shows(Q)
