@@ -24,6 +24,13 @@
   from the list of conversations. A tab an earlier version saved is a yes when
   it is saved on Unrestricted. The rule is one function of the Codex renderer
   package (conversationRights), called once before the start.
+- The yes follows the conversation. A card of a tab left on a machine is
+  written with it, and the tab made from the card starts with it. A pick that
+  is given the resume words leaves a yes: on this computer the list's mark of
+  the pick says so, on another machine every pick on Default does. Resume on
+  the Transcripts page is a pick too: main reads the conversation at the press
+  with the list's own reading (that page offers no resume for a conversation of
+  another machine).
 - The resume list of this computer adds the words only where the picked
   conversation's last turn (or a settings change after it) does not plainly
   show a sandbox. Known limit: on another machine the list is Codex's own and
@@ -44,11 +51,14 @@
   (two flags left out for one choice, one entry added on Windows, one that says
   who answers, --no-daemon on some launches, a set of tool approvals removed),
   what a start that leaves Unrestricted is given, what the resume list reads (the
-  end of the picked rollout file) and the list a restored session is held to.
-  No new IPC channel; one new optional field on a start's request
-  (resumePermissions, one accepted value, dropped by the sanitizer otherwise)
-  and two on the saved tab record. No adversarial pass in this lane: it is held
-  to the one round before stable. No live SSH matrix (it is retired;
+  end of the picked rollout file; main reads the same at a press of Resume on
+  the Transcripts page) and the list a restored session is held to. No new IPC
+  channel; one new optional field on a start's request (resumePermissions, one
+  accepted value, dropped by the sanitizer otherwise), two on the saved tab
+  record, and one each on a left-running card, the pick file's mark, the
+  Transcripts resume target and the status update (main's own, dropped from
+  every payload). No adversarial pass in this lane: it is held to the one round
+  before stable. No live SSH matrix (it is retired;
   pty-manager.ts changes one type line).
 - Surfaces: What's New, the Feature Guide, README and the User Guide changed.
   Tips, the guided tour and the Feature Guide cards need nothing: no new page
