@@ -342,6 +342,15 @@ describe('a cut of the notes keeps the lines of the rest that say a deprecation 
     expect(`\n${note}`).toMatch(LEFT_OUT)
   })
 
+  it('a line end more than 1,000 characters before the cut is not gone back to, also just past half of it', () => {
+    // Going back would leave the long line out whole, and nearly half of what may be sent with it.
+    const long = `- Removed the --sandbox flag ${'and more '.repeat(2700)}`
+    const endsAt = (n: number) => `${filled(n)}\n${long}`
+    for (const n of [10_009, 19_000]) expect(cutNotes(endsAt(n), 20_000).head, String(n)).toBe(endsAt(n).slice(0, 20_000))
+    // A line end within 1,000 characters of the cut is gone back to.
+    expect(cutNotes(endsAt(19_001), 20_000).head).toBe(filled(19_001))
+  })
+
   it('is held to its bounds: the lines of all versions together, and the length of each', () => {
     const many = (v: string) => `${filled(21_000)}\n${Array.from({ length: 15 }, (_, i) => `- Deprecated in ${v}, thing ${i}.`).join('\n')}`
     const r = assembleCodexNotes([{ version: '0.178.0', body: many('the older') }, { version: '0.179.0', body: many('the newer') }])
