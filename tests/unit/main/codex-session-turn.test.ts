@@ -122,7 +122,7 @@ describe('a text that waits for the turn', () => {
     expect(codex.submitted.map((s) => s.text)).toEqual(['the first one', 'the second one'])
   }, 20_000)
 
-  it('a second model line takes the place of one still waiting; another kind of line does not', async () => {
+  it('a second model line takes the place of one still waiting, and answers for both; another kind of line does not', async () => {
     const codex = fakeCodex()
     await drawn()
     const opts = { whileWorking: 'after', command: true }
@@ -131,9 +131,35 @@ describe('a text that waits for the turn', () => {
     const second = submit('/model --reasoning=high', opts)
     await new Promise((r) => setTimeout(r, 600))
     codex.endTurn()
-    expect(await first).toEqual({ delivered: false, reason: 'session-gone' })
-    expect([await other, await second]).toEqual([{ delivered: true }, { delivered: true }])
-    expect(codex.submitted.map((s) => s.text)).toEqual(['/permissions :workspace', '/model --reasoning=high'])
+    expect([await first, await other, await second]).toEqual([{ delivered: true }, { delivered: true }, { delivered: true }])
+    expect(codex.submitted.map((x) => x.text)).toEqual(['/permissions :workspace', '/model --reasoning=high'])
+  }, 20_000)
+})
+
+describe('a model and a reasoning level picked while a turn runs go as one line, the last pick of each', () => {
+  const run = async (lines: string[]) => {
+    const codex = fakeCodex()
+    await drawn()
+    const sent = lines.map((line) => submit(line, { whileWorking: 'after', command: true }))
+    await new Promise((r) => setTimeout(r, 600))
+    codex.endTurn()
+    const results = await Promise.all(sent)
+    return { results, typed: codex.submitted.map((x) => x.text) }
+  }
+
+  it.each([
+    ['a model waits, a level is picked', ['/model gpt-5.5 --reasoning=medium', '/model --reasoning=high'], '/model gpt-5.5 --reasoning=high'],
+    ['a level waits, a model is picked', ['/model --reasoning=high', '/model gpt-5.5 --reasoning=medium'], '/model gpt-5.5 --reasoning=high'],
+    ['a level picked, then a model that does not run it', ['/model --reasoning=ultra', '/model gpt-5.5 --reasoning=medium'], '/model gpt-5.5 --reasoning=medium'],
+    ['a model waits, a level it does not run is picked', ['/model gpt-5.5', '/model --reasoning=ultra'], '/model gpt-5.5'],
+    ['two models', ['/model gpt-5.5', '/model gpt-5.2 --reasoning=low'], '/model gpt-5.2 --reasoning=low'],
+    ['a level, a model, then a level', ['/model --reasoning=low', '/model gpt-5.5', '/model --reasoning=xhigh'], '/model gpt-5.5 --reasoning=xhigh'],
+    ['the model list asked for last', ['/model gpt-5.5', '/model'], '/model'],
+  ])('%s', async (_name, lines, want) => {
+    const { results, typed } = await run(lines)
+    expect(typed).toEqual([want])
+    // No pick is told it was refused: each answers as the line that went did.
+    expect(results).toEqual(lines.map(() => ({ delivered: true })))
   }, 20_000)
 })
 
