@@ -3,7 +3,7 @@
 // A2). This pins that the move into the module changed no delivery:
 //  - the module holds one subscription, on whichever gateway is set, and
 //    follows a gateway set later (as the rules engine's onGateway did);
-//  - every consumer gets each of the nine injected events once, in the order
+//  - every consumer gets each injected event once, in the order
 //    the consumers registered, which is the order src/main/index.ts starts
 //    them (read at 87cb630d and unchanged at 3e4a63e9: the rules engine, the
 //    effort tracker, the canvas marker queue's turn boundary, the attention
@@ -42,8 +42,8 @@ const SRC = join(__dirname, '../../../src/main')
 const read = (rel: string) => readFileSync(join(SRC, rel), 'utf8').replace(/\r\n/g, '\n')
 const uncommented = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/[^\n]*$/gm, '')
 
-/** The nine events the per-session settings inject (session-hooks-writer.ts MVP_EVENTS). */
-const NINE = (() => {
+/** The events the per-session settings inject (session-hooks-writer.ts MVP_EVENTS). */
+const INJECTED = (() => {
   const m = /export const MVP_EVENTS: HookEventKind\[\] = \[([\s\S]*?)\]/.exec(read('hooks/session-hooks-writer.ts'))
   return [...(m?.[1] ?? '').matchAll(/'(\w+)'/g)].map((x) => x[1])
 })()
@@ -72,7 +72,7 @@ beforeEach(() => {
 
 describe('the module holds the one subscription to the hooks gateway', () => {
   it('reads all the injected events from the settings writer', () => {
-    expect(NINE).toEqual(['PreToolUse', 'PostToolUse', 'Notification', 'SessionStart', 'Stop', 'UserPromptSubmit', 'SubagentStart', 'SubagentStop', 'StopFailure', 'PermissionRequest', 'PermissionDenied', 'PostToolUseFailure', 'Elicitation', 'ElicitationResult', 'Interrupt'])
+    expect(INJECTED).toEqual(['PreToolUse', 'PostToolUse', 'Notification', 'SessionStart', 'Stop', 'UserPromptSubmit', 'SubagentStart', 'SubagentStop', 'StopFailure', 'PermissionRequest', 'PermissionDenied', 'PostToolUseFailure', 'Elicitation', 'ElicitationResult', 'Interrupt'])
   })
 
   it('subscribes once, when the gateway is set, however often it is started', () => {
@@ -125,19 +125,19 @@ describe('delivery is what the gateway gave each consumer before', () => {
     return { gw, log, got, unsub }
   }
 
-  it('every consumer gets each of the nine events once, in today\'s registration order', () => {
+  it('every consumer gets each injected event once, in today\'s registration order', () => {
     const { gw, log, got } = wireToday()
-    for (const e of NINE) gw.emit(ev(e))
-    expect(log).toEqual(NINE.flatMap((e) => TODAY.map((n) => `${n}:${e}:gateway`)))
-    for (const n of TODAY) expect(got.get(n)).toEqual(NINE)
+    for (const e of INJECTED) gw.emit(ev(e))
+    expect(log).toEqual(INJECTED.flatMap((e) => TODAY.map((n) => `${n}:${e}:gateway`)))
+    for (const n of TODAY) expect(got.get(n)).toEqual(INJECTED)
   })
 
   it('a consumer that throws stops none of the others, for any event', () => {
     for (const thrower of TODAY) {
       signals._resetHookSignalsForTest()
       const { gw, got } = wireToday({ throwing: thrower })
-      for (const e of NINE) expect(() => gw.emit(ev(e))).not.toThrow()
-      for (const n of TODAY) expect(got.get(n), `${n} with ${thrower} throwing`).toEqual(NINE)
+      for (const e of INJECTED) expect(() => gw.emit(ev(e))).not.toThrow()
+      for (const n of TODAY) expect(got.get(n), `${n} with ${thrower} throwing`).toEqual(INJECTED)
     }
   })
 

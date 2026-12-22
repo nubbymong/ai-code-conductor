@@ -42,7 +42,7 @@ probe (ADR) must confirm. R5 fixtures fix field types, lengths and refusals.
   top-level `effortLevel` as the session's effort from every settings source
   but the user's own (in ~/.claude/settings.json it is a legacy effort some
   models take), a `--settings` file among them; over them, the status line is the status mode and hooks are the
-  host's own, then the hook mode's nine, identical entries once) and, while
+  host's own, then the hook mode's, identical entries once) and, while
   the app serves its tools, `mcp.json` (`conductor` is the relay) and, from
   2.1.3-beta.42, the plugin's four files, flat (`plugin.json`, `sk-canvas.md`,
   `sk-plan.md`, `sk-vision.md`), into

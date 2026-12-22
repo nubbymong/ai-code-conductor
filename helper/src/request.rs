@@ -1369,8 +1369,8 @@ mod tests {
     }
 
     /// Six kinds a launch may declare for a CLI other than Claude Code: the
-    /// six section 5 of the 2.1.3-beta.18 plan declares for a held session,
-    /// PermissionRequest (not one of the nine) among them. The helper names no CLI.
+    /// six section 5 of the 2.1.3-beta.18 plan declares for a held session.
+    /// The helper names no CLI.
     const DECLARED_SIX: [&str; 6] = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PermissionRequest", "Stop"];
 
     fn declared_kinds(text: &str) -> Result<Option<Vec<String>>, &'static str> {
