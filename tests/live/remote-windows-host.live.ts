@@ -864,12 +864,14 @@ function plainTab(r: Round, id: string, postCommand?: string, partnerFolder?: st
 }
 
 /** Types `line` each second until the tab prints `want` (a line typed as a
- *  signal lands may be dropped by the console). */
+ *  signal lands may be dropped by the console). A wait that runs out says what
+ *  it wanted and the end of what the tab printed, so the answer it got is in
+ *  the report. */
 async function askUntil(t: Tab, line: string, want: string, what: string, ms = 30_000): Promise<void> {
   const deadline = Date.now() + ms
   while (!t.text().includes(want)) {
     if (t.exit() !== undefined) throw new Error(`the tab ended (exit ${t.exit()}) before ${what}`)
-    if (Date.now() > deadline) throw new Error(`no answer: ${what}`)
+    if (Date.now() > deadline) throw new Error(`no answer: ${what}; wanted ${JSON.stringify(want)}, the tab printed last ${JSON.stringify(t.text().slice(-600))}`)
     t.pty.write(`${line}\r`)
     await new Promise((res) => setTimeout(res, 1000))
   }
