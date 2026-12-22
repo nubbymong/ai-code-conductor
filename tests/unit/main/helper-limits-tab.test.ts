@@ -182,6 +182,51 @@ describe('a held account: the copy is one more reading, filed with its own time'
     expect(shown().join()).not.toContain('Model Name')
   })
 
+  // PARI42 PR 8, review (C4): the newer statement of extra usage wins, on or off.
+  describe('extra usage: the newer statement wins, on or off', () => {
+    const heldWith = (enabled: boolean, ageMs: number): AccountUsage => ({
+      profileId: 'profile-work', email: 'me@example.com', name: 'Work', isPrimary: false, active: true, status: 'ok', fetchedAt: NOW - ageMs,
+      buckets: [{ key: 'session:', label: '5h', group: 'session', percent: 10, resetsAt: SESSION_RESET, severity: 'normal' }],
+      credits: { currency: 'USD', used: 9, limit: 10, remaining: 1, enabled },
+    })
+    const off = (r: HelperLimitsReport): HelperLimitsReport => ({ ...r, copy: { ...r.copy!, extra: { is_enabled: false, utilization: null, used_credits: null, monthly_limit: null } } })
+    const extra = () => last().rateLimitExtra as { enabled: boolean }
+
+    it('a reading a minute old that says off beats a copy five hours old that says on', async () => {
+      held = heldWith(false, MINUTE)
+      await start('t1')
+      noteHelperLimits('t1', report({ ageMs: 5 * 60 * MINUTE }), NOW)
+      await settle()
+      expect(extra().enabled).toBe(false)
+      expect(last().rateLimitExtraAt).toBeUndefined()
+    })
+
+    it('a copy a minute old that says off beats a reading five hours old that says on', async () => {
+      held = heldWith(true, 5 * 60 * MINUTE)
+      await start('t1')
+      noteHelperLimits('t1', off(report({ ageMs: MINUTE })), NOW)
+      await settle()
+      expect(extra().enabled).toBe(false)
+    })
+
+    it('control: a copy a minute old that says on beats a reading five hours old that says off', async () => {
+      held = heldWith(false, 5 * 60 * MINUTE)
+      await start('t1')
+      noteHelperLimits('t1', report({ ageMs: MINUTE }), NOW)
+      await settle()
+      expect(extra().enabled).toBe(true)
+      expect(last().rateLimitExtraAt).toBe(NOW - MINUTE)
+    })
+
+    it('a copy with no extra usage object says nothing: the reading\'s statement stands', async () => {
+      held = heldWith(true, 5 * 60 * MINUTE)
+      await start('t1')
+      noteHelperLimits('t1', report({ ageMs: MINUTE, extra: false }), NOW)
+      await settle()
+      expect(extra().enabled).toBe(true)
+    })
+  })
+
   it('a copy older than the one held replaces nothing', async () => {
     await start('t1', 'other@example.com')
     noteHelperLimits('t1', report({ email: 'other@example.com', ageMs: 5 * MINUTE, model: 60 }), NOW)
