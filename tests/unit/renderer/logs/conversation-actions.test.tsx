@@ -702,8 +702,11 @@ describe('Resume of a conversation that may have had full access', () => {
     expect(await press('default', false)).toEqual({ resume: RESUME, fullAccessGiven: false })
   })
 
-  it('on a named choice, whose flags say what the tab gets, the pick takes no resume words and leaves a no', async () => {
-    for (const preset of ['unrestricted', 'read-only', 'standard']) expect(await press(preset, true), preset).toEqual({ resume: RESUME, fullAccessGiven: false })
+  it('on a named choice too, the tab keeps what was read of the conversation, so a later Default goes on as Standard', async () => {
+    for (const preset of ['unrestricted', 'read-only', 'standard']) {
+      expect(await press(preset, true), preset).toEqual({ resume: RESUME, fullAccessGiven: true })
+      expect(await press(preset, false), preset).toEqual({ resume: RESUME, fullAccessGiven: false })
+    }
   })
 
   it('says nothing of it where main read none', async () => {

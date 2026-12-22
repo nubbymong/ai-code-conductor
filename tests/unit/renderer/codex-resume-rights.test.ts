@@ -206,11 +206,17 @@ describe('the card of a tab on a machine', () => {
     }
   })
 
-  it('with none, as an earlier version wrote it, is a yes when the tab it makes is on Unrestricted, else a no', () => {
+  it('with none, as an earlier version wrote it, the tab made from it starts with a yes, so a start on Default goes on as Standard', () => {
     const none = cardOf({})
     expect(none).not.toHaveProperty('fullAccessGiven')
-    expect(rights(born('unrestricted', none), false).keep).toEqual({ fullAccessGiven: true })
-    expect(rights(born('default', none), false).keep).toEqual({ fullAccessGiven: false })
+    for (const preset of ['default', 'unrestricted', 'standard'] as const) expect(born(preset, none).fullAccessGiven, preset).toBe(true)
+    expect(rights(born('default', none), false).keep).toEqual({ fullAccessGiven: true })
+    expect(asked(born('default', none))).toBe('standard')
+  })
+
+  it('a tab with no Codex options made from a card is given no record', () => {
+    const other = { id: 'cfg-2', label: 'Pi', workingDirectory: '', color: '#89B4FA', sessionType: 'ssh', provider: 'claude', sshConfig: SSH } as unknown as TerminalConfig
+    expect(buildLaunchSession(other, { sessionId: 'claude-1', reconnect: true })!).not.toHaveProperty('fullAccessGiven')
   })
 
   it('with any other value is a yes', () => {
@@ -246,6 +252,21 @@ describe('the card of a tab on a machine', () => {
       act(() => { machines!.reattachKept(DID, { config: cfg('default'), session: { appSessionId: 'codex-1' } } as never) })
       expect(useSessionStore.getState().sessions[0]?.fullAccessGiven, String(given)).toBe(given)
     }
+    act(() => { root.unmount() })
+  })
+
+  it('Re-attach for a session this computer keeps no card of starts with a yes', () => {
+    ;(window as unknown as { electronAPI: unknown }).electronAPI = { machines: {}, session: { save: async () => true } }
+    let machines: RemoteMachines | null = null
+    const Host = () => { machines = useRemoteMachines(false); return null }
+    const root = createRoot(document.createElement('div'))
+    act(() => { root.render(React.createElement(Host)) })
+    useSessionStore.setState({ sessions: [], activeSessionId: null })
+    useDetachedRemotesStore.setState({ entries: [] })
+    act(() => { machines!.reattachKept(DID, { config: cfg('default'), session: { appSessionId: 'codex-1' } } as never) })
+    const tab = useSessionStore.getState().sessions[0]
+    expect(tab?.fullAccessGiven).toBe(true)
+    expect(asked(tab!)).toBe('standard')
     act(() => { root.unmount() })
   })
 })

@@ -64,7 +64,7 @@ async function run(o: { typed: string; turn: object; words?: string[]; ends?: nu
   return { marks, args }
 }
 
-describe('the mark of a pick says when the pick was given the resume words', () => {
+describe('the mark of a pick says when the conversation picked may have had full access last', () => {
   it('[host] a conversation that last had full access takes the words, and the mark says so', async () => {
     const r = await run({ typed: '1', turn: FULL, words: WORDS })
     expect(r.args[0].slice(0, 4)).toEqual(['resume', ID, ...WORDS])
@@ -76,9 +76,15 @@ describe('the mark of a pick says when the pick was given the resume words', () 
     expect(r.marks).toEqual([{ id: ID, full: true }, { fresh: true, full: true }])
   })
 
-  it('[host] a pick given none says nothing: a sandboxed conversation, a start with no words, and a new conversation', async () => {
+  it('[host] a start with no words for it says it too, and adds nothing to the line', async () => {
+    const r = await run({ typed: '1', turn: FULL })
+    expect(r.marks).toEqual([{ id: ID, full: true }])
+    expect(r.args[0]).toEqual(['resume', ID])
+  })
+
+  it('[host] a sandboxed conversation and a new one say nothing of it', async () => {
     expect((await run({ typed: '1', turn: BOXED, words: WORDS })).marks).toEqual([{ id: ID }])
-    expect((await run({ typed: '1', turn: FULL })).marks).toEqual([{ id: ID }])
+    expect((await run({ typed: '1', turn: BOXED })).marks).toEqual([{ id: ID }])
     expect((await run({ typed: 'n', turn: FULL, words: WORDS })).marks).toEqual([{ fresh: true }])
   })
 })
