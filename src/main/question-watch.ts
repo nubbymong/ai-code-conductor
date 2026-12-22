@@ -126,7 +126,8 @@ async function readNow(sessionId: string, w: Watch): Promise<void> {
   const soonAfterKey = got.shows === 'question' && Date.now() - w.keyAt < KEY_SETTLE_MS
   // The one more reading a verdict asks for, and a key's own reads, wait for no output.
   if (verdict === 'once' || w.byKey) w.soon = true
-  w.armed = (verdict !== 'done' && !gaveUp) || w.cause !== cause || soonAfterKey || w.soon
+  // Something drawn while it was read is not in what was read.
+  w.armed = ((verdict !== 'done' || w.drawn) && !gaveUp) || w.cause !== cause || soonAfterKey || w.soon
   // What was drawn while it was read, or came to be seen, is read in turn.
   if (w.armed && (w.drawn || w.soon)) schedule(sessionId, w)
 }
