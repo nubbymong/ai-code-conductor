@@ -33,8 +33,8 @@
   (codex-rs/exec/src/cli.rs, lines 48-49 at rust-v0.153.4; 89-90 at
   rust-v0.179.0). Not built here.
 - Left: on a machine the account takes `AGENTS.md` only, not the override.
-- Lines, this branch against the integration branch: product code +248/-31
-  (without the changelog and guide) and tests +746/-9, against about 90 and 200
+- Lines, this branch against the integration branch: product code +250/-31
+  (without the changelog and guide) and tests +802/-9, against about 90 and 200
   planned: the refusals in their own words, the last look before a change, the
   record's and the removal's failures, the guards and their tests.
 - ADR-009 note. Touches the start of a session, an agent, a review and an
