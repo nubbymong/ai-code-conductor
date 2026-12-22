@@ -3854,6 +3854,8 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
    *  failed. End asked before it settles waits for it (end()). */
   private readonly preparing: Promise<HeldStart | Error>
   private exited = false
+  /** This start's own try did not reach its machine, so it waited for it (prepareOrWait). */
+  private didWait = false
   /** 2.1.3-beta.39 (lane CPC39): the container config's command's step session, once started (RemoteSessionOptions.step), and how it ended. */
   private stepPty: RemoteHelperPty | undefined
   private stepExited: Promise<{ exitCode: number }> | undefined
@@ -3922,6 +3924,7 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     if (how === undefined || isFinalReach(how) || !driver.waitsOnOwner || abandoned() || driver.closed) throw first
     this.o.log(`[remote-helper] ${this.o.appPtyId}: ${this.o.machine.host} was not reached at its start; the tab waits for it and only attaches to its session`)
     driver.stand('waiting')
+    this.didWait = true
     // Red while it waits, whatever the try's word (a port with no listener included): nothing of the machine has answered and the
     // app is still trying. The ring is for a start that ENDS on the machine's own answer (startFailed).
     this.reading('unreached')
@@ -4095,6 +4098,8 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
    *  (the helper's own "it runs" signal; a usual SSH tab's is its
    *  claude-running latch), launched by this start or kept there and attached to. */
   get onRunning(): IEvent<void> { return this.running.event }
+  /** True when this start had to wait for its machine before it attached (2.1.3-beta.42, #825). */
+  get waited(): boolean { return this.didWait }
   /** The bridge exec's ssh process now, when there is one. */
   get linkPid(): number | undefined { return this.driver.linkPid }
   /** The anchored hold's exec's ssh process, while it is open. */

@@ -6,6 +6,7 @@
  *            tab so its own view builds its terminal and spawns exactly as at a first click. No other way to start a CLI exists here.
  *   read     ready = the spawn answered, its link is live and, for a session that runs a CLI, its first output has come; or it cannot start by
  *            rule (Not started). A tab whose last start reached nothing is unreached; a start that opened a question for the user is an ask.
+ *            A CLI tab that has printed nothing yet but whose machine main says has answered (a session-helper tab's first attach) is answered.
  *   wouldAsk what a first click on the tab would ask the user, read from the same rules the view uses (shouldGateAccountChoice, the launch step):
  *            such a tab is kept and its start is not begun, so no pile of dialogs waits under the cover. A sign-in question main has open for the
  *            tab's machine (its password, a key's passphrase) is one too. A password or a sudo password that ssh asks for in the terminal itself is
@@ -43,6 +44,8 @@ const firstOutput = new Set<string>()
 const listening = new Map<string, () => void>()
 /** Who is told of a tab's first output: the run, once it watches, whether the tab was listened for before it began or not. */
 const tellAtFirstOutput = new Map<string, () => void>()
+/** Tabs whose machine main says has answered (its CLI runs there), whatever they have printed; heard from with their output. */
+const answered = new Set<string>()
 
 function listenForFirstOutput(id: string, onHeard?: () => void): void {
   if (firstOutput.has(id)) return
@@ -57,7 +60,13 @@ function listenForFirstOutput(id: string, onHeard?: () => void): void {
     tellAtFirstOutput.delete(id)
     tell?.()
   })
-  if (typeof off === 'function') listening.set(id, off)
+  // Listened for with the output and as early: the attach can come while the restore is still landing.
+  const offFlow = window.electronAPI?.ssh?.onFlowState?.(id, (msg) => {
+    if (msg.running !== true || answered.has(id)) return
+    answered.add(id)
+    tellAtFirstOutput.get(id)?.()
+  })
+  if (typeof off === 'function') listening.set(id, () => { off(); if (typeof offFlow === 'function') offFlow() })
 }
 
 function sessionOf(id: string) {
@@ -118,19 +127,21 @@ export function readTab(id: string): Reading {
   if (useAccountGateStore.getState().isPending(id)) return { asks: ASK_WORDS.account }
   if (useLaunchAckStore.getState().isPending(id)) return { asks: ASK_WORDS.signIn }
   const start = readStart(id, s)
-  if (start !== 'pending') return start
+  if (start !== 'pending' && start !== 'answered') return start
   // Not back, and its machine waits for the user's answer: that is what it waits for.
   const signIn = openSignInWord(s)
-  return signIn ? { asks: signIn } : 'pending'
+  return signIn ? { asks: signIn } : start
 }
 
 /** Where the tab's own start stands. */
-function readStart(id: string, s: NonNullable<ReturnType<typeof sessionOf>>): 'pending' | 'ready' | 'unreached' {
+function readStart(id: string, s: NonNullable<ReturnType<typeof sessionOf>>): 'pending' | 'answered' | 'ready' | 'unreached' {
   const nothing = useTabLinkStore.getState().nothing[id]
   if (nothing === 'unreached') return 'unreached'
   // Not started by rule (its provider is off, a refusal, Not now): settled, and counted as ready.
   if (nothing === 'refused' || s.neverStarted || s.ptyExited) return 'ready'
   if (!hasSpawned(id) || isStartAwaited(id)) return 'pending'
+  // Its machine has answered and nothing is printed yet: its screen may still be held back for that output, which is no silence of the machine's.
+  if (!s.shellOnly && answered.has(id) && !firstOutput.has(id)) return 'answered'
   if (useTabLinkStore.getState().links[id] !== undefined) return 'pending'
   if (!s.shellOnly && !firstOutput.has(id)) return 'pending'
   return 'ready'
@@ -167,6 +178,7 @@ export function stopHearing(ids: readonly string[]): void {
     listening.get(id)?.()
     listening.delete(id)
     tellAtFirstOutput.delete(id)
+    answered.delete(id)
   }
 }
 
@@ -210,4 +222,5 @@ export function resetRestoreRunForTests(): void {
   listening.clear()
   tellAtFirstOutput.clear()
   firstOutput.clear()
+  answered.clear()
 }

@@ -11,7 +11,8 @@
  *   LIMITS   10 s a session, 30 s for the cover. A session that does not come back is KEPT with a word and left as it was: nothing the run started
  *            is cancelled (the deps have no way to stop a start), it goes on and comes back by itself.
  *   MACHINES a machine is asked once: its first tab begins alone; while it has not answered its other tabs wait; when it does not answer
- *            (10 s, or it says it was not reached) that tab and every other tab of it are kept at once, none of the others begun.
+ *            (10 s, or it says it was not reached) that tab and every other tab of it are kept at once, none of the others begun. A tab whose
+ *            machine has answered but that has printed nothing yet lets the machine's other tabs go, and says Not ready if its time runs out.
  *   ASKS     a session whose first click would ask the user something (an account to choose, a sign-in to confirm) is kept and its start is not
  *            begun: it starts at the user's click, as today. A dialog a started tab opens is read the same way.
  *   COVER    not drawn for the first 300 ms (a run that ends before is never drawn); late after 5 s with nothing back; held whole 0.5 s after the end
@@ -37,6 +38,8 @@ export type Reading =
   | 'gone'
   /** The machine of the tab was not reached. */
   | 'unreached'
+  /** Not back, but the machine of the tab has answered (its CLI runs there). */
+  | 'answered'
   /** The tab's start opened a question for the user (an account, a sign-in, a password): the word that says which. */
   | { asks: string }
 
@@ -80,7 +83,7 @@ export const RESTORE_LIMITS = Object.freeze({
 export const KEPT_WORDS = Object.freeze({
   /** A machine that did not answer (10 s, or not reached). */
   noAnswer: 'No answer',
-  /** A session of this computer that was not back in time. */
+  /** A session of this computer, or of a machine that answered it, that was not back in time. */
   notReady: 'Not ready',
 })
 
@@ -156,6 +159,8 @@ interface Rec {
   /** When its start began (the front tab's: the run's), counted for its 10 s. */
   startedAt: number | null
   machine: string | null
+  /** Its machine has answered it (Reading 'answered'). */
+  answered: boolean
 }
 
 interface MachineState {
@@ -245,7 +250,7 @@ class Active {
     const seen = new Set<string>()
     const ids = input.ids.filter((id) => (seen.has(id) ? false : (seen.add(id), true)))
     this.front = input.front
-    this.recs = ids.map((id) => ({ id, state: 'waiting' as ChipState, word: null, startedAt: null, machine: deps.machineOf(id) }))
+    this.recs = ids.map((id) => ({ id, state: 'waiting' as ChipState, word: null, startedAt: null, machine: deps.machineOf(id), answered: false }))
   }
 
   start(): void {
@@ -294,6 +299,7 @@ class Active {
       if (reading === 'gone') this.drop(r)
       else if (reading === 'ready') this.ready(r)
       else if (reading === 'unreached') this.keep(r, KEPT_WORDS.noAnswer, 'silence')
+      else if (reading === 'answered') this.answeredIt(r)
       else if (typeof reading === 'object' && reading !== null) this.keep(r, reading.asks, 'asks')
     }
   }
@@ -303,6 +309,12 @@ class Active {
     r.word = null
     const m = r.machine === null ? undefined : this.machines.get(r.machine)
     if (m && m.by === r.id) m.state = 'answered'
+  }
+
+  /** The tab's machine has answered: its other tabs go, and the tab itself, should its time run out, is not ready rather than unanswered. */
+  private answeredIt(r: Rec): void {
+    r.answered = true
+    if (r.machine !== null && this.machines.get(r.machine)?.state !== 'answered') this.machines.set(r.machine, { state: 'answered', by: r.id })
   }
 
   private drop(r: Rec): void {
@@ -333,14 +345,16 @@ class Active {
   }
 
   private applyLimits(n: number): void {
+    /** Whether its time ran out on a machine that has said nothing to this tab. */
+    const unanswered = (r: Rec): boolean => r.machine !== null && !r.answered
     for (const r of this.recs) {
       if (r.state === 'starting' && r.startedAt !== null && n - r.startedAt >= RESTORE_LIMITS.tabMs) {
-        this.keep(r, r.machine !== null ? KEPT_WORDS.noAnswer : KEPT_WORDS.notReady, r.machine !== null ? 'silence' : 'late')
+        this.keep(r, unanswered(r) ? KEPT_WORDS.noAnswer : KEPT_WORDS.notReady, unanswered(r) ? 'silence' : 'late')
       }
     }
     if (n - this.t0 >= RESTORE_LIMITS.coverMs) {
       for (const r of this.recs) {
-        if (r.state === 'waiting' || r.state === 'starting') this.keep(r, r.machine !== null ? KEPT_WORDS.noAnswer : KEPT_WORDS.notReady, 'late')
+        if (r.state === 'waiting' || r.state === 'starting') this.keep(r, unanswered(r) ? KEPT_WORDS.noAnswer : KEPT_WORDS.notReady, 'late')
       }
     }
   }
