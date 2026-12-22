@@ -7,7 +7,7 @@
 // Software with Last seen and Check; Remove in the head's menu, asked first).
 import React, { useState } from 'react'
 import { useOnChange } from '../../stores/paneOcclusionStore'
-import type { MachineReasonCode } from '../../../shared/machine-reason-words'
+import type { MachineReasonCode, SetupNeedId } from '../../../shared/machine-reason-words'
 import { MACHINE_ACTIONS, MACHINE_REASON_WORDS, MACHINE_WORDS, accountsSignedInLine, checkedLine, lastCheckLine } from '../../../shared/machine-reason-words'
 import type { SetupModel } from '../../../shared/machine-setup-rows'
 import type { MachineToolStamp, MachineToolsReading } from '../../../shared/machine-tools'
@@ -119,13 +119,16 @@ export interface HarnessRow { provider: ProviderId; version?: string; code?: Mac
 /** One row of a machine's Connection section: a code's "<row>: <line>". */
 export interface ConnectionRow { code: MachineReasonCode; title?: string; warn?: boolean }
 
-export function RemoteBar({ name, address, needsCheck, setup, setupHeadingRef, onCopy, rows, tools, toolsAge, busy, checking, accounts, onSignOut, connection, helperVersion, harnesses, lastSeen, tone, stateWord, onCheck, onRename, removing, signedIn, onRemoveConfirm, onRemoveKeep }: {
+export function RemoteBar({ name, address, needsCheck, setup, setupHeadingRef, lit, onLitDone, onCopy, rows, tools, toolsAge, busy, checking, accounts, onSignOut, connection, helperVersion, harnesses, lastSeen, tone, stateWord, onCheck, onRename, removing, signedIn, onRemoveConfirm, onRemoveKeep }: {
   name: string
   address: string
   /** Why it needs a Check, or did not answer: its reason. */
   needsCheck: Reason | null
   /** What its last Check found missing (MACP41 stage 8); null where nothing is, and then the bar has no Setup section. */
   setup: SetupModel | null
+  /** MACP41 stage 9: the Setup row to light once (a tab's notice brought the user here), and what to call when it has faded. */
+  lit?: SetupNeedId
+  onLitDone?: () => void
   /** Its Setup heading: the card's count puts the focus here. */
   setupHeadingRef: React.Ref<HTMLHeadingElement>
   /** Copy command's text, as the table gives it. */
@@ -193,7 +196,7 @@ export function RemoteBar({ name, address, needsCheck, setup, setupHeadingRef, o
           </div>
         </RightBarSection>
       )}
-      {setup && <SetupSection model={setup} name={name} busy={busy} checking={checking} onCheck={onCheck} onCopy={onCopy} headingRef={setupHeadingRef} />}
+      {setup && <SetupSection model={setup} name={name} busy={busy} checking={checking} onCheck={onCheck} onCopy={onCopy} headingRef={setupHeadingRef} lit={lit} onLitDone={onLitDone} />}
       <RightBarSection testId="machines-bar-identity">
         <FormRow label={W.name} htmlFor="machines-bar-name" input>
           <input

@@ -51,7 +51,7 @@ const ALLOWED: Record<string, string> = {
     'consistency: closes a confirmation a run starting made moot, whenever the run is going',
   'components/InsightsPage.tsx#InsightsPage:setParsed+setCurrentKpis+setPreviousKpis+setLoading+setHelpOpen':
     'a quiet re-read of the drawn report, kept by the drawnRunId ref: the same run keeps what the reader has open',
-  'components/MachinesPage.tsx#MachinesPage:openBar':
+  'components/MachinesPage.tsx#MachinesPage:openBar+setArrival+setSetupAsked':
     'once per focus request: the focused ref keeps a request already served',
   'components/MachinesPage.tsx#MachinesPage:setBar':
     'closes the bar of a machine that is gone; nothing to close when it is there',

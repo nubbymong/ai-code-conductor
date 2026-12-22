@@ -18,7 +18,7 @@ import PageFrame from './PageFrame'
 import type { HeldSession } from '../../shared/machines'
 import { thisComputerKind, type MachineKind } from '../../shared/machine-kinds'
 import type { ProviderId } from '../../shared/providers'
-import { MACHINE_ACTIONS, MACHINE_WORDS } from '../../shared/machine-reason-words'
+import { MACHINE_ACTIONS, MACHINE_WORDS, type SetupNeedId } from '../../shared/machine-reason-words'
 import type { RemoteMachineView } from '../../shared/remote-machines'
 import { setupModelOf } from '../../shared/machine-setup-rows'
 import { MARK_LABELS } from './MachineMark'
@@ -341,11 +341,14 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
   })
   const running = thisRows.length + others.reduce((n, o) => n + o.rows.length, 0)
 
+  // MACP41 stage 9: the Setup row a tab's notice asked for, lit once. Any other way of opening or closing a bar forgets it.
+  const [arrival, setArrival] = useState<{ did: string; need: SetupNeedId } | null>(null)
   const openBar = (next: Bar, accounts = false) => {
     setBar(next)
     setAccountsOpen(accounts)
+    setArrival(null)
   }
-  const closeBar = () => setBar(null)
+  const closeBar = () => { setBar(null); setArrival(null) }
   // Add a machine's panel closing (its close, Cancel, Escape) gives the
   // focus back to the button that opened it (lane V2, review finding 9).
   const addButton = useRef<HTMLButtonElement>(null)
@@ -354,7 +357,7 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
   const focused = useRef<number | null>(null)
   useEffect(() => {
     if (!focusMachine || focused.current === focusMachine.seq) return
-    const { did, addConfig, add } = focusMachine
+    const { did, addConfig, add, need } = focusMachine
     // 2.1.3-beta.38 (the remote cutover): a tab's Install opens the Add panel
     // filled with its config, once the list (and so its Add list) is read.
     if (addConfig) {
@@ -374,7 +377,11 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
       // The list is still being read: wait for it, so a machine not held is told from one not loaded yet.
       if (!state && remote.door && !remote.readFailed) return
       focused.current = focusMachine.seq
-      if (machines.some((m) => m.did === did)) openBar({ kind: 'remote', did })
+      if (machines.some((m) => m.did === did)) {
+        openBar({ kind: 'remote', did })
+        // At Setup, its row lit: a row not there (the reading is newer, or not read) leaves the bar as it is and claims nothing.
+        if (need) { setArrival({ did, need }); setSetupAsked((n) => n + 1) }
+      }
       return
     }
     focused.current = focusMachine.seq
@@ -508,6 +515,8 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
           needsCheck={needsCheckOf(m, st, m.lastSeen !== undefined ? seenText(m.lastSeen, remote.now) : null, shownRemote.owner)}
           setup={shownRemote.setup ?? null}
           setupHeadingRef={setupHeading}
+          lit={arrival?.did === m.did ? arrival.need : undefined}
+          onLitDone={() => setArrival(null)}
           onCopy={(text) => { void onCopy(text) }}
           rows={rows}
           tools={m.tools}
