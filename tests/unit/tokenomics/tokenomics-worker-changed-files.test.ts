@@ -85,6 +85,7 @@ vi.mock('../../../src/main/tokenomics/tk-db', () => ({
       return db.cursors.get(p) ?? null
     },
     setFileCursor: (c: Cursor) => { db.cursors.set(c.path, c) },
+    rekeyPriceModels: () => 0,
     insertEvents: (b: unknown[]) => { db.events += b.length; return b.length },
     insertEventsWithCursor: (b: unknown[], c: Cursor) => { db.events += b.length; db.cursors.set(c.path, c); return b.length },
     getSessionCwd: () => '',
