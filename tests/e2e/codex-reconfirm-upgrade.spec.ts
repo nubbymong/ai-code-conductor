@@ -3,15 +3,18 @@
  * real app: every user who updates answers again, nothing carries over from the
  * earlier Codex setting, and the answer is recorded only when given.
  *
- * Three upgraders, as they arrive from an earlier build (no `codexAnswered`):
- *   - Claude only (never touched Codex): the page shows after the release
- *     notes; No records Codex off and answered, and a relaunch never asks again.
+ * The question comes first, before the release notes (2.1.3-beta.42: it decides
+ * how a session starts). Three upgraders, as they arrive from an earlier build
+ * (no `codexAnswered`):
+ *   - Claude only (never touched Codex): No records Codex off and answered, the
+ *     release notes follow, and a relaunch never asks again.
  *   - Codex only (Claude Code off, an earlier `codexEnabled: true`): No cannot
- *     be chosen and says why; Yes leads to the Set up Codex page.
+ *     be chosen and says why; Yes leads to the Set up Codex page, then the notes.
  *   - both (an earlier `codexEnabled: true`): the earlier setting does not carry
- *     over, the page asks, and closing the app before answering asks again.
+ *     over, and closing the app before answering asks again, the notes still to
+ *     come.
  *
- * VM ONLY: this launches the Electron app (never on the owner's workstation).
+ * VM / CI ONLY: this launches the Electron app (never on the owner's workstation).
  * The seed is this spec's own, not `launchIsolatedApp`'s, which answers the
  * question so the other specs reach the app. `CODEX_HOME` names an empty
  * folder of the seed's, so the Set up Codex page never looks at the VM's own
@@ -104,11 +107,17 @@ async function close(app: ElectronApplication | undefined): Promise<void> {
   try { app.process().kill() } catch { /* already gone */ }
 }
 
-/** Page through the release notes to their end, as the user does. */
+/** The question comes first: on screen, with no release notes drawn yet. */
+async function questionFirst(page: Page): Promise<void> {
+  await expect(page.getByTestId('codex-reconfirm')).toBeVisible({ timeout: 20000 })
+  await expect(page.locator('[data-ux-id="whatsnew-dots"]')).toHaveCount(0)
+}
+
+/** Page through the release notes to their end, as the user does. They come after the question, so they say nothing more is to come. */
 async function finishNotes(page: Page): Promise<void> {
-  await expect(page.locator('.ob-root')).toBeVisible({ timeout: 20000 })
-  const cta = page.locator('.ob-root .cta')
   const dots = page.locator('[data-ux-id="whatsnew-dots"] .wn-fdot')
+  await expect(dots.first()).toBeVisible({ timeout: 20000 })
+  const cta = page.locator('.ob-root .cta')
   const pages = await dots.count()
   for (let i = 0; i < pages; i++) {
     if ((await cta.textContent())?.trim() !== 'Next →') break
@@ -116,9 +125,7 @@ async function finishNotes(page: Page): Promise<void> {
     await expect(dots.nth(i + 1)).toHaveClass(/(^|\s)on(\s|$)/)
   }
   // 2.1.3-beta.40: the Title bar statuses page follows the notes (new since it, for PREV_VERSION), and its Continue ends the run.
-  // The hint under the last slide must not say "and nothing else" while the one-time Codex question, which comes after the run,
-  // is still to come (these upgraders have not answered it).
-  await expect(page.locator('[data-ux-id="whatsnew-hint"]')).toHaveText('Next: the settings this release added, then one question about Codex.')
+  await expect(page.locator('[data-ux-id="whatsnew-hint"]')).toHaveText('Next: the settings this release added, and nothing else.')
   await expect(cta).toHaveText('Set it up →')
   await cta.click()
   await page.getByTestId('statuses-continue').click()
@@ -126,6 +133,11 @@ async function finishNotes(page: Page): Promise<void> {
 
 const savedSettings = (dataDir: string): Record<string, unknown> =>
   JSON.parse(fs.readFileSync(path.join(dataDir, 'resources', 'CONFIG', 'settings.json'), 'utf-8'))
+
+/** The version whose notes were seen, as the app has it on disk: written when the notes' run ends. */
+const seenVersion = (dataDir: string): unknown => {
+  try { return JSON.parse(fs.readFileSync(path.join(dataDir, 'resources', 'CONFIG', 'app-meta.json'), 'utf-8')).lastSeenVersion } catch { return undefined }
+}
 
 /** The saved settings, once the app has written them (the save is async). */
 async function settled(dataDir: string, key: string): Promise<Record<string, unknown>> {
@@ -142,11 +154,11 @@ test.describe('Claude-only upgrader', () => {
     try { fs.rmSync(dataDir, { recursive: true, force: true }) } catch { /* ignore */ }
   })
 
-  test('asks after the notes; No records Codex off and answered; a relaunch never asks again', async () => {
+  test('asks before the notes; No records Codex off and answered; a relaunch never asks again', async () => {
+    test.setTimeout(120_000)
     let page: Page
     ;({ app, page } = await launch(dataDir))
-    await finishNotes(page)
-    await expect(page.getByTestId('codex-reconfirm')).toBeVisible({ timeout: 10000 })
+    await questionFirst(page)
     await expect(page.getByRole('heading', { name: 'Do you use Codex?' })).toBeVisible()
     // Escape does nothing: the page cannot be left without an answer.
     await page.keyboard.press('Escape')
@@ -154,11 +166,13 @@ test.describe('Claude-only upgrader', () => {
     await page.getByTestId('codex-reconfirm-no').click()
     await page.getByTestId('codex-reconfirm-continue').click()
     await expect(page.getByTestId('codex-reconfirm')).toHaveCount(0, { timeout: 10000 })
-    // No leads to the app, not to Set up Codex.
+    // No leads to the release notes, not to Set up Codex, and they lead to the app.
+    await finishNotes(page)
     await appUncovered(page)
     await expect(page.getByTestId('codex-setup')).toHaveCount(0)
     const s = await settled(dataDir, 'codexAnswered')
     expect(s).toMatchObject({ codexEnabled: false, codexAnswered: true })
+    await expect.poll(() => seenVersion(dataDir), { timeout: 10000 }).toBe(APP_VERSION)
     await close(app)
     ;({ app, page } = await launch(dataDir))
     // The app comes up with nothing over it: no release notes, no question.
@@ -178,10 +192,10 @@ test.describe('Codex-only upgrader', () => {
   })
 
   test('No cannot be chosen and says why; Yes leads to Set up Codex, and is recorded', async () => {
+    test.setTimeout(120_000)
     let page: Page
     ;({ app, page } = await launch(dataDir))
-    await finishNotes(page)
-    await expect(page.getByTestId('codex-reconfirm')).toBeVisible({ timeout: 10000 })
+    await questionFirst(page)
     await expect(page.getByTestId('codex-reconfirm-no')).toBeDisabled()
     await expect(page.getByTestId('codex-reconfirm-no-why')).toHaveText('Claude Code is off, and one assistant always stays on.')
     await page.getByTestId('codex-reconfirm-continue').click()
@@ -190,6 +204,9 @@ test.describe('Codex-only upgrader', () => {
     expect(s).toMatchObject({ codexEnabled: true, codexAnswered: true })
     await page.getByTestId('codex-setup-skip').click()
     await expect(page.getByTestId('codex-setup')).toHaveCount(0, { timeout: 10000 })
+    // The release notes come after the setup page.
+    await finishNotes(page)
+    await appUncovered(page)
   })
 })
 
@@ -203,20 +220,22 @@ test.describe('Claude and Codex upgrader', () => {
   })
 
   test('the earlier Codex setting does not carry over, and closing before answering asks again', async () => {
+    test.setTimeout(120_000)
     let page: Page
     ;({ app, page } = await launch(dataDir))
-    await finishNotes(page)
-    await expect(page.getByTestId('codex-reconfirm')).toBeVisible({ timeout: 10000 })
+    await questionFirst(page)
     // Nothing recorded by showing the page: the earlier value is gone (hydrate
     // drops it), and no answer is written.
     await expect.poll(() => savedSettings(dataDir).codexEnabled, { timeout: 10000 }).toBeUndefined()
     expect(savedSettings(dataDir).codexAnswered).toBeUndefined()
     await close(app)
     ;({ app, page } = await launch(dataDir))
-    // The notes were seen; the question was not answered: it is asked again.
-    await expect(page.getByTestId('codex-reconfirm')).toBeVisible({ timeout: 20000 })
+    // The question was not answered: it is asked again, and the notes are still to come.
+    await questionFirst(page)
     await page.getByTestId('codex-reconfirm-continue').click()
     await expect(page.getByTestId('codex-setup')).toBeVisible({ timeout: 10000 })
     expect(await settled(dataDir, 'codexAnswered')).toMatchObject({ codexEnabled: true, codexAnswered: true })
+    await page.getByTestId('codex-setup-skip').click()
+    await finishNotes(page)
   })
 })

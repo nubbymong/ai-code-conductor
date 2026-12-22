@@ -58,6 +58,7 @@ let page: Page
 let dataDir: string
 
 test.beforeAll(async () => {
+  test.setTimeout(120_000)
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-e2e-stamped-ahead-'))
   const config = path.join(dataDir, 'resources', 'CONFIG')
   for (const sub of ['CONFIG', 'insights', 'screenshots', 'skills', 'scripts', 'status']) {
@@ -87,8 +88,10 @@ test.beforeAll(async () => {
       localMachineName: 'e2e-host',
       // A within-line move on stable, as first-launch-whats-new.spec.ts: the
       // channel decides nothing here. The one-time assistants question after
-      // an update is left unanswered: it waits behind the notes
-      // (bootGates.ts), and this spec never ends the notes run.
+      // an update comes before the notes (bootGates.ts, 2.1.3-beta.42), so it
+      // is answered here: the notes are what this spec reads.
+      codexEnabled: false,
+      codexAnswered: true,
       updateChannel: 'stable',
       updateChannelChosen: true,
       // Agent sessions through the session helper off, past the one-time move
