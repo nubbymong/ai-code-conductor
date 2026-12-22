@@ -2248,11 +2248,11 @@ impl Serve {
     /// changed. The file is read on a thread of its own, so a slow disk never
     /// holds the clock.
     fn codex_look(self: &Arc<Self>) {
-        let named = match lock(&self.turn_watch).as_mut() {
+        let due = match lock(&self.turn_watch).as_mut() {
             Some(watch) => watch.due(Instant::now()),
             None => None,
         };
-        let Some(named) = named else { return };
+        let Some((named, turn)) = due else { return };
         let started = lock(&self.record).started;
         let serve = Arc::clone(self);
         let looked = thread::Builder::new().spawn(move || {
@@ -2260,7 +2260,13 @@ impl Serve {
             let read = lock(&serve.turn_watch).as_mut().is_some_and(|watch| watch.looked_at(len));
             if read {
                 if let Some(status) = codex_status::status_of(&named, Some(started), codex_status::Look::Whole) {
-                    let _ = serve.post_status(status);
+                    // Posted under the watch's lock, and only while the look's
+                    // turn still runs: after its Stop, the hook mode posts a
+                    // newer status, which this one must not follow.
+                    let watch = lock(&serve.turn_watch);
+                    if watch.as_ref().is_some_and(|watch| watch.still(turn)) {
+                        let _ = serve.post_status(status);
+                    }
                 }
             }
         });

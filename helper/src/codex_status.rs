@@ -574,12 +574,14 @@ pub struct Watch {
     looked: Option<Instant>,
     size: Option<u64>,
     busy: bool,
+    /// The turns ended so far: a look belongs to the turn it began in.
+    turn: u64,
 }
 
 impl Watch {
     /// A watch for a launch that asked for its status from Codex's file.
     pub fn new(env: &[(String, String)], own_env: bool) -> Option<Watch> {
-        let watch = Watch { env: env.to_vec(), own_env, named: None, working: false, looked: None, size: None, busy: false };
+        let watch = Watch { env: env.to_vec(), own_env, named: None, working: false, looked: None, size: None, busy: false, turn: 0 };
         (watch.var(STATUS_FROM_ENV).as_deref() == Some(STATUS_FROM_CODEX)).then_some(watch)
     }
 
@@ -617,21 +619,31 @@ impl Watch {
                     }
                 }
             }
-            "Stop" => self.working = false,
+            "Stop" => {
+                self.working = false;
+                self.turn += 1;
+            }
             _ => {}
         }
     }
 
-    /// The file to look at now, when a turn runs and `LOOK_EVERY` has passed;
-    /// nothing more is due until `looked_at` is told.
-    pub fn due(&mut self, now: Instant) -> Option<Named> {
+    /// The file to look at now, and the turn the look is of, when a turn runs
+    /// and `LOOK_EVERY` has passed; nothing more is due until `looked_at` is
+    /// told.
+    pub fn due(&mut self, now: Instant) -> Option<(Named, u64)> {
         if !self.working || self.busy || self.looked.is_some_and(|t| now.saturating_duration_since(t) < LOOK_EVERY) {
             return None;
         }
         let named = self.named.clone()?;
         self.looked = Some(now);
         self.busy = true;
-        Some(named)
+        Some((named, self.turn))
+    }
+
+    /// Whether the turn a look began in still runs: after its `Stop`, the
+    /// hook mode's own status is the newer one.
+    pub fn still(&self, turn: u64) -> bool {
+        self.working && self.turn == turn
     }
 
     /// The length found at a look: true when the file is to be read.
