@@ -10,7 +10,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EventEmitter } from 'events'
-import { mkdtempSync, readFileSync, rmSync } from 'fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 import { _electron } from '@playwright/test'
@@ -193,5 +193,30 @@ describe('closeStandingSurface, in the page', () => {
     document.querySelector('[aria-labelledby="logging-consent-heading"]')?.replaceChildren()
     expect(closeStandingSurface(BOOT_SURFACES)).toBe('the app tour')
     expect(clicked).toEqual(['own', 'own'])
+  })
+})
+
+/** One press of Escape, and the wait a loop around it takes. */
+const PRESS = String.raw`await\s+[\w.()]*keyboard\.press\(\s*['"]Escape['"]\s*\)\s*;?`
+const WAIT = String.raw`(?:\s*await\s+[\w.()]*waitForTimeout\(\s*\d+\s*\)\s*;?)?`
+
+/** A `for` loop that does nothing but press Escape, the loop every start used to run. A press has no limit of its own, so one that gets no
+ *  answer holds a whole hook or test and keeps no reading (#840). A loop that does something else between its presses is a spec's own doing. */
+const ESCAPE_ONLY_LOOP = new RegExp(String.raw`for\s*\([^)]*\)\s*(?:\{\s*` + PRESS + WAIT + String.raw`\s*\}|` + PRESS + ')')
+
+describe('no spec presses Escape in a loop after its start', () => {
+  it('finds the loop as it was written, with and without braces, and not a loop that does something between its presses', () => {
+    expect("for (let i = 0; i < 3; i++) { await page().keyboard.press('Escape'); await page().waitForTimeout(200) }").toMatch(ESCAPE_ONLY_LOOP)
+    expect("for (let i = 0; i < 4; i++) {\n  await page.keyboard.press('Escape')\n  await page.waitForTimeout(200)\n}").toMatch(ESCAPE_ONLY_LOOP)
+    expect("for (let i = 0; i < 4; i++) await ctx.page.keyboard.press('Escape')").toMatch(ESCAPE_ONLY_LOOP)
+    expect("for (const row of rows) { await row.click(); await page().keyboard.press('Escape') }").not.toMatch(ESCAPE_ONLY_LOOP)
+    expect("for (const row of rows) { await page().keyboard.press('Escape'); await expect(row).toBeHidden() }").not.toMatch(ESCAPE_ONLY_LOOP)
+  })
+
+  it('finds none in tests/e2e: what stands at a start is closed by launchIsolatedApp itself (boot-surfaces.ts)', () => {
+    const dir = resolve(__dirname, '../e2e')
+    const specs = readdirSync(dir).filter((name) => name.endsWith('.spec.ts'))
+    expect(specs.length).toBeGreaterThan(20)
+    expect(specs.filter((name) => ESCAPE_ONLY_LOOP.test(readFileSync(join(dir, name), 'utf8')))).toEqual([])
   })
 })
