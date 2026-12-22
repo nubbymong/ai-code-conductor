@@ -162,7 +162,7 @@ export const MISS_WORDS: Readonly<Record<MissCause, string>> = {
   refused: 'text refused',
   ended: 'ended',
   /** #853: written before the answer: never offered again. */
-  'maybe-sent': 'may already be sent',
+  'maybe-sent': 'may be sent',
 }
 
 /** The causes an answer on the session's screen can change, so Send again

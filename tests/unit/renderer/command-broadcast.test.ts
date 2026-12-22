@@ -557,7 +557,7 @@ describe('a session whose text may already be there is not offered it again (2.1
     ] as const
     const t = tallyBroadcast(results, ['a', 'b', 'c'])
     expect(resendIdsOf(t)).toEqual(['b'])
-    expect(broadcastNote(t)).toEqual({ text: 'Not delivered to 1 session', hint: '1 question on screen, 2 may already be sent', tone: 'needs' })
+    expect(broadcastNote(t)).toEqual({ text: 'Not delivered to 1 session', hint: '1 question on screen, 2 may be sent', tone: 'needs' })
     // Where that is all there is to say, the note says so itself.
     const only = tallyBroadcast([results[0], results[2]], ['a', 'c'])
     expect(broadcastNote(only)).toEqual({ text: 'May already be sent', hint: '2 sessions', tone: 'error' })
