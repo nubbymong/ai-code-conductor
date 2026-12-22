@@ -31,8 +31,9 @@ vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: (
 
 const { setHelperAccount, noteHelperLimits, noteHelperSignInMethod, dispatchHelperStatus, noteHelperStart, endHelperAccount, _resetHelperUsageForTest } = await import('../../../src/main/session-signals/helper-status')
 const { setStatusWindow } = await import('../../../src/main/session-signals/status-post')
-const { _resetTabLaunchAccountsForTest } = await import('../../../src/main/remote-helper/tab-launch-account')
+const { _resetTabLaunchAccountsForTest, noteTabLaunch } = await import('../../../src/main/remote-helper/tab-launch-account')
 
+const DID = '0123456789abcdef0123456789abcdef'
 const NOW = Date.parse('2026-12-22T01:00:00.000Z')
 const MINUTE = 60_000
 const UUID = '00000000-0000-4000-8000-000000000001'
@@ -193,6 +194,73 @@ describe('a held account: the copy is one more reading, filed with its own time'
     await start('t1', 'other@example.com')
     expect(shown()).toEqual([])
     expect(last().remoteUsageNotShown).toBe('own-sign-in')
+  })
+})
+
+// PARI42 PR 8, review (focus 1): an attach takes the account its session was launched on, and a copy is then judged by that
+// account's own address; with none known here there is no copy. The start's read names the folder's account of now. Each report
+// here arrives after the attach is applied, as the holder's answer does.
+describe('after an attach moves the account, a copy is judged by the launch account alone', () => {
+  async function attach(tab: string, email: string): Promise<void> {
+    setHelperAccount(tab, { account: email }, SOURCE)
+    noteHelperStart(tab, 'attach', DID)
+    await settle()
+  }
+
+  it('a launch on an account with no address here: the folder\'s present account\'s copy is neither drawn nor filed under it', async () => {
+    profiles = [{ id: 'profile-aaaaaaaa', accountEmail: 'me@example.com' }, { id: 'profile-bbbbbbbb' }]
+    noteTabLaunch('tab-a', DID, 'profile-bbbbbbbb')
+    await attach('tab-a', 'me@example.com')
+    noteHelperLimits('tab-a', report(), NOW)
+    await settle()
+    expect(shown()).toEqual([])
+    expect(filed).toEqual([])
+    expect(sent.some((p) => (p.rateLimitExtra as { enabled?: boolean } | undefined)?.enabled === true)).toBe(false)
+  })
+
+  it('a launch record that names no account: the "not available" note stays, and nothing of the folder\'s copy is drawn', async () => {
+    noteTabLaunch('tab-b', DID, null)
+    await attach('tab-b', 'me@example.com')
+    noteHelperLimits('tab-b', report(), NOW)
+    await settle()
+    expect(last().remoteUsageNotShown).toBe('own-sign-in')
+    expect(shown()).toEqual([])
+    expect(filed).toEqual([])
+  })
+
+  it('a session this run launched on an account not held here keeps that account\'s copy at its attach, never the folder\'s new one', async () => {
+    profiles = []
+    setHelperAccount('tab-c', { account: 'first@example.com' }, SOURCE)
+    noteHelperStart('tab-c', 'launch', DID)
+    await settle()
+    endHelperAccount('tab-c', true)
+    await attach('tab-c', 'second@example.com')
+    noteHelperLimits('tab-c', report({ email: 'second@example.com' }), NOW)
+    await settle()
+    expect(shown()).toEqual([])
+    noteHelperLimits('tab-c', report({ email: 'first@example.com' }), NOW)
+    expect(shown()).toContain('weekly_scoped:Model Name=55')
+  })
+
+  it('a copy that came before the attach was applied is filed under the launch account when it agrees with it', async () => {
+    profiles = [{ id: 'profile-work', accountEmail: 'me@example.com' }, { id: 'profile-home', accountEmail: 'home@example.com' }]
+    noteTabLaunch('tab-e', DID, 'profile-home')
+    setHelperAccount('tab-e', { account: 'me@example.com' }, SOURCE)
+    noteHelperLimits('tab-e', report({ email: 'home@example.com' }), NOW)
+    await settle()
+    noteHelperStart('tab-e', 'attach', DID)
+    await settle()
+    expect(filed.map((f) => f.profile)).toEqual(['profile-home'])
+  })
+
+  it('control: a launch on a held account with an address here takes that account\'s copy, and files it there', async () => {
+    profiles = [{ id: 'profile-work', accountEmail: 'me@example.com' }, { id: 'profile-home', accountEmail: 'home@example.com' }]
+    noteTabLaunch('tab-d', DID, 'profile-home')
+    await attach('tab-d', 'me@example.com')
+    noteHelperLimits('tab-d', report({ email: 'home@example.com' }), NOW)
+    await settle()
+    expect(shown()).toContain('weekly_scoped:Model Name=55')
+    expect(filed.map((f) => f.profile)).toEqual(['profile-home'])
   })
 })
 
