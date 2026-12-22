@@ -254,7 +254,11 @@ function offered(statements: TomlStatement[], accountLeaves: Leaf[], off: readon
   for (const s of keys) {
     if (excluded.has(s)) continue
     const own = leaves.get(s)!
-    if (own.some((l) => (serverOf(l.path) !== null && notCarried.has(l.path[1])) || (l.path[0] === 'agents' && relativeRoles.has(l.path[1])))) continue
+    if (own.some((l) => (serverOf(l.path) !== null && notCarried.has(l.path[1])) || (l.path[0] === 'agents' && relativeRoles.has(l.path[1])))) {
+      // The other tools written in the same one value stay out with it, so each is named.
+      for (const l of own) if (serverOf(l.path) !== null && !notCarried.has(l.path[1])) refuse(l.path, 'in one value with an entry that stays out')
+      continue
+    }
     for (const l of own) carried.set(l.name, l)
   }
   return { carried, all, leftOut: [...leftOut], unloadable }
@@ -469,8 +473,12 @@ function merge(account: string, statements: TomlStatement[], comments: { start: 
   // Where each new key goes.
   const still = keys.filter((s) => !removed.includes(s))
   const tables = headers.filter((h) => h.kind === 'table' && !h.inArray)
-  const nextHeader = (at: number): number => headers.find((h) => h.start > at)?.start ?? account.length
-  const inTable = (h: TomlStatement, list: KeyStatement[]): KeyStatement[] => list.filter((s) => s.start > h.start && s.start < nextHeader(h.start))
+  /** Where each table ends, found once: the account's file can hold a table for every folder the user trusts. */
+  const ends = new Map<TomlStatement, number>(headers.map((h, i) => [h, headers[i + 1]?.start ?? account.length]))
+  const inTable = (h: TomlStatement, list: KeyStatement[]): KeyStatement[] => {
+    const end = ends.get(h)!
+    return list.filter((s) => s.start > h.start && s.start < end)
+  }
   const filled = new Set<TomlStatement>()
   const added: Array<{ at: number; line: string }> = []
   const newTables = new Map<string, string[]>()
@@ -514,7 +522,7 @@ function merge(account: string, statements: TomlStatement[], comments: { start: 
     const inside = inTable(h, keys)
     const gone = inside.filter((s) => removed.includes(s)).length
     const unloadable = serverOf(h.path) !== null && emptied.has(h.path[1])
-    const commented = comments.some((c) => !c.text.startsWith(MARK_START) && c.start > h.end && c.start < nextHeader(h.start))
+    const commented = comments.some((c) => !c.text.startsWith(MARK_START) && c.start > h.end && c.start < ends.get(h)!)
     if (unloadable || (gone && gone === inside.length && !filled.has(h) && !commented)) edits.push(removal(account, h))
   }
   for (const c of markLines) edits.push(removal(account, { start: c.start, end: c.end }))
