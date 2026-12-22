@@ -34,6 +34,7 @@ import type { AllowanceCredits, AllowanceLimit, AllowanceReading, AllowanceWindo
 import type { StatuslineData } from '../../../shared/types'
 import { planLabelFor } from '../../../shared/usage-types'
 import { windowLabel } from '../../../shared/usage-labels'
+import { FIVE_HOUR_WINDOW_KEY, WEEK_WINDOW_KEY } from '../../usage/reset-agreement'
 
 /** The account-wide limit's id; any other id is a separate metered limit. */
 export const CODEX_DEFAULT_LIMIT_ID = 'codex'
@@ -331,22 +332,18 @@ export function mergeRolloutRateLimits(held: AllowanceReading | null, raw: unkno
   return merged
 }
 
-/** The two keys a status frame names its windows by (usage/reset-agreement.ts CHECKED_WINDOW_KEYS): the 5-hour window and the week. */
-const FRAME_FIVE_HOUR_KEY = 'session:'
-const FRAME_WEEK_KEY = 'weekly_all:'
-
 /**
  * 2.1.3-beta.42 (PARI42 PR 5, D36): the account-wide windows of a Codex reading, under the two keys the check of a tab's frame
  * compares by (usage/helper-frame-check.ts): the default limit's 5-hour window (`codex/300:`, or the primary slot of one with no
- * length) is `session:`, its week (`codex/10080:`, or the secondary slot) is `weekly_all:`. A limit by model, and any other
+ * length) is `FIVE_HOUR_WINDOW_KEY`, its week (`codex/10080:`, or the secondary slot) is `WEEK_WINDOW_KEY`. A limit by model, and any other
  * window, is left out: the check compares the account's own two windows only. The buckets come as readingToBuckets keys them.
  */
 export function codexCheckedWindows(buckets: readonly UsageBucket[] | null | undefined): UsageBucket[] {
   const out: UsageBucket[] = []
   for (const b of buckets ?? []) {
     const key = b?.key
-    const checked = key === `${CODEX_DEFAULT_LIMIT_ID}/300:` || key === `${CODEX_DEFAULT_LIMIT_ID}/primary:` ? FRAME_FIVE_HOUR_KEY
-      : key === `${CODEX_DEFAULT_LIMIT_ID}/10080:` || key === `${CODEX_DEFAULT_LIMIT_ID}/secondary:` ? FRAME_WEEK_KEY
+    const checked = key === `${CODEX_DEFAULT_LIMIT_ID}/300:` || key === `${CODEX_DEFAULT_LIMIT_ID}/primary:` ? FIVE_HOUR_WINDOW_KEY
+      : key === `${CODEX_DEFAULT_LIMIT_ID}/10080:` || key === `${CODEX_DEFAULT_LIMIT_ID}/secondary:` ? WEEK_WINDOW_KEY
       : undefined
     if (checked) out.push({ ...b, key: checked })
   }
@@ -366,8 +363,8 @@ export function allowanceOfFrame(frame: readonly UsageBucket[], at: number): All
     const resets = typeof b.resetsAt === 'string' && b.resetsAt ? Date.parse(b.resetsAt) : NaN
     return { windowMinutes, usedPercent: Math.min(100, Math.max(0, b.percent)), resetsAt: Number.isFinite(resets) ? resets : null }
   }
-  const primary = window(FRAME_FIVE_HOUR_KEY, 300)
-  const secondary = window(FRAME_WEEK_KEY, 10080)
+  const primary = window(FIVE_HOUR_WINDOW_KEY, 300)
+  const secondary = window(WEEK_WINDOW_KEY, 10080)
   if (!primary && !secondary) return null
   return { limits: [{ limitId: CODEX_DEFAULT_LIMIT_ID, limitName: null, readingAt: at, primary, secondary }], planType: null, readingAt: at }
 }

@@ -66,6 +66,7 @@
 import { Terminal } from '@xterm/headless'
 import { readXtermScreen, readCodexScreen, codexComposerDraft, codexSandboxScreen, codexMxcFailureRow, createCodexTitleWatch, type CodexTitleWatch, type CodexFooterModels, type ScreenLine } from '../../../shared/codex-screen'
 import type { SessionSandboxState } from '../../../shared/types'
+import { PASTE_MAY_BE_SENT_WHY } from '../../../shared/picture-words'
 import { codexImagePlaceholderShown, codexScreenPastPlaceholder } from '../../../shared/codex-image-screen'
 import type { SubmitTextResult } from '../../../shared/types'
 import type { HeldScreenRows, PressKey, RunScreenClipboardResult } from '../types'
@@ -653,12 +654,6 @@ function submitNow(sessionId: string, text: string, opts: ComposerSubmitOptions)
   })
 }
 
-/** The door's word for a placeholder not seen where the picture may be at the prompt all the same (the prompt could not be
- *  read at the end of the wait): shared/clipboard-paste.ts PASTE_MAY_BE_SENT_WHY, which the hint reads (notSeenNote). Spelled
- *  here because this package imports no shared module that reaches the other provider's package (clipboard-paste.ts does);
- *  tests/unit/main/codex-clipboard-paste.test.ts holds the two equal. */
-const MAY_BE_SENT_WHY = 'may-be-sent'
-
 /** C6: how long the sentence waits for the composer that holds only the
  *  placeholder, read ready on two reads, before nothing more is typed. */
 export const IMAGE_SENTENCE_READY_WAIT_MS = 2_000
@@ -688,7 +683,7 @@ function draftPlaceholders(draft: string | null): number {
  *    reads the clipboard itself;
  * 3. polls for Codex's image placeholder alone in the ready composer within
  *    `placeholderWaitMs` (`no-placeholder` when it does not show: nothing
- *    more typed, nothing taken back; with the word MAY_BE_SENT_WHY when the
+ *    more typed, nothing taken back; with the word PASTE_MAY_BE_SENT_WHY when the
  *    prompt could not be read at the end of the wait, so the hint says the
  *    picture may already be there and does not send the user to paste it twice);
  * 4. the sentence, after a space, through the submit primitive past the
@@ -784,7 +779,7 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
       // no ready one, a turn running over it or text in it; without: none at all, as when Codex's transcript view is open): the
       // placeholder may be there all the same, so the hint must not say it was not shown.
       const unread = shot.lines === null || (sentence !== null ? state(shot) !== 'ready' : noDraft)
-      return unread ? { outcome: 'no-placeholder', why: MAY_BE_SENT_WHY } : { outcome: 'no-placeholder' }
+      return unread ? { outcome: 'no-placeholder', why: PASTE_MAY_BE_SENT_WHY } : { outcome: 'no-placeholder' }
     }
   }
 

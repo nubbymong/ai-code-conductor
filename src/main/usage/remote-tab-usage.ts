@@ -27,6 +27,7 @@ import { canonicaliseEmail } from '../../shared/account-chip-color'
 import type { RateLimitExtra, RemoteUsageNotShown } from '../../shared/types'
 import type { AccountUsage, UsageBucket } from '../../shared/usage-types'
 import { withWindowTime } from '../../shared/usage-labels'
+import { FIVE_HOUR_WINDOW_KEY, WEEK_WINDOW_KEY } from './reset-agreement'
 
 /** How long one usage read of an account serves every helper tab on it: the
  *  60 s the usual SSH status line keeps its own read for (statusline-gather.ts). */
@@ -129,9 +130,9 @@ export function helperFrameBuckets(frame: HelperFrameWindows | null | undefined)
   if (!frame || typeof frame !== 'object') return []
   const out: UsageBucket[] = []
   const five = frameShare(frame.rateLimitCurrent)
-  if (five !== null) out.push({ key: 'session:', label: '5h', group: 'session', percent: five, resetsAt: frameReset(frame.rateLimitCurrentResets), severity: 'normal' })
+  if (five !== null) out.push({ key: FIVE_HOUR_WINDOW_KEY, label: '5h', group: 'session', percent: five, resetsAt: frameReset(frame.rateLimitCurrentResets), severity: 'normal' })
   const week = frameShare(frame.rateLimitWeekly)
-  if (week !== null) out.push({ key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: week, resetsAt: frameReset(frame.rateLimitWeeklyResets), severity: 'normal' })
+  if (week !== null) out.push({ key: WEEK_WINDOW_KEY, label: 'Weekly', group: 'weekly', percent: week, resetsAt: frameReset(frame.rateLimitWeeklyResets), severity: 'normal' })
   return out
 }
 
