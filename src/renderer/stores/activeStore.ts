@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { useSessionStore } from './sessionStore'
+import { isStartAwaited, useTabLinkStore } from './tabLinkStore'
 import type { DiagnosticsSnapshot } from '../../shared/service-health'
 import type { HookEventSignal } from '../../shared/hook-types'
 
@@ -16,6 +17,12 @@ import type { HookEventSignal } from '../../shared/hook-types'
  *    session working at once; it stays so while its last chunk is within
  *    IDLE_AFTER_MS. The store only re-renders when the working SET changes,
  *    never per chunk.
+ *  - A TAB THAT IS OPENING is not working: what it draws while its start is on
+ *    its way or its link attaches or restarts (stores/tabLinkStore.ts), its
+ *    first output, and what follows either within OPENING_GRACE_MS, do not
+ *    start the mark. A turn's own event starts it at once, output that goes on
+ *    after the wait starts it as always, and a working session that attaches
+ *    again keeps its mark. A restart ends the run, and its mark with it.
  *  - THE TURN ENDS IT AT ONCE, from the hook events the window is told of
  *    (shared/hook-types.ts HookEventSignal; no screen is read): the main
  *    agent's Stop or StopFailure makes its session idle, unless its sub-flows
@@ -65,6 +72,12 @@ export const CHECK_EVERY_MS = 10_000
  *  sent holds its echo off an idle session. A working session keeps streaming
  *  past either, and 1 s is nothing against IDLE_AFTER_MS. */
 export const ACTIVITY_GRACE_MS = 1000
+/** After a tab's first output, and after each output drawn while its start is
+ *  on its way or its link attaches or restarts, output does not start the mark
+ *  for this long: what a program draws as it opens is a redraw, not work.
+ *  Longer than the hold after a turn: a tab's terminal speaks before the
+ *  program in it has drawn anything, and a CLI takes seconds to start. */
+export const OPENING_GRACE_MS = 10_000
 /** After a turn ends, what the terminal still draws (the prompt coming back,
  *  the status line) does not make the session working for this long. */
 export const TURN_END_GRACE_MS = 3000
@@ -101,6 +114,11 @@ const typedUntil = new Map<string, number>()
 const endedUnderFlows = new Set<string>()
 // Per session: the agents heard running, by agent id, epoch ms of their last event.
 const agentsHeard = new Map<string, Map<string, number>>()
+// Tabs that have not drawn since the window began to watch them, or since a
+// restart: their next chunk opens them.
+const notYetDrawn = new Set<string>()
+// Per tab (epoch ms): until then, output does not start the mark, as the tab is opening.
+const openingUntil = new Map<string, number>()
 let checkTimer: ReturnType<typeof setTimeout> | null = null
 
 /** Arm the activation grace for a session: the next ACTIVITY_GRACE_MS of its
@@ -178,7 +196,23 @@ function checkIdle(): void {
  *  the session starts working with it. */
 function stampWork(id: string, now: number, starts: boolean): void {
   lastOutputAt.set(id, now)
-  if (starts) { publishWorking(); armCheck() }
+  if (starts) { notYetDrawn.delete(id); publishWorking(); armCheck() }
+}
+
+/** Whether a chunk that would start the mark is the tab opening. */
+function isOpening(id: string, now: number): boolean {
+  const link = useTabLinkStore.getState().links[id]
+  const first = notYetDrawn.delete(id)
+  if (first || link === 'attaching' || link === 'restarting' || isStartAwaited(id)) openingUntil.set(id, now + OPENING_GRACE_MS)
+  return now < (openingUntil.get(id) ?? 0)
+}
+
+/** A restart ends the run a tab was on, with its mark and what was heard of it. */
+function dropRun(id: string): void {
+  notYetDrawn.add(id)
+  endedUnderFlows.delete(id)
+  agentsHeard.delete(id)
+  if (lastOutputAt.delete(id)) publishWorking()
 }
 
 /** A chunk of a session's output, on the hot path: for a working session, two
@@ -188,7 +222,7 @@ function noteOutput(id: string): void {
   // Inside a grace this chunk is a redraw: never stamp it as activity (RC8).
   if (now < (graceUntil.get(id) ?? 0)) return
   const starts = !lastOutputAt.has(id)
-  if (starts && now < (typedUntil.get(id) ?? 0)) return
+  if (starts && (isOpening(id, now) || now < (typedUntil.get(id) ?? 0))) return
   stampWork(id, now, starts)
 }
 
@@ -245,6 +279,7 @@ function reconcile(ids: readonly string[]): void {
       // out of the stream in main and arrives empty.
       const off = api.onData(id, (data) => { if (data !== '') noteOutput(id) })
       dataSubs.set(id, off)
+      notYetDrawn.add(id)
     }
   }
   for (const [id, off] of dataSubs) {
@@ -256,6 +291,8 @@ function reconcile(ids: readonly string[]): void {
       typedUntil.delete(id)
       endedUnderFlows.delete(id)
       agentsHeard.delete(id)
+      notYetDrawn.delete(id)
+      openingUntil.delete(id)
     }
   }
   publishWorking()
@@ -267,6 +304,7 @@ let started = false
 let sessionUnsub: (() => void) | null = null
 let healthUnsub: (() => void) | null = null
 let hooksUnsub: (() => void) | null = null
+let linkUnsub: (() => void) | null = null
 let lastIdsKey = ''
 
 /** Wire the PTY-activity tracking once at app start (App.tsx postConfigInit). */
@@ -287,6 +325,12 @@ export function setupActiveListeners(): () => void {
 
   applyIds(useSessionStore.getState().sessions.map((s) => s.id))
   sessionUnsub = useSessionStore.subscribe((state) => applyIds(state.sessions.map((s) => s.id)))
+
+  // A tab whose link turns to restarting ends its run.
+  linkUnsub = useTabLinkStore.subscribe((state, before) => {
+    if (state.links === before.links) return
+    for (const id of dataSubs.keys()) if (state.links[id] === 'restarting' && before.links[id] !== 'restarting') dropRun(id)
+  })
 
   // The end of a turn and its start, from the hook events the window is told of.
   const hooks = window.electronAPI?.hooks
@@ -313,6 +357,7 @@ export function teardownActiveListeners(): void {
   if (sessionUnsub) { try { sessionUnsub() } catch { /* ignore */ } sessionUnsub = null }
   if (healthUnsub) { try { healthUnsub() } catch { /* ignore */ } healthUnsub = null }
   if (hooksUnsub) { try { hooksUnsub() } catch { /* ignore */ } hooksUnsub = null }
+  if (linkUnsub) { try { linkUnsub() } catch { /* ignore */ } linkUnsub = null }
   for (const [, off] of dataSubs) { try { off() } catch { /* ignore */ } }
   dataSubs.clear()
   lastOutputAt.clear()
@@ -320,6 +365,8 @@ export function teardownActiveListeners(): void {
   typedUntil.clear()
   endedUnderFlows.clear()
   agentsHeard.clear()
+  notYetDrawn.clear()
+  openingUntil.clear()
   lastIdsKey = ''
   started = false
   useActiveStore.setState({ activeIds: new Set<string>(), subflowIds: new Set<string>() })
