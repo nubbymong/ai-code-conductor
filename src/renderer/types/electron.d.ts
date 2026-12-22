@@ -379,7 +379,7 @@ export interface ElectronAPI {
      *  in a session's main pane. Main types it by one rule for every session
      *  and reads the Send or Type it only setting itself; never pass the Enter.
      *  Shell line buttons keep `write`. */
-    submitPrompt: (args: { sessionId: string; text: string }, onWaiting?: () => void) => Promise<PromptButtonResult>
+    submitPrompt: (args: { sessionId: string; text: string }, onWaiting?: (drop: () => void) => void) => Promise<PromptButtonResult>
     /** 2.1.3-beta.25 plan phase 3: one of the CLI's own control lines from
      *  the status strip or the command bar. Main types it by the run
      *  screen's rule, reading the run's screen; the answer says whether it

@@ -359,7 +359,7 @@ const promptChains = new Map<string, Promise<unknown>>()
 /** Each session's last prompt press, for the repeat window: kept that long,
  *  and while its text waits for a turn to end (`waiting`, 2.1.3-beta.42,
  *  #853), so the same text is not queued to go twice. */
-const lastPromptPress = new Map<string, { text: string; at: number; waiting?: boolean }>()
+const lastPromptPress = new Map<string, { text: string; at: number; waiting?: boolean; wanted?: () => boolean }>()
 
 const wait = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms) })
 
@@ -390,19 +390,20 @@ async function textSettled(data: string, delayMs: number = PROMPT_ENTER_DELAY_MS
  * it takes nothing (`session-gone`, and one log line). Never rejects: a
  * write that throws is the session gone.
  */
-async function typePrompt(sessionId: string, text: string, mode: PromptButtonMode, pressedFor: IPty | undefined, onWaiting?: () => void): Promise<PromptButtonResult> {
+async function typePrompt(sessionId: string, text: string, mode: PromptButtonMode, pressedFor: IPty | undefined, onWaiting?: () => void, stillWanted?: () => boolean): Promise<PromptButtonResult> {
   const gone: PromptButtonResult = { outcome: 'not-sent', reason: 'session-gone' }
   try {
     const typing = typingFor(sessionId, pressedFor)
-    // No process: writePty would hold the text for a later start.
-    if (!typing.live()) return gone
+    // No process: writePty would hold the text for a later start. Taken back
+    // by its caller while it waited behind another: not typed.
+    if (!typing.live() || stillWanted?.() === false) return gone
     const screen = screenOf(sessionId)
     if (!screen?.prompt) {
       notTaken(sessionId, 'a prompt button\'s text')
       return gone
     }
     if (mode === 'send') {
-      return await screen.prompt(sessionId, text, { readyWaitMs: PROMPT_CODEX_READY_WAIT_MS, maxCodePoints: PROMPT_CODEX_MAX_CODE_POINTS, enterDelayMs: PROMPT_ENTER_DELAY_MS, ...(onWaiting ? { onWaiting } : {}) }, typing)
+      return await screen.prompt(sessionId, text, { readyWaitMs: PROMPT_CODEX_READY_WAIT_MS, maxCodePoints: PROMPT_CODEX_MAX_CODE_POINTS, enterDelayMs: PROMPT_ENTER_DELAY_MS, ...(onWaiting ? { onWaiting } : {}), ...(stillWanted ? { stillWanted } : {}) }, typing)
     }
     // L16.4: a run screen that can say whether
     // its CLI's prompt is up is asked first, so the text is never typed into
@@ -479,16 +480,17 @@ function promptOutcomeWords(result: PromptButtonResult): string {
  * section 4 moved it, unchanged, into the Claude Code package's run screen
  * (providers/claude/run-screen.ts).
  */
-export function submitPrompt(sessionId: string, text: string, mode: PromptButtonMode, onWaiting?: () => void): Promise<PromptButtonResult> {
+export function submitPrompt(sessionId: string, text: string, mode: PromptButtonMode, onWaiting?: () => void, stillWanted?: () => boolean): Promise<PromptButtonResult> {
   const pressedFor = port().run(sessionId)
   const chars = [...text].length
   const now = Date.now()
   const last = lastPromptPress.get(sessionId)
-  if (last && last.text === text && (last.waiting || now - last.at < PROMPT_REPEAT_WINDOW_MS)) {
+  // A press its caller took back is not one a new press repeats.
+  if (last && last.text === text && last.wanted?.() !== false && (last.waiting || now - last.at < PROMPT_REPEAT_WINDOW_MS)) {
     logInfo(`[prompt-button] ${sessionId}: a prompt of ${chars} characters ${promptOutcomeWords({ outcome: 'dropped' })}`)
     return Promise.resolve({ outcome: 'dropped' })
   }
-  const press: { text: string; at: number; waiting?: boolean } = { text, at: now }
+  const press: { text: string; at: number; waiting?: boolean; wanted?: () => boolean } = { text, at: now, ...(stillWanted ? { wanted: stillWanted } : {}) }
   const forget = (): void => { if (lastPromptPress.get(sessionId) === press && !press.waiting) lastPromptPress.delete(sessionId) }
   const waits = (): void => {
     if (press.waiting) return
@@ -500,7 +502,7 @@ export function submitPrompt(sessionId: string, text: string, mode: PromptButton
   // A press goes after the one before it, so it waits with one that waits.
   if (last?.waiting) waits()
   const before = promptChains.get(sessionId)
-  const go = (): Promise<PromptButtonResult> => typePrompt(sessionId, text, mode, pressedFor, waits)
+  const go = (): Promise<PromptButtonResult> => typePrompt(sessionId, text, mode, pressedFor, waits, stillWanted)
   const next = (before ? before.then(go, go) : go()).then((result) => {
     press.waiting = false
     if (Date.now() - press.at >= PROMPT_REPEAT_WINDOW_MS) forget()

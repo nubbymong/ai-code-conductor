@@ -118,11 +118,12 @@ export function codexDoorMembers(base: CodexScreenPrimitives): Required<Pick<Ses
      *  would reach the session as keys (plan section 7, A11). Since
      *  2.1.3-beta.42 (#853) it goes into a running turn as well (turnRule);
      *  one that must wait for the turn says so (`onWaiting`). */
-    async prompt(sessionId: string, text: string, opts: { readyWaitMs: number; maxCodePoints: number; enterDelayMs: number; onWaiting?: () => void }, _typing: RunScreenTyping): Promise<PromptButtonResult> {
+    async prompt(sessionId: string, text: string, opts: { readyWaitMs: number; maxCodePoints: number; enterDelayMs: number; onWaiting?: () => void; stillWanted?: () => boolean }, _typing: RunScreenTyping): Promise<PromptButtonResult> {
       if ([...text].length > opts.maxCodePoints) return { outcome: 'not-sent', reason: 'refused-text' }
       // The primitive answers a session whose screen it does not read itself.
       const result = await base.submit(sessionId, text, {
         readyWaitMs: opts.readyWaitMs, paste: true, explain: true, ...turnRule(text), ...(opts.onWaiting ? { onWaiting: opts.onWaiting } : {}),
+        ...(opts.stillWanted ? { stillWanted: opts.stillWanted } : {}),
       })
       // 2.1.3-beta.31 (#538, F6, plan D24): sent without the characters the
       // composer dropped, and the answer counts them, so the bar says so.

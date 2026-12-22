@@ -405,6 +405,9 @@ export const IPC = {
   // 2.1.3-beta.42 (#853): a text of one of the two calls above waits for a
   // turn to end. `waitId` is the number the preload sent with that call.
   PTY_SUBMIT_WAITING: 'pty:submitWaiting', // main -> renderer: waitId
+  // renderer -> main: waitId. The caller takes back a pty:submitPrompt text
+  // that still waits (a dialog that closed); nothing not yet typed is typed.
+  PTY_SUBMIT_DROP: 'pty:submitDrop',
 
   // Tokenomics v2 — SQLite-backed summary/sessions/detail + index push
   TOKENOMICS2_SUMMARY: 'tokenomics2:summary',

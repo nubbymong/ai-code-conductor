@@ -980,12 +980,28 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   // window only; the text is never logged. Since 2.1.3-beta.22 (ADR-032)
   // it carries no image path: the image branch was the
   // path route's, deleted with it, and a payload naming one is refused.
+  /** #853: how each running prompt call that may wait is taken back, by the
+   *  number its sender gave it. */
+  const takeBacks = new Map<number, () => void>()
+  ipcMain.on(IPC.PTY_SUBMIT_DROP, (e, waitId: unknown) => {
+    if (fromApp(e) && typeof waitId === 'number') takeBacks.get(waitId)?.()
+  })
   ipcMain.handle(IPC.PTY_SUBMIT_PROMPT, async (e, args: unknown): Promise<PromptButtonResult> => {
     if (!fromApp(e)) return { outcome: 'not-sent', reason: 'session-gone' }
     const parsed = promptSubmitSchema.safeParse(args)
     if (!parsed.success) return { outcome: 'not-sent', reason: 'refused-text' }
     if (isPartnerPtyId(parsed.data.sessionId)) return { outcome: 'not-sent', reason: 'session-gone' }
-    return submitPrompt(parsed.data.sessionId, parsed.data.text, promptButtonMode(), ...tellWaiting(e, parsed.data.waitId))
+    const { sessionId, text, waitId } = parsed.data
+    const [waiting] = tellWaiting(e, waitId)
+    if (waitId === undefined) return submitPrompt(sessionId, text, promptButtonMode())
+    let wanted = true
+    const takeBack = (): void => { wanted = false }
+    takeBacks.set(waitId, takeBack)
+    try {
+      return await submitPrompt(sessionId, text, promptButtonMode(), waiting, () => wanted)
+    } finally {
+      if (takeBacks.get(waitId) === takeBack) takeBacks.delete(waitId)
+    }
   })
 
   // 2.1.3-beta.25 plan phase 3: one of the CLI's own control lines from the

@@ -1482,7 +1482,7 @@ export interface SessionRunScreen {
    *  for the ready, empty composer; `maxCodePoints`: the longest text the
    *  door hands such a rule; `enterDelayMs`: how long an Enter typed as its
    *  own write follows the text's last slice. Never rejects. */
-  prompt?(sessionId: string, text: string, opts: { readyWaitMs: number; maxCodePoints: number; enterDelayMs: number; onWaiting?: () => void }, typing: RunScreenTyping): Promise<PromptButtonResult>
+  prompt?(sessionId: string, text: string, opts: { readyWaitMs: number; maxCodePoints: number; enterDelayMs: number; onWaiting?: () => void; stillWanted?: () => boolean }, typing: RunScreenTyping): Promise<PromptButtonResult>
   /** An Agent Canvas marker line (submitMarker), filed on `canvasId` when the
    *  caller named one. A rule that reads the screen answers whether it was
    *  delivered, waiting up to `readyWaitMs`; a rule that holds the line for
