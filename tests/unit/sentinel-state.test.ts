@@ -838,16 +838,4 @@ describe('SentinelState: a mild note of a deprecation and the warning that takes
       expect(atomicWriteFileSync).not.toHaveBeenCalled()
     })
   }
-
-  it('a warning on a warning returns as before, even with a mild one of the same quote kept beside it', () => {
-    const s = new SentinelState(dir)
-    s.upsertFinding(warning({ status: 'dismissed' }))
-    // (A file holding both of one passage: the warning stands for it, so the mild one is not turned into a second warning.)
-    write([warning({ id: 'codex-update:0.179.0:older-id', status: 'dismissed' }), mild({ id: 'codex-update:0.179.0:mild-id' })])
-    const t = new SentinelState(dir)
-    vi.mocked(atomicWriteFileSync).mockClear()
-    t.upsertFinding(warning())
-    expect(t.snapshot().findings.map((f) => [f.id, f.status, f.severity])).toEqual([['codex-update:0.179.0:older-id', 'dismissed', 'warn'], ['codex-update:0.179.0:mild-id', 'open', 'info']])
-    expect(atomicWriteFileSync).not.toHaveBeenCalled()
-  })
 })

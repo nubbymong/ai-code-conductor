@@ -207,8 +207,7 @@ export class SentinelState {
     // quote is the same finding, whatever its id (one kept under an older id,
     // or one worded differently): it keeps that one's status.
     const key = analysisFindingKey(f)
-    const sameQuote = existing || key === null ? [] : this.state.findings.filter((x) => analysisFindingKey(x) === key)
-    const met = existing ?? sameQuote.find((x) => !isMildNote(x)) ?? sameQuote[0]
+    const met = existing ?? (key === null ? undefined : this.state.findings.find((x) => analysisFindingKey(x) === key))
     // 2.1.3-beta.42 (#845): a warning takes the place of a mild note of its
     // passage. What the user dismissed or muted was a note of a deprecation,
     // not of a break, so a dismissed one opens again; a mute stays. The other way
