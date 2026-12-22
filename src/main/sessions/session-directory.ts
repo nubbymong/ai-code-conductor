@@ -111,7 +111,7 @@ import type { RunKey } from './release-table'
 export type RunPhase = 'live' | 'ending' | 'ended'
 
 /** A run's input (plan S2.4), written by pty-manager.ts's writePty and its
- *  launch timer only. */
+ *  launch timer only, `userKeys` by run-input.ts alone. */
 export interface RunInput {
   /** The process is still the bare shell, its launch line queued ~300 ms
    *  behind it: a write is held, not typed into that shell. */
@@ -122,6 +122,8 @@ export interface RunInput {
   /** The last submitted write and when it went (the 300 ms repeat check,
    *  run-input.ts). */
   lastSubmit: { readonly data: string; readonly at: number } | null
+  /** How many writes of the window were keys of the user's own (2.1.3-beta.42, #853; run-input.ts). */
+  userKeys: number
 }
 
 /** The session's logging run, as its end tells it (the logging service's
@@ -565,7 +567,7 @@ export function adoptRun(id: string, fields: Pick<Run, 'ptyProcess' | 'window' |
   let settleEnded!: (reported: boolean) => void
   const ended = new Promise<boolean>((resolve) => { settleEnded = resolve })
   // S2.7: the provider part its spawn made is the run's from here. S2.8: and its launch facts.
-  const run: RunSlots = { ...fields, session: r, seq: r.spawnSeq ?? ++r.seqs, end, logSup: null, ended, phase: 'live', input: { launchPending, pending: [], lastSubmit: null }, provider: r.spawnPart, profileHold: null, launch: takeLaunch(id) }
+  const run: RunSlots = { ...fields, session: r, seq: r.spawnSeq ?? ++r.seqs, end, logSup: null, ended, phase: 'live', input: { launchPending, pending: [], lastSubmit: null, userKeys: 0 }, provider: r.spawnPart, profileHold: null, launch: takeLaunch(id) }
   r.spawnSeq = null
   r.spawnPart = null
   endedSettlers.set(run, settleEnded)
