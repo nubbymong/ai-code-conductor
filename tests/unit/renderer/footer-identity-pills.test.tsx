@@ -810,6 +810,21 @@ describe('the statusline subscription stamps the time a status came (PARI42 PR 2
 
 // ------------------------------------------------ the statusline subscription --
 
+describe('a helper tab whose session is not on the account its machine names now', () => {
+  it('counts nothing under the address the start read once main says no account is named', () => {
+    let cb: ((d: unknown) => void) | null = null
+    ;(window as any).electronAPI = { statusline: { onUpdate: (fn: (d: unknown) => void) => { cb = fn; return () => { cb = null } } } }
+    useSessionStore.setState({ sessions: [{ id: 's-other', label: 'a', status: 'idle', provider: 'claude', sessionType: 'ssh', profileId: 'p2' } as Session] })
+    const Host: React.FC = () => { useStatuslineSubscription('s-other'); return null }
+    act(() => { root.render(<Host />) })
+    const count = () => liveIdentityUsage(useSessionStore.getState().sessions, profiles, aliases, overrides, snapshot)
+    act(() => { cb!({ sessionId: 's-other', accountEmail: 'b@x.com', rateLimitCurrent: 9 }) })
+    expect(count().map((i) => [i.email, i.count])).toEqual([['b@x.com', 1]])
+    act(() => { cb!({ sessionId: 's-other', remoteAccountNotShown: 'other-account', rateLimitCurrent: 9, rateLimitWeekly: 40 }) })
+    expect(count()).toEqual([])
+  })
+})
+
 describe('useStatuslineSubscription carries the reading time and D3 (usage track MP5)', () => {
   it('copies usageUnavailable onto the session', () => {
     let cb: ((d: unknown) => void) | null = null

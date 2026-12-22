@@ -78,7 +78,7 @@ vi.mock('../../../src/main/provider-accounts', () => ({
   }),
 }))
 
-const { dispatchHelperStatus, setHelperAccount, endHelperAccount, _resetHelperUsageForTest, noteHelperStart, noteHelperRelinked } = await import('../../../src/main/session-signals/helper-status')
+const { dispatchHelperStatus, setHelperAccount, endHelperAccount, _resetHelperUsageForTest, noteHelperStart, noteHelperRelinked, moveHelperAccount } = await import('../../../src/main/session-signals/helper-status')
 const { deliverStatusPost } = await import('../../../src/main/session-signals/status-post')
 const { startStatuslineWatcher } = await import('../../../src/main/session-signals/status-file')
 const { setStatuslineUsageSink } = await import('../../../src/main/session-signals/status')
@@ -892,7 +892,8 @@ describe('launch or attach: the account a tab\'s usage is filed under', () => {
     dispatchHelperStatus('tab-remote', frame(9))
     await settle()
     expect(landed.filter((c) => c[0] === 'reading')).toEqual([])
-    expect(last()).toMatchObject({ remoteUsageNotShown: 'own-sign-in' })
+    expect(last()).toMatchObject({ remoteUsageNotShown: 'own-sign-in', remoteAccountNotShown: 'other-account' })
+    expect(last().accountEmail).toBeUndefined()
   })
 
   it('the tab\'s end drops its launch', async () => {
@@ -928,10 +929,10 @@ describe('launch or attach: the account a tab\'s usage is filed under', () => {
   // that has signed in as another account since the launch is not the account the kept session runs on, whatever the machine's
   // folder reads at the attach.
   it.each([
-    ['the profile\'s new account', 'second@example.com'],
-    ['the launch\'s account, as before', 'first@example.com'],
-    ['another account again', 'third@example.com'],
-  ])('a profile that has signed in as another since the launch takes nothing of the kept session, when the folder reads %s', async (_name, folder) => {
+    ['the profile\'s new account', 'second@example.com', undefined],
+    ['the launch\'s account, as before', 'first@example.com', 'first@example.com'],
+    ['another account again', 'third@example.com', undefined],
+  ])('a profile that has signed in as another since the launch takes nothing of the kept session, when the folder reads %s', async (_name, folder, label) => {
     profiles = [{ id: 'profile-work', accountEmail: 'first@example.com' }]
     setHelperAccount('tab-remote', { account: 'first@example.com' }, src())
     noteHelperStart('tab-remote', 'launch', DID)
@@ -941,16 +942,83 @@ describe('launch or attach: the account a tab\'s usage is filed under', () => {
     setHelperAccount('tab-remote', { account: folder }, src())
     noteHelperStart('tab-remote', 'attach', DID)
     await settle()
-    // No session is left open on the profile, and the tab does not carry the profile's label in place of the folder's read.
+    // No session is left open on the profile. The tab is named only by the launch's own address: another read is another account's.
     expect(landed.filter((c) => c[0] === 'session').at(-1)).toEqual(['session', 'tab-remote', null])
-    expect(last()).toMatchObject({ accountEmail: folder, remoteUsageNotShown: 'own-sign-in' })
+    expect(last()).toMatchObject({ remoteUsageNotShown: 'own-sign-in' })
+    expect(last().accountEmail).toBe(label)
+    expect(last().remoteAccountNotShown).toBe(label ? undefined : 'other-account')
     landed = []
     dispatchHelperStatus('tab-remote', frame(8))
     dispatchHelperStatus('tab-remote', frame(9))
     await settle()
     expect(landed).toEqual([])
-    // Its own windows stand on the tab, filed under nobody.
+    // Its own windows stand on the tab, filed under nobody, and every frame says the same of its account.
     expect(last()).toMatchObject({ rateLimitCurrent: 9, rateLimitWeekly: 40, usageBuckets: [], remoteUsageNotShown: 'own-sign-in' })
+    expect(last().accountEmail).toBe(label)
+  })
+
+  it('a launch on an account not held here, and a folder that reads a third account at the attach: no label of it', async () => {
+    setHelperAccount('tab-remote', { account: 'stranger@example.com' }, src())
+    noteHelperStart('tab-remote', 'launch', DID)
+    await settle()
+    endHelperAccount('tab-remote', true)
+    setHelperAccount('tab-remote', { account: 'third@example.com' }, src())
+    noteHelperStart('tab-remote', 'attach', DID)
+    await settle()
+    expect(last()).toMatchObject({ remoteAccountNotShown: 'other-account' })
+    expect(last().accountEmail).toBeUndefined()
+  })
+
+  it('a launch on an account not held here keeps its label when the folder still reads it', async () => {
+    setHelperAccount('tab-remote', { account: 'stranger@example.com' }, src())
+    noteHelperStart('tab-remote', 'launch', DID)
+    await settle()
+    endHelperAccount('tab-remote', true)
+    setHelperAccount('tab-remote', { account: 'Stranger@Example.com' }, src())
+    noteHelperStart('tab-remote', 'attach', DID)
+    await settle()
+    expect(last()).toMatchObject({ accountEmail: 'Stranger@Example.com' })
+    expect(last().remoteAccountNotShown).toBeUndefined()
+  })
+
+  // The label an attach took away is still what that start read: the next start of the tab is judged against it, and a sign-in
+  // inside the session is a change of account.
+  const attachedUnnamed = async () => {
+    profiles = [{ id: 'profile-work', accountEmail: 'first@example.com' }]
+    setHelperAccount('tab-remote', { account: 'first@example.com' }, src())
+    noteHelperStart('tab-remote', 'launch', DID)
+    await settle()
+    endHelperAccount('tab-remote', true)
+    profiles = [{ id: 'profile-work', accountEmail: 'second@example.com' }]
+    setHelperAccount('tab-remote', { account: 'second@example.com' }, src())
+    noteHelperStart('tab-remote', 'attach', DID)
+    await settle()
+    dispatchHelperStatus('tab-remote', frame(8))
+    dispatchHelperStatus('tab-remote', frame(9))
+    await settle()
+  }
+
+  it('attached once more, the folder reading the same: the kept windows are drawn muted as this session\'s, not dropped as another\'s', async () => {
+    await attachedUnnamed()
+    setHelperAccount('tab-remote', { account: 'second@example.com' }, src())
+    noteHelperStart('tab-remote', 'attach', DID)
+    await settle()
+    dispatchHelperStatus('tab-remote', frame(9))
+    await settle()
+    expect(last()).toMatchObject({ rateLimitCurrent: 9, windowsTimeUnknown: true, remoteAccountNotShown: 'other-account' })
+  })
+
+  it('a sign-in inside the session to the account the folder reads moves the tab to it, and the windows seen under no label are not filed there', async () => {
+    await attachedUnnamed()
+    expect(moveHelperAccount('tab-remote', { account: 'second@example.com' }, src(), DID)).toBe('moved')
+    await settle()
+    expect(last()).toMatchObject({ accountEmail: 'second@example.com' })
+    expect(tabLaunchRecord('tab-remote')).toMatchObject({ profileId: 'profile-work' })
+    landed = []
+    dispatchHelperStatus('tab-remote', frame(9))
+    await settle()
+    expect(landed.filter((c) => c[0] === 'reading')).toEqual([])
+    expect(last().rateLimitCurrent).toBeUndefined()
   })
 
   it('a launch kept with no address digest (an earlier version) keeps its profile, whatever address the profile has now', async () => {

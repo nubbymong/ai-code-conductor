@@ -228,6 +228,12 @@ describe('sshMappedProfileId (harmonise-remote: SSH → local profile)', () => {
   it('falls back to the launch profileId while NO remote identity has arrived yet', () => {
     expect(sshMappedProfileId({ sessionType: 'ssh', provider: 'claude', profileId: 'p1' }, profiles)).toBe('p1')
   })
+  it('no stand-in once the tab has been told why no account is named: the launch profileId may be the very account it is not', () => {
+    for (const why of ['no-account', 'not-read', 'other-account'] as const) {
+      expect(sshMappedProfileId({ sessionType: 'ssh', provider: 'claude', profileId: 'p1', remoteAccountNotShown: why }, profiles)).toBeUndefined()
+    }
+  })
+
   it('rejects a launch profileId that no longer exists (deleted profile)', () => {
     expect(sshMappedProfileId({ sessionType: 'ssh', provider: 'claude', profileId: 'p9' }, profiles)).toBeUndefined()
   })

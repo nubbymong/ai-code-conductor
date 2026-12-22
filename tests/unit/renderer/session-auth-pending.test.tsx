@@ -258,6 +258,17 @@ describe('a tab through the session helper: its account from its start\'s read',
     expect(pill?.getAttribute('title')).toContain('Press Check on the Machines page')
   })
 
+  it('an attach to a session started on another account says so, and names none of the launch profile\'s', async () => {
+    ssh(HELPER)
+    useAccountProfilesStore.setState({ profiles: [{ id: 'profile-ssh', name: 'Work', accountEmail: 'remote@x.com' } as any] })
+    render(sshNoIdentity({ profileId: 'profile-ssh', remoteAccountNotShown: 'other-account' }))
+    await settle()
+    const pill = q('[data-testid="session-pill-account-not-available"]') as HTMLElement | null
+    expect(pill?.textContent).toBe('Account not available')
+    expect(pill?.getAttribute('title')).toContain('started on another account')
+    expect(q('[data-testid="session-pill-account"]')).toBeNull()
+  })
+
   it('before its start\'s read lands, the loading pills: the read comes before the session starts', async () => {
     ssh(HELPER)
     render(sshNoIdentity())
