@@ -165,9 +165,10 @@ export interface CodexWindowsSandboxFacts {
   readonly elevatedFailed?: boolean
 }
 
-/** The Windows sandbox a launch of `preset` runs in, or null for none (not
- *  on Windows, or the Unrestricted preset, which runs with no sandbox).
- *  The first rule that holds: (1) MXC, on Codex CODEX_MXC_MIN_VERSION or
+/** The Windows sandbox a launch runs in, or null for none (not on Windows).
+ *  The same for every permissions choice (2.1.3-beta.42, #852): Unrestricted
+ *  runs with no sandbox, and still carries the entry, so a session that goes
+ *  back from full access has a real sandbox. The first rule that holds: (1) MXC, on Codex CODEX_MXC_MIN_VERSION or
  *  later where this machine's check of that program passed (strict on
  *  purpose: one decision maker, no fallback inside Codex); (2) the
  *  administrator sandbox, only where it is complete for this account's
@@ -176,8 +177,8 @@ export interface CodexWindowsSandboxFacts {
  *  runs only its refresh, which never asks for the administrator prompt;
  *  (3) otherwise the non-admin sandbox. Never "no choice": an app launch
  *  never leaves Codex's menu to come up. */
-export function codexWindowsSandboxChoice(preset: string, facts: CodexWindowsSandboxFacts | null | undefined): CodexWindowsSandbox | null {
-  if (!facts || facts.windows !== true || preset === 'unrestricted') return null
+export function codexWindowsSandboxChoice(facts: CodexWindowsSandboxFacts | null | undefined): CodexWindowsSandbox | null {
+  if (!facts || facts.windows !== true) return null
   if (codexVersionAtLeast(facts.version, CODEX_MXC_MIN_VERSION) && facts.mxc?.available === true) return 'mxc'
   if (facts.elevated === 'complete' && facts.savedChoice !== 'unelevated' && facts.elevatedFailed !== true) return 'elevated'
   return 'unelevated'

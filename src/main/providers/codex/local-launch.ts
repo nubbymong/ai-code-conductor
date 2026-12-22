@@ -157,7 +157,7 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
     const { cmd: spawnCmd, args: spawnArgs, env: spawnEnv, commandLine } = built
     const sandboxChoice = built.codexWindowsSandbox ?? null
     if (codexSandbox.windows) {
-      logInfo(`[pty-manager] Codex ${sessionId}: Windows sandbox ${sandboxChoice ?? 'none (Unrestricted)'} (Codex ${codexSandbox.version ?? 'version not known'}; MXC check ${codexSandbox.mxc ? (codexSandbox.mxc.available ? 'passed' : 'not passed') : 'not asked'}; administrator sandbox ${codexSandbox.elevated ?? 'not read'}${codexSandbox.savedChoice ? `; saved choice ${codexSandbox.savedChoice}` : ''}${codexSandbox.elevatedFailed ? '; failed on this account' : ''})`)
+      logInfo(`[pty-manager] Codex ${sessionId}: Windows sandbox ${sandboxChoice ?? 'none'} (Codex ${codexSandbox.version ?? 'version not known'}; MXC check ${codexSandbox.mxc ? (codexSandbox.mxc.available ? 'passed' : 'not passed') : 'not asked'}; administrator sandbox ${codexSandbox.elevated ?? 'not read'}${codexSandbox.savedChoice ? `; saved choice ${codexSandbox.savedChoice}` : ''}${codexSandbox.elevatedFailed ? '; failed on this account' : ''})`)
     }
     const hooked = built.hooksInstalled === true && !!hookFile
     ;({ hookFile, tokenMinted } = keepCodexHooks(sessionId, { hookFile, tokenMinted }, hooked))

@@ -859,7 +859,7 @@ export function buildCodexSpawn(opts: SpawnOptions): ProviderSpawnCommand {
   // codexWindowsSandboxChoice), chosen once here, given on every route below
   // and answered as `codexWindowsSandbox`, so what the launch records is what
   // it gave.
-  const sandboxChoice = codexWindowsSandboxChoice(part.codexOptions?.permissionsPreset ?? '', part.codexSandbox)
+  const sandboxChoice = codexWindowsSandboxChoice(part.codexSandbox)
   const built = { ...buildCodexSpawnCommand(opts, part, sandboxChoice), codexWindowsSandbox: sandboxChoice }
   const q = opts.askPrompt
   let shown: string[] = built.args

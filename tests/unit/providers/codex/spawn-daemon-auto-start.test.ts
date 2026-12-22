@@ -271,32 +271,34 @@ describe('CXSB: the Windows sandbox choice (codexWindowsSandboxChoice)', () => {
   const MXC_OK = { available: true, denyRead: true }
   const MXC_NO = { available: false, denyRead: false }
   it.each([
-    ['not Windows', 'standard', { windows: false, version: '0.170.0', mxc: MXC_OK, elevated: 'complete' as const }, null],
-    ['no facts at all', 'standard', undefined, null],
-    ['Unrestricted (no sandbox at all)', 'unrestricted', { windows: true, version: '0.170.0', mxc: MXC_OK }, null],
-    ['MXC: 0.162.0 with the check passed', 'standard', { windows: true, version: '0.162.0', mxc: MXC_OK }, 'mxc'],
-    ['MXC: a newer Codex with the check passed', 'auto', { windows: true, version: '0.177.1', mxc: MXC_OK, elevated: 'complete' as const }, 'mxc'],
-    ['MXC: below 0.162.0 even with a passed reading', 'standard', { windows: true, version: '0.161.9', mxc: MXC_OK }, 'unelevated'],
-    ['MXC: a prerelease of 0.162.0 is below it', 'standard', { windows: true, version: '0.162.0-alpha.1', mxc: MXC_OK }, 'unelevated'],
-    ['MXC: the version not known', 'standard', { windows: true, version: null, mxc: MXC_OK }, 'unelevated'],
-    ['MXC: the check did not pass', 'standard', { windows: true, version: '0.170.0', mxc: MXC_NO }, 'unelevated'],
-    ['MXC: not asked yet', 'standard', { windows: true, version: '0.170.0', mxc: null }, 'unelevated'],
-    ['administrator: complete, no saved choice', 'standard', { windows: true, version: '0.155.1', elevated: 'complete' as const }, 'elevated'],
-    ['administrator: complete, saved elevated', 'read-only', { windows: true, version: '0.153.4', elevated: 'complete' as const, savedChoice: 'elevated' }, 'elevated'],
-    ['administrator: complete, MXC not passed', 'plan', { windows: true, version: '0.170.0', mxc: MXC_NO, elevated: 'complete' as const }, 'elevated'],
-    ['administrator: complete but saved unelevated', 'standard', { windows: true, version: '0.155.1', elevated: 'complete' as const, savedChoice: 'unelevated' }, 'unelevated'],
-    ['administrator: complete but failed on this account', 'standard', { windows: true, version: '0.155.1', elevated: 'complete' as const, elevatedFailed: true }, 'unelevated'],
-    ['administrator: not complete', 'standard', { windows: true, version: '0.155.1', elevated: 'incomplete' as const }, 'unelevated'],
-    ['administrator: marker unreadable', 'standard', { windows: true, version: '0.155.1', elevated: 'unreadable' as const }, 'unelevated'],
-    ['nothing known on Windows', 'standard', { windows: true }, 'unelevated'],
-  ])('%s', (_name, preset, facts, want) => {
-    expect(codexWindowsSandboxChoice(preset, facts)).toBe(want)
+    ['not Windows', { windows: false, version: '0.170.0', mxc: MXC_OK, elevated: 'complete' as const }, null],
+    ['no facts at all', undefined, null],
+    ['MXC: 0.162.0 with the check passed', { windows: true, version: '0.162.0', mxc: MXC_OK }, 'mxc'],
+    ['MXC: a newer Codex with the check passed', { windows: true, version: '0.177.1', mxc: MXC_OK, elevated: 'complete' as const }, 'mxc'],
+    ['MXC: below 0.162.0 even with a passed reading', { windows: true, version: '0.161.9', mxc: MXC_OK }, 'unelevated'],
+    ['MXC: a prerelease of 0.162.0 is below it', { windows: true, version: '0.162.0-alpha.1', mxc: MXC_OK }, 'unelevated'],
+    ['MXC: the version not known', { windows: true, version: null, mxc: MXC_OK }, 'unelevated'],
+    ['MXC: the check did not pass', { windows: true, version: '0.170.0', mxc: MXC_NO }, 'unelevated'],
+    ['MXC: not asked yet', { windows: true, version: '0.170.0', mxc: null }, 'unelevated'],
+    ['administrator: complete, no saved choice', { windows: true, version: '0.155.1', elevated: 'complete' as const }, 'elevated'],
+    ['administrator: complete, saved elevated', { windows: true, version: '0.153.4', elevated: 'complete' as const, savedChoice: 'elevated' }, 'elevated'],
+    ['administrator: complete, MXC not passed', { windows: true, version: '0.170.0', mxc: MXC_NO, elevated: 'complete' as const }, 'elevated'],
+    ['administrator: complete but saved unelevated', { windows: true, version: '0.155.1', elevated: 'complete' as const, savedChoice: 'unelevated' }, 'unelevated'],
+    ['administrator: complete but failed on this account', { windows: true, version: '0.155.1', elevated: 'complete' as const, elevatedFailed: true }, 'unelevated'],
+    ['administrator: not complete', { windows: true, version: '0.155.1', elevated: 'incomplete' as const }, 'unelevated'],
+    ['administrator: marker unreadable', { windows: true, version: '0.155.1', elevated: 'unreadable' as const }, 'unelevated'],
+    ['nothing known on Windows', { windows: true }, 'unelevated'],
+  ])('%s', (_name, facts, want) => {
+    expect(codexWindowsSandboxChoice(facts)).toBe(want)
   })
 
-  it('every preset but Unrestricted takes the same rule', () => {
-    for (const preset of ['read-only', 'standard', 'auto', 'plan']) {
-      expect(codexWindowsSandboxChoice(preset, { windows: true, version: '0.155.1', elevated: 'complete' })).toBe('elevated')
-      expect(codexWindowsSandboxChoice(preset, { windows: true, version: '0.155.1' })).toBe('unelevated')
+  // 2.1.3-beta.42 (#852): the choice is every launch's, Unrestricted's too, so
+  // a session that goes back from full access in the tab has a real sandbox.
+  it('is the same whatever the permissions choice: every one of them carries it', async () => {
+    const { CODEX_PERMISSION_PRESETS } = await import('../../../../src/shared/types')
+    for (const preset of CODEX_PERMISSION_PRESETS) {
+      const out = withWin32(() => buildCodexSpawn({ sessionId: SID, realmLaunch: { ...linuxLaunch, executable: EXE, env: winEnv }, codexOptions: { ...PLAIN, permissionsPreset: preset }, codexSandbox: { windows: true, version: '0.155.1', elevated: 'complete' } }))
+      expect(cValues(out.args), preset).toContain('windows.sandbox=elevated')
     }
   })
 
@@ -346,8 +348,8 @@ describe('CXSB: every route carries the chosen sandbox right after the leading f
         entryAt(out.args, `windows.sandbox=${want}`)
       }
       const free = buildCodexSpawn({ sessionId: SID, realmLaunch: { ...linuxLaunch, executable: EXE, env: winEnv }, codexOptions: { ...PLAIN, permissionsPreset: 'unrestricted' }, codexSandbox: WIN })
-      expect(free.codexWindowsSandbox).toBeNull()
-      expect(cValues(free.args).some((v) => v.startsWith('windows.sandbox='))).toBe(false)
+      expect(free.codexWindowsSandbox).toBe('unelevated')
+      expect(cValues(free.args)).toContain('windows.sandbox=unelevated')
     })
   })
 
@@ -413,9 +415,7 @@ describe('CXSB: every route carries the chosen sandbox right after the leading f
     }
   })
 
-  it('Unrestricted, or a launch off Windows: no entry', () => {
-    const unrestricted = buildCodexSpawn({ sessionId: SID, realmLaunch: linuxLaunch, codexOptions: { ...PLAIN, permissionsPreset: 'unrestricted' }, codexSandbox: WIN })
-    expect(cValues(unrestricted.args).some((v) => v.startsWith('windows.'))).toBe(false)
+  it('a launch off Windows: no entry', () => {
     const off = buildCodexSpawn({ sessionId: SID, realmLaunch: linuxLaunch, codexOptions: PLAIN, codexSandbox: { windows: false } })
     expect(off.args).toEqual(['-m', 'gpt-5.5', '--sandbox', 'workspace-write', '--ask-for-approval', 'on-request', '-c', 'approvals_reviewer=user', '-c', KEY])
   })
@@ -1063,7 +1063,7 @@ describe('the words of each permissions choice, on every route', () => {
     const [, flags, who] = rowOf(preset)
     withWin32(() => {
       const out = buildCodexSpawn({ sessionId: SID, realmLaunch: { ...linuxLaunch, executable: SHIM, env: winEnv }, codexOptions: co(preset), codexSandbox: WIN })
-      expect(cmdLineWords(out.commandLine!)).toEqual(whole(flags, who, preset === 'unrestricted' ? null : 'unelevated'))
+      expect(cmdLineWords(out.commandLine!)).toEqual(whole(flags, who, 'unelevated'))
     })
   })
 
@@ -1118,7 +1118,7 @@ describe('the words of each permissions choice, on every route', () => {
     expect(posix.slice(0, linux.length)).toEqual(linux)
     expect(posix[linux.length + 1]).toMatch(/^mcp_servers\.conductor\.command=/)
     const windows = codexRemoteArgs(opts, helper, { flavour: 'windows', codex: { path: 'C:\\codex\\codex.exe', version: '0.155.1' } })
-    const win = head(flags, who, preset === 'unrestricted' ? null : 'unelevated')
+    const win = head(flags, who, 'unelevated')
     expect(windows.slice(0, win.length)).toEqual(win)
     expect(windows[win.length + 1]).toMatch(/^mcp_servers\.conductor\.command=/)
   })

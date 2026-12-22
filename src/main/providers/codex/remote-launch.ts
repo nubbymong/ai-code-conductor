@@ -160,7 +160,7 @@ export function codexRemoteArgs(o: RemoteLaunchOptions, helper: RemoteHelperComm
   if (!co) throw new Error('a Codex session needs its config\'s Codex options')
   // CXSB (2.1.3-beta.35, Part 5.1): the Windows sandbox, by the rule a
   // launch on this computer takes, from the same function.
-  const flags = codexLeadingFlags(co, { choice: codexWindowsSandboxChoice(co.permissionsPreset, codexRemoteSandboxFacts(m)) })
+  const flags = codexLeadingFlags(co, { choice: codexWindowsSandboxChoice(codexRemoteSandboxFacts(m)) })
   if (o.tools) {
     // The session helper's relay in place of the loopback address, its
     // credential variable and the switch on (as a held session's launch).

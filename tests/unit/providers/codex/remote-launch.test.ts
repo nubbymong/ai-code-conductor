@@ -849,9 +849,12 @@ describe('CXSB: the Windows sandbox on another machine', () => {
     expect(cAfter(args)).toContain('features.daemon_auto_start=false')
   })
 
-  it('a Windows machine on Unrestricted, and a POSIX machine: no Windows sandbox entry', () => {
+  // 2.1.3-beta.42 (#852): every Windows launch carries the sandbox entry,
+  // Unrestricted's too, so a session that goes back from full access in the
+  // tab has a real sandbox.
+  it('a Windows machine carries the Windows sandbox entry on Unrestricted too; a POSIX machine carries none', () => {
     const unrestricted = codexRemoteLaunch.launch(opts({ permissionsPreset: 'unrestricted' }, { cwd: 'C:\\Users\\dev\\proj' }), WINDOWS, WIN_HELPER, []).args
-    expect(cAfter(unrestricted).some((v) => v.startsWith('windows.'))).toBe(false)
+    expect(cAfter(unrestricted).filter((v) => v.startsWith('windows.sandbox='))).toHaveLength(1)
     const posix = codexRemoteLaunch.launch(opts({ permissionsPreset: 'standard' }), MACHINE, HELPER, []).args
     expect(cAfter(posix).some((v) => v.startsWith('windows.'))).toBe(false)
   })
