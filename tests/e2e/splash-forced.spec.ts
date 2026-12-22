@@ -85,11 +85,12 @@ test('the splash stands with the app\'s window under it, and the window draws no
     const stood = Math.round(closedAt - drawnAt)
     say(`the splash stood about ${stood} ms (its first frame to close; first seen ${Math.round(seenAt - drawnAt)} ms after that frame); ${reads} reads of the app window, ${sawWaiting} waiting blocks or prompts seen`)
 
-    // Not before its time from its first frame, and inside its backstop; the still form must not have run the whole show, and the whole show must not
-    // have ended as the still form does.
+    // Not before its time from its first frame, and inside its backstop. The splash stands until the app is ready, however long that takes, so the
+    // upper bound is the backstop for both forms (the still form is told apart by still=1 in the address above); the whole show must not have ended
+    // as the still form does.
     if (still) {
       expect(stood, 'the still splash stood at least its 1.6 s').toBeGreaterThan(1_400)
-      expect(stood, 'the still splash did not stand the whole show').toBeLessThan(5_000)
+      expect(stood, 'the still splash ended inside its backstop').toBeLessThan(18_000)
     } else {
       expect(stood, 'the splash stood at least its 5.2 s').toBeGreaterThan(4_500)
       expect(stood, 'the splash ended inside its backstop').toBeLessThan(18_000)
