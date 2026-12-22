@@ -152,21 +152,22 @@ function checkIdle(): void {
   armCheck()
 }
 
-/** Stamp a sign of work; true when the session starts working with it. */
-function stampWork(id: string, now: number): boolean {
-  const starts = !lastOutputAt.has(id)
+/** Stamp a sign of work. The store is written, and the check set, only when
+ *  the session starts working with it. */
+function stampWork(id: string, now: number, starts: boolean): void {
   lastOutputAt.set(id, now)
-  return starts
+  if (starts) { publishWorking(); armCheck() }
 }
 
-/** A chunk of a session's output, on the hot path: the store is written only
- *  when the session starts working. */
+/** A chunk of a session's output, on the hot path: for a working session, two
+ *  map reads and one write. */
 function noteOutput(id: string): void {
   const now = Date.now()
   // Inside a grace this chunk is a redraw: never stamp it as activity (RC8).
   if (now < (graceUntil.get(id) ?? 0)) return
-  if (now < (typedUntil.get(id) ?? 0) && !lastOutputAt.has(id)) return
-  if (stampWork(id, now)) { publishWorking(); armCheck() }
+  const starts = !lastOutputAt.has(id)
+  if (starts && now < (typedUntil.get(id) ?? 0)) return
+  stampWork(id, now, starts)
 }
 
 /** A hook event of a session this window holds: the turn is on, or it ended. */
@@ -174,7 +175,7 @@ function noteTurnEvent(e: HookEventSignal): void {
   const id = e?.sessionId
   if (!id || !dataSubs.has(id)) return
   if (TURN_ON_EVENTS.has(e.event)) {
-    if (stampWork(id, Date.now())) { publishWorking(); armCheck() }
+    stampWork(id, Date.now(), !lastOutputAt.has(id))
     return
   }
   // A subagent's Stop is not the turn's end, and a turn whose sub-flows run goes on.
