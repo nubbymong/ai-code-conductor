@@ -1561,7 +1561,9 @@ account. After an attach that account is the one the session was launched on:
 for one this computer does not hold, the launch's kept record
 (tab-launch-accounts.json) holds a one-way SHA-256 digest of its address with a
 fixed text in front, never the address, and a session launched before the
-digest was kept shows no copy for such an account until it is restarted. For a session on a session helper the holder also reads Codex's
+digest was kept shows no copy for such an account until it is restarted. The
+hook mode reads Codex's session file whole at a session's start, a prompt and a
+Stop (to 32 MiB), and its last 512 KiB at every other event. For a session on a session helper the holder also reads Codex's
 session file every 15 seconds while a turn runs and once 15 seconds after it,
 on Windows too, and sends the newest report of each limit, the account's credits and the lines and time.
 Protocol: helper-protocol.md section 15, "The limits read" and "The Codex

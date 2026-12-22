@@ -46,8 +46,9 @@
 //   ./remote-status.ts): its kind, Codex's conversation id (the resume
 //   above), and the turn, tool and call ids the attention mark reads, each of
 //   its own shape. The status line: the hook mode, at each of Codex's hook
-//   events, also reads the end of Codex's one session file for the
-//   conversation and posts its numbers and labels (CODEX_STATUS_FROM_ENV,
+//   events, also reads Codex's one session file for the conversation (whole at
+//   a session's start, a prompt and a Stop, else its last 512 KiB) and posts
+//   its numbers and labels (CODEX_STATUS_FROM_ENV,
 //   helper/src/codex_status.rs), cut to CODEX_REMOTE_STATUS_KEEP. The account
 //   label (the field mode's read of the email claim in Codex's own sign-in
 //   file there: codexAccountField), the bars of its limits by model (this

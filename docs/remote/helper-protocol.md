@@ -2864,7 +2864,7 @@ that sends none), and from 0.5.0:
 | --- | --- |
 | `reports` | at most 8 entries, the newest report of each limit by its id: `{id, name?, plan?, at?, primary?, secondary?, credits?}`, each window as in `limits`. `credits` `{has, unlimited, balance?}`, or `{none: true}` when the report says there are none now, only on the account's own limit (`codex`) |
 | `lines` | `{added, removed}`, the lines the conversation's completed edits added and removed, counted over the whole file |
-| `now` | the helper's wall clock when it read the file, in milliseconds since 1970 (UTC). A report's age is `now` less its `at`, both by the machine's clock, so a wrong clock there does no harm and an old report is old in the app. A report with no time that reads, or later than `now`, is of a time not known: the app never calls it new |
+| `now` | the helper's wall clock when it read the file, in milliseconds since 1970 (UTC). A report's age is `now` less its `at`, both by the machine's clock, so a wrong clock there does no harm and an old report is old in the app. A report with no time that reads, or later than `now` by more than a minute, is of a time not known: the app never calls it new |
 | `ms` | the time of the conversation: the turns recorded as done before this session, and the time since it began |
 
 Read by its end alone, a file longer than 512 KiB posts the parts above

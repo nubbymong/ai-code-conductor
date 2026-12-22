@@ -6,9 +6,11 @@
 //! (src/main/providers/codex/telemetry.ts). On another machine the hook mode
 //! does the reading: at each of Codex's hook events, when the session's
 //! launch set `AICC_HELPER_STATUS_FROM` to `codex-session-file`
-//! (`STATUS_FROM_ENV`, `STATUS_FROM_CODEX`), it reads the end of the one file
-//! the event names for its own conversation and posts what it found as the
-//! session's status, as the status mode posts one (`status::post`).
+//! (`STATUS_FROM_ENV`, `STATUS_FROM_CODEX`), it reads the one file the event
+//! names for its own conversation (the whole of it at a session's start, a
+//! prompt and a `Stop`, its last `TAIL_BYTES` at every other event) and posts
+//! what it found as the session's status, as the status mode posts one
+//! (`status::post`).
 //!
 //! Only numbers and labels leave the file: the model and effort of the
 //! newest turn, the token counts and context window of the newest count, the

@@ -128,7 +128,7 @@ const REPORT_AHEAD_MAX_MS = 60_000
 /**
  * When one report was read, by this computer's clock: the age it had on the machine (the status's own clock, `machineNow`, less the
  * report's time `at`) taken from `now` here, so a wrong clock there does no harm, and an old report is as old here. Null when
- * either is unknown or the report is later than its status: a time not known, never now.
+ * either is unknown or the report is later than its status by more than that: a time not known, never now.
  */
 function readHere(at: number, machineNow: number | undefined, now: number): number | null {
   if (machineNow === undefined || !Number.isFinite(at) || at > machineNow + REPORT_AHEAD_MAX_MS) return null

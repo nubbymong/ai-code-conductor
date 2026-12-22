@@ -57,7 +57,7 @@
    "id": "D9",
    "what": "The last kept status is taken as fresh after the app starts again",
    "state": "same",
-   "why": "Closed in this base by PARI42 PR 2: every window of a start is held back until the start's kind is known (helper-status.ts). A launch's first status is drawn with its time and filed; the status a holder kept, sent again at an attach or when a link comes back, is drawn muted with no age and filed nowhere until a status with other windows comes. The helper giving a status the time it was taken is a later improvement (PARI42 PR 8) and is not needed for this to hold."
+   "why": "Closed in this base by PARI42 PR 2: every window of a start is held back until the start's kind is known (helper-status.ts). A launch's first status is drawn with its time and filed; the status a holder kept, sent again at an attach or when a link comes back, is drawn muted with no age and filed nowhere until a status with other windows comes. Since PARI42 PR 8 (helper 0.5.0) a Codex status also says when the machine read it (its clock, and each report's own time), so its figures are drawn with their true age; this holding rule does not depend on it."
   },
   {
    "id": "D10",
