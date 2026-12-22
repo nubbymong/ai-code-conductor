@@ -847,7 +847,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
                 footer={codexFooter}
                 live={!session.ptyExited && !session.neverStarted}
                 launched={session.launchedCodexPreset}
-                goesOnAsStandard={session.lastStartMode === 'unrestricted'}
+                goesOnAsStandard={session.fullAccessGiven === true}
                 value={codexOptions.permissionsPreset ?? 'standard'}
                 onChange={(next) => updateSession(session.id, { codexOptions: { ...codexOptions, permissionsPreset: next } })}
               />

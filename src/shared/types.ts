@@ -292,10 +292,10 @@ export interface SavedSession {
   pendingResumeUuid?: string
   claudeOptions?: ClaudeOptions
   codexOptions?: CodexOptions
-  /** #852: the permissions the tab's last start was given, kept where the
-   *  harness's resumed conversations keep their own (the renderer provider's
+  /** #852: whether the app gave this tab full access, where the harness's
+   *  resumed conversations can keep it (the renderer provider's
    *  conversationRights). */
-  lastStartMode?: string
+  fullAccessGiven?: boolean
   /** WP2: the provider account a Codex session runs under -- an opaque
    *  registry id, never a path or a credential. Absent = the provider
    *  default. A launch acknowledgement is never stored here or anywhere. */

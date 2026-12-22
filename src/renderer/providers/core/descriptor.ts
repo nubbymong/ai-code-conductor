@@ -88,18 +88,17 @@ export interface ProviderActionRequest {
   reason?: string
 }
 
-/** 2.1.3-beta.42 (#852): for a harness whose conversation keeps its own
- *  permissions when it is resumed, what a start asks about them and what the
- *  tab's record keeps of each start. The record is left open here, as the
- *  model control's is: the harness writes its own fields on the session. */
-export interface ConversationRights {
-  /** What this start's spawn request takes from the tab's record, over the
-   *  request as built; nothing where there is nothing to ask. */
-  readonly request: (record: object) => object
-  /** What the record keeps once main has answered the start: the permissions
-   *  it was given (`given`), whether it may only have attached to a running
-   *  session, and whether its conversation was picked from a list. */
-  readonly keep: (record: object, start: { readonly given?: string; readonly attached: boolean; readonly list: boolean }) => object
+/** 2.1.3-beta.42 (#852): for a harness whose resumed conversation can keep
+ *  rights of its own, what a start asks about them and what the tab's record
+ *  keeps of it, from the record and whether the list of conversations is asked
+ *  for. Called once, before the start is issued, so the record holds whatever
+ *  becomes of the start. The record is left open here, as the model control's
+ *  is: the harness writes its own fields on the session. */
+export type ConversationRights = (record: object, list: boolean) => {
+  /** What this start's spawn request takes, over the request as built. */
+  readonly request: object
+  /** What the record keeps. */
+  readonly keep: object
 }
 
 export interface RendererProviderDescriptor {

@@ -244,29 +244,19 @@ const codexConfigForm: ConfigForm<TerminalConfig> = {
   extraArgsWarnings: () => [],
 }
 
-// 2.1.3-beta.42 (#852): a Codex conversation keeps its own permissions when it
-// is resumed, so a tab moved from Unrestricted to Default would keep full
-// access on it. Each tab's record keeps what its last start was given; a start
-// on Default asks for Standard on a resumed conversation when that was
-// Unrestricted, or is not known, and after it the conversation carries
-// Standard itself.
-type RightsRecord = { codexOptions?: Opts; lastStartMode?: string }
-const codexConversationRights: ConversationRights = {
-  request: (record) => {
-    const { codexOptions, lastStartMode } = record as RightsRecord
-    if (!codexOptions) return {}
-    const leaving = codexOptions.permissionsPreset === 'default' && (lastStartMode === undefined || lastStartMode === 'unrestricted')
-    return { codexOptions: { ...codexOptions, resumePermissions: leaving ? 'standard' : undefined } }
-  },
-  keep: (record, { given, attached, list }) => {
-    if (!given) return {}
-    // Full access is always kept. Anything narrower is kept only for a start
-    // sure to have launched with it: not one that may have attached to a
-    // running session, and not, over Unrestricted, one from the list (the
-    // conversation picked there may be a new one).
-    if (given !== 'unrestricted' && (attached || (list && (record as RightsRecord).lastStartMode === 'unrestricted'))) return {}
-    return { lastStartMode: given }
-  },
+// 2.1.3-beta.42 (#852): the app takes back only the full access it gave. A
+// tab's record says whether it gave that tab any: yes from the start on
+// Unrestricted on, and never back while the tab lives, so every later start on
+// Default asks for Standard on the conversation it resumes. A start from the
+// list asks too: the list says which conversations take it.
+const codexConversationRights: ConversationRights = (record, list) => {
+  const { codexOptions, fullAccessGiven } = record as { codexOptions?: Opts; fullAccessGiven?: boolean }
+  const preset = codexOptions?.permissionsPreset
+  const given = !!fullAccessGiven || preset === 'unrestricted'
+  return {
+    request: codexOptions && preset === 'default' && (given || list) ? { codexOptions: { ...codexOptions, resumePermissions: 'standard' } } : {},
+    keep: { fullAccessGiven: given },
+  }
 }
 
 export const codexDescriptor: RendererProviderDescriptor = {
