@@ -882,6 +882,8 @@ export class FakeHelper {
   holdStopped: { stderr: string; failure: string } | null = null
   /** Set: a `hold` that arrives waits for it before its holder starts (a slow start). */
   holdGate: Promise<void> | null = null
+  /** Set: runs as a `hold` arrives, before it waits for `holdGate`. */
+  onHold: (() => void) | null = null
   /** Set: a `list` that arrives waits for it, then lists the holders as they are then (a slow listing). */
   listGate: Promise<void> | null = null
   /** Every holder `hold` started, in order (the map keeps only the last of a session). */
@@ -910,6 +912,7 @@ export class FakeHelper {
     if (cmd === 'version') return { code: 0, stdout: `${this.version}\n`, stderr: '' }
     if (cmd === 'hold') {
       const sid = opt('--session')
+      this.onHold?.()
       if (this.holdGate) await this.holdGate
       if (this.holdFails) {
         const { code, stderr, timedOut, failure } = this.holdFails

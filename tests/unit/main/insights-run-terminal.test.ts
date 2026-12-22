@@ -56,6 +56,8 @@ const h = vi.hoisted(() => ({
   ptys: [] as FakePty[],
   /** The step before the terminal starts (the first-start warm-up) waits for this. */
   beforeSpawn: null as Promise<void> | null,
+  /** Run as node-pty's spawn is called. */
+  onSpawn: null as (() => void) | null,
 }))
 
 vi.mock('../../../src/main/provider-launch-gate', () => ({ providerLaunchRefusal: () => null, providerProbeRefusal: () => null }))
@@ -90,6 +92,7 @@ vi.mock('node-pty', () => ({
       kill: () => { p.kills.push(Date.now()) },
     }
     h.ptys.push(p)
+    h.onSpawn?.()
     return p
   },
 }))
@@ -135,13 +138,21 @@ function account(primary = false): string {
 }
 const reportOf = (profileId: string) => join(h.profileDir[profileId], '.claude', 'usage-data', 'report.html')
 
+/** Waits for the report's terminal to start (`started`). The steps before it read and write real files, so the
+ *  wait has no time of its own (the test's limit bounds it); a report that ends first never started one. */
+async function startOf(run: Promise<unknown>, started: Promise<void>): Promise<void> {
+  const ended = run.then(() => 'ended', () => 'ended')
+  if (await Promise.race([started.then(() => 'started'), ended]) === 'ended') throw new Error('the report ended before its terminal started')
+}
+
 /** Starts a report and waits for its terminal. */
 async function reportRunning(): Promise<{ run: Promise<unknown>; pty: FakePty; profileId: string }> {
   const before = h.ptys.length
   const profileId = account()
+  const started = new Promise<void>((r) => { h.onSpawn = r })
   const run = insights.runInsights(() => null, { profileId })
-  // The start reads real files first: on a busy Windows runner that took longer than waitFor's own 1 s.
-  await vi.waitFor(() => expect(h.ptys.length).toBe(before + 1), { timeout: 10_000 })
+  await startOf(run, started)
+  expect(h.ptys.length).toBe(before + 1)
   return { run, pty: h.ptys[before], profileId }
 }
 
@@ -211,9 +222,11 @@ async function helperOn(agents: boolean): Promise<FakeHelper> {
  *  the fake clock then) and what it showed. */
 interface Watched { term: IPty; at: number; writes: Array<{ at: number; data: string }>; seen: string[] }
 
-/** Watches the next start: the real spawnRunPty, its terminal's writes recorded. */
-function watchTheStart(): () => Watched | undefined {
+/** Watches the next start: the real spawnRunPty, its terminal's writes recorded; `started` settles with it. */
+function watchTheStart(): { watched: () => Watched | undefined; started: Promise<void> } {
   let w: Watched | undefined
+  let begun!: () => void
+  const started = new Promise<void>((r) => { begun = r })
   vi.mocked(spawnRunPty).mockImplementationOnce((ctx, file, args, o) => {
     const term = realSpawnRunPty(ctx, file, args, o)
     const writes: Watched['writes'] = []
@@ -223,17 +236,18 @@ function watchTheStart(): () => Watched | undefined {
     // Before the runner's own listener, in the same output event.
     term.onData((d) => seen.push(d))
     w = { term, at: Date.now(), writes, seen }
+    begun()
     return term
   })
-  return () => w
+  return { watched: () => w, started }
 }
 
 /** Starts a report through the watched start and waits for its terminal. */
 async function reportThroughHelper(): Promise<{ run: Promise<unknown>; w: Watched; profileId: string; sid: string }> {
-  const watched = watchTheStart()
+  const { watched, started } = watchTheStart()
   const profileId = account()
   const run = insights.runInsights(() => null, { profileId })
-  await vi.waitFor(() => expect(watched()).toBeDefined())
+  await startOf(run, started)
   const w = watched()!
   expect(w.term).toBeInstanceOf(HelperPty)
   return { run, w, profileId, sid: heldAgentSessionId(insights.insightsRunId(profileId), 'claude') }
@@ -269,6 +283,7 @@ beforeEach(() => {
   h.profiles = []
   h.ptys.length = 0
   h.beforeSpawn = null
+  h.onSpawn = null
   vi.mocked(spawnRunPty).mockClear()
   vi.mocked(logError).mockClear()
   helperLogs.length = 0
@@ -442,11 +457,13 @@ describe.runIf(onWindows)('with the agent sessions\' switch on: the report\'s te
     { at: P + 3000, data: '/insights\r' },
   ]
 
-  /** A hold that waits until `open` is called: the start held as long as the test likes. */
-  function heldHold(helper: FakeHelper): () => void {
+  /** A hold that waits until `open` is called: the start held as long as the test likes. `held` settles
+   *  once the start has asked for it. */
+  function heldHold(helper: FakeHelper): { open: () => void; held: Promise<void> } {
     let open!: () => void
     helper.holdGate = new Promise<void>((r) => { open = r })
-    return () => open()
+    const held = new Promise<void>((r) => { helper.onHold = r })
+    return { open: () => open(), held }
   }
 
   it('the same start under the run\'s id, the same writes at the same delays reaching Claude Code through the holder, and a normal quit\'s kill ending the holder', async () => {
@@ -470,10 +487,11 @@ describe.runIf(onWindows)('with the agent sessions\' switch on: the report\'s te
 
   it('a start held past 20 s: nothing is typed before Claude Code\'s first output, then Enter and /insights come at their usual delays', async () => {
     const helper = await helperOn(true)
-    const open = heldHold(helper)
+    const { open, held } = heldHold(helper)
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
     const { w, sid } = await reportThroughHelper()
-    await vi.waitFor(() => expect(helper.holds()).toBe(1))
+    await held
+    expect(helper.holds()).toBe(1)
     // Past node-pty's 20 s fallback, with Claude Code not started yet.
     await vi.advanceTimersByTimeAsync(25_000)
     expect(w.writes).toEqual([])
@@ -489,10 +507,11 @@ describe.runIf(onWindows)('with the agent sessions\' switch on: the report\'s te
 
   it('a start held past 20 s with no prompt seen: /insights 20 s after Claude Code\'s first output, not 20 s after the start call', async () => {
     const helper = await helperOn(true)
-    const open = heldHold(helper)
+    const { open, held } = heldHold(helper)
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
     const { w, sid } = await reportThroughHelper()
-    await vi.waitFor(() => expect(helper.holds()).toBe(1))
+    await held
+    expect(helper.holds()).toBe(1)
     await vi.advanceTimersByTimeAsync(25_000)
     expect(w.writes).toEqual([])
     open()
@@ -510,10 +529,11 @@ describe.runIf(onWindows)('with the agent sessions\' switch on: the report\'s te
 
   it('a start held 120 s: the report\'s 10 minutes count from Claude Code\'s first output, not from the start call (review)', async () => {
     const helper = await helperOn(true)
-    const open = heldHold(helper)
+    const { open, held } = heldHold(helper)
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
     const { run, w, sid, profileId } = await reportThroughHelper()
-    await vi.waitFor(() => expect(helper.holds()).toBe(1))
+    await held
+    expect(helper.holds()).toBe(1)
     await vi.advanceTimersByTimeAsync(120_000)
     open()
     await realUntil(() => !!helper.holders.get(sid)?.attached, 'the report to attach')
@@ -540,10 +560,11 @@ describe.runIf(onWindows)('with the agent sessions\' switch on: the report\'s te
 
   it('a start that never shows any output: the limit counts from the start call, so the run still ends (review)', async () => {
     const helper = await helperOn(true)
-    const open = heldHold(helper)
+    const { open, held } = heldHold(helper)
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
     const { run, w, profileId } = await reportThroughHelper()
-    await vi.waitFor(() => expect(helper.holds()).toBe(1))
+    await held
+    expect(helper.holds()).toBe(1)
     await vi.advanceTimersByTimeAsync(w.at + 599_999 - Date.now())
     expect(timedOut()).toBe(false)
     await vi.advanceTimersByTimeAsync(1)
