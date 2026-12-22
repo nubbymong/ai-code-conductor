@@ -127,6 +127,12 @@ export const TAKE_BACK_KEY = String.fromCharCode(0x15)
 /** Backspace (DEL, as a terminal sends it): between two Ctrl+U of a
  *  take-back, it joins the line the cursor is on to the one before. */
 export const TAKE_BACK_JOIN_KEY = String.fromCharCode(0x7f)
+/** #853, measured on the real Codex (0.153.4 and 0.155.1 on Linux): a
+ *  Backspace and a paste of 1,199 characters in one write showed nothing at
+ *  all, where 8,000 and short texts did; most likely Codex read the first
+ *  1,024 bytes, acted on the Backspace and left the rest unread. Past this size
+ *  the Backspace goes alone, and the paste once the "/" is gone. */
+const TURN_ONE_WRITE_BYTES = 1_000
 
 /** How long Codex may still be taking a write in, by its length in code
  *  points (PB9: 0.25 s at 200, 0.62 s at 1,000, 0.88 s at 2,000, 1.48 s at
@@ -762,8 +768,28 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       return clear ? 'later' : notDelivered('not-drawn')
     }
 
-    // Then Backspace and the text as one paste.
-    deps.write(written)
+    // Then Backspace and the text as one paste; a long text's Backspace first
+    // (TURN_ONE_WRITE_BYTES), its paste once the "/" is read gone.
+    if (Buffer.byteLength(written) <= TURN_ONE_WRITE_BYTES) deps.write(written)
+    else {
+      deps.write(TAKE_BACK_JOIN_KEY)
+      const goneBy = deps.now() + TURN_HOLD_MS
+      for (;;) {
+        await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
+        if (!deps.live()) return notDelivered('session-gone')
+        const shot = await read()
+        if (readyState(shot, models) === 'blocked') {
+          log('a question came up before the text; no further key sent')
+          return promptAfterWrite()
+        }
+        if (shot.lines && codexComposerText(shot.lines) === '') break
+        if (deps.now() >= goneBy) {
+          log('the "/" was not shown gone in time; no text typed')
+          return (await removeSlash()) ? 'later' : notDelivered('not-drawn')
+        }
+      }
+      deps.write(written.slice(TAKE_BACK_JOIN_KEY.length))
+    }
     const wroteAt = deps.now()
     unseenAt = wroteAt
     until = wroteAt + (folded ? SUBMIT_FOLDED_CONFIRM_MS : SUBMIT_EXACT_CONFIRM_MS)

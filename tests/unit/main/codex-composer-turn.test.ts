@@ -46,6 +46,9 @@ interface Options {
   asksOnEnter?: 'full access' | 'approval'
   /** Codex is in its Plan mode: the footer says so at its right. */
   planMode?: boolean
+  /** As measured on Linux: of a write that starts with a key and is longer than
+   *  1,024 bytes, only the key is read until the next write comes. */
+  stallsAfterAKey?: boolean
 }
 
 function codex(o: Options = {}) {
@@ -59,6 +62,7 @@ function codex(o: Options = {}) {
   let turnEndsAt = o.turnEndsAt ?? Number.POSITIVE_INFINITY
 
   let stalled = false
+  let unread = ''
   const running = (): boolean => t < turnEndsAt
   const settle = (): void => {
     const due = pending.filter((p) => p.at <= t)
@@ -131,8 +135,14 @@ function codex(o: Options = {}) {
       const n = writes.length
       writes.push(data)
       if (o.questionAt === n) question = { kind: o.question ?? 'command', heldUntil: t + 1_000 }
+      let taken = unread + data
+      unread = ''
+      if (o.stallsAfterAKey && data.startsWith(TAKE_BACK_JOIN_KEY) && Buffer.byteLength(data) > 1_024) {
+        unread = data.slice(1)
+        taken = data.slice(0, 1)
+      }
       const run = (): void => {
-        for (const k of keys(data)) key(k)
+        for (const k of keys(taken)) key(k)
         if (o.userTypes?.with === n) composer += o.userTypes.text
       }
       // A question takes its keys as they come; the composer draws a moment later.
@@ -342,6 +352,22 @@ describe('a text that waits for the turn to end', () => {
     const plainWords = codex()
     expect(await take(plainWords, TEXT, {}, { textReadsAsKeys: true })).toEqual({ delivered: true })
     expect(plainWords.sent).toEqual([{ text: TEXT, inTurn: true }])
+  })
+
+  it('a long text goes into the turn too: its Backspace first, the paste once the "/" is gone', async () => {
+    const long = `carry on ${'abcdefghij '.repeat(110).trimEnd()}`
+    const s = codex({ stallsAfterAKey: true, turnEndsAt: 30_000 })
+    expect(await take(s, long, { paste: true })).toEqual({ delivered: true })
+    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, paste(long), SEND])
+    expect(s.sent).toEqual([{ text: long, inTurn: true }])
+  })
+
+  it('a question that comes up after that Backspace gets no paste', async () => {
+    const long = `carry on ${'abcdefghij '.repeat(110).trimEnd()}`
+    const s = codex({ questionAt: 1 })
+    expect(await take(s, long, { paste: true })).toEqual({ delivered: false, reason: 'prompt-on-screen', typed: true })
+    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY])
+    expect(s.answered).toBe(false)
   })
 
   it('every text of a turn in Plan mode waits: a question with choices can come up there', async () => {
