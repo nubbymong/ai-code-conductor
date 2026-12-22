@@ -27,12 +27,12 @@ and Left running" v1, its section 4 and the first row of section 5. NOT in this 
 
 ### Which outcomes get the button
 
-Signed out: yes (the Mac's Image paste row; Snap shares it). No button for: the session not showing a placeholder, may already be
-sent, the sentence not sent, a question at the prompt, the session or the machine busy, no paste key, a clipboard tool missing on
-this computer, too large, wrong type, not written, an older session helper (restart the tab), no clipboard reader, no question to
-ask, not connected, the session not running: none of these has a row on the Machines page that mends it. Stay awake and the Windows
-Connect row have no tab outcome. The two rows the table marks as failure words (Mac Connect, the Windows key file) have no row on
-the page: their words are below.
+Signed out: yes (the Mac's Image paste row; Snap shares it). No button for: no picture on the clipboard, the session not
+showing a placeholder, may already be sent, the sentence not sent, a question at the prompt, the session or the machine busy, no
+paste key, a clipboard tool missing on this computer, too large, wrong type, not written, an older session helper (restart the
+tab), no clipboard reader, no question to ask, not connected, the session not running: none of these has a row on the Machines
+page that mends it. Stay awake and the Windows Connect row have no tab outcome. The two rows the table marks as failure words
+(Mac Connect, the Windows key file) have no row on the page: their words are below.
 
 ### The setting and its place beside a refusal
 
@@ -41,8 +41,8 @@ of the existing table (`MACHINE_REFUSAL_PLACES` in shared/machine-reason-words.t
 sign-in, or does not answer: Remote Login (and, where it does not answer, the firewall); a Windows PC that refuses the app's key:
 the administrators' key file. A tab on an account says it too where the read of the machine's accounts did not reach it. Nothing
 for a sign-in question that was cancelled or not answered, no key file where a password was sent and refused or for a machine that
-signs in by password, and nothing for Linux, an unknown system or another kind of failure. The exec's result carries what a failed
-sign-in was not (a password, or nothing given); no words are read for it. The record kept of a machine is unchanged.
+signs in by password, and nothing for Linux, an unknown system or another kind of failure. The exec's result carries whether a
+failed sign-in was sent a password, or was given nothing; no words are read for it. The record kept of a machine is unchanged.
 
 A Check's answer names no setting. Its only reader is the Machines page's toast, one cut line that goes in 4 s and takes no
 hover, so words added there reach nobody. Showing them in the machine's bar needs the view to say how far the last Check's try
@@ -53,7 +53,7 @@ got, which it does not carry today.
 tests/unit/renderer/picture-toast-machines.test.tsx, tests/unit/shared/machine-refusal-places.test.ts and
 tests/unit/remote-helper/refused-setting-words.test.ts, each committed red before the code. The tab toast e2e spec gained one test
 that shoots the notice and the page it opens, dark and light (the snap job's bound moves by a minute). The test that holds page
-effects to running once names the focus effect's two new calls.
+effects to running once names the focus effect's three new calls and the leave effect's one.
 
 ### Security (ADR-009)
 
