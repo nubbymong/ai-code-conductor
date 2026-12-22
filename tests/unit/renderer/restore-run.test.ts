@@ -326,6 +326,35 @@ describe('a machine that does not answer is asked once, and its other tabs are k
     expect(e.runner.view()?.chips.find((c) => c.id === 't11')).toMatchObject({ state: 'kept', word: 'No answer' })
   })
 
+  it('at the cover\'s end a tab begun shortly before it, on a machine that has answered, says Not ready, never No answer', () => {
+    const e = env()
+    e.machines.t2 = 'm1'; e.machines.t10 = 'm1'
+    void e.runner.run({ ids: ids(11), front: 't1' })
+    e.setFront(SIZE)
+    vi.advanceTimersByTime(500)
+    e.say('t1', 'ready')
+    // t2 is the machine's first ask, and it answers; t10 gets its place at 20.5 s and has 9.5 s when the cover ends.
+    e.say('t2', 'answered')
+    vi.advanceTimersByTime(RESTORE_LIMITS.coverMs - 500 - 1)
+    expect(e.runner.view()?.chips.find((c) => c.id === 't10')?.state).toBe('starting')
+    vi.advanceTimersByTime(1)
+    expect(e.runner.view()?.chips.find((c) => c.id === 't10')).toMatchObject({ state: 'kept', word: 'Not ready' })
+  })
+
+  it('at the cover\'s end a waiting tab whose machine was never asked says Not ready, never No answer', () => {
+    const e = env()
+    e.machines.t11 = 'm3'
+    void e.runner.run({ ids: ids(11), front: 't1' })
+    e.setFront(SIZE)
+    vi.advanceTimersByTime(500)
+    e.say('t1', 'ready')
+    // Tabs of this computer that stay silent hold the places for the whole 30 s, so the machine of t11 is never asked.
+    vi.advanceTimersByTime(RESTORE_LIMITS.coverMs - 500 - 1)
+    expect(e.runner.view()?.chips.find((c) => c.id === 't11')?.state).toBe('waiting')
+    vi.advanceTimersByTime(1)
+    expect(e.runner.view()?.chips.find((c) => c.id === 't11')).toMatchObject({ state: 'kept', word: 'Not ready' })
+  })
+
   it('the front tab on a machine is that machine\'s first ask', () => {
     const e = env()
     e.machines.t1 = 'm1'; e.machines.t2 = 'm1'; e.machines.t3 = 'm2'
