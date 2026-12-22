@@ -943,8 +943,8 @@ describe('a change the app is proven to handle raises no finding (SENT39)', () =
 })
 
 // 2.1.3-beta.42 (#845): the reply holds a second list, deprecations. A deprecation of something the app
-// passes or reads, which still works, is one mild finding (info) with nothing for the user to do; a change
-// that breaks is a warning as before. The two lists are one, matched to the notes the same way.
+// passes or reads, which still works, is one mild finding (info) with the app's own note; a change that
+// breaks is a warning as before. The two lists are one, matched to the notes the same way.
 describe('a deprecation that still works is a mild finding (#845)', () => {
   // The line Codex 0.179.0's release notes print (the author's mention made up).
   const DEPRECATED = '- #68347 Warn once per TUI launch about deprecated `-c` overrides @example-dev'
