@@ -33,7 +33,7 @@ import type { HookEventSignal } from '../../shared/hook-types'
  *    background agent that ends wakes the main one, whose own turn is over
  *    before the Watchdog has looked again). An agent heard running (from its
  *    SubagentStart to its own end) holds a Stop of a card that is on the same
- *    way; one not heard of for IDLE_AFTER_MS is forgotten, as its end may have
+ *    way; one not heard of for AGENT_LOST_MS is forgotten, as its end may have
  *    been lost. With no flag and no such agent the one check takes the end;
  *    the flag going keeps the agents heard in the last CHECK_EVERY_MS. A
  *    UserPromptSubmit or a PreToolUse makes it working again at once. The hold
@@ -66,6 +66,8 @@ import type { HookEventSignal } from '../../shared/hook-types'
 export const IDLE_AFTER_MS = 65_000
 /** The one check is never set for sooner than this. */
 export const CHECK_EVERY_MS = 10_000
+/** Ten minutes unheard and an agent's end is taken as lost: one of its commands may run that long, silent. */
+export const AGENT_LOST_MS = 600_000
 /** Activation grace (RC8): after a session click/switch or a terminal resize,
  *  the TUI repaints (focus-report response, ConPTY redraw) — output that is a
  *  REDRAW, not work. Chunks within this window of such a trigger are ignored,
@@ -251,9 +253,8 @@ function noteAgent(id: string, e: HookEventSignal, now: number): void {
   agents.set(e.agentId, now)
 }
 
-/** Whether an agent of the session runs still. One not heard of for `within` (as
- *  long as the mark lasts) is forgotten: its end may have been lost. */
-function agentRunning(id: string, now: number, within: number = IDLE_AFTER_MS): boolean {
+/** Whether an agent of the session runs still. One not heard of for `within` is forgotten, as lost. */
+function agentRunning(id: string, now: number, within: number = AGENT_LOST_MS): boolean {
   const agents = agentsHeard.get(id)
   for (const [agent, at] of agents ?? []) if (now - at >= within) agents?.delete(agent)
   return !!agents?.size
