@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-21T23:46:58.006Z",
-  "head": "c0fc92f26b60d8e28decce848f310aacdca3b064",
-  "tree": "10384096ae363ff22d07a47f078e8f08b0d8b3ca",
+  "generatedAt": "2026-12-22T01:18:21.209Z",
+  "head": "704bf0a4d014e4ac2332565acdf3ba500c8e27fe",
+  "tree": "b0e8bed767df515cb35575f1199832965bf82e23",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6089,
-  "excludedFileCount": 1115,
-  "scannedFileCount": 4974,
+  "trackedFileCount": 6093,
+  "excludedFileCount": 1116,
+  "scannedFileCount": 4977,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1308,
-  "pathDigest": "decf377b9c5e7642859f582e203496c826aaba26136e8d8045d8595338aa2229",
+  "matchedPathCount": 1309,
+  "pathDigest": "d59e8deb2227bd4a6f40c137b3b5f0ba75eed7ba4c88d52348fdeaf5507280fc",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -4111,7 +4111,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 297
+      "lineCount": 299
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -9083,6 +9083,21 @@
       "lineCount": 1
     },
     {
+      "path": "tests/unit/renderer/left-running-cards.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
+    },
+    {
+      "path": "tests/unit/renderer/left-running-section.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "lineCount": 2
+    },
+    {
       "path": "tests/unit/renderer/limit-age-path.test.tsx",
       "predicates": [
         "P13"
@@ -9391,14 +9406,6 @@
         "P13"
       ],
       "lineCount": 73
-    },
-    {
-      "path": "tests/unit/renderer/remote-resumable-section.test.tsx",
-      "predicates": [
-        "P05",
-        "P13"
-      ],
-      "lineCount": 2
     },
     {
       "path": "tests/unit/renderer/resume-sessions-prompt.test.tsx",
