@@ -135,9 +135,19 @@ function groupOf(p: Path): string | null {
   return at < 0 ? null : String(at)
 }
 
+/** The servers with a key of this name. */
+const serversWith = (leaves: Iterable<Leaf>, key: 'command' | 'url'): Set<string> =>
+  new Set([...leaves].filter((l) => l.path.length === 3 && serverOf(l.path) !== null && l.path[2] === key).map((l) => l.path[1]))
+
 /** The servers that have something to run or to call. */
-const connected = (leaves: Iterable<Leaf>): Set<string> =>
-  new Set([...leaves].filter((l) => l.path.length === 3 && serverOf(l.path) !== null && (l.path[2] === 'command' || l.path[2] === 'url')).map((l) => l.path[1]))
+const connected = (leaves: Iterable<Leaf>): Set<string> => new Set([...serversWith(leaves, 'command'), ...serversWith(leaves, 'url')])
+
+/** The servers Codex can load an entry of: it takes one of the two, never both, and loads no file with any other. */
+function loadable(leaves: Leaf[]): Set<string> {
+  const called = serversWith(leaves, 'url')
+  const run = serversWith(leaves, 'command')
+  return new Set([...connected(leaves)].filter((name) => !(called.has(name) && run.has(name))))
+}
 
 /** A key's name for a log or a screen: a tool is its own name only, and a key that is a folder stops before it. */
 function said(p: Path): string {
@@ -222,16 +232,16 @@ function offered(statements: TomlStatement[], accountLeaves: Leaf[], off: readon
     if (own.length && own.length < leaves.get(s)!.length) refuse(own[0].path, 'the account\'s own')
   }
 
-  // A server entry with nothing to run or call, which Codex can not load a file with.
+  // A server entry with nothing to run or call, or with both, which Codex can not load a file with.
   const named = new Set<string>()
   for (const s of statements) {
     const server = serverOf(s.path)
     if (server !== null) named.add(server)
     if (s.kind === 'key') for (const l of leaves.get(s)!) if (serverOf(l.path) !== null) named.add(l.path[1])
   }
-  const runs = connected(all.values())
-  const unloadable = toolsOff ? [] : [...named].filter((n) => !runs.has(n))
-  const appOwn = [...named].filter((n) => MANAGED_SERVERS.includes(n) && runs.has(n))
+  const loads = loadable([...all.values()])
+  const unloadable = toolsOff ? [] : [...named].filter((n) => !loads.has(n))
+  const appOwn = [...named].filter((n) => MANAGED_SERVERS.includes(n) && loads.has(n))
   if (!toolsOff) for (const n of appOwn) leftOut.add(`${dotted(['mcp_servers', n])} (the app's own name)`)
   const notCarried = new Set([...unloadable, ...MANAGED_SERVERS])
 

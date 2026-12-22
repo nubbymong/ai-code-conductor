@@ -307,8 +307,8 @@ export function accountSettingsFindings(outcome: AccountSettingsOutcome | null, 
       id: 'settings-entry-left-out',
       severity: 'warning',
       title: `${one ? 'A tool' : 'Some tools'} in your own settings ${one ? 'was' : 'were'} left out`,
-      detail: `${displayName} cannot load the tool ${one ? 'entry' : 'entries'} ${bad.map((n) => `"${n}"`).join(', ')} in your own settings, which ${one ? 'has' : 'have'} no command and no address.`,
-      action: 'Add its command or address, or take the entry out, then restart the session.',
+      detail: `${displayName} cannot load the tool ${one ? 'entry' : 'entries'} ${bad.map((n) => `"${n}"`).join(', ')} in your own settings: a tool needs a command or an address, and not both.`,
+      action: `Give ${one ? 'it' : 'each'} one of the two, or take the ${one ? 'entry' : 'entries'} out, then restart the session.`,
     })
   }
   return out
