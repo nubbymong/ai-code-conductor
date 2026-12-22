@@ -106,6 +106,9 @@ describe('toml statements', () => {
       same(['1000', '1_000', '+1000', '0x3e8', '0x3_E8', '0o1750', '0b1111101000'], { type: 'integer', value: '1000' })
       same(['1000.0', '1e3', '1E+03', '+1_000.0', '10_00e0'], { type: 'float', value: '1000' })
       same(['0', '-0', '+0'], { type: 'integer', value: '0' })
+      // A float's zero keeps its sign: -0.0 and 0.0 are two values.
+      same(['0.0', '+0.0', '0e0', '0e-0'], { type: 'float', value: '0' })
+      same(['-0.0', '-0e0'], { type: 'float', value: '-0' })
       same(['"1000"'], { type: 'string', value: '1000' })
       same(['inf', '+inf'], { type: 'float', value: 'inf' })
       same(['-inf'], { type: 'float', value: '-inf' })
@@ -120,6 +123,10 @@ describe('toml statements', () => {
       same(['1979-05-27T07:32:00-07:00'], { type: 'datetime', value: '1979-05-27T07:32:00-07:00' })
       same(['07:32', '07:32:00.000'], { type: 'datetime', value: '07:32:00' })
       same(['00:00:60.5000', '00:00:60.5'], { type: 'datetime', value: '00:00:60.5' })
+      // Nine digits of a second's fraction are held: two times that differ only
+      // in the ninth are two values.
+      same(['07:32:00.000000001'], { type: 'datetime', value: '07:32:00.000000001' })
+      same(['07:32:00.000000002'], { type: 'datetime', value: '07:32:00.000000002' })
       same(['2024-02-29'], { type: 'datetime', value: '2024-02-29' })
     })
 
