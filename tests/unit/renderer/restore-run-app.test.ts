@@ -190,6 +190,24 @@ describe('the run\'s one runner', () => {
     expect(app.readTab('early')).toBe('ready')
   })
 
+  it('a tab listened for before the run began tells the run the moment it first prints, with no tick between', async () => {
+    vi.useFakeTimers()
+    try {
+      setTabs(tab('quiet'))
+      app.hearFirstOutput(['quiet'])
+      const ended = app.restoreRunner.run({ ids: ['quiet'], front: 'quiet' })
+      markSpawned('quiet')
+      expect(app.restoreRunner.view()?.back).toBe(0)
+      emit('quiet')
+      // No timer was moved: the run heard it from the listener itself.
+      expect(app.restoreRunner.view()?.back).toBe(1)
+      await expect(ended).resolves.toMatchObject({ total: 1, ready: 1, kept: 0 })
+    } finally {
+      app.restoreRunner.release()
+      vi.useRealTimers()
+    }
+  })
+
   it('a run that ends leaves no listener behind, for a tab that never printed too; a restore that did not land drops its own', async () => {
     vi.useFakeTimers()
     try {
