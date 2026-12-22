@@ -296,6 +296,36 @@ describe('a machine that does not answer is asked once, and its other tabs are k
     expect(e.starts.map((s) => s.id), 'the machine is not marked silent: the last tab is begun too').toContain('t5')
   })
 
+  it.each(['ready', 'answered'] as const)('at the cover\'s end a tab never begun says what its machine did: the first tab read %s, so Not ready, never No answer', (first) => {
+    const e = env()
+    for (const id of ids(12)) e.machines[id] = 'm1'
+    void e.runner.run({ ids: ids(12), front: 't1' })
+    e.setFront(SIZE)
+    vi.advanceTimersByTime(1_000)
+    e.say('t1', first)
+    vi.advanceTimersByTime(RESTORE_LIMITS.coverMs - 1_000 - 1)
+    const waiting = (e.runner.view()?.chips ?? []).filter((c) => c.state === 'waiting').map((c) => c.id)
+    expect(waiting, 'the others stayed silent, so some were never begun').toEqual(expect.arrayContaining(['t11', 't12']))
+    vi.advanceTimersByTime(1)
+    const chips = e.runner.view()?.chips ?? []
+    for (const id of waiting) expect(chips.find((c) => c.id === id), id).toMatchObject({ state: 'kept', word: 'Not ready' })
+  })
+
+  it('a tab never begun on a machine that has answered nothing still says No answer at the cover\'s end', () => {
+    const e = env()
+    e.machines.t10 = 'm2'; e.machines.t11 = 'm2'
+    void e.runner.run({ ids: ids(11), front: 't1' })
+    e.setFront(SIZE)
+    vi.advanceTimersByTime(500)
+    e.say('t1', 'ready')
+    // Tabs of this computer that stay silent hold the places, so the machine\'s first tab is begun at 20.5 s and is still being asked at 30 s.
+    vi.advanceTimersByTime(RESTORE_LIMITS.coverMs - 500 - 1)
+    expect(e.runner.view()?.chips.find((c) => c.id === 't10')?.state).toBe('starting')
+    expect(e.runner.view()?.chips.find((c) => c.id === 't11')?.state).toBe('waiting')
+    vi.advanceTimersByTime(1)
+    expect(e.runner.view()?.chips.find((c) => c.id === 't11')).toMatchObject({ state: 'kept', word: 'No answer' })
+  })
+
   it('the front tab on a machine is that machine\'s first ask', () => {
     const e = env()
     e.machines.t1 = 'm1'; e.machines.t2 = 'm1'; e.machines.t3 = 'm2'
