@@ -221,11 +221,23 @@ describe("Codex's mode control: what the tab keeps once the record says it (#847
   })
 
   it('the record says nothing over the kept choice when it was not read before, or its mode did not change', () => {
-    // The first settings a run writes are what it started with, not a change.
+    // The first settings a run writes are what it started with: nothing to keep.
     expect(observed({ codexOptions: { permissionsPreset: 'plan' }, rights: { conv: rights({ sandbox: 'read-only' }) } })).toBeNull()
-    expect(observed({ codexOptions: { permissionsPreset: 'auto' }, ...standard })).toBeNull()
+    expect(observed({ codexOptions: { permissionsPreset: 'auto' }, rights: { conv: rights({ asks: 'never' }) } })).toBeNull()
+    // Less than the kept choice is kept, whatever the run was started with.
+    expect(observed({ codexOptions: { permissionsPreset: 'auto' }, ...standard })).toMatchObject({ codexOptions: { permissionsPreset: 'standard' } })
     // Plan mode switched over a sandbox the app has one name for is no change of mode.
     expect(observed({ codexOptions: { permissionsPreset: 'read-only' }, rights: { conv: rights({ plan: true }) } }, standard)).toBeNull()
+  })
+
+  // Plan mode types the read-only rights first and /plan after. Read-only may not do less than Plan mode, so the
+  // first line's record keeps nothing over it, and needs no rule of its own.
+  it("Plan mode's first line is not a change of the mode", () => {
+    const readOnly = { rights: { conv: rights({ sandbox: 'read-only' }) } }
+    for (const goes of ['typing', 'turnEnd', 'typed'] as const) {
+      const pick = { ...kept('plan'), modePick: { n: 1, mode: 'plan', goes } }
+      expect(observed({ ...pick, ...readOnly }, { ...pick, ...standard }), goes).toBeNull()
+    }
   })
 
   it('a choice that waits for a restart is not undone by the record', () => {
