@@ -15885,6 +15885,18 @@
       "note": "created by 2.1.3-beta.19 section 4; pure rows, nothing started"
     },
     {
+      "path": "tests/unit/shared/codex-settings-words.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.42 (#846): the words about the user's own Codex settings in the guide, the User Guide, a tip, the README and the privacy page, and the pages this release changed (WP1.68); tests/unit/shared/codex-settings-words.test.ts",
+      "note": "words only, no legacy Codex code path"
+    },
+    {
       "path": "tests/unit/shared/codex-text-typed-wrap.test.ts",
       "predicates": [
         "P01",

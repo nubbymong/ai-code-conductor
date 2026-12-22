@@ -477,7 +477,8 @@ describe('README: a Windows machine, the preview on every system, and one Window
     // 2.1.3-beta.39: the signal comes one way, through the helper, on every system.
     expect(r).toContain('A remote session raises the attention indicator too when it is waiting on you, through the session helper there, on Linux, macOS and Windows alike.')
     expect(r).not.toContain('but not on Windows hosts yet')
-    expect(r).toContain('a tab on any other machine (a Mac or a Windows machine among them) is refused.')
+    // 2.1.3-beta.42: such a tab is no longer shown the tool at all.
+    expect(r).toContain('a tab on any other machine (a Mac or a Windows machine among them) is not offered the review.')
     expect(r).toContain('reach a Windows machine with its saved password, since a key sign-in cannot unlock Windows\' data protection there, so a CLI that keeps its sign-in that way cannot sign in')
   })
 

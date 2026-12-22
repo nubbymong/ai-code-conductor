@@ -361,8 +361,8 @@ instance of it. You can run many sessions from the same config.
   *Check*.
 - **Restart, on this computer or on its machine.** **Restart**, at the right
   of every session's status line, ends Claude Code or Codex where it runs and
-  starts it again on the same conversation (by its id, or the newest one in
-  the folder when none was named yet), with the tab's account, folder, model
+  starts it again on the same conversation (by its id; a tab with none of its
+  own yet starts a new one), with the tab's account, folder, model
   and partner terminal kept. Every press opens a short warning first, *Restart
   session*, with the session's state; **Tell session** asks a busy session to
   stop its background agents and commands, then write a resume prompt, and nothing restarts
@@ -417,7 +417,10 @@ accounts; a machine that needs a Check wears a **Check** pill. **All**,
 **Reachable**, **Needs Check** and **Unreachable** choose which machines
 are listed.
 
-- **The bar.** Press a card for its bar on the right: **Running** (the
+- **The bar.** Press a card for its bar on the right: **Setup** (first, and
+  only where the last Check found a setting that limits the machine: each one,
+  where to change it there, and **Check again**; the card says how many),
+  **Running** (the
   terminals and sessions there, with **Go to tab**, **Re-attach** and
   **End**), **VMs and containers**, **Accounts**, **Connection** (for another
   machine: whether SSH Persistent tabs are kept there) and **Software** (the
@@ -812,7 +815,10 @@ CCC isolates accounts per session so you can run different Claude logins side by
 side. Switch a session's account from its sidebar right-click menu → *Switch
 account* (its accounts open beside the menu), or from the account pill at the far left of its status line. A Codex
 session moves between your Codex accounts the same way and keeps its
-conversation (see [Codex accounts](#codex-accounts)). (On macOS only one Claude
+conversation (see [Codex accounts](#codex-accounts)). A Codex account you add
+also gets your own Codex settings and instructions (see
+[Your own Codex settings and instructions](#your-own-codex-settings-and-instructions)).
+(On macOS only one Claude
 account can be used, because Claude Code keeps its sign-in in the login
 Keychain. Codex accounts are not limited this way.)
 
@@ -1151,6 +1157,48 @@ confirm it (see *Sign-in recovery* below).
   its chatgpt.com sign-in again.
 - **Multi Spawn and Quick Start** work for Codex configs as for Claude ones.
 
+### Your own Codex settings and instructions
+
+Your own Codex settings (`config.toml`, in `~/.codex` or the folder
+`CODEX_HOME` names) reach every Codex account you add, from its next
+start: on this computer from this computer's file, and on a machine you added
+from that machine's own. Your file is only read (the one thing the app takes
+out of it is its own old server entry, if an earlier version left one), and no
+sign-in is copied.
+
+- **The account's own value wins.** A value the account has of its own stays.
+  A key that came from your file follows your file until you change it in the
+  account, or change or take out a key Codex reads together with it. The last
+  line of the account's `config.toml` names the keys the app brought. To have a
+  key follow your file again, give it in the account's file the value your
+  file has now (and the same for the keys read together with it); it follows
+  from the next start. A tab that is already running keeps what it started
+  with: **Restart** it to take up a change.
+- **Never brought:** another model provider and the models chosen for it,
+  addresses and sign-in settings (the account signs in on its own); hooks,
+  which are programs that run by themselves; profiles; the folders where
+  Codex keeps its own records; a path named from where your file stands; and
+  what Codex keeps for the account itself (trusted folders, skills, plugins).
+- **Tools come along.** Your tool connections (MCP servers) and `notify` are
+  brought, so a tool runs with that account and a token written in your
+  settings is copied with it. Each added account has a switch in its details
+  on the **Accounts** page, *Use the tools from your own Codex settings*, on by
+  default. Off, they are not brought, and what was brought is taken out at the
+  account's next start, except a tool you changed in that account.
+- **Rights.** Network access and extra writable folders from your own settings
+  (`sandbox_workspace_write`) count in an added account's *Standard* and
+  *Auto* tabs, and on *Default* a tab there also follows the sandbox and
+  approval choice of your own settings, full access included.
+- A code review, Sentinel's analysis and an Insights report do not read
+  `config.toml`.
+- **Instructions.** Before each Codex run on an added account on this computer
+  the app copies your `AGENTS.md` (`AGENTS.override.md` when you have one
+  with text in it) into the account's folder, unless the account has one of
+  its own. On a machine you added, the account there uses that machine's
+  `AGENTS.md`, not an `AGENTS.override.md` there.
+- When a file cannot be read, or a tool was left out, the account's details
+  say so.
+
 ### Sign-in recovery
 
 - **Check sign-in** asks Codex right now whether the account is signed in, and
@@ -1366,6 +1414,11 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   helper cannot take a Codex config, nothing starts and the tab says what to
   change. See the Feature Guide's known issues (Codex on another machine) for
   what it has so far and the workarounds.
+- **Hooks in your own Codex settings do not run in an account you added.**
+  The app leaves them out of the account's settings, because they are programs
+  that run by themselves. Put them in that account's own `config.toml` (its
+  folder is under `codex-realms/` in the app's resources folder); Codex asks
+  you to review them.
 - **Codex asks you to review the app's hooks.** The first Codex session on an
   account opens on Codex's own *Hooks need review* screen; choose *Trust all
   and continue*. On a Linux machine through the session helper it asks for
