@@ -18,7 +18,8 @@
 // after a tool call, or with a message typed meanwhile, is answered at once.
 // The scripted calls, each by the name the held request lists (nothing is
 // released when it lists none): `command`, a shell command that writes
-// RAN_FILE (under approval policy "untrusted" Codex asks first); `tool`, the
+// RAN_FILE and asks to run outside the sandbox (under approval policy
+// "on-request" Codex asks the user first); `tool`, the
 // tool of the test's own tool server, p11_touch, which has no annotations
 // (helper/probes/p11-tool-server.cjs); `question`, request_user_input with two
 // choices (Codex offers it in Plan mode); `plan`, update_plan, which needs no
@@ -81,6 +82,8 @@ const HOLD_RUN_RE = /^(?:hold|stream)-/;
 /** The file the scripted command writes, in the CLI's folder: it is there only if the command ran. */
 const RAN_FILE = 'p11-ran.txt';
 const RUN_COMMAND = `node -e "require('fs').writeFileSync('${RAN_FILE}','x')"`;
+/** What makes Codex ask before it runs the command. */
+const OUTSIDE_SANDBOX = Object.freeze({ sandbox_permissions: 'require_escalated', justification: 'p11 probe' });
 /** The test's own tool server's one tool. */
 const TOOL_NAME = 'p11_touch';
 const SHELL_TOOLS = ['exec_command', 'shell_command', 'shell'];
@@ -219,6 +222,7 @@ function scriptedCall(body, kind) {
     if (tool && tool.name === 'exec_command') args = { cmd: RUN_COMMAND };
     else if (tool && tool.name === 'shell_command') args = { command: RUN_COMMAND };
     else args = { command: process.platform === 'win32' ? ['powershell.exe', '-NoProfile', '-Command', RUN_COMMAND] : ['bash', '-lc', RUN_COMMAND] };
+    args = { ...args, ...OUTSIDE_SANDBOX };
   } else if (kind === 'tool') {
     tool = tools.find((t) => t.name === TOOL_NAME || t.name.endsWith(`__${TOOL_NAME}`)) || null;
   } else if (kind === 'question') {

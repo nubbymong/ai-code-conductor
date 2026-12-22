@@ -144,6 +144,12 @@ describe('the model stand-in holds a turn', () => {
     const body = { tools: TOOLS }
     expect(scriptedCall(body, 'command')).toMatchObject({ name: 'exec_command' })
     expect(JSON.parse(scriptedCall(body, 'command')!.arguments).cmd).toContain('p11-ran.txt')
+    // Codex refuses the approval policy that asked before every command, so the command asks to leave the sandbox, which the
+    // on-request policy puts to the user.
+    for (const name of ['exec_command', 'shell_command', 'shell']) {
+      const args = JSON.parse(scriptedCall({ tools: [{ type: 'function', name }] }, 'command')!.arguments)
+      expect({ sandbox_permissions: args.sandbox_permissions, asked: typeof args.justification }, name).toEqual({ sandbox_permissions: 'require_escalated', asked: 'string' })
+    }
     expect(scriptedCall({ tools: [{ type: 'function', name: 'shell_command' }] }, 'command')!.arguments).toContain('p11-ran.txt')
     expect(scriptedCall(body, 'tool')).toEqual({ name: 'p11_touch', namespace: 'mcp__p11tool', arguments: '{}' })
     expect(scriptedCall({ tools: [{ type: 'function', name: 'mcp__p11tool__p11_touch' }] }, 'tool')).toEqual({ name: 'mcp__p11tool__p11_touch', arguments: '{}' })

@@ -1131,8 +1131,9 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
 
 // ── Typing into a working Codex (2.1.3-beta.42, #853 and #851) ────────────
 // Each case starts its own Codex as F6 does (a fresh home, the model stand-in,
-// nothing signed in; approval policy "untrusted" and a read-only sandbox, so
-// Codex asks before a command or a tool runs), has a turn of it held open
+// nothing signed in; approval policy "on-request", the user as the reviewer and
+// a read-only sandbox, so Codex asks before a command that wants out of the
+// sandbox or a tool with no annotations runs), has a turn of it held open
 // (the stand-in's hold-<name> and stream-<name> runs), and types into it with
 // the app's own door (submitToCodexComposer, whileWorking 'take'). What the
 // door may type while a turn runs is what these cases prove, on three systems
@@ -1317,7 +1318,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     const server = path.resolve(__dirname, '../../helper/probes/p11-tool-server.cjs')
     fs.writeFileSync(path.join(dirs.codex, 'config.toml'), [
       'model = "gpt-5.5"', 'model_provider = "p11probe"', 'check_for_update_on_startup = false',
-      'approval_policy = "untrusted"', 'sandbox_mode = "read-only"', '',
+      'approval_policy = "on-request"', 'approvals_reviewer = "user"', 'sandbox_mode = "read-only"', '',
       '[model_providers.p11probe]', 'name = "p11 probe"', `base_url = "http://127.0.0.1:${port}/v1"`, 'env_key = "P11_PROBE_KEY"',
       'wire_api = "responses"', 'request_max_retries = 0', 'stream_max_retries = 0', '',
       `[projects.'${dirs.work}']`, 'trust_level = "trusted"', '',
