@@ -178,7 +178,8 @@ export function codexModeControl(rows: Rows): SessionModeControl {
     answered: (s, n, typed, more, unseen) => {
       const p = s.modePick
       if (p?.n !== n) return null
-      if (!typed) return { modePick: unseen ? { ...p, goes: 'refused', why: unseen } : undefined }
+      // A refused pick stays on the record: nothing of its sandbox then stands over the kept choice (observed).
+      if (!typed) return { modePick: { ...p, goes: 'refused', ...(unseen ? { why: unseen } : {}) } }
       const preset = CODEX_PERMISSION_PRESETS.find((m) => m === p.mode)
       // Codex asks before Unrestricted and writes nothing on a No: the answer here never keeps it, and its pick stands
       // until a report says it or a turn begins (observed).

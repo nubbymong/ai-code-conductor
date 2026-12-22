@@ -267,7 +267,8 @@ describe("Codex's mode control: what the tab keeps once the record says it (#847
     for (const typedLine of [true, false]) expect(control().answered(now, 6, typedLine)).toBeNull()
     expect(control().waiting(now, 6)).toBeNull()
     expect(control().waiting(now, 7)).toEqual({ modePick: { n: 7, mode: 'read-only', goes: 'turnEnd' } })
-    expect(control().answered(now, 7, false)).toEqual({ modePick: undefined })
+    // A refused pick stays on the record.
+    expect(control().answered(now, 7, false)).toEqual({ modePick: { n: 7, mode: 'read-only', goes: 'refused' } })
   })
 })
 
@@ -331,7 +332,7 @@ describe("the strip's mode pill (#847)", () => {
     await mount()
     await pick('standard')
     expect(record.codexOptions.permissionsPreset).toBe('read-only')
-    expect(record.modePick).toBeUndefined()
+    expect(record.modePick).toMatchObject({ mode: 'standard', goes: 'refused' })
     expect(notes.at(-1)).toBeTruthy()
   })
 
@@ -341,7 +342,9 @@ describe("the strip's mode pill (#847)", () => {
     await mount()
     await pick('read-only')
     expect(record.codexOptions.permissionsPreset).toBe('read-only')
-    expect(record.modePick).toBeUndefined()
+    expect(record.modePick).toMatchObject({ mode: 'read-only', goes: 'refused' })
+    // The pill said it at the time: nothing is left beside it.
+    expect(host.querySelector('[data-testid="strip-mode-why"]')).toBeNull()
     expect(notes.at(-1)).toBeTruthy()
   })
 
