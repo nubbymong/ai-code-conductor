@@ -30,11 +30,11 @@ const APP_VERSION = JSON.parse(
  *
  * 1. It must be >= the NEWEST step `sinceVersion` (still `commandBar` at
  *    2.1.0-beta.17), so `stepsNewSince` returns nothing and the What's-New
- *    page is the WHOLE upgrade run — which is what lets this spec test the
- *    notes→resume handover directly. beta.14 (the value before beta.17) was
+ *    page is the WHOLE upgrade run (but see 4) — which is what keeps this spec to
+ *    the resume prompt and then the notes. beta.14 (the value before beta.17) was
  *    older than that, so the run also included the commandBar setup step: the
- *    last CTA read "Set it up →", not "Continue", and dismissing the notes
- *    handed to that step rather than to resume — the staleness #448 is about.
+ *    last CTA read "Set it up →", not "Continue", and the notes handed to that
+ *    step rather than ending their run — the staleness #448 is about.
  * 2. It must be past RENAME_SHIPPED_IN (2.1.0-beta.6), so the rename/roadmap
  *    prelude (#525) stays down and the run OPENS on the notes summary. (The
  *    beta-channel tester arm that once showed the prelude on every prerelease
@@ -106,9 +106,9 @@ test.beforeAll(async () => {
       localMachineName: 'e2e-host',
       updateChannel: 'stable',
       updateChannelChosen: true,
-      // The one-time "Do you use Codex?" page (codex-reconfirm-gate) sits
-      // between the notes and resume; answered here, so the notes hand over to
-      // resume as this spec pins.
+      // The one-time "Do you use Codex?" page (codex-reconfirm-gate) comes
+      // before the sessions; answered here, so the resume prompt is the first
+      // thing up, and it comes before the notes, as this spec pins.
       codexAnswered: true,
       // Agent sessions through the session helper off, past the one-time move
       // to the 2.1.3-beta.38 default, as seedCleanConfig saves it.
@@ -116,10 +116,9 @@ test.beforeAll(async () => {
       agentHelperDefaultOnMigrated: true,
     }),
   )
-  // Retire the legacy GitHub onboarding modal. It sits BETWEEN the harness and
-  // resume in the priority chain, so leaving it armed means the notes hand over
-  // to it rather than to resume — which is the chain working correctly, and
-  // which is exactly what the first run of this spec caught.
+  // Retire the legacy GitHub onboarding modal. It comes after the resume prompt
+  // (and after the notes), so left armed it would stand over the app the last
+  // test hands over to.
   fs.writeFileSync(
     path.join(config, 'github-config.json'),
     JSON.stringify({ ...emptyGitHubConfig(), seenOnboardingVersion: 'permanent' }),
