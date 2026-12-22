@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-22T11:37:33.805Z",
-  "head": "bc0e748631745ad3026fabd01877ca01e47e6b86",
-  "tree": "8d737d08bda6e62e8e4771d03bf3aba650dc5241",
+  "generatedAt": "2026-12-22T12:34:00.531Z",
+  "head": "7a41d96b9fe51ade7525e8e1126fa55f47a72e1d",
+  "tree": "b2c2032a84828f8dfbb22113f596ec27febf4a75",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,8 +116,8 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6150,
-  "excludedFileCount": 1129,
+  "trackedFileCount": 6151,
+  "excludedFileCount": 1130,
   "scannedFileCount": 5021,
   "unscopedFileCount": 16,
   "unscoped": [
@@ -7184,7 +7184,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 27
+      "lineCount": 28
     },
     {
       "path": "tests/unit/main/statusline-helper-status.test.ts",
@@ -8514,7 +8514,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 4
+      "lineCount": 7
     },
     {
       "path": "tests/unit/renderer/agentpicker-codex-gate.test.ts",
