@@ -517,7 +517,13 @@ export function userSettingsReadOf(via: Pick<RemoteAccounts, 'settings' | 'links
 export function accountSettingsText(via: Pick<RemoteAccounts, 'settings' | 'links'>, reads: readonly RemoteHostFile[]): string | null {
   const want = userSettingsReadOf(via)
   if (!want || !via.settings?.whole) return null
-  return via.settings.compose(reads.find((r) => r.from === want.from && r.path === want.path)?.content ?? null, null).text
+  const content = reads.find((r) => r.from === want.from && r.path === want.path)?.content ?? null
+  try {
+    return via.settings.compose(content, null).text
+  } catch {
+    // Fixed words only: a parser's message can hold text of the file.
+    throw new Error('your own settings could not be read, so no copy was made')
+  }
 }
 
 /** The settings copy as `account` takes it: `keep`, `0` (none) or its size,
