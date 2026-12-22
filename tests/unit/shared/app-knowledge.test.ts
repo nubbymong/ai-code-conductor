@@ -5114,7 +5114,7 @@ describe('the 2.1.3-beta.38 Codex credits, refresh and Pick a conversation text 
   })
 
   it('a known issue gives the workaround for a remote session\'s credits', () => {
-    expect(issue('A Codex session on another machine does not show the account\'s credits on its status line')).toBe("A Codex session on another machine does not show the account's credits on its status line when it was started by a session helper older than 2.1.3-beta.42's, nor its lines changed and duration. Workaround: Restart the tab; for an account of this computer, its line on the Accounts page shows its credits too.")
+    expect(issue('A session a machine kept from an earlier version shows no copy of its usage limits')).toBe("A session a machine kept from an earlier version shows no copy of its usage limits until it is restarted: a Codex session on another machine that a session helper older than 2.1.3-beta.42's started shows no limits by name, credits, lines changed or duration, and a Claude Code one on an account this computer does not hold shows no weekly limit by model or extra usage. Workaround: Restart the tab; for an account of this computer, its line on the Accounts page shows its credits too.")
   })
 
   it('the tip, the cards, the onboarding pages, the user guide and the README say the warning\'s Pick a conversation', () => {
