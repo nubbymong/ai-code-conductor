@@ -8,9 +8,11 @@
 - Codex draws Plan mode after a folder it has cut to fit, and the app reads it there too.
 - Limit, for PR 2: in a window so narrow that Codex leaves Plan mode's name out, the app cannot tell that the turn is one of
   Plan mode and types as into any turn. PR 2 reads the mode from the conversation's record.
-- A model pick and an effort pick made while one waits go as one line. A text that may already have reached Codex says May
-  already be sent and has no Send again. Tell session says it is waiting, and a warning that is cancelled or closed takes the
-  text back.
+- A model pick and an effort pick made while one waits go as one line, and the last pick wins. A text that may already have
+  reached Codex says May already be sent, in the bar, a broadcast, Ask Conductor and Tell session, and has no Send again. Tell
+  session says it is waiting, and a warning that is cancelled or closed takes the text back.
+- A broadcast keeps one count, session by session, which Send again writes into. An older broadcast's late miss waits behind a
+  newer one's toast.
 - One rule, in the Codex package (providers/codex/composer-submit.ts), for a tab here, a tab kept through an app update and a tab
   on another machine. A package says which lines are its CLI's own control lines (controlLine: take, idle or null), and the
   command door types nothing else.
