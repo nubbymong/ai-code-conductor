@@ -23,7 +23,8 @@ export async function waitingMomentsLeft(): Promise<number> {
   }
 }
 
-afterAll(async () => {
+/** Throws when a waiting part is still mounted: what each file's own afterAll asks. Exported so the failing branch has a test of its own. */
+export async function assertNoWaitingLeft(): Promise<void> {
   const left = await waitingMomentsLeft()
   if (left > 0) {
     throw new Error(
@@ -31,4 +32,6 @@ afterAll(async () => {
       'Unmount what the test rendered (root.unmount(), or cleanup()) before it ends, as the file\'s own afterEach does for its roots.',
     )
   }
-})
+}
+
+afterAll(assertNoWaitingLeft)

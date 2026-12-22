@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 //
 // The guard that no test file ends with a waiting part mounted (tests/helpers/waiting-guard.ts, #836): what it counts, and that the count
-// goes down to 0 only when the part unmounts. The file's own afterAll of the guard then runs here too: this file ends clean.
+// goes down to 0 only when the part unmounts, and the check each file's afterAll runs (assertNoWaitingLeft) throws while a part is mounted and
+// not after. The file's own afterAll of the guard then runs here too: this file ends clean.
 
 import { describe, it, expect, afterEach } from 'vitest'
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { WaitColumn, WaitCover, waitDeadlinesLeft } from '../../../src/renderer/components/ui/Waiting'
-import { waitingMomentsLeft } from '../../helpers/waiting-guard'
+import { assertNoWaitingLeft, waitingMomentsLeft } from '../../helpers/waiting-guard'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -60,5 +61,18 @@ describe('the count the guard reads', () => {
     // A cover with a known state is drawn from the start and is not late: nothing is left to fire.
     await mount(<WaitColumn word="Done" state="done" />)
     expect(waitDeadlinesLeft()).toBe(0)
+  })
+})
+
+describe('the check each file ends with (assertNoWaitingLeft)', () => {
+  it('passes with nothing mounted', async () => {
+    await expect(assertNoWaitingLeft()).resolves.toBeUndefined()
+  })
+
+  it('throws while a part is mounted, naming how many moments are left, and passes again once it is unmounted', async () => {
+    const root = await mount(<WaitColumn word="Loading" />)
+    await expect(assertNoWaitingLeft()).rejects.toThrow(/ends with a waiting part still mounted: \d+ of its moments/)
+    await act(async () => root.unmount())
+    await expect(assertNoWaitingLeft()).resolves.toBeUndefined()
   })
 })
