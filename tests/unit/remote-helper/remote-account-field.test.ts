@@ -282,7 +282,8 @@ describe('an older holder: the installed helper\'s field mode is asked for the c
 })
 
 // PARI42 PR 8 (D15): how the machine's CLI is signed in is one more field the start reads, from an installed helper that knows the
-// name, for a provider that names its file. One of two words reaches the tab; anything else reaches nothing.
+// name, for a provider that names its file. One of two words is handed back to the start, which tells the tab once it stands
+// (session.ts); anything else is none. No start waits for it.
 describe('how the machine\'s CLI is signed in, read at the start (PARI42 PR 8, D15)', () => {
   const via: ProviderRemoteLaunch = { ...claudeRemoteLaunch, limitsCopyFile: undefined, signInMethodField: () => ({ file: '.tool/sign-in.json', key: 'signIn.method' }) }
   const newer = { ...MACHINE, helper: { ...MACHINE.helper, version: '0.5.0' } }
@@ -293,22 +294,34 @@ describe('how the machine\'s CLI is signed in, read at the start (PARI42 PR 8, D
     readHostForStart({ ...ctx(ssh), machine, signals: { account: (r: HostAccountRead) => { told.push(r) }, signInMethod: (m: string) => { methods.push(m) } } }, planFor(via), 'rs-tab')
   beforeEach(() => { word = 'apiKey'; methods = []; fieldAnswer = answer })
 
-  it('asks the provider\'s file for the word, and tells the tab', async () => {
+  it('asks the provider\'s file for the word, and hands it back to the start', async () => {
     const ssh = host()
-    await run(newer, ssh)
+    const got = await run(newer, ssh)
     expect(ssh.calls.filter((c) => c.script === 'field').map((c) => c.values[6]).sort()).toEqual(['oauthAccount.emailAddress', 'signIn.method'])
-    expect(methods).toEqual(['apiKey'])
+    expect(await got.signInMethod).toBe('apiKey')
     word = 'account'
-    await run(newer, host())
-    expect(methods).toEqual(['apiKey', 'account'])
+    expect(await (await run(newer, host())).signInMethod).toBe('account')
+    expect(methods, 'the read itself tells the tab nothing').toEqual([])
   })
 
-  it('any other word, or an older installed helper, tells the tab nothing', async () => {
+  it('any other word is none, and an older installed helper is not asked', async () => {
     word = 'token'
-    await run(newer, host())
+    expect(await (await run(newer, host())).signInMethod).toBeNull()
     const ssh = host()
-    await run(MACHINE, ssh)
+    const old = await run(MACHINE, ssh)
     expect(ssh.calls.filter((c) => c.script === 'field').map((c) => c.values[6])).toEqual(['oauthAccount.emailAddress'])
+    expect(old.signInMethod).toBeUndefined()
+    expect(methods).toEqual([])
+  })
+
+  it('a read that never answers holds no start: the files and the account come back without it', async () => {
+    const ssh = new FakeSsh({
+      answer: (c) => (c.script === 'reads' ? { stdout: result(c.values[0], {}) } : c.script === 'field' ? fakeFieldMode(c) : { code: 1 }),
+      hang: (c) => c.script === 'field' && c.values[6] === 'signIn.method',
+    })
+    const got = await Promise.race([run(newer, ssh), new Promise<'held'>((r) => setTimeout(() => r('held'), 1_000))])
+    expect(got).not.toBe('held')
+    expect(told).toEqual([{ account: 'dev@example.com' }])
     expect(methods).toEqual([])
   })
 })
