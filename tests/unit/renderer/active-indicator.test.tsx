@@ -571,9 +571,69 @@ describe('activeStore — the end of a turn', () => {
     emit('cl')
     hook('cl', 'Stop')
     expect(isWorking('cl')).toBe(true)
-    vi.advanceTimersByTime(1)
-    hook('cl', 'Stop')
+    vi.advanceTimersByTime(CHECK_EVERY_MS)
     expect(isWorking('cl')).toBe(false)
+  })
+
+  // A kept end that no sub-flow flag takes is taken by the one check, once nothing runs behind it.
+  it('a kept end is taken within one check of the agent\'s end, not after a minute of silence', () => {
+    emit('cl')
+    hook('cl', 'SubagentStart', 'a1')
+    hook('cl', 'Stop')
+    vi.advanceTimersByTime(3_000)
+    hook('cl', 'SubagentStop', 'a1')
+    emit('cl')                           // the agent's row going is drawn
+    expect(isWorking('cl')).toBe(true)
+    vi.advanceTimersByTime(CHECK_EVERY_MS)
+    expect(isWorking('cl')).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('an agent\'s end that wakes the main agent flips nothing: the end is not taken at the agent\'s own', () => {
+    const seen = recordFlips('cl')
+    hook('cl', 'UserPromptSubmit')
+    hook('cl', 'SubagentStart', 'a1')
+    hook('cl', 'Stop')
+    vi.advanceTimersByTime(25_000)
+    hook('cl', 'SubagentStop', 'a1')
+    vi.advanceTimersByTime(50)
+    hook('cl', 'UserPromptSubmit')
+    vi.advanceTimersByTime(30_000)
+    expect(seen.flips).toEqual([[0, true]])
+    seen.stop()
+  })
+
+  it('an agent that never says it ended: the kept end is taken at the first check after it is too old, redraws or not', () => {
+    emit('cl')
+    hook('cl', 'SubagentStart', 'a1')
+    hook('cl', 'Stop')
+    for (let i = 0; i < 3; i++) { vi.advanceTimersByTime(20_000); emit('cl') }
+    expect(isWorking('cl')).toBe(true)
+    vi.advanceTimersByTime(IDLE_AFTER_MS + CHECK_EVERY_MS - 60_000)
+    expect(isWorking('cl')).toBe(false)
+  })
+
+  it('an end kept under a mark that silence then ends goes with it, and ends no later work', () => {
+    emit('cl')
+    hook('cl', 'SubagentStart', 'a1')
+    hook('cl', 'Stop')
+    vi.advanceTimersByTime(50_000)
+    hook('cl', 'PostToolUse', 'a1')      // the agent is heard; nothing is drawn
+    vi.advanceTimersByTime(25_000)
+    expect(isWorking('cl')).toBe(false)
+    vi.advanceTimersByTime(60_000)
+    emit('cl')                           // work no event was heard of
+    vi.advanceTimersByTime(CHECK_EVERY_MS)
+    expect(isWorking('cl')).toBe(true)
+  })
+
+  it('an end heard for a card that is not working is not kept', () => {
+    hook('cl', 'SubagentStart', 'a1')
+    hook('cl', 'Stop')
+    vi.advanceTimersByTime(IDLE_AFTER_MS)
+    emit('cl')
+    vi.advanceTimersByTime(CHECK_EVERY_MS)
+    expect(isWorking('cl')).toBe(true)
   })
 
   it('the flag going after such an end takes it, and forgets the agents under it', () => {
