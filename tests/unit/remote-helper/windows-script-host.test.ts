@@ -259,7 +259,7 @@ describe('host-accounts.ts on a Windows machine', () => {
     for (const after of ['[IO.File]::Delete($sf)', '[IO.File]::Replace($sw,$sf', '[IO.File]::Move($sw,$sf)']) expect(line.indexOf(after), after).toBeGreaterThan(compared)
     expect(line).toContain('}else{[IO.File]::Delete($sw);AiccOut settings changed}')
     expect(line).toContain('}elseif(AiccWas $sf){')
-    expect(text).toContain("function AiccWas($p){if($YH -ceq 'any'){return $true};$pa=[int]([IO.FileInfo]$p).Attributes;if($pa -eq -1){return $YH -ceq '-'};if($pa -band 1040){return $false};try{return (AiccHb ([IO.File]::ReadAllBytes($p))) -ceq $YH}catch{return $false}}")
+    expect(text).toContain("function AiccWas($p){$ok=$YH -ceq 'any';if(!$ok){$pa=[int]([IO.FileInfo]$p).Attributes;if($pa -eq -1){$ok=$YH -ceq '-'}elseif(!($pa -band 1040)){try{$ok=(AiccHb ([IO.File]::ReadAllBytes($p))) -ceq $YH}catch{}}};$ok}")
   })
 
   // Lane L8 part 2's NIT round: the account script's copy path has its own refusal word. A shared file that cannot

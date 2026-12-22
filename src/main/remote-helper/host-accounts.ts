@@ -550,7 +550,7 @@ export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMa
     const { value, stdin } = settingsInput(via.settings?.whole ? settings : 'keep')
     const name = via.settings?.file ?? KEPT_SETTINGS_NAME
     const nonce = newNonce()
-    const values = [nonce, m.did, ctx.installId, profileId, mode, via.links.home, via.links.folders.join(','), via.links.files.join(','), name, value]
+    const values = [nonce, m.did, ctx.installId, profileId, mode, via.links.home, via.links.folders.join(','), via.links.files.join(','), name, value, 'any']
     // 2.1.3-beta.30 (lane L8 part 2, step L8.1): on a Windows machine the
     // settings copy's bytes are the loaded script's last value (base64url,
     // `-` for none), since its standard input is its own text.

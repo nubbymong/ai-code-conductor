@@ -494,6 +494,11 @@ export const ACCOUNT_IDS_RE = /^(-|[a-z0-9][a-z0-9-]{0,127}(?:,[a-z0-9][a-z0-9-]
  *  removed) or its size in bytes (at most 7 digits; the copy comes from a
  *  host read of at most HOST_READ_MAX bytes). */
 export const ACCOUNT_SETTINGS_RE = /^(keep|0|[1-9][0-9]{0,6})$/
+/** `account`'s word for the settings file the new text goes over, or that is
+ *  removed (ADR-068): the SHA-256 of the bytes the app read before it made
+ *  the new one, `-` for no file, `any` for a file that is the app's own
+ *  copy. A file that is not that one is left, and the script says so. */
+export const ACCOUNT_SETTINGS_HELD_RE = /^(any|-|[0-9a-f]{64})$/
 /** The marker line an account folder holds: the profile id and the install
  *  that made it (2.1.3-beta.20 fix round, MAJOR-1: two computers of one user
  *  may sign in on the same host login; each touches only its own folders). */
@@ -1308,8 +1313,13 @@ const SPECS = {
    *  folder in a link's place goes, and anything else in its place is left
    *  and reported (`own <name>`). Its settings copy `T`: `keep` leaves it,
    *  `0` removes it, a size reads exactly that many bytes from standard input
-   *  into a staging file moved over it (a link there is replaced, never
-   *  written through). Its sign-in files are the CLI's own, never written.
+   *  into a staging file moved over it. Either is done only while the file
+   *  there is still the one `V` names (ACCOUNT_SETTINGS_HELD_RE), compared
+   *  after the staging and right before the move or the removal: else the
+   *  staged file goes, nothing else changes, and the script says `settings
+   *  changed`. A link, a folder, or a file no tool here hashes is never the
+   *  file read; with `any` a link there is replaced, never written through.
+   *  Its sign-in files are the CLI's own, never written.
    *  The app names only its own accounts' profile ids here, so a folder with
    *  the marker of the builds before the install id was in it is this
    *  computer's: its marker is rewritten (`adopted old`). One with another
@@ -1318,9 +1328,9 @@ const SPECS = {
    *  computer's folder from an earlier install whose id was lost): then only
    *  its marker is rewritten (`adopted elsewhere`), and nothing else changes. */
   account: {
-    values: [{ name: 'profile id', re: ACCOUNT_PROFILE_RE }, { name: 'mode', re: /^(make|refresh|adopt)$/ }, { name: 'home config folder', re: PLAIN_NAME_RE }, { name: 'linked folders', re: PLAIN_NAMES_RE }, { name: 'linked files', re: PLAIN_NAMES_RE }, { name: 'settings file name', re: PLAIN_NAME_RE }, { name: 'settings copy', re: ACCOUNT_SETTINGS_RE }],
+    values: [{ name: 'profile id', re: ACCOUNT_PROFILE_RE }, { name: 'mode', re: /^(make|refresh|adopt)$/ }, { name: 'home config folder', re: PLAIN_NAME_RE }, { name: 'linked folders', re: PLAIN_NAMES_RE }, { name: 'linked files', re: PLAIN_NAMES_RE }, { name: 'settings file name', re: PLAIN_NAME_RE }, { name: 'settings copy', re: ACCOUNT_SETTINGS_RE }, { name: 'settings held', re: ACCOUNT_SETTINGS_HELD_RE }],
     text: join([
-      'N=$1; D=$2; I=$3; P=$4; M=$5; R=$6; L=$7; E=$8; T=$9; S=${10}',
+      'N=$1; D=$2; I=$3; P=$4; M=$5; R=$6; L=$7; E=$8; T=$9; S=${10}; V=${11}',
       ...CHECKS,
       ...EXISTING,
       ...ACCOUNT_MARK,
@@ -1344,9 +1354,12 @@ const SPECS = {
       'for n in "$@"; do case "$n" in */*|.|..|"") no bad-link-name;; esac; [ -e "$G/$n" ] || [ -L "$G/$n" ] || mkdir "$G/$n" || no cannot-make-shared-folder; lk "$n"; done',
       'IFS=,; set -- $E; IFS=$o',
       'for n in "$@"; do case "$n" in */*|.|..|"") no bad-link-name;; esac; lk "$n"; done',
+      // `hz <file>`: its hash, in a shell of its own (HASH_OF_P sets `$P`, the account's id here, and the positionals).
+      'hz() ( P=$1', ...HASH_OF_P, 'echo "$x" )',
+      'was() { [ "$V" = any ] && return 0; [ -L "$1" ] && return 1; [ -e "$1" ] || { [ "$V" = - ]; return; }; [ -f "$1" ] && [ "$(hz "$1")" = "$V" ]; }',
       'Z=$Q/$T',
       'if [ -d "$Z" ] && [ ! -L "$Z" ]; then no settings-is-a-folder; fi',
-      'if [ "$S" = keep ]; then :; elif [ "$S" -gt 0 ]; then W=$Q/.$T.$N; head -c "$S" > "$W" 2>/dev/null; k=$(wc -c < "$W"); k=$((k+0)); [ "$k" -eq "$S" ] || { rm -f -- "$W"; no short-upload; }; mv -f -- "$W" "$Z" || { rm -f -- "$W"; no cannot-place; }; else rm -f -- "$Z"; fi',
+      'if [ "$S" = keep ]; then :; elif [ "$S" -gt 0 ]; then W=$Q/.$T.$N; head -c "$S" > "$W" 2>/dev/null; k=$(wc -c < "$W"); k=$((k+0)); [ "$k" -eq "$S" ] || { rm -f -- "$W"; no short-upload; }; if was "$Z"; then mv -f -- "$W" "$Z" || { rm -f -- "$W"; no cannot-place; }; else rm -f -- "$W"; r settings changed; fi; elif was "$Z"; then rm -f -- "$Z"; else r settings changed; fi',
       'r end ok',
     ]),
   },

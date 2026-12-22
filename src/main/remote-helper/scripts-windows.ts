@@ -113,7 +113,7 @@
  */
 import { createHash } from 'crypto'
 import { HELPER_FOLDER_RE, NONCE_RE, SHA256_RE, SID_RE } from '../session-helper/protocol'
-import { ACCOUNT_IDS_RE, ACCOUNT_PROFILE_RE, ACCOUNT_SETTINGS_RE, ANCHOR_HELD, CLI_WORD_RE, CLI_WORDS_RE, CONFIG_VAR_RE, CONTAINER_ENGINE_RE, CONTAINER_ID_RE, CONTAINER_OPERATION_RE, CONTAINER_SCRIPT_NAME_RE, DID_RE, FIELD_FILE_RE, FIELD_KEY_RE, FIELD_KEYS_RE, FILES_LAYOUT_RE, HOLDER_KIND_RE, PLUGIN_NAMES_RE, HOST_READ_MAX, INSTALL_ID_RE, LABEL_RE, PLAIN_NAME_RE, PLAIN_NAMES_RE, REMOTE_AWAY_SECS, REVIEW_READ_MAX, RUN_TIMEOUT_RE, SCRIPT_NAMES, SWEEP_SESSIONS_MAX, type ScriptName } from './scripts'
+import { ACCOUNT_IDS_RE, ACCOUNT_PROFILE_RE, ACCOUNT_SETTINGS_HELD_RE, ACCOUNT_SETTINGS_RE, ANCHOR_HELD, CLI_WORD_RE, CLI_WORDS_RE, CONFIG_VAR_RE, CONTAINER_ENGINE_RE, CONTAINER_ID_RE, CONTAINER_OPERATION_RE, CONTAINER_SCRIPT_NAME_RE, DID_RE, FIELD_FILE_RE, FIELD_KEY_RE, FIELD_KEYS_RE, FILES_LAYOUT_RE, HOLDER_KIND_RE, PLUGIN_NAMES_RE, HOST_READ_MAX, INSTALL_ID_RE, LABEL_RE, PLAIN_NAME_RE, PLAIN_NAMES_RE, REMOTE_AWAY_SECS, REVIEW_READ_MAX, RUN_TIMEOUT_RE, SCRIPT_NAMES, SWEEP_SESSIONS_MAX, type ScriptName } from './scripts'
 import type { WindowsOuterShell } from './host-flavour'
 import { PLUGIN_TREE } from '../canvas/canvas-plugin-text'
 import { CARRY_MAX_BYTES, CARRY_MAX_ENTRIES, CONVERSATION_ID_RE, PROJECT_FOLDER_RE } from '../sessions/carried-journals'
@@ -1558,9 +1558,12 @@ const WINDOWS_SPECS = {
    * shared file. The shared folder must be the account's (or the
    * Administrators group's, fact F9). Its settings copy `FN`: `Z` is `keep` (left), `0`
    * (removed) or its size, whose bytes are `X` (base64url, checked against
-   * the size: `short-upload`), written to a staging file moved over it (a
-   * link there is removed first, never written through). Its sign-in files
-   * are the CLI's own, never written.
+   * the size: `short-upload`), written to a staging file moved over it. It
+   * is written or removed only while the file there is still the one `YH`
+   * names, as the sh table's (AiccWas, by AiccHb; `settings changed` when it
+   * is not, the staged file gone and nothing else touched). With `any` a link
+   * there is removed first, never written through. Its sign-in files are the
+   * CLI's own, never written.
    */
   account: {
     loaded: true,
@@ -1568,7 +1571,8 @@ const WINDOWS_SPECS = {
       { name: 'profile id', variable: 'K', re: ACCOUNT_PROFILE_RE }, { name: 'mode', variable: 'MD', re: /^(make|refresh|adopt)$/ },
       { name: 'home config folder', variable: 'RF', re: PLAIN_NAME_RE }, { name: 'linked folders', variable: 'L', re: PLAIN_NAMES_RE },
       { name: 'linked files', variable: 'E', re: PLAIN_NAMES_RE }, { name: 'settings file name', variable: 'FN', re: SETTINGS_NAME_RE },
-      { name: 'settings copy', variable: 'Z', re: ACCOUNT_SETTINGS_RE }, { name: 'settings bytes', variable: 'X', re: WINDOWS_SETTINGS_BYTES_RE },
+      { name: 'settings copy', variable: 'Z', re: ACCOUNT_SETTINGS_RE }, { name: 'settings held', variable: 'YH', re: ACCOUNT_SETTINGS_HELD_RE },
+      { name: 'settings bytes', variable: 'X', re: WINDOWS_SETTINGS_BYTES_RE },
     ],
     body: [
       W_OUT,
@@ -1587,8 +1591,10 @@ const WINDOWS_SPECS = {
       String.raw`foreach($nm in $L.Split(',')){$tg=$G+'\'+$nm;$ln=$qa+'\'+$nm;if([int]([IO.FileInfo]$tg).Attributes -eq -1){try{$z1=[IO.Directory]::CreateDirectory($tg)}catch{AiccNo 'cannot-make-shared-folder'}};$at=[int]([IO.FileInfo]$ln).Attributes;$mn=1;if($at -ne -1 -and ($at -band 1024)){if([IO.Directory]::Exists($ln)){$mn=0}else{try{if($at -band 16){[IO.Directory]::Delete($ln)}else{[IO.File]::Delete($ln)}}catch{AiccNo 'cannot-relink'}}}elseif($at -ne -1 -and ($at -band 16)){try{[IO.Directory]::Delete($ln)}catch{AiccOut own $nm;$mn=0}}elseif($at -ne -1){AiccOut own $nm;$mn=0};if($mn -and !(AiccJn $ln $tg)){AiccNo 'cannot-link'}}`,
       String.raw`function AiccHb($by){[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($by)).Replace('-','').ToLower()}`,
       String.raw`foreach($nm in $E.Split(',')){$tg=$G+'\'+$nm;$ln=$qa+'\'+$nm;$rc=$qa+'\.aicc-copy.'+$nm;$at=[int]([IO.FileInfo]$ln).Attributes;$mn=1;$rh='';$hs='';$th='';$ty=[IO.File]::Exists($tg);if($ty){try{$bt=[IO.File]::ReadAllBytes($tg)}catch{AiccNo 'cannot-copy'};$th=AiccHb $bt};if($at -ne -1 -and ($at -band 1024)){if([IO.File]::Exists($ln)){$mn=0}else{try{if($at -band 16){[IO.Directory]::Delete($ln)}else{[IO.File]::Delete($ln)}}catch{AiccNo 'cannot-relink'}}}elseif($at -ne -1 -and ($at -band 16)){try{[IO.Directory]::Delete($ln)}catch{AiccOut own $nm;$mn=0}}elseif($at -ne -1){$ra=[int]([IO.FileInfo]$rc).Attributes;if($ra -ne -1 -and !($ra -band 1040)){try{$rh=[IO.File]::ReadAllText($rc)}catch{}};try{$hs=AiccHb ([IO.File]::ReadAllBytes($ln))}catch{$hs='-'};if($hs -cne $th -and $hs -cne $rh){AiccOut own $nm;$mn=0}};if($mn){$hv=[IO.File]::Exists($ln);if($ty){if(!$hv -or $hs -cne $th){$sw=$rc+'.'+$N;try{[IO.File]::WriteAllBytes($sw,$bt);if($hv){[IO.File]::Replace($sw,$ln,[NullString]::Value)}else{[IO.File]::Move($sw,$ln)}}catch{try{[IO.File]::Delete($sw)}catch{};AiccNo 'cannot-copy'}};if($rh -cne $th){$ra=[int]([IO.FileInfo]$rc).Attributes;try{if($ra -ne -1 -and ($ra -band 1024)){[IO.File]::Delete($rc)};[IO.File]::WriteAllText($rc,$th)}catch{AiccNo 'cannot-copy'}}}elseif($hv){try{[IO.File]::Delete($ln);[IO.File]::Delete($rc)}catch{AiccNo 'cannot-relink'}}}}`,
+      // The file at $p is still the one the app read (`YH`, the sh table's `was`): a link, a folder and a file that cannot be read never are.
+      String.raw`function AiccWas($p){$ok=$YH -ceq 'any';if(!$ok){$pa=[int]([IO.FileInfo]$p).Attributes;if($pa -eq -1){$ok=$YH -ceq '-'}elseif(!($pa -band 1040)){try{$ok=(AiccHb ([IO.File]::ReadAllBytes($p))) -ceq $YH}catch{}}};$ok}`,
       String.raw`$sf=$qa+'\'+$FN;if([IO.Directory]::Exists($sf)){AiccNo 'settings-is-a-folder'}`,
-      String.raw`if($Z -cne 'keep'){if([long]$Z -gt 0){$bt=[byte[]]@();if($X -cne '-'){try{$tx=$X.Replace('-','+').Replace('_','/');$tx+='='*((4-$tx.Length%4)%4);$bt=[Convert]::FromBase64String($tx)}catch{}};if($bt.Length -ne [long]$Z){AiccNo 'short-upload'};$sw=$qa+'\.'+$FN+'.'+$N;try{[IO.File]::WriteAllBytes($sw,$bt);$at=[int]([IO.FileInfo]$sf).Attributes;if($at -ne -1 -and ($at -band 1024)){[IO.File]::Delete($sf)};if([IO.File]::Exists($sf)){[IO.File]::Replace($sw,$sf,[NullString]::Value)}else{[IO.File]::Move($sw,$sf)}}catch{try{[IO.File]::Delete($sw)}catch{};AiccNo 'cannot-place'}}else{try{[IO.File]::Delete($sf)}catch{AiccNo 'cannot-remove-settings'}}}`,
+      String.raw`if($Z -cne 'keep'){if([long]$Z -gt 0){$bt=[byte[]]@();if($X -cne '-'){try{$tx=$X.Replace('-','+').Replace('_','/');$tx+='='*((4-$tx.Length%4)%4);$bt=[Convert]::FromBase64String($tx)}catch{}};if($bt.Length -ne [long]$Z){AiccNo 'short-upload'};$sw=$qa+'\.'+$FN+'.'+$N;try{[IO.File]::WriteAllBytes($sw,$bt);if(AiccWas $sf){$at=[int]([IO.FileInfo]$sf).Attributes;if($at -ne -1 -and ($at -band 1024)){[IO.File]::Delete($sf)};if([IO.File]::Exists($sf)){[IO.File]::Replace($sw,$sf,[NullString]::Value)}else{[IO.File]::Move($sw,$sf)}}else{[IO.File]::Delete($sw);AiccOut settings changed}}catch{try{[IO.File]::Delete($sw)}catch{};AiccNo 'cannot-place'}}elseif(AiccWas $sf){try{[IO.File]::Delete($sf)}catch{AiccNo 'cannot-remove-settings'}}else{AiccOut settings changed}}`,
       'AiccOut end ok',
     ],
   },
