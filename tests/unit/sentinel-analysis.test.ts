@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
-import { buildAnalysisPrompt, parseAnalysisOutput, parseAnalysisReply, runAnalysis, analysisFailureMessage, envelopeError, CLAUDE_ANALYSIS_ARGS, CLAUDE_ANALYSIS_ENV, CLAUDE_ANALYSIS_DENIED_TOOLS, ANALYSIS_MARK_TRIES, ANALYSIS_UNFENCED, FINDING_TITLE_MAX, FINDING_WHAT_BREAKS_MAX, analysisNonce, evidenceIsQuoted, createClaudeRetryWatch, claudeResultLine, claudeAnalysisOutcome, CLAUDE_UNANSWERED_RETRIES_STOP, CLAUDE_UNREACHABLE_TEXT } from '../../src/main/sentinel/sentinel-analysis'
+import { buildAnalysisPrompt, parseAnalysisOutput, parseAnalysisReply, runAnalysis, analysisFailureMessage, envelopeError, CLAUDE_ANALYSIS_ARGS, CLAUDE_ANALYSIS_ENV, CLAUDE_ANALYSIS_DENIED_TOOLS, ANALYSIS_MARK_TRIES, ANALYSIS_UNFENCED, FINDING_TITLE_MAX, FINDING_WHAT_BREAKS_MAX, analysisNonce, evidenceIsQuoted, createClaudeRetryWatch, claudeResultLine, claudeAnalysisOutcome, CLAUDE_UNANSWERED_RETRIES_STOP, CLAUDE_UNREACHABLE_TEXT, MILD_NOTE, MILD_TITLE_PREFIX } from '../../src/main/sentinel/sentinel-analysis'
 import { QUOTE_MIN_CHARS, normaliseQuoteText, dropTokenRuns, analysisFindingKey } from '../../src/main/sentinel/sentinel-quote'
 import { plainErrorReason } from '../../src/main/sentinel/sentinel-analysis'
 import { assertSafeArgv, assertHeadlessOptions } from '../../src/main/claude-headless'
@@ -939,5 +939,90 @@ describe('a change the app is proven to handle raises no finding (SENT39)', () =
     const r = parseAnalysisReply(reply(item(`- ${HIGHLIGHT}`)), '2.1.250', '2.1.251', 'claude', NOTES)!
     expect(r.findings).toHaveLength(1)
     expect(r.findings[0].id).toMatch(/^cc:2\.1\.251:[0-9a-f]{12}$/)
+  })
+})
+
+// 2.1.3-beta.42 (#845): the reply holds a second list, deprecations. A deprecation of something the app
+// passes or reads, which still works, is one mild finding (info) with nothing for the user to do; a change
+// that breaks is a warning as before. The two lists are one, matched to the notes the same way.
+describe('a deprecation that still works is a mild finding (#845)', () => {
+  // The line Codex 0.179.0's release notes print (the author's mention made up).
+  const DEPRECATED = '- #68347 Warn once per TUI launch about deprecated `-c` overrides @example-dev'
+  const HIGHLIGHT = 'Deprecated `-c` and `--config` and restricted them to legacy configuration keys. Use dedicated flags or `config.toml` for other settings. (#65357)'
+  const BROKE = '- Removed the `--sandbox` flag from `codex exec`; use `--permissions` instead.'
+  const NOTES = ['## 0.179.0', DEPRECATED, `- ${HIGHLIGHT}`, BROKE].join('\n')
+  const mild = (evidence: string, title = 'A launch key is deprecated', surface = 1) => ({ title, evidence, surface })
+  const broke = (evidence: string, title = 'A flag was removed', surface = 1) => ({ title, evidence, surface, whatBreaks: 'Sessions will not start.' })
+  const reply = (breakingChanges: object[], deprecations?: unknown) => JSON.stringify(deprecations === undefined ? { breakingChanges } : { breakingChanges, deprecations })
+  const read = (text: string, subject: 'claude' | 'codex' = 'codex') => parseAnalysisReply(text, '0.177.1', '0.179.0', subject, NOTES)!
+
+  it('the 0.179.0 line in deprecations gives one info finding, with the app\'s own title prefix and note, for either assistant in its own id form', () => {
+    const codex = read(reply([], [mild(DEPRECATED)]))
+    expect(codex.unverified).toBe(0)
+    expect(codex.findings).toHaveLength(1)
+    expect(codex.findings[0]).toMatchObject({ severity: 'info', kind: 'compat', status: 'open', surface: 1, provider: 'codex', badgeText: MILD_NOTE, title: `${MILD_TITLE_PREFIX}A launch key is deprecated` })
+    expect(codex.findings[0].id).toMatch(/^codex-update:0\.179\.0:[0-9a-f]{12}$/)
+    expect(codex.findings[0].evidence).toContain('#68347')
+    const claude = read(reply([], [mild(DEPRECATED)]), 'claude')
+    expect(claude.findings).toHaveLength(1)
+    expect(claude.findings[0]).toMatchObject({ severity: 'info', badgeText: MILD_NOTE })
+    expect(claude.findings[0].id).toMatch(/^cc:0\.179\.0:[0-9a-f]{12}$/)
+    expect(claude.findings[0].provider).toBeUndefined()
+    expect(MILD_NOTE).toBe('Nothing is broken and there is nothing for you to do. An update of the app moves off it once there is another way.')
+    expect(MILD_TITLE_PREFIX).toBe('Deprecated, still works: ')
+  })
+
+  it('a mild title stays within the title\'s length and is cleaned as a warning\'s is; the reply cannot choose a mild finding\'s severity or note', () => {
+    const long = read(reply([], [mild(DEPRECATED, `the flag ${'very '.repeat(30)}old`)])).findings[0]
+    expect(long.title.length).toBeLessThanOrEqual(FINDING_TITLE_MAX)
+    expect(long.title.startsWith(MILD_TITLE_PREFIX)).toBe(true)
+    const odd = read(reply([], [mild(DEPRECATED, `old key ${String.fromCodePoint(0x202e)}sk-FAKEFAKEFAKEFAKEFAKE12345`)])).findings[0]
+    expect(odd.title).not.toContain(String.fromCodePoint(0x202e))
+    expect(odd.title).not.toContain('sk-FAKEFAKEFAKEFAKEFAKE12345')
+    const graded = read(JSON.stringify({ breakingChanges: [], deprecations: [{ ...mild(DEPRECATED), severity: 'high', whatBreaks: 'Sessions die.', badgeText: 'Run this now.' }] })).findings[0]
+    expect(graded.severity).toBe('info')
+    expect(graded.badgeText).toBe(MILD_NOTE)
+  })
+
+  it('no list, and a malformed list, never cost a break: today\'s reply reads as before', () => {
+    for (const deprecations of [undefined, null, 'none', {}, [{ title: 't' }], [mild(DEPRECATED, 'x', 9)], Array(6).fill(mild(DEPRECATED))]) {
+      const r = read(reply([broke(BROKE)], deprecations))
+      expect(r, JSON.stringify(deprecations)).not.toBeNull()
+      expect(r.findings.map((f) => f.severity), JSON.stringify(deprecations)).toEqual(['warn'])
+      expect(r.findings[0].badgeText).toBe('Sessions will not start.')
+    }
+    // Five is taken (the prompt asks for three).
+    const five = ['- alpha line one of five here', '- bravo line two of five here', '- charlie line three of five', '- delta line four of five here', '- echo line five of five here']
+    const many = parseAnalysisReply(reply([], five.map((l) => mild(l))), 'a', 'b', 'codex', five.join('\n'))!
+    expect(many.findings).toHaveLength(5)
+  })
+
+  it('a mild item whose quote is not in the notes is dropped and is not counted as unverified, so it causes no other analysis', async () => {
+    const r = read(reply([], [mild('A line the notes never had at all.'), mild(DEPRECATED)]))
+    expect(r.findings).toHaveLength(1)
+    expect(r.unverified).toBe(0)
+    // A warning the notes never had still is counted, beside it.
+    expect(read(reply([broke('Something the notes never said.')], [mild('Nor this, ever.')])).unverified).toBe(1)
+    const ran = await runAnalysis({ runner: async () => ({ code: 0, stdout: reply([], [mild('A line the notes never had at all.')]), stderr: '' }), changelog: NOTES, from: '0.177.1', to: '0.179.0', subject: 'codex' })
+    expect(ran.ok && ran.unverified).toBe(0)
+  })
+
+  it('the line the app is proven to handle: not raised as a break, raised as info as a deprecation, and one info from both lists', () => {
+    const asBreak = read(reply([broke(`- ${HIGHLIGHT}`)]))
+    expect(asBreak.findings).toHaveLength(0)
+    expect(asBreak.handled).toEqual(['config-overrides-legacy-keys'])
+    const asNote = read(reply([], [mild(`- ${HIGHLIGHT}`)]))
+    expect(asNote.findings.map((f) => f.severity)).toEqual(['info'])
+    expect(asNote.handled).toEqual([])
+    const both = read(reply([broke(`- ${HIGHLIGHT}`)], [mild(`- ${HIGHLIGHT}`)]))
+    expect(both.findings.map((f) => f.severity)).toEqual(['info'])
+    expect(both.handled).toEqual(['config-overrides-legacy-keys'])
+  })
+
+  it('a break never hides behind a note: one quote in both lists that is not handled is one warning', () => {
+    const r = read(reply([broke(BROKE)], [mild(BROKE)]))
+    expect(r.findings.map((f) => [f.severity, f.badgeText])).toEqual([['warn', 'Sessions will not start.']])
+    // The same passage twice in one list is one finding too.
+    expect(read(reply([], [mild(BROKE), mild(BROKE, 'Said again')])).findings).toHaveLength(1)
   })
 })

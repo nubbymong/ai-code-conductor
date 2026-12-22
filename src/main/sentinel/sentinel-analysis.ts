@@ -1,6 +1,7 @@
 // AI half of Trigger B: one self-contained claude -p call, strict zod-validated
-// JSON out, one retry, 3-minute cap. Severe-breaking-changes-only (spec
-// 2026-07-04): the prompt is a LEAN ~2KB (changelog slice + CCC's 4-item
+// JSON out, one retry, 3-minute cap. Severe breaking changes only (spec
+// 2026-07-04), and, apart from them (2.1.3-beta.42, #845), deprecations of
+// something the app uses that still works: the prompt is a LEAN ~2KB (changelog slice + CCC's 4-item
 // breaking surface), which also removes the large-stdin hang that stalled the
 // old ~21KB manifest prompt (anthropics/claude-code#7263).
 import { z } from 'zod'
@@ -42,7 +43,15 @@ const BreakingChangeSchema = z.object({
   surface: z.number().int().min(1).max(4),
   whatBreaks: z.string().min(1).max(400),
 })
-const OutputSchema = z.object({ breakingChanges: z.array(BreakingChangeSchema).max(5) })
+/** 2.1.3-beta.42 (#845): a deprecation of something the app passes or reads
+ *  that still works: a breaking change without what breaks. */
+const DeprecationSchema = BreakingChangeSchema.omit({ whatBreaks: true })
+/** The reply. An absent or malformed list of deprecations is an empty one, so
+ *  it never costs the breaking changes beside it. */
+const OutputSchema = z.object({
+  breakingChanges: z.array(BreakingChangeSchema).max(5),
+  deprecations: z.array(DeprecationSchema).max(5).catch(() => []),
+})
 
 /** Round 2: the second layer, every tool name the pinned CLI knows, denied
  *  by name (commas, no spaces: the headless spawner's argv rule). */
@@ -245,6 +254,11 @@ export const ANALYSIS_UNFENCED = 'The notes could not be marked off for the anal
 export const FINDING_TITLE_MAX = 120
 export const FINDING_WHAT_BREAKS_MAX = 280
 
+/** What a mild finding's title starts with, and what it says beneath it
+ *  (2.1.3-beta.42, #845): the app's own words, never the notes'. */
+export const MILD_TITLE_PREFIX = 'Deprecated, still works: '
+export const MILD_NOTE = 'Nothing is broken and there is nothing for you to do. An update of the app moves off it once there is another way.'
+
 /** A marker no changelog can guess: the notes sit between two lines that
  *  carry it, so no text inside them can close the block and speak as the
  *  instructions (P3.9 round 1). */
@@ -347,61 +361,72 @@ export function parseAnalysisReply(stdout: string, from: string, to: string, sub
   const handled: string[] = []
   const findings: SentinelFinding[] = []
   for (const f of reply.findings) {
-    const entry = handledBy(f)
+    // 2.1.3-beta.42 (#845): the list of handled changes silences the claim that a change breaks, never a mild
+    // finding. A mild one with the id of a finding already kept (one quote) is that finding again: the warnings
+    // come first, so a break never hides behind a note.
+    const mild = f.severity === 'info'
+    const entry = mild ? null : handledBy(f)
     if (entry) handled.push(entry.id)
-    else findings.push(f)
+    else if (!mild || !findings.some((x) => x.id === f.id)) findings.push(f)
   }
   return { findings, unverified: reply.unverified, handled }
 }
 
 /** Every finding of a reply that quotes the notes, handled or not, and how
- *  many did not quote them. */
+ *  many of its breaking changes did not quote them. The two lists are one
+ *  (2.1.3-beta.42, #845), the breaking changes first: a breaking one is a
+ *  warning that says what breaks; a deprecation that still works is a mild one
+ *  (info) with the app's own note. A deprecation that quotes nothing is
+ *  dropped without being counted, so it never causes another analysis. */
 function quotedFindings(stdout: string, from: string, to: string, subject: SentinelProvider, notes?: string): { findings: SentinelFinding[]; unverified: number } | null {
   try {
-    const all = OutputSchema.parse(JSON.parse(unwrapPayload(stdout))).breakingChanges
+    const reply = OutputSchema.parse(JSON.parse(unwrapPayload(stdout)))
+    const all = [
+      ...reply.breakingChanges.map((b) => ({ ...b, mild: false })),
+      ...reply.deprecations.map((d) => ({ ...d, whatBreaks: '', mild: true })),
+    ]
     const quoted = typeof notes === 'string' ? all.filter((b) => evidenceIsQuoted(b.evidence, notes)) : all
-    const unverified = all.length - quoted.length
-    const parsed = {
-      breakingChanges: quoted.map((b) => ({
-        key: quoteKey(b.evidence),
-        title: safeProse(b.title, FINDING_TITLE_MAX),
-        evidence: safeEvidence(b.evidence),
-        whatBreaks: safeProse(b.whatBreaks, FINDING_WHAT_BREAKS_MAX),
-        surface: b.surface,
-      })),
-    }
-    // 2.1.3-beta.39 (SENT39): every finding of the analysis is a warning. It
+    const unverified = all.filter((b) => !b.mild).length - quoted.filter((b) => !b.mild).length
+    const parsed = quoted.map((b) => ({
+      key: quoteKey(b.evidence),
+      severity: b.mild ? ('info' as const) : ('warn' as const),
+      title: b.mild ? (MILD_TITLE_PREFIX + safeProse(b.title, FINDING_TITLE_MAX - MILD_TITLE_PREFIX.length)).slice(0, FINDING_TITLE_MAX) : safeProse(b.title, FINDING_TITLE_MAX),
+      evidence: safeEvidence(b.evidence),
+      badgeText: b.mild ? MILD_NOTE : safeProse(b.whatBreaks, FINDING_WHAT_BREAKS_MAX),
+      surface: b.surface,
+    }))
+    // 2.1.3-beta.39 (SENT39): a change the analysis says breaks is a warning. It
     // reads the notes alone and cannot see what the app depends on
     // (shared/sentinel-reachability.ts), and the model is asked for severe
-    // breaks only, so every item it returns already claims "breaking": that
-    // claim is not a grade to carry. Breaking (severity high) is kept for what
-    // the app checks itself and so proves: a Codex older than it supports
+    // breaks only, so every such item already claims "breaking": that claim is
+    // not a grade to carry. Breaking (severity high) is kept for what the app
+    // checks itself and so proves: a Codex older than it supports
     // (sentinel-codex.ts) and a Claude Code below a manifest minimum
-    // (sentinel-version.ts). whatBreaks rides in badgeText; surface tags which
-    // contract the notes say changed.
+    // (sentinel-version.ts). What breaks rides in badgeText, as the app's note
+    // does for a mild one; surface tags which contract the notes say changed.
     // P3.9: a Codex update's findings are Codex's (their own ids, marked so),
     // and carry no Claude Code version.
     if (subject === 'codex') {
-      return { unverified, findings: parsed.breakingChanges.map((b) => ({
+      return { unverified, findings: parsed.map((b) => ({
         id: `codex-update:${to}:${b.key}`,
         kind: 'compat' as const,
-        severity: 'warn' as const,
+        severity: b.severity,
         title: b.title,
         evidence: b.evidence,
-        badgeText: b.whatBreaks,
+        badgeText: b.badgeText,
         surface: b.surface,
         provider: 'codex' as const,
         status: 'open' as const,
         createdAt: Date.now(),
       })) }
     }
-    return { unverified, findings: parsed.breakingChanges.map((b) => ({
+    return { unverified, findings: parsed.map((b) => ({
       id: `cc:${to}:${b.key}`,
       kind: 'compat' as const,
-      severity: 'warn' as const,
+      severity: b.severity,
       title: b.title,
       evidence: b.evidence,
-      badgeText: b.whatBreaks,
+      badgeText: b.badgeText,
       surface: b.surface,
       status: 'open' as const,
       createdAt: Date.now(),
