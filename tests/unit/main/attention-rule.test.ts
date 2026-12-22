@@ -138,6 +138,34 @@ describe.each(ASSISTANTS)('one rule for a question: %s', (_name, facts, turn) =>
     expect(s.said()).toEqual(['off'])
   })
 
+  /** A call of the main agent with its input, and the request for one. */
+  const pre = (call: string, input?: Record<string, unknown>) => ev('PreToolUse', { tool: 'Read', call, turn, ...(input ? { payload: { tool_input: input } } : {}) })
+  const request = (input?: Record<string, unknown>) => ev('PermissionRequest', { tool: 'Read', turn, ...(input ? { payload: { tool_input: input } } : {}) })
+
+  it('two open calls of one tool where the first asks: the request is paired with the call of equal input', () => {
+    const s = session(facts)
+    // A request may carry the reason it asks as a description; the input is otherwise the call\'s.
+    s.send(pre('A', { file_path: '/a' }), pre('B', { file_path: '/b' }), request({ file_path: '/a', description: 'outside the folder' }))
+    s.said()
+    s.send(ran('B', undefined, 'Read'))
+    expect(s.said()).toEqual([])
+    s.send(ran('A', undefined, 'Read'))
+    expect(s.said()).toEqual(['off'])
+  })
+
+  it('two open calls of one tool and nothing to pair by (another machine\'s events carry no input): the end of one ends nothing', () => {
+    for (const first of ['A', 'B']) {
+      _resetAttentionSourceForTest()
+      const s = session(facts)
+      s.send(pre('A'), pre('B'), request())
+      s.said()
+      s.send(ran(first, undefined, 'Read'))
+      expect(s.said(), first).toEqual([])
+      s.send(ran(first === 'A' ? 'B' : 'A', undefined, 'Read'))
+      expect(s.said(), 'every call it may be about has ended').toEqual(['off'])
+    }
+  })
+
   it('two questions: the mark goes with the last one', () => {
     const s = session(facts)
     s.send(...asks('c1', 'a1'), ...asks('c2', 'a2'))
@@ -283,6 +311,19 @@ describe('what only one CLI needs, declared by its package', () => {
     s.send(ev('PreToolUse', { tool: 'apply_patch', call: 'c2', turn: TURN }))
     expect(s.said()).toEqual([])
     s.send(ev('PreToolUse', { tool: 'Bash', call: 'c3', turn: 't-2' }))
+    expect(s.said()).toEqual(['off'])
+  })
+
+  it('Codex may send a request before its own call\'s PreToolUse: another open call with other input is not taken for it', () => {
+    const s = session(codex)
+    const call = (id: string, cmd: string) => ev('PreToolUse', { tool: 'Bash', call: id, turn: TURN, payload: { tool_input: { command: cmd } } })
+    // As 0.179.0 sends one: the command, why it asks, and what it asks leave for.
+    s.send(call('B', 'ls'), ev('PermissionRequest', { tool: 'Bash', turn: TURN, payload: { tool_input: { command: 'rm x', description: 'why', sandbox_permissions: 'require_escalated' } } }))
+    s.send(call('C', 'pwd'), call('A', 'rm x'))
+    s.said()
+    s.send(ev('PostToolUse', { tool: 'Bash', call: 'B', turn: TURN }), ev('PostToolUse', { tool: 'Bash', call: 'C', turn: TURN }))
+    expect(s.said()).toEqual([])
+    s.send(ev('PostToolUse', { tool: 'Bash', call: 'A', turn: TURN }))
     expect(s.said()).toEqual(['off'])
   })
 

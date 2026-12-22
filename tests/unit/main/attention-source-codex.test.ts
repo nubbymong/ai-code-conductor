@@ -136,7 +136,8 @@ describe('Codex attention: an approval and its own PreToolUse, in either order (
   const TURN = '01a0ef84-4e89-7613-a2b3-d39e98c11bb2'
   const perm = (turn = TURN, tool = 'Bash') => ({ ...ev('c', 'PermissionRequest', { turn_id: turn, tool_name: tool, tool_input: { command: 'x' } }), toolName: tool })
   const pre = (turn = TURN, tool = 'Bash') => ({ ...ev('c', 'PreToolUse', { turn_id: turn, tool_name: tool, tool_input: { command: 'x' }, tool_use_id: 'call_1' }), toolName: tool })
-  const preId = (id: string) => ({ ...ev('c', 'PreToolUse', { turn_id: TURN, tool_name: 'Bash', tool_input: { command: id }, tool_use_id: id }), toolName: 'Bash' })
+  // call_1 is the call asked about: Codex sends the same command on its request.
+  const preId = (id: string) => ({ ...ev('c', 'PreToolUse', { turn_id: TURN, tool_name: 'Bash', tool_input: { command: id === 'call_1' ? 'x' : id }, tool_use_id: id }), toolName: 'Bash' })
   const postId = (id: string) => ({ ...ev('c', 'PostToolUse', { turn_id: TURN, tool_name: 'Bash', tool_use_id: id }), toolName: 'Bash' })
 
   it('PreToolUse first, then the approval: the dot is up while the approval waits', () => {
