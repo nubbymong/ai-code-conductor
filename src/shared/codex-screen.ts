@@ -556,6 +556,27 @@ const STARTING_RE = /\b(?:Booting MCP server|Starting MCP servers?)\b/i
 const PLACEHOLDERS = ['Ask Codex to do anything', 'Ask a follow-up question']
 /** A row of the slash-command popup under a typed command. */
 const POPUP_ROW_RE = /^ {1,8}\/[a-z][\w-]*(?: |$)/
+/** A key as Codex writes it before a hint's words (key_hint.rs): "esc",
+ *  "ctrl+c", "^c", 0.153.4's "ctrl + c", or a chord of two. */
+const KEY_WORDS = String.raw`(?:\S+ \+ )*\S+(?: (?:\S+ \+ )*\S+)?`
+/** 2.1.3-beta.42 (#845): the words that begin a row of Codex's own under its
+ *  footer, so such a row is never more of a wrapped footer's title. From
+ *  Codex's source at rust-v0.153.4, rust-v0.155.1 and rust-v0.179.0: the side
+ *  conversation (app/side.rs, footer.rs side_conversation_context_line), a
+ *  paste on its way (chat_composer/passive_hints.rs), and, each after a key,
+ *  "to interrupt", "to queue", the quit and edit reminders, "for agents" and
+ *  "for shortcuts" (passive_hints.rs, footer.rs), and the history search
+ *  (footer.rs). A title that itself begins a row with such words refuses the
+ *  screen too: the safe side. Where the words are ordinary English ("for ...",
+ *  "to queue", "react to latest") they count only where Codex's row goes on as
+ *  it can: to its end or to a middle dot. footer.rs draws its quit and edit
+ *  reminders whatever the width, so a narrow pane cuts them: read cut too. */
+const CODEX_ROW_START_RE = new RegExp(
+  String.raw`^(?:Side (?:\d+/\d+ )?from (?:main|parent)(?![\w-])|Paste pending\.|reverse-i-search:` +
+  String.raw`|${KEY_WORDS} (?:(?:twice )?to interrupt|again to quit|(?:again )?to edit previous message)(?![\w-])` +
+  String.raw`|${KEY_WORDS} (?:for (?:side|Dot|agents|shortcuts)|react to latest|to queue(?: message)?)(?= ${MIDDLE_DOT}|$)` +
+  String.raw`|${KEY_WORDS} (?:again to(?: q[a-z]{0,2})?|(?:again )?to edit(?: p[a-z]*(?: m[a-z]*)?)?)$)`,
+)
 /** 2.1.3-beta.10 C5: the hint Codex draws on the row
  *  under its footer while the composer is empty, at the footer's indent
  *  (Codex's TUI at rust-v0.157.1, bottom_pane/footer.rs, left_side_line). It
@@ -776,8 +797,9 @@ function footerRowFollows(row: ScreenLine, next: ScreenLine, indent: string, tit
   if (row.width === undefined || row.end === undefined || !next.text.startsWith(indent)) return false
   const one = row.text.slice(indent.length)
   const two = next.text.slice(indent.length)
-  if (two === '' || two.startsWith(' ') || one.includes('  ') || two.includes('  ')) return false
-  if (ANY_FOOTER_RE.test(next.text) || POPUP_ROW_RE.test(next.text) || underFooterRowOf(next, row) !== null) return false
+  // Codex cuts only the last row of its footer that it draws, so nothing stands under a row ending in the ellipsis.
+  if (two === '' || two.startsWith(' ') || one.includes('  ') || two.includes('  ') || one.endsWith(ELLIPSIS)) return false
+  if (ANY_FOOTER_RE.test(next.text) || POPUP_ROW_RE.test(next.text) || CODEX_ROW_START_RE.test(two) || underFooterRowOf(next, row) !== null) return false
   // The next row's first word, with the space the wrap took, would not have fitted.
   const wordWrapped = row.end + 1 + [...two.split(' ')[0]].length > row.width
   if (titled) return wordWrapped
