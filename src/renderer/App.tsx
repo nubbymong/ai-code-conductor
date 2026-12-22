@@ -75,7 +75,7 @@ import { decideCodexReconfirm, codexAnswered, codexReconfirmDue } from './onboar
 import { CodexReplacePage } from './onboarding/CodexReplacePage'
 import { decideCodexReplace } from './onboarding/codex-replace-gate'
 import { noteCodexChosenOnUpgrade } from './onboarding/provider-choice'
-import { HelloCodexHost, helloCodexShowing, useHeldCodexSessionStart } from './onboarding/HelloCodex'
+import { HelloCodexHost, helloCodexShowing, useHeldCodexSessionStart, useHelloCodexDue } from './onboarding/HelloCodex'
 import { useHelloCodexStore } from './onboarding/hello-codex'
 import { deriveOnboarding, shouldReonboardForVersion } from './onboarding/gate'
 import { finishSetup, harnessRun, cliSetupAtStart } from './onboarding/setup-handoff'
@@ -440,6 +440,8 @@ export default function App() {
   // two things that decide whether the app behind the window-covering
   // surfaces is inert (appCovered, below).
   const helloCodexOpen = useHelloCodexStore((s) => s.open)
+  // Whether the introduction is due, as its host reads it (pageDueNotDrawn, below).
+  const helloCodexIsDue = useHelloCodexDue()
   const [onboardingAside, setOnboardingAside] = useState(false)
   // The "Closing..." overlay (rendered below) is on the top layer with the
   // close dialogs; the native panes, which main paints above all HTML, hide
@@ -1616,6 +1618,8 @@ export default function App() {
   // it; each comes at splash-gone. What runs on its own (a restore with nothing asked) keeps the turn that stands.
   const turnGate = boot.gate
   const bootGate = shownGate(turnGate, splashUp)
+  // The Codex introduction before its host opens it: a page due, not yet drawn (pageDueNotDrawn).
+  const introAtTheGates = { due: helloCodexIsDue, gatesClear: boot.helloCodexGatesClear, open: helloCodexOpen !== null }
   // The restoring turn stands: start the restore that asks nothing, once (it is behind every page that decides how a session starts). RestoreStarter,
   // at the end of this file, is where its effect lives (not a hook of App's: see RestoreCoverHold).
   // The onboarding pages (unless they stepped aside for a terminal they
@@ -1639,7 +1643,7 @@ export default function App() {
         <RestoreStarter turnGate={turnGate} pendingRestore={pendingRestore} restoreAtOnce={restoreAtOnce} liveAtOnce={liveAtOnce} restoreStartedRef={restoreStartedRef} resumeSaved={resumeSaved} resumeLive={resumeLive} />
         {/* What stands over the front tab: the run's cover, then whatever holds the launch dialogs, or a page due and not yet drawn. The tab says
             it is shown when none of these does. */}
-        <FrontCover restoreRunOn={restoreRunOn} dialogsHeld={launchDialogsHeld(turnGate, splashUp)} pageDue={pageDueNotDrawn(turnGate, bootGateState)} />
+        <FrontCover restoreRunOn={restoreRunOn} dialogsHeld={launchDialogsHeld(turnGate, splashUp)} pageDue={pageDueNotDrawn(turnGate, bootGateState, introAtTheGates)} />
         {bootGate === 'logsWipe' && logsWipeBytes !== null && (
           <LogsWipeModal totalBytes={logsWipeBytes} onComplete={() => setLogsWipeBytes(0)} />
         )}

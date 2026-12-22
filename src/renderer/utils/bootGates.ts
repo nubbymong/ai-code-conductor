@@ -235,13 +235,23 @@ export function launchDialogsSuppressed(gate: BootGate | null): boolean {
   return gate !== null && gate !== 'resume'
 }
 
+/** The Codex introduction as its host (HelloCodexHost) reads it: due, every gate above it has had its turn (bootChain's helloCodexGatesClear),
+ *  and whether it is open already (the takeover or a replay). */
+export interface IntroAtTheGates {
+  due: boolean
+  gatesClear: boolean
+  open: boolean
+}
+
 /**
  * A page that is due and not yet drawn (2.1.3-beta.42, #825): the chain gives no turn for it (the flash guard in pickBootGate: the release notes
- * before they are armed, the GitHub page for the 120 ms before its own timer opens it), so nothing holds the launch dialogs, and it is about to
- * cover the app all the same. The tab in front is not told it is shown meanwhile (hooks/useTellFrontShown.ts).
+ * before they are armed, the GitHub page for the 120 ms before its own timer opens it; the Codex introduction, which its host's effect opens only
+ * once the gates are clear), so nothing holds the launch dialogs, and it is about to cover the app all the same. The tab in front is not told it is
+ * shown meanwhile (hooks/useTellFrontShown.ts).
  */
-export function pageDueNotDrawn(turnGate: BootGate | null, s: Pick<BootGateState, 'whatsNewDue' | 'githubOnboardingDue'>): boolean {
-  return turnGate === null && (s.whatsNewDue || s.githubOnboardingDue)
+export function pageDueNotDrawn(turnGate: BootGate | null, s: Pick<BootGateState, 'whatsNewDue' | 'githubOnboardingDue'>, intro?: IntroAtTheGates): boolean {
+  if (turnGate !== null) return false
+  return s.whatsNewDue || s.githubOnboardingDue || (!!intro && intro.due && intro.gatesClear && !intro.open)
 }
 
 /**
