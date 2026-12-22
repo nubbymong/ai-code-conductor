@@ -295,6 +295,8 @@ export const codexDescriptor: RendererProviderDescriptor = {
   // Linux, off on macOS, never where it sees an SSH session). Its own
   // right_click_paste setting can turn the paste off.
   rightPress: { copiesFrom: '0.156.0', pastes: { from: '0.158.0', platforms: ['win32', 'linux'] } },
+  // #854: Ctrl+O is Codex's own copy key (the last answer).
+  copyKeys: ['o'],
   // 2.1.3-beta.38 (lane PICKM38): the status strip's Model and Effort.
   modelControl: codexModelControl,
   configForm: codexConfigForm,

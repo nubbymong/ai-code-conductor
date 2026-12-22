@@ -470,9 +470,9 @@ describe('a session on another machine', () => {
     expect(menuOpen()).toBe(true)
   })
 
-  it('the handler never takes the write for itself', async () => {
+  it('the app takes the write itself, by its one rule (the copy cases below)', async () => {
     const term = await mount({ ssh: true })
-    expect(term.osc[52]('c;aGVsbG8=')).toBe(false)
+    expect(term.osc[52]('c;aGVsbG8=')).toBe(true)
   })
 })
 
@@ -536,12 +536,11 @@ describe('everything else is as before', () => {
     expect(menuOpen()).toBe(true)
   })
 
-  it('a Claude Code tab opens the menu, watches no clipboard write and keeps nothing from the program', async () => {
+  it('a Claude Code tab opens the menu at once and keeps nothing from the program', async () => {
     const term = await mount({ provider: 'claude', version: '0.160.0' })
     const { reachedProgram } = await rightClick(term, { shiftKey: true })
     expect(reachedProgram).toBe(true)
     expect(menuOpen()).toBe(true)
-    expect(term.osc[52]).toBeUndefined()
   })
 
   it('a program that does not track the mouse is pasted into on the input line, as before', async () => {

@@ -64,6 +64,7 @@ import { useLaunchAckStore, consumeLaunchAcknowledgement } from '../stores/launc
 import { stripCursorSequences } from '../utils/terminalFormatting'
 import { isControlReportOnly, resolveContextMenuIntent, contextMenuClickRow, mouseDownKeepsSelection, blindPasteNeedsMenu, sanitizeClipboardForPaste, sanitizePasteIntoTerminal, isMouseTracking, isOrdinaryEditable, programPress, pressIsTheApps, isClipboardWrite, hasHighlight, watchProgramCopy, PROGRAM_COPY_WAIT_MS, type ProgramPress, type PressScreen } from '../utils/terminalInput'
 import { tryGetRendererProvider } from '../providers/core'
+import { readProgramCopy, programCopyAllowed, isProgramCopyKey } from '../../shared/program-clipboard'
 import TerminalContextMenu from './TerminalContextMenu'
 import { decideFollow } from '../utils/terminalScroll'
 import { getTerminalTheme } from './terminal/terminalTheme'
@@ -78,7 +79,7 @@ import { useSettingsStore, DEFAULT_TERMINAL_SETTINGS, gpuRenderingEnabled } from
 import { usePasteHintStore } from '../stores/pasteHintStore'
 import { tabRunStamp, sessionRunStamp } from './TabToast'
 import { sayConversationResumed } from '../utils/conversationResumed'
-import { LAUNCH_NOTE_MS, TOAST_WORDS } from '../lib/tab-toast-words'
+import { LAUNCH_NOTE_MS, TOAST_WORDS, TOAST_MS, COPY_NOT_TAKEN_WHY } from '../lib/tab-toast-words'
 import { sayStartedWithoutAppTools, startedWithoutAppTools } from '../utils/startedWithoutAppTools'
 import { installInputDiagnostics, describeBytes } from '../utils/inputDiagnostics'
 import { ScrollToBottomButton } from './terminal'
@@ -793,6 +794,39 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     const rightPress = !shellOnly && provider ? tryGetRendererProvider(provider)?.rightPress : undefined
     /** The clipboard writes (OSC 52) the program has sent. */
     let clipboardWrites = 0
+    // #854 (ADR-069): a program's copy reaches this computer's clipboard by one
+    // rule for every terminal (shared/program-clipboard.ts).
+    /** The keys the tab's assistant says it copies on, besides Ctrl+C and Ctrl+Insert. */
+    const copyKeys = !shellOnly && provider ? tryGetRendererProvider(provider)?.copyKeys : undefined
+    /** When the user's own mouse release, right press or copy key in this tab
+     *  last was. Taken from DOM input events alone, which no output of a
+     *  program can make. */
+    let gestureAt: number | null = null
+    const noteGesture = (): void => { gestureAt = performance.now() }
+    let handleGestureDown: ((e: MouseEvent) => void) | null = null
+    let handleGestureKey: ((e: KeyboardEvent) => void) | null = null
+    /** A write was dropped: the tab says so, once. */
+    const sayCopyNotTaken = (): void => {
+      const tabId = parentOfPartnerPtyId(sessionId) ?? sessionId
+      const store = useSessionStore.getState()
+      const tab = store.sessions.find((s) => s.id === tabId)
+      if (!tab || tab.programCopyHinted) return
+      store.updateSession(tabId, { programCopyHinted: true })
+      const drag = window.electronPlatform === 'darwin' ? 'try Option+drag' : 'try Shift+drag'
+      usePasteHintStore.getState().notify(tabId, { text: TOAST_WORDS.copyNotTaken, hint: [drag], title: COPY_NOT_TAKEN_WHY, tone: 'info', ms: TOAST_MS.paste, untilSeen: true, origin: 'program-copy' })
+    }
+    /** The data of one OSC 52: a write the rule takes goes to main, which checks
+     *  it again. What is copied is never logged. */
+    const takeProgramCopy = (data: string): void => {
+      const copy = readProgramCopy(data)
+      if (copy.kind === 'none') return
+      const sinceGestureMs = gestureAt === null ? null : performance.now() - gestureAt
+      if (copy.kind !== 'text' || !programCopyAllowed({ tabInFront: isActiveRef.current && !disposed, windowFocused: document.hasFocus(), sinceGestureMs })) {
+        sayCopyNotTaken()
+        return
+      }
+      window.electronAPI.clipboard.writeProgramCopy(copy.text).then((written) => { if (!written) sayCopyNotTaken() }, sayCopyNotTaken)
+    }
     /** What the last right press found, for the context menu after it: Windows
      *  sends that at the button's release, by when a key held at the press may
      *  be up, so whose click it was is settled once. */
@@ -1034,14 +1068,14 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // Shift+drag does elsewhere (TerminalContextMenu names the key).
         macOptionClickForcesSelection: true,
       })
-      // #854: a program that acts on its own right press may copy by writing a
-      // clipboard (OSC 52). Counted, never read, and left unhandled.
-      if (rightPress) {
-        term.parser?.registerOscHandler?.(52, (data) => {
-          if (isClipboardWrite(data)) clipboardWrites += 1
-          return false
-        })
-      }
+      // #854 (ADR-069): every terminal takes a program's write to the clipboard
+      // (OSC 52) by the one rule; a right press the program acts on counts it as
+      // the sign of a copy. Handled here: a query is answered with nothing.
+      term.parser?.registerOscHandler?.(52, (data) => {
+        if (isClipboardWrite(data)) clipboardWrites += 1
+        takeProgramCopy(data)
+        return true
+      })
       // A local Codex session runs on the console host the
       // app ships (main's bundled-conpty.ts), not the one built into Windows.
       consoleRepaint = consoleRepaintApplies({ platform: window.electronPlatform, shipsOwnConsole: provider === 'codex' && !shellOnly })
@@ -2597,6 +2631,17 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       }
       container.addEventListener('mousedown', handleMenuMouseDown, true)
 
+      // #854: the user's own gestures in this tab, for a program's copy
+      // (programCopyAllowed): a right press, the release of a press begun here
+      // (wherever it lands: a drag may end outside), and a copy key.
+      handleGestureDown = (e: MouseEvent) => {
+        if (e.button === 2) noteGesture()
+        window.addEventListener('mouseup', noteGesture, { capture: true, once: true })
+      }
+      container.addEventListener('mousedown', handleGestureDown, true)
+      handleGestureKey = (e: KeyboardEvent) => { if (isProgramCopyKey(e, copyKeys)) noteGesture() }
+      container.addEventListener('keydown', handleGestureKey, true)
+
       // SANITIZE EVERY NATIVE PASTE ROUTE — sanitizeClipboardForPaste is only a
       // true chokepoint if nothing can paste around it. readClipboardText() covers
       // the paths CCC owns (Ctrl+V, right-click), but xterm registers its OWN
@@ -2660,6 +2705,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       linkHoverRef.current = null
       if (handleContextMenu) container.removeEventListener('contextmenu', handleContextMenu, true)
       if (handleMenuMouseDown) container.removeEventListener('mousedown', handleMenuMouseDown, true)
+      if (handleGestureDown) container.removeEventListener('mousedown', handleGestureDown, true)
+      if (handleGestureKey) container.removeEventListener('keydown', handleGestureKey, true)
+      window.removeEventListener('mouseup', noteGesture, true)
       if (handlePaste) container.removeEventListener('paste', handlePaste, true)
       if (handleWheel) container.removeEventListener('wheel', handleWheel)
       // #85: the next terminal for this session starts at the live bottom, so
