@@ -822,7 +822,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
         const shot = await read()
         if (readyState(shot, models) === 'blocked') {
           log('a question came up before the text; no further key sent')
-          return promptAfterWrite()
+          return notDelivered('prompt-on-screen')
         }
         if (planTurn(shot)) {
           log('Codex shows Plan mode; no text typed')
