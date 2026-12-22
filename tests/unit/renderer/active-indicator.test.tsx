@@ -474,14 +474,14 @@ describe('activeStore — the end of a turn', () => {
     expect(isWorking('cl')).toBe(true)
   })
 
-  it('with sub-flows running, the end of the turn ends nothing and holds nothing', () => {
+  it('with sub-flows running, the end of the turn ends nothing', () => {
     applyWatchdogSubflows([{ sessionId: 'cl', hasSubflows: true }])
     emit('cl')
     hook('cl', 'Stop')
     expect(isWorking('cl')).toBe(true)
     vi.advanceTimersByTime(1000)
-    emit('cl')                           // t=1s: stamps, so it is still there at 65 s
-    vi.advanceTimersByTime(64_500)
+    emit('cl')                           // t=1s: the terminal draws on
+    vi.advanceTimersByTime(64_500)       // t=65.5s: none of the checks up to the one at 60 s took the end
     expect(isWorking('cl')).toBe(true)
   })
 
