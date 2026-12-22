@@ -256,8 +256,7 @@ export function settingsPartFor(id: ProviderId): ProviderSettingsPart | undefine
  *
  *  NULL when there is nobody to ask -- the provider is not registered, or
  *  declares no managed-launch hardening. That is deliberately distinct from an
- *  empty list, for the same reason a missing settings part writes nothing: the
- *  two: an unregistered provider is a boot-order fault, and reporting it as
+ *  empty list: an unregistered provider is a boot-order fault, and reporting it as
  *  "this project carries no authority settings" would be an answer the data
  *  does not support (adversarial re-attack, MINOR). */
 export function authoritySettingsKeysFor(id: ProviderId, raw: string): readonly string[] | null {
