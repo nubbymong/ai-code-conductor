@@ -4,7 +4,7 @@
 // value; once the account has another, it is the account's own. Text in, text out: nothing here reads a disk.
 import { createHash } from 'node:crypto'
 import { readTomlStatements, type TomlStatement, type TomlValue } from '../../toml-statements'
-import type { ComposedSettings, ProviderSettingsPart } from '../core'
+import type { ComposedSettings, ProviderInstructionsFile, ProviderSettingsPart } from '../core'
 import { MANAGED_SERVERS } from './mcp-config'
 
 const MARK_START = '# AI Code Conductor: from your own Codex settings.'
@@ -649,10 +649,16 @@ function compose(user: string | null, account: string | null, off: readonly stri
   }
 }
 
+/** The user's own instructions (#866): the name an added account's folder holds them under, here and on a machine
+ *  (remote-launch.ts shares that name), and Codex's own order for the user's folder: AGENTS.override.md before
+ *  AGENTS.md, the first that is a file with text (codex-rs/codex-home instructions, 0.153.4 and 0.179.0). */
+export const CODEX_INSTRUCTIONS: ProviderInstructionsFile = Object.freeze({ file: 'AGENTS.md', readFirst: Object.freeze(['AGENTS.override.md']) })
+
 export const CODEX_SETTINGS: ProviderSettingsPart = Object.freeze({
   file: 'config.toml',
   accountFolder: '',
   whole: false,
+  instructions: CODEX_INSTRUCTIONS,
   choices: Object.freeze([Object.freeze({
     id: CODEX_TOOLS_CHOICE,
     label: 'Use the tools from your own Codex settings',
