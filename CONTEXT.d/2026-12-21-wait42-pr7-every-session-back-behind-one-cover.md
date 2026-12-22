@@ -21,8 +21,8 @@ read the clock, so a time that passed asleep is given back once.
 **The size.** The front tab's size (`noteShownSize` / `lastShownSize`, with `onShownSize(listener)` added to `coveredPane.ts`) is handed to each tab whose pane
 has the same shape; a tab of another shape fits its own pane. A tab started behind gets no resize at its first click.
 
-**The word shown.** `TerminalView` says `pty:tabShown` only for a tab on screen with no cover over it. The tab in front says it once when the cover goes
-(`hooks/useTellFrontShown.ts`, `stores/restoreCoverStore.ts`). Main takes a kept session over without the word (pinned in the session-helper take-over test);
+**The word shown.** `TerminalView` says `pty:tabShown` only for a tab on screen with neither the cover nor a page that holds the launch dialogs over it.
+The tab in front says it once when both are gone (`hooks/useTellFrontShown.ts`, `stores/restoreCoverStore.ts`, one flag for the hook and the view). Main takes a kept session over without the word (pinned in the session-helper take-over test);
 its five minutes still start from the word, so they start when somebody can see the tab.
 
 **Boot gates** (`utils/bootGates.ts`). One new turn, `restoring`, and `resume` moves with it: after logsWipe, the first-run flow, Codex re-confirmation, the
@@ -61,8 +61,9 @@ start's 10 s), the peak of the app's memory at most
 ticks). A build with no cover has its tabs opened a tab every 0.3 s, as a fast clicker opens them. `lib/restore.cjs` is pure and unit-tested; what could not
 be read says not measured, never 0. The numbers are in the PR, from the CI run on this tip, beside the plan's estimate.
 
-**ADR-009 note (no adversarial pass in this PR: the owner holds it for the RC round).** No new channel, no new argument, no change in `src/main`
-or `src/preload`, in `src/shared` the Feature Guide's words only (`app-knowledge.ts`), no `webPreferences`, no runtime dependency. Boundaries touched, named so the pass can start from them: (1) the renderer's
+**ADR-009 note (no adversarial pass in this PR: the owner holds it for the RC round).** No new channel and no new argument; `src/main` and
+`src/preload` change in one place each since the third round below (one more field on a push that already exists), in `src/shared` the Feature Guide's
+words only (`app-knowledge.ts`), no `webPreferences`, no runtime dependency. Boundaries touched, named so the pass can start from them: (1) the renderer's
 calls of the existing `pty:tabShown` (two call sites: the tab's own first look with no cover over it, and the front tab when the cover goes); (2) the renderer
 paths that spawn a PTY (`useStartNowStore.start`, now also called by the run); (3) `TerminalView.tsx`, 11 lines (the guard); (4) the perf harness's inspector
 probe, which wraps main's `pty:spawn` handler and `webContents.send` on a test machine only (the harness refuses any other); (5) the app's sign-in
@@ -97,3 +98,17 @@ listener is dropped with the run, the cover holds the native panes only once dra
 the Codex question; E4b, whose readings passed before any cover was drawn, now makes the machine silent and reads the kept tab on the cover; the first
 launch spec runs in the snap job; the sign-in question is not drawn under the splash either; the notes wait for the start-up load; the comments that gave
 the old order or named Start the rest; and the run is told of a tab's first output when App was already listening for it, not at its next tick.
+
+**Third round, after a second reader of the lane** (each red first where code changed).
+- A restored set whose write never answered left the app inert with no cover and no limit. The run now begins when the tabs are in the store
+  (`restoreForRun`); the saved file is still kept until the write step is over.
+- A tab whose machine had answered but that had printed nothing in ten seconds read No answer and kept the machine's other tabs. Main now says a
+  restored tab's first attach ran (`running` on the existing flow-state push, only for a start that did not wait), the run reads that as the machine's
+  answer and starts its other tabs, and the silent tab says Not ready when its time runs out. No prompt-ready rule, and no rule by assistant.
+- A tab on another machine was asked about an unconfirmed sign-in of this computer and kept for it. The view and the run now read one predicate
+  (`launchStepRunsHere`).
+- A session kept through an update started its five minutes while the release notes or the splash still stood over its tab.
+- The upgrade spec of the question about Codex and the stamped-ahead notes spec still read the old order and ran in no job; both are rewritten for the
+  new one and the snap-e2e job runs them (9 and 4.5 minutes; `snap-e2e-job.test.ts` holds the job's figures).
+- Words: three is what a run has under way, not a ceiling; neither What's New nor the Feature Guide gives a time for a start.
+
