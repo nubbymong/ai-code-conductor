@@ -374,7 +374,8 @@ describe.skipIf(!LIVE)(`the user's own Codex settings in an added account (${OS_
     { feature: 'multi_agent', account: 'features.collab = false\n', user: 'features.multi_agent = true\n', own: false },
     { feature: 'apps', account: 'features.apps = false\n', user: 'features.connectors = true\n', own: false },
     { feature: 'memories', account: 'features.memories = true\n', user: 'features.memory_tool = false\n', own: true },
-    { feature: 'image_generation', account: 'features.image_generation = false\n', user: 'features.imagegenext = true\n', own: false },
+    // Codex takes the new name over this old one wherever both stand, so here the account holds the old name.
+    { feature: 'image_generation', account: 'features.imagegenext = false\n', user: 'features.image_generation = true\n', own: false },
     { feature: 'exec_permission_approvals', account: 'features.exec_permission_approvals = true\n', user: 'features.request_permissions = false\n', own: true },
     { feature: 'unified_exec', account: 'features.experimental_use_unified_exec_tool = false\n', user: 'features.unified_exec = true\n', own: false },
     { feature: 'web_search_request', account: 'web_search = "disabled"\n', user: 'features.web_search_request = true\n', own: false },
