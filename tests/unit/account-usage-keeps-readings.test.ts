@@ -580,6 +580,36 @@ describe('a machine\'s saved copy of the limits, filed for a helper tab (PARI42 
     expect(r.inSession).toBeUndefined()
   })
 
+  // PARI42 PR 8, review: the rule is per window, by the window's own time, not the figure's: a working tab files its frames every
+  // few seconds, so the held figure as a whole is newer than any copy, and the limits by model and the credits would freeze.
+  it('a newer copy renews a window by model and the credits, while the windows a frame has just filed stay', async () => {
+    writeCreds(Date.now() + HOUR)
+    const heldAt = Date.now() - 3 * HOUR
+    h.disk = { [P]: { buckets: [five(50), week(20), model(41)], credits: { ...CREDITS, used: 1 }, fetchedAt: heldAt } }
+    noteHelperTabSession('tab-1', P)
+    usage.recordHelperTabUsage('tab-1', P, [five(60), week(21)])
+    const copiedAt = Date.now() - 60_000
+    usage.recordHelperTabCopy('tab-1', P, { buckets: [five(10), week(5), model(88)], credits: { ...CREDITS, used: 9 }, at: copiedAt })
+    const r = await accountUsageNow(P)
+    expect(percents(r.buckets)).toEqual(['session:=60', 'weekly_all:=21', 'weekly:Fable=88'])
+    expect(r.buckets[2].readingAt).toBe(copiedAt)
+    expect(r.credits?.used).toBe(9)
+    expect(r.creditsFetchedAt).toBe(copiedAt)
+  })
+
+  it('an older copy renews neither: the model window and the credits held stay, with their own time', async () => {
+    writeCreds(Date.now() + HOUR)
+    const heldAt = Date.now() - HOUR
+    h.disk = { [P]: { buckets: [five(50), model(41)], credits: { ...CREDITS, used: 1 }, fetchedAt: heldAt } }
+    noteHelperTabSession('tab-1', P)
+    usage.recordHelperTabUsage('tab-1', P, [five(60)])
+    usage.recordHelperTabCopy('tab-1', P, { buckets: [model(88)], credits: { ...CREDITS, used: 9 }, at: heldAt - HOUR })
+    const r = await accountUsageNow(P)
+    expect(percents(r.buckets)).toEqual(['session:=60', 'weekly:Fable=41'])
+    expect(r.buckets[1].readingAt).toBe(heldAt)
+    expect(r.credits?.used).toBe(1)
+  })
+
   it('a tab not open on the account files nothing', async () => {
     writeCreds(Date.now() + HOUR)
     usage.recordHelperTabCopy('tab-9', P, { buckets: [five(10)], at: Date.now() })
