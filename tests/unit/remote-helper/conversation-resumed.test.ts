@@ -276,3 +276,55 @@ describe('and says nothing where nothing was resumed', () => {
     forgetRemoteHelperTab(id)
   })
 })
+
+describe('the first attach of a restored tab says that its machine has answered (2.1.3-beta.42, #825)', () => {
+  // The restore run reads it while the tab has printed nothing: the CLI runs there, so the machine is not a silent one.
+  const runningOf = (id: string) => flowOf(id).filter((m) => m?.running !== undefined)
+
+  it('attached to the session its machine kept: one push with running, never in the catch-up answer', async () => {
+    const id = 'run-kept'
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    await startedThenLeft(id, holder)
+    noteRestoredRemoteTabs([{ id }])
+    const again = remoteHelperPty(win, id, { ssh: KEPT, remoteVia: 'helper' }, 100, 30)!
+    await until('the attach to the kept session', () => holder.attached !== null)
+    await until('its push', () => runningOf(id).length > 0)
+    expect(runningOf(id)).toHaveLength(1)
+    expect(runningOf(id)[0]).toMatchObject({ state: expect.any(String), running: true, kept: { did: MACHINE.did } })
+    expect(remoteHelperFlowState(id)).not.toHaveProperty('running')
+    again.kill()
+    await endRemoteTab(id)
+    forgetRemoteHelperTab(id)
+  })
+
+  it('a session that was over, launched again on its conversation: the same one push carries running and resumed', async () => {
+    const id = 'run-resumed'
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    await startedThenLeft(id, holder)
+    holder.vanish()
+    const fresh = new FakeHolder(remoteSessionId(id), id, store)
+    machineOf(fresh)
+    noteRestoredRemoteTabs([{ id }])
+    const pty = remoteHelperPty(win, id, { ssh: KEPT, remoteVia: 'helper' }, 100, 30)!
+    await until('the attach', () => fresh.attached !== null)
+    await until('the push', () => runningOf(id).length > 0)
+    expect(runningOf(id)).toEqual([expect.objectContaining({ running: true, resumed: true })])
+    expect(resumedOf(id)).toHaveLength(1)
+    pty.kill()
+    await endRemoteTab(id)
+    forgetRemoteHelperTab(id)
+  })
+
+  it('a tab that was not restored says nothing of it: no run reads it', async () => {
+    const id = 'run-new'
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    machineOf(holder)
+    const pty = remoteHelperPty(win, id, { ssh: KEPT, remoteVia: 'helper' }, 100, 30)!
+    await until('the attach', () => holder.attached !== null)
+    await new Promise((r) => setTimeout(r, 100))
+    expect(runningOf(id)).toEqual([])
+    pty.kill()
+    await endRemoteTab(id)
+    forgetRemoteHelperTab(id)
+  })
+})

@@ -282,6 +282,20 @@ describe('a machine that does not answer is asked once, and its other tabs are k
     expect(e.starts.map((s) => s.id)).toEqual(['t2'])
   })
 
+  it('a machine that answered (its tab has printed nothing yet): its other tabs go on, and the silent tab says Not ready, never No answer', () => {
+    const e = env()
+    e.machines.t2 = 'm1'; e.machines.t3 = 'm1'; e.machines.t4 = 'm1'; e.machines.t5 = 'm1'
+    void e.runner.run({ ids: ids(5), front: 't1' })
+    e.setFront(SIZE)
+    e.say('t1', 'ready')
+    expect(e.starts.map((s) => s.id), 't2 asks the machine').toEqual(['t2'])
+    e.say('t2', 'answered')
+    expect(e.starts.map((s) => s.id), 'its machine answered: the others go, three under way').toEqual(['t2', 't3', 't4'])
+    vi.advanceTimersByTime(RESTORE_LIMITS.tabMs)
+    expect(e.runner.view()?.chips.find((c) => c.id === 't2')).toMatchObject({ state: 'kept', word: 'Not ready' })
+    expect(e.starts.map((s) => s.id), 'the machine is not marked silent: the last tab is begun too').toContain('t5')
+  })
+
   it('the front tab on a machine is that machine\'s first ask', () => {
     const e = env()
     e.machines.t1 = 'm1'; e.machines.t2 = 'm1'; e.machines.t3 = 'm2'

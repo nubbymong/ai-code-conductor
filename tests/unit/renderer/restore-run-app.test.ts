@@ -12,11 +12,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // The output channel of each tab: who listens, and a way to say something on it.
 const dataListeners = new Map<string, Set<(data: string) => void>>()
 const emit = (id: string): void => { for (const cb of [...(dataListeners.get(id) ?? [])]) cb('x') }
+// The flow state main pushes for a tab of another machine: who listens, and a way to push one.
+const flowListeners = new Map<string, Set<(msg: { state: string; running?: true }) => void>>()
+const push = (id: string, msg: { state: string; running?: true }): void => { for (const cb of [...(flowListeners.get(id) ?? [])]) cb(msg) }
 ;(window as unknown as { electronAPI: unknown }).electronAPI = {
   pty: {
     onData: vi.fn((id: string, cb: (data: string) => void) => {
       const set = dataListeners.get(id) ?? new Set<(data: string) => void>()
       dataListeners.set(id, set)
+      set.add(cb)
+      return () => { set.delete(cb) }
+    }),
+  },
+  ssh: {
+    onFlowState: vi.fn((id: string, cb: (msg: { state: string; running?: true }) => void) => {
+      const set = flowListeners.get(id) ?? new Set<(msg: { state: string; running?: true }) => void>()
+      flowListeners.set(id, set)
       set.add(cb)
       return () => { set.delete(cb) }
     }),
@@ -239,6 +250,51 @@ describe('the run\'s one runner', () => {
       markSpawned('rest1')
       markSpawned('rest2')
       await expect(ended).resolves.toMatchObject({ total: 2, ready: 2, kept: 0 })
+    } finally {
+      app.restoreRunner.release()
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('a tab of another machine that has answered and printed nothing (2.1.3-beta.42, #825)', () => {
+  const remote = (id: string, over: Record<string, unknown> = {}) =>
+    tab(id, { sessionType: 'ssh', remoteVia: 'helper', sshConfig: { host: 'edge-box', port: 22, username: 'me' }, ...over })
+
+  it('reads answered once main says so (the CLI runs there), though its screen is still held for its first output', () => {
+    setTabs(remote('a'))
+    app.hearFirstOutput(['a'])
+    markSpawned('a')
+    useTabLinkStore.getState().set('a', 'attaching')
+    expect(app.readTab('a')).toBe('pending')
+    push('a', { state: 'through-helper' })
+    expect(app.readTab('a'), 'a flow state without that word says nothing of the machine').toBe('pending')
+    push('a', { state: 'through-helper', running: true })
+    expect(app.readTab('a')).toBe('answered')
+    emit('a')
+    useTabLinkStore.getState().set('a', null)
+    expect(app.readTab('a')).toBe('ready')
+    app.stopHearing(['a'])
+    expect(flowListeners.get('a')?.size ?? 0).toBe(0)
+  })
+
+  it('a linked, silent tab and a second tab of the same machine: the second is begun, and the silent one is Not ready', async () => {
+    vi.useFakeTimers()
+    try {
+      setTabs(remote('a'), remote('b', { shellOnly: true }))
+      app.hearFirstOutput(['a', 'b'])
+      const ended = app.restoreRunner.run({ ids: ['a', 'b'], front: 'a' })
+      markSpawned('a')
+      noteShownSize('a', 100, 30)
+      useTabLinkStore.getState().set('a', 'attaching')
+      expect(useStartNowStore.getState().ids, 'the machine is asked of one tab first').toEqual({})
+      push('a', { state: 'through-helper', running: true })
+      await vi.advanceTimersByTimeAsync(200)
+      expect(useStartNowStore.getState().ids, 'the machine answered: its other tab is begun').toEqual({ b: true })
+      markSpawned('b')
+      await vi.advanceTimersByTimeAsync(10_000)
+      await expect(ended).resolves.toMatchObject({ total: 2, ready: 1, kept: 1, keptIds: ['a'] })
+      expect(app.restoreRunner.view()?.chips.find((c) => c.id === 'a')).toMatchObject({ state: 'kept', word: 'Not ready' })
     } finally {
       app.restoreRunner.release()
       vi.useRealTimers()
