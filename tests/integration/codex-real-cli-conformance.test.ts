@@ -105,15 +105,18 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { Terminal } from '@xterm/headless'
 import { spawn as spawnPty, type IPty } from 'node-pty'
-import { readXtermScreen, readCodexScreen, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, codexCommandTyped, codexFooterReading, codexFooterModels, codexModelLine, CODEX_MODEL_LINE_MIN_VERSION, type ScreenLine } from '../../src/shared/codex-screen'
+import { readXtermScreen, readCodexScreen, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, codexCommandTyped, codexFooterReading, codexFooterModels, codexModelLine, codexBackgroundTerminals, CODEX_MODEL_LINE_MIN_VERSION, type ScreenLine } from '../../src/shared/codex-screen'
 import { codexLeadingFlags, codexDenyProfileArgs, codexWindowsSandboxArgs, codexConductorToolFlags, codexLoopbackToolEntries, codexRelayEntries, codexDaemonAutoStartOffArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
-import { codexHookConfigArgs } from '../../src/main/providers/codex/hooks'
+import { codexHookConfigArgs, codexHookCommand, CODEX_HOOK_SCRIPT, CODEX_HOOK_WRAPPER } from '../../src/main/providers/codex/hooks'
+import { routeAttentionEvent } from '../../src/main/attention-source'
+import type { HookEvent } from '../../src/shared/hook-types'
+import { createToolStandIn, type ToolStandInEvent } from './codex-tool-stand-in'
 import { askCodexMxcInBackground } from '../../src/main/providers/codex/index'
 import { codexMxcReadingFor } from '../../src/main/providers/codex/discovery'
 import { CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
 import { submitToCodexComposer, needsBracketedPaste, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, type ComposerSubmitDeps, type ComposerSubmitResult } from '../../src/main/providers/codex/composer-submit'
 import {
-  createCodexPackage, discoverCodex, runCodexCli, cliCommandLine, codexCommandLine, codexShellEnv, codexCliEnv,
+  createCodexPackage, CodexProvider, discoverCodex, runCodexCli, cliCommandLine, codexCommandLine, codexShellEnv, codexCliEnv,
   parseCodexModelCatalogue, classifyCodexVersion, codexCompatibilityAllowsUse, CODEX_CATALOGUE_MAX_CHARS, CODEX_ACCOUNT_MODELS_TIMEOUT_MS,
   CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION, codexReviewArgs, CODEX_REVIEW_EFFORTS,
 } from '../../src/main/providers/codex'
@@ -127,6 +130,9 @@ import {
 } from './codex-conformance-lib'
 import { CODEX_LOGIN_BROWSER_PROVEN } from '../../src/main/providers/codex/cli-env'
 import { recorderSource, recorderBrowserValue, browserLaunchVerdict, browserExpectation, printedHttpsLink } from './browser-recorder-lib'
+
+// The attention source pushes to a window; here its pushes are read by the case.
+vi.mock('../../src/main/ipc/channel-handlers', () => ({ pushAttention: () => {} }))
 
 const BIN = process.env.CCC_CODEX_CONFORMANCE_BIN ?? ''
 const LIVE = BIN.length > 0
@@ -1245,4 +1251,245 @@ describe.skipIf(!LIVE || process.platform !== 'win32')(`the Windows sandbox on t
     const r = await start('mxc', codexWindowsSandboxArgs('mxc'))
     expect(r.sandbox).not.toBe('unread')
   }, SBX_CASE_MS)
+})
+
+// ── #855 and #857 (2.1.3-beta.42) ────────────────────────────────────────────
+// A question Codex asks, and a command it keeps running in the background, on
+// the real TUI, set up as F6's (above) with the app's own hook settings
+// (codexHookConfigArgs, codexHookCommand) pointed at a recorder that writes each
+// event, and a stand-in model that calls Codex's own tools
+// (codex-tool-stand-in.ts). The question: Codex's PreToolUse names
+// request_user_input (the Default mode offers it with its under-development
+// feature; no version's Plan mode is needed), the app's attention source raises
+// Needs you, and the answer's PostToolUse clears it. The command: exec_command
+// left running after its yield, counted by the app's reader
+// (codexBackgroundTerminals) in the status row while the turn runs and on
+// Codex's own line after it; a reply quoting that line counts none.
+const TOOL_CASE_MS = 180_000
+const KEEPS_RUNNING = process.platform === 'win32' ? 'ping -n 600 127.0.0.1' : 'sleep 600'
+const QUOTED = `2 background terminals running ${String.fromCharCode(0xb7)} /ps to view ${String.fromCharCode(0xb7)} /stop to close`
+const RECORDER = [
+  "let data = ''",
+  "process.stdin.on('data', (c) => { data += c })",
+  "process.stdin.on('end', () => { try { require('fs').appendFileSync(require('path').join(__dirname, 'records.jsonl'), JSON.stringify(JSON.parse(data)) + String.fromCharCode(10)) } catch { /* nothing to record */ } })",
+  '',
+].join('\n')
+
+describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${OS_TAG}, ${KIND || '?'} ${VERSION || '?'})`, () => {
+  const events: ToolStandInEvent[] = []
+  const readings: Array<Record<string, unknown>> = []
+  const pushes: boolean[] = []
+  let standIn: ReturnType<typeof createToolStandIn> | null = null
+  let term: Terminal | null = null
+  let child: IPty | null = null
+  let exited: number | null = null
+  let title: string | null = null
+  let base = ''
+  let recordFile = ''
+  let routed = 0
+  let started = false
+
+  const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+  const settled = () => new Promise<boolean>((r) => { if (!term) { r(false); return } term.write('', () => r(true)) })
+  const screen = (): ScreenLine[] => (term ? readXtermScreen(term) : [])
+  const rowsShown = (): string[] => screen().map((l) => l.text).filter((t) => t.trim() !== '').slice(-14)
+  const write = (data: string) => { child?.write(data) }
+  const record = (r: Record<string, unknown>) => { readings.push(r); note(`tools ${JSON.stringify(r)}`) }
+  const records = (): Array<Record<string, unknown>> => (fs.existsSync(recordFile)
+    ? fs.readFileSync(recordFile, 'utf8').split('\n').filter((l) => l !== '').map((l) => JSON.parse(l) as Record<string, unknown>)
+    : [])
+  const recorded = (event: string, tool: string) => records().find((r) => r.hook_event_name === event && r.tool_name === tool) ?? null
+  const tools = new CodexProvider().questionTools
+
+  /** Hands each new record to the app's attention source, as the gateway hands it on. */
+  function routeNew(): void {
+    const all = records()
+    for (; routed < all.length; routed++) {
+      const r = all[routed]
+      const e: HookEvent = { sessionId: 'tools', event: String(r.hook_event_name) as HookEvent['event'], toolName: typeof r.tool_name === 'string' ? r.tool_name : undefined, payload: r, ts: Date.now() }
+      routeAttentionEvent(e, { isCodexSession: () => true, questionTools: () => tools, push: (_s, v) => { pushes.push(v) }, setTimer: () => 0 as unknown as ReturnType<typeof setTimeout>, clearTimer: () => {} })
+    }
+  }
+
+  async function until<T>(pred: () => T | null | false, ms: number): Promise<T | null> {
+    const end = Date.now() + ms
+    for (;;) {
+      await settled()
+      const v = pred()
+      if (v) return v
+      if (exited !== null || Date.now() >= end) return null
+      await sleep(100)
+    }
+  }
+  const emptyComposer = () => { const r = readCodexScreen(screen(), null, { title }); return r.screen === 'ready' && r.text === '' }
+  async function ready(ms: number): Promise<boolean> {
+    const end = Date.now() + ms
+    while (Date.now() < end && exited === null) {
+      await settled()
+      if (emptyComposer()) {
+        await sleep(300)
+        await settled()
+        if (emptyComposer()) return true
+      }
+      await sleep(250)
+    }
+    return false
+  }
+  /** Types the run's text into the composer and sends it, once Codex is ready. */
+  async function say(run: string): Promise<void> {
+    expect(await ready(30_000), JSON.stringify(rowsShown())).toBe(true)
+    write(`p11 probe ${run}`)
+    await sleep(1_000)
+    write('\r')
+  }
+  const callOf = (run: string) => until(() => events.find((e) => e.run === run && (e.step === 'call' || e.step === 'no-tool')) ?? null, 30_000)
+
+  beforeAll(async () => {
+    base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-tools-')))
+    const dirs: Record<string, string> = {}
+    for (const k of ['home', 'appdata', 'localappdata', 'codex', 'tmp', 'work', 'hooks']) { dirs[k] = path.join(base, k); fs.mkdirSync(dirs[k], { recursive: true }) }
+    recordFile = path.join(dirs.hooks, 'records.jsonl')
+    fs.writeFileSync(path.join(dirs.hooks, CODEX_HOOK_SCRIPT), RECORDER)
+    if (process.platform === 'win32') fs.writeFileSync(path.join(dirs.hooks, CODEX_HOOK_WRAPPER), `@echo off\r\n"${process.execPath}" "%~dp0${CODEX_HOOK_SCRIPT}"\r\n`)
+    const command = codexHookCommand(dirs.hooks, process.platform, false)
+    if (!command) throw new Error('the app gives no hook command for the recorder folder')
+    standIn = createToolStandIn({
+      'ask-question-1': { tool: 'request_user_input', args: { questions: [{ id: 'choice', header: 'Choice', question: 'Which one?', options: [{ label: 'One', description: 'The first.' }, { label: 'Two', description: 'The second.' }] }] }, reply: 'p11 answered' },
+      'quote-footer-1': { reply: `p11 quoting\n\n${QUOTED}` },
+      'bg-run-1': { tool: 'exec_command', args: { cmd: KEEPS_RUNNING, yield_time_ms: 1_000 }, delayMs: 8_000, reply: 'p11 started one' },
+      'bg-run-2': { tool: 'exec_command', args: { cmd: KEEPS_RUNNING, yield_time_ms: 1_000 }, delayMs: 8_000, reply: 'p11 started another' },
+    }, (e) => { events.push(e) })
+    const port = await standIn.listen()
+    if (/'/.test(dirs.work)) throw new Error('the work folder holds a quote')
+    fs.writeFileSync(path.join(dirs.codex, 'config.toml'), [
+      'model = "gpt-5.5"', 'model_provider = "p11probe"', 'check_for_update_on_startup = false',
+      'approval_policy = "never"', 'sandbox_mode = "danger-full-access"', '',
+      '[features]', 'default_mode_request_user_input = true', '',
+      '[notice]', 'hide_full_access_warning = true', '',
+      '[model_providers.p11probe]', 'name = "p11 probe"', `base_url = "http://127.0.0.1:${port}/v1"`, 'env_key = "P11_PROBE_KEY"',
+      'wire_api = "responses"', 'request_max_retries = 0', 'stream_max_retries = 0', '',
+      `[projects.'${dirs.work}']`, 'trust_level = "trusted"', '',
+    ].join('\n'))
+    const keep = process.platform === 'win32'
+      ? ['PATH', 'PATHEXT', 'SystemRoot', 'windir', 'ComSpec', 'SystemDrive', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'CommonProgramFiles', 'CommonProgramFiles(x86)', 'CommonProgramW6432', 'ProgramData', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'PROCESSOR_IDENTIFIER', 'OS', 'USERNAME', 'USERDOMAIN', 'COMPUTERNAME']
+      : ['PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE']
+    const env: Record<string, string> = {}
+    for (const k of keep) { const v = process.env[k]; if (v) env[k] = v }
+    Object.assign(env, {
+      HOME: dirs.home, USERPROFILE: dirs.home, APPDATA: dirs.appdata, LOCALAPPDATA: dirs.localappdata, CODEX_HOME: dirs.codex,
+      TEMP: dirs.tmp, TMP: dirs.tmp, P11_PROBE_KEY: 'p11-probe-placeholder-not-a-key',
+    })
+    if (process.platform !== 'win32') Object.assign(env, { TMPDIR: dirs.tmp, TERM: 'xterm-256color', XDG_CONFIG_HOME: path.join(dirs.home, '.config') })
+    const args = ['-c', 'features.daemon_auto_start=false', ...codexHookConfigArgs(command)]
+    const file = process.platform === 'win32' ? process.execPath : BIN
+    const argv = process.platform === 'win32' ? [path.join(path.dirname(BIN), 'node_modules', '@openai', 'codex', 'bin', 'codex.js'), ...args] : args
+    term = new Terminal({ cols: F6_COLS, rows: F6_ROWS, allowProposedApi: true, scrollback: 0 })
+    term.onTitleChange((t) => { title = t })
+    term.onData((d) => { child?.write(d) })
+    child = spawnPty(file, argv, { name: 'xterm-256color', cols: F6_COLS, rows: F6_ROWS, cwd: dirs.work, env, ...f6PtyOptions().options })
+    child.onData((d) => { term?.write(d) })
+    child.onExit(({ exitCode }) => { exited = exitCode })
+    const end = Date.now() + F6_READY_MS
+    const answered = new Map<string, number>()
+    const answer = (label: string, keys: string): boolean => {
+      const n = answered.get(label) ?? 0
+      if (n >= 6) return false
+      answered.set(label, n + 1)
+      write(keys)
+      return true
+    }
+    while (Date.now() < end && exited === null) {
+      await sleep(300)
+      await settled()
+      const text = screen().map((l) => l.text).join('\n')
+      // Codex's review of the app's hooks: its second option, Trust all and continue.
+      if (/Hooks need review/.test(text)) { if (answer('hooks', /^\s*[\u203a\u00bb>]\s*2[.)]\s*Trust all/m.test(text) ? '\r' : '\u001b[B')) { await sleep(1_200); continue } }
+      if (/Use existing model/i.test(text)) { if (answer('offer', /^\s*[\u203a\u00bb>]\s*\d[.)]\s*Use existing model/im.test(text) ? '\r' : '\u001b[B')) { await sleep(1_200); continue } }
+      if (/trust the contents|allow Codex to work in this folder|Do you trust|Trust this folder/i.test(text)) { if (answer('trust', '\r')) { await sleep(1_200); continue } }
+      if (/[Pp]ress [Ee]nter to continue/.test(text)) { if (answer('enter', '\r')) { await sleep(1_200); continue } }
+      if (await ready(1_000)) { started = true; break }
+    }
+    note(`tools start: ${started ? 'the composer is ready' : `no ready composer (exit ${exited ?? 'none'})`}; answered ${JSON.stringify(Object.fromEntries(answered))}`)
+    if (!started) note(`tools screen: ${JSON.stringify(rowsShown())}`)
+  }, F6_READY_MS + 30_000)
+
+  afterAll(async () => {
+    // Codex's own command ends what it keeps running.
+    try { if (exited === null) { write('/stop'); await sleep(500); write('\r'); await sleep(1_500) } } catch { /* ended */ }
+    try { child?.kill() } catch { /* ended */ }
+    await standIn?.close().catch(() => undefined)
+    try { term?.dispose() } catch { /* gone */ }
+    if (OUT) {
+      fs.mkdirSync(OUT, { recursive: true })
+      fs.writeFileSync(path.join(OUT, 'tools.json'), JSON.stringify({ version: VERSION, kind: KIND, os: OS_TAG, readings, events }, null, 2))
+      if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, [`## Questions and background commands: Codex ${VERSION} (${KIND}) on ${OS_TAG}`, '', ...readings.map((r) => `- ${JSON.stringify(r)}`), ''].join('\n'))
+    }
+    try { fs.rmSync(base, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ }
+  }, 30_000)
+
+  it('a question Codex asks: its PreToolUse names request_user_input, the app raises Needs you, and the answer\'s PostToolUse clears it', async () => {
+    expect(started, 'Codex reached its ready composer').toBe(true)
+    await say('ask-question-1')
+    const call = await callOf('ask-question-1')
+    record({ case: 'question: the call', call, rows: call?.step === 'call' ? undefined : rowsShown() })
+    expect(call?.step, JSON.stringify(call)).toBe('call')
+    const pre = await until(() => recorded('PreToolUse', 'request_user_input'), 30_000)
+    record({ case: 'question: hook events so far', events: records().map((r) => [r.hook_event_name, r.tool_name ?? null]) })
+    expect(pre?.tool_name, JSON.stringify(rowsShown())).toBe(PROVE_RED ? WRONG : 'request_user_input')
+    routeNew()
+    expect(pushes.at(-1), PROVE_RED ? WRONG : 'Needs you is raised').toBe(!PROVE_RED)
+    const shown = await until(() => screen().some((l) => l.text.includes('Which one?')), 30_000)
+    record({ case: 'question: on the screen', shown: shown === true, read: readCodexScreen(screen(), null, { title }).screen, rows: rowsShown() })
+    let post: Record<string, unknown> | null = null
+    for (let i = 0; i < 4 && !post; i++) { write('\r'); post = await until(() => recorded('PostToolUse', 'request_user_input'), 5_000) }
+    record({ case: 'question: answered', post: post !== null, events: records().map((r) => [r.hook_event_name, r.tool_name ?? null]), rows: post ? undefined : rowsShown() })
+    expect(post, JSON.stringify(rowsShown())).not.toBeNull()
+    routeNew()
+    expect(pushes.at(-1), PROVE_RED ? WRONG : 'the answer clears it').toBe(PROVE_RED)
+    expect(records().some((r) => r.hook_event_name === 'PermissionRequest'), 'a question asks no approval').toBe(PROVE_RED)
+    await until(() => events.find((e) => e.run === 'ask-question-1' && e.step === 'answer') ?? null, 30_000)
+  }, TOOL_CASE_MS)
+
+  it('a reply that quotes Codex\'s background line counts no background terminal', async () => {
+    expect(started, 'Codex reached its ready composer').toBe(true)
+    await say('quote-footer-1')
+    await until(() => screen().some((l) => l.text.includes('/stop to close')), 30_000)
+    expect(await ready(30_000), JSON.stringify(rowsShown())).toBe(true)
+    expect(screen().some((l) => l.text.includes(QUOTED)), JSON.stringify(rowsShown())).toBe(true)
+    record({ case: 'a quoted line', count: codexBackgroundTerminals(screen()) })
+    expect(codexBackgroundTerminals(screen()), JSON.stringify(rowsShown())).toBe(PROVE_RED ? 2 : 0)
+  }, TOOL_CASE_MS)
+
+  it.each([
+    ['one command left running', 'bg-run-1', 1],
+    ['a second command left running', 'bg-run-2', 2],
+  ] as const)('%s: counted in the status row while the turn runs, and on Codex\'s own line after it', async (_name, run, want) => {
+    expect(started, 'Codex reached its ready composer').toBe(true)
+    await say(run)
+    const call = await callOf(run)
+    expect(call?.step, JSON.stringify(call)).toBe('call')
+    const during = await until(() => (readCodexScreen(screen(), null, { title }).screen === 'busy' && codexBackgroundTerminals(screen()) === want ? rowsShown() : null), 30_000)
+    record({ case: `${want} while the turn runs`, counted: during !== null, rows: during ?? rowsShown() })
+    expect(during, JSON.stringify(rowsShown())).not.toBeNull()
+    await until(() => events.find((e) => e.run === run && e.step === 'answer') ?? null, 30_000)
+    expect(await ready(30_000), JSON.stringify(rowsShown())).toBe(true)
+    await until(() => codexBackgroundTerminals(screen()) === want, 10_000)
+    record({ case: `${want} after the turn`, count: codexBackgroundTerminals(screen()), rows: rowsShown() })
+    expect(codexBackgroundTerminals(screen()), JSON.stringify(rowsShown())).toBe(PROVE_RED ? want + 1 : want)
+  }, TOOL_CASE_MS)
+
+  it('a narrow pane gives the number it still shows, or none', async () => {
+    expect(started, 'Codex reached its ready composer').toBe(true)
+    const got: Array<[number, number]> = []
+    for (const cols of [40, 20, F6_COLS]) {
+      child?.resize(cols, F6_ROWS)
+      term?.resize(cols, F6_ROWS)
+      await sleep(2_500)
+      await settled()
+      got.push([cols, codexBackgroundTerminals(screen())])
+      record({ case: `narrow: ${cols} columns`, count: got[got.length - 1][1], rows: rowsShown() })
+    }
+    for (const [cols, count] of got) expect([0, 2], `${cols} columns: ${count}`).toContain(count)
+    expect(got[got.length - 1][1], 'wide again').toBe(PROVE_RED ? 1 : 2)
+  }, TOOL_CASE_MS)
 })
