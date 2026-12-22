@@ -135,6 +135,7 @@ const SUBMIT_NOT_SENT: Record<SubmitNotSentWhy, (name: string) => string> = {
 function promptButtonNote(result: PromptButtonResult, name: string): string | null {
   if (!result || typeof result !== 'object') return null
   if (result.outcome === 'not-sent') {
+    if (result.typed === true) return TOAST_WORDS.mayBeSent
     const inTheWay = result.reason === 'busy-timeout' ? submitNotSentWhyOf(result) : null
     if (inTheWay) return SUBMIT_NOT_SENT[inTheWay](name)
     const why = result.reason === 'prompt-on-screen' ? claudeNotReadyWhyOf((result as { why?: unknown }).why) : null
@@ -519,7 +520,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
       const store = usePasteHintStore.getState()
       const note = promptButtonNote(result, name)
       if (note && result && typeof result === 'object' && result.outcome === 'not-sent') {
-        const offer = NOT_SENT_AGAIN.has(result.reason) ? {} : {
+        const offer = result.typed === true || NOT_SENT_AGAIN.has(result.reason) ? {} : {
           action: {
             label: TOAST_WORDS.sendAgain,
             run: () => {

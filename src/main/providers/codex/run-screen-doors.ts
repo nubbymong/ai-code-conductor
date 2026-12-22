@@ -127,7 +127,7 @@ export function codexDoorMembers(base: CodexScreenPrimitives): Required<Pick<Ses
       // 2.1.3-beta.31 (#538, F6, plan D24): sent without the characters the
       // composer dropped, and the answer counts them, so the bar says so.
       if (result.delivered) return 'leftOut' in result && result.leftOut > 0 ? sentLeftOut(result.leftOut) : { outcome: 'sent' }
-      const notSent: PromptButtonResult = { outcome: 'not-sent', reason: result.reason }
+      const notSent: PromptButtonResult = { outcome: 'not-sent', reason: result.reason, ...(result.typed ? { typed: true as const } : {}) }
       return result.why ? { ...notSent, why: result.why } as PromptNotSentWhy : notSent
     },
     /** An Agent Canvas marker (WP2 PR 4, P4.1): the submit primitive, which

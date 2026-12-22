@@ -76,7 +76,7 @@ import type { PromptButtonResult, SubmitNotSentWhy } from '../../shared/types'
 import { claudeNotReadyWhyOf, type ClaudeNotReadyWhy } from '../../shared/claude-screen'
 import { sessionCapabilities } from './session-capabilities'
 import {
-  RESENDABLE_CAUSES, TOAST_WORDS, alreadySent, missHint, notDeliveredTo, sentAndTyped, sentTo, someSentWithout, typedInto, waitingFor, waitingForMany,
+  RESENDABLE_CAUSES, TOAST_WORDS, alreadySent, missHint, notDeliveredTo, sessionsWord, sentAndTyped, sentTo, someSentWithout, typedInto, waitingFor, waitingForMany,
   type MissCause, type ToastTone,
 } from './tab-toast-words'
 import { PROVIDER_NAMES } from '../provider-names'
@@ -359,7 +359,8 @@ export interface BroadcastTally {
    *  not the prompt, its why word (`missCauseOf`): a question on the screen,
    *  the prompt not found and vim mode are counted apart from busy and
    *  ended. */
-  missed: Record<MissCause, number>
+  /** `maybe-sent` is there only once a session's answer was that. */
+  missed: Record<Exclude<MissCause, 'maybe-sent'>, number> & { 'maybe-sent'?: number }
   /** The sessions that got nothing, each with its cause, in the order sent:
    *  Send again reaches those whose cause it can change (`resendIdsOf`). */
   misses: BroadcastMiss[]
@@ -377,7 +378,7 @@ export interface BroadcastMiss {
 }
 
 /** No session missed yet. */
-const noMisses = (): Record<MissCause, number> => ({
+const noMisses = (): BroadcastTally['missed'] => ({
   busy: 0, working: 0, ended: 0, question: 0, 'not-found': 0, starting: 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, 'too-tall': 0, 'not-drawn': 0, refused: 0,
 })
 
@@ -415,6 +416,8 @@ const SCREEN_CAUSE: Readonly<Record<ClaudeNotReadyWhy, MissCause>> = {
 export function missCauseOf(result: PromptButtonResult): MissCause | null {
   if (result && (result.outcome === 'sent' || result.outcome === 'typed' || result.outcome === 'dropped')) return null
   if (!result || result.outcome !== 'not-sent') return 'ended'
+  // Written before the answer: whatever stopped it, it may be there already.
+  if (result.typed === true) return 'maybe-sent'
   switch (result.reason) {
     case 'busy-timeout': {
       const why = submitNotSentWhyOf(result)
@@ -458,7 +461,7 @@ export function tallyBroadcast(results: readonly BroadcastAnswer[], ids: readonl
     if (r === 'waiting') { t.waits.push(ids[i] ?? ''); return }
     const cause = missCauseOf(r)
     if (cause !== null) {
-      t.missed[cause] += 1
+      t.missed[cause] = (t.missed[cause] ?? 0) + 1
       if (ids[i] !== undefined) t.misses.push({ id: ids[i], cause })
       return
     }
@@ -490,7 +493,7 @@ export interface BroadcastNote {
 
 /** How many sessions got nothing. */
 export function missedCount(t: Pick<BroadcastTally, 'missed'>): number {
-  return Object.values(t.missed).reduce((a, b) => a + b, 0)
+  return Object.values(t.missed).reduce((a, b) => a + (b ?? 0), 0)
 }
 
 /** #853: the assistant the waiting sessions run, by its name, or "agents"
@@ -531,8 +534,11 @@ export function broadcastNote(t: BroadcastTally, name = 'agents'): BroadcastNote
     const hint = [missHint(t.missed)]
     if (waiting) hint.push(`${waiting} waiting`)
     if (t.leftOut) hint.push(someSentWithout(t.leftOut, t.leftOutChars))
-    const resendable = (Object.keys(t.missed) as MissCause[]).some((c) => t.missed[c] > 0 && RESENDABLE_CAUSES.has(c))
-    return { text: notDeliveredTo(missed), hint: hint.join(', '), tone: resendable ? 'needs' : 'error' }
+    const resendable = (Object.keys(t.missed) as MissCause[]).some((c) => (t.missed[c] ?? 0) > 0 && RESENDABLE_CAUSES.has(c))
+    // A session that may already have it is not one it was "not delivered" to.
+    const none = missed - (t.missed['maybe-sent'] ?? 0)
+    if (none === 0 && !waiting && !t.leftOut) return { text: TOAST_WORDS.mayBeSent, hint: sessionsWord(missed), tone: 'error' }
+    return { text: none === 0 ? TOAST_WORDS.mayBeSent : notDeliveredTo(none), hint: hint.join(', '), tone: resendable ? 'needs' : 'error' }
   }
   if (waiting) {
     const done: string[] = []

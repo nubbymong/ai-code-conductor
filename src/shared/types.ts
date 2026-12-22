@@ -874,7 +874,9 @@ export type PromptButtonResult =
   | { outcome: 'sent' }
   | { outcome: 'typed'; reason?: 'refused-text' }
   | { outcome: 'dropped' }
-  | { outcome: 'not-sent'; reason: SubmitNotDeliveredReason }
+  /** `typed` (2.1.3-beta.42, #853): the text was written before the answer,
+   *  so it may already be at the session: no second send is offered. */
+  | { outcome: 'not-sent'; reason: SubmitNotDeliveredReason; typed?: true }
 
 /** Ask Conductor's one-line notices from main, drawn in the dock (P4.3):
  *  `removed` counts the characters taken out of a question before it was
