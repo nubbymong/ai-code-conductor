@@ -400,8 +400,11 @@ export interface RemoteAccounts {
    *  the email it is signed in as, when this computer knows it. Plan phase 4
    *  fix round 2: `stopped`, an account this computer starts no session on
    *  now (Codex: made inactive, or blocked until its sign-in here is
-   *  confirmed); it is still listed, and a tab on it starts nothing there. */
-  profiles(): Promise<ReadonlyArray<{ id: string; accountEmail?: string; name?: string; stopped?: true }>>
+   *  confirmed); it is still listed, and a tab on it starts nothing there.
+   *  A package whose settings part has `choices` lists here, as
+   *  `settingsLeftOut`, the ones the account has turned off: with none listed,
+   *  they all come along on a machine. */
+  profiles(): Promise<ReadonlyArray<{ id: string; accountEmail?: string; name?: string; stopped?: true; settingsLeftOut?: readonly string[] }>>
   /** 2.1.3-beta.25 plan phase 5: the provider's archived accounts on this
    *  computer, each with its name. They are on no machine list (profiles
    *  leaves them out), but they are still on this computer, so a tab on one
@@ -442,9 +445,9 @@ export interface RemoteAccounts {
   /** The CLI's own sign-out (section 3.1.8): a program name and its words. */
   readonly signOut: { readonly program: string; readonly args: readonly string[] }
   /** The package's settings part (ADR-068), the same object, where an added account takes the user's own settings on a
-   *  machine: a start on it reads the user's file, and where the account's file is the app's copy (`whole`) the folder
-   *  is brought up to date with what the part composes from it. Absent: the folder's settings file is the CLI's own
-   *  (Codex's config.toml), and a launch leaves it as it is. */
+   *  machine: a start on it reads the user's file, and the folder is brought up to date with what the part composes: a
+   *  copy where the account's file is the app's (`whole`), else composed with the account's own file, which the start
+   *  reads too, and written only over what was read. Absent: a launch leaves the folder's settings file as it is. */
   readonly settings?: ProviderSettingsPart
 }
 
@@ -455,6 +458,10 @@ export interface RemoteAccounts {
  *  followed (remote-helper/scripts.ts ONE_READ). */
 export interface RemoteHostFile extends RemoteHostRead {
   readonly content: string | null
+  /** The bytes `content` was decoded from. */
+  readonly bytes?: Buffer
+  /** Why a file that is there was not taken: a word of the machine's read. Absent with no `bytes`: there is none. */
+  readonly skipped?: string
 }
 
 /** What a remote launch starts. `program`: the CLI on the host, an absolute

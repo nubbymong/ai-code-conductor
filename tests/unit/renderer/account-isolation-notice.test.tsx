@@ -398,6 +398,17 @@ describe('what a start could not bring from the user\'s own settings (ADR-068)',
     }
   })
 
+  it('keeps one line for each place: two of one kind with other words are both drawn, in their order, and two alike once', async () => {
+    const at = (where: string) => ({ ...refused, detail: `D ${where}` })
+    mockApi([report(P1, 1, [at('on studio'), at('on this computer'), at('on studio')])])
+    await mount()
+    await toggle()
+    expect(shown()).toEqual([
+      'T settings-copy-refused. D on studio A settings-copy-refused',
+      'T settings-copy-refused. D on this computer A settings-copy-refused',
+    ])
+  })
+
   it('beside another unchecked thing, or a refusal, the stronger line stands', async () => {
     mockApi([report(P1, 1, [refused, warning('project-settings-not-scanned')])])
     await mount()

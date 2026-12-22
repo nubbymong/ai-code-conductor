@@ -1525,9 +1525,13 @@ const turnStandIn = createModelStandIn as unknown as (o: { onEvent: (e: TurnEven
 const TURN_KEY_LAG_MS = 400
 /** Where Codex reads a paste as keys (Windows), only a text with no digit, line break or tab goes while a turn runs. */
 const goesInTurn = (text: string): boolean => process.platform !== 'win32' || !/[0-9\n\r\t]/.test(text)
-/** Measured (CI run 51023702031): Codex 0.179.0 for Windows does not draw
- *  8,000 characters pasted at it; every other run here does. */
-const NOT_DRAWN_8000 = process.platform === 'win32' && VERSION === '0.179.0'
+/** Measured: Codex 0.179.0 for Windows draws 8,000 characters pasted at it only
+ *  after some seconds, later than the app waits: not within ten seconds in CI
+ *  run 51023702031, between five and ten in run 51094464756. So there the app's
+ *  own send may give it up or, on a faster machine, send it: whole and once, or
+ *  said not drawn and never sent, are both right. Every other run here draws it
+ *  in time. */
+const LATE_DRAWN_8000 = process.platform === 'win32' && VERSION === '0.179.0'
 
 describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} ${VERSION || '?'})`, () => {
   const events: TurnEvent[] = []
@@ -1769,8 +1773,8 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     const result = await sent
     clearTimeout(guard)
     record({ case: `(b) ${name} sent`, takes, result, seen: seen(run, text) })
-    if (key === 'eight' && NOT_DRAWN_8000) {
-      // Codex shows none of it: no Enter, the user is told, and nothing sends it later.
+    if (key === 'eight' && LATE_DRAWN_8000 && !result.delivered) {
+      // Codex had not drawn it when the app stopped waiting: no Enter, the user is told, and nothing sends it later.
       expect(result, PROVE_RED ? WRONG : 'not drawn, and said').toEqual(PROVE_RED ? { delivered: true } : { delivered: false, reason: 'not-drawn', typed: true })
       stand!.release(run)
       await sleep(3_000)
@@ -1986,9 +1990,12 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
       at.push({ ms, screen: readCodexScreen(tui.screen(), null, { title: tui.title() }).screen, length: draft?.length ?? null, starts: draft?.slice(0, 40) ?? null })
     }
     record({ case: `(h) ${name} characters at the idle prompt`, at, rows: lastRows(tui) })
-    // The smaller sizes of the Codex that drops 8,000 are read, not asserted.
-    if (!NOT_DRAWN_8000 || size === 8_000) {
-      expect((at.at(-1)!.length ?? 0) > 0, PROVE_RED ? WRONG : 'shown in the composer').toBe(NOT_DRAWN_8000 ? PROVE_RED : !PROVE_RED)
+    // The smaller sizes of the Codex that draws 8,000 late are read, not asserted.
+    if (!LATE_DRAWN_8000) {
+      expect((at.at(-1)!.length ?? 0) > 0, PROVE_RED ? WRONG : 'shown in the composer').toBe(!PROVE_RED)
+    } else if (size === 8_000) {
+      // Read at two seconds: what is on screen later than that depends on the machine.
+      expect((at.find((r) => r.ms === 2_000)!.length ?? 0) > 0, PROVE_RED ? WRONG : 'not drawn at two seconds').toBe(PROVE_RED)
     }
   }), TURN_CASE_MS)
 
@@ -1997,12 +2004,11 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     const marker = 'p11 probe say-long-1 '
     const text = marker + letters(8_000 - marker.length)
     // The door writes a one-line text plain, so Codex takes it as keys and may fold it into pieces: whether it is
-    // drawn whole differs from run to run of systems and versions, except where it is never drawn (NOT_DRAWN_8000).
+    // drawn whole differs from run to run of systems and versions, also where Codex draws it late (LATE_DRAWN_8000).
     const result = await submitToCodexComposer(text, depsOf(tui), { readyWaitMs: 30_000, paste: true })
     if (result.delivered) await until(() => carrying(text).length > 0, 30_000)
     await sleep(3_000)
     record({ case: '(h) 8,000 characters through the door', result, requests: carrying(text).length, rows: lastRows(tui) })
-    if (NOT_DRAWN_8000) expect(result.delivered, 'never drawn here').toBe(false)
     if (!result.delivered) expect(result, 'said').toMatchObject({ reason: 'not-drawn' })
     expect(carrying(text), PROVE_RED ? WRONG : 'whole and once, or never').toHaveLength(PROVE_RED ? 2 : result.delivered ? 1 : 0)
     // Not said delivered: nothing of it went, whole or in part. (Delivered, 0.179.0 also makes a request
