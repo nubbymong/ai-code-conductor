@@ -66,7 +66,7 @@ export function bringAccountSettings(part: ProviderSettingsPart | undefined, use
   if (!part.whole) return keepAccountFile(part, userDir, home, leftOut)
   const src = path.join(userDir, part.file)
   const dest = path.join(home, part.accountFolder, part.file)
-  const drop = (): void => { try { fs.rmSync(dest, { force: true }) } catch { /* absent */ } }
+  const drop = (): void => { try { removeFile(dest) } catch { /* absent */ } }
 
   if (!fs.existsSync(src)) {
     // The source is GONE, so the app's copy goes too: a user who deletes their file does not keep the last copy
@@ -157,6 +157,9 @@ export function bringAccountSettings(part: ProviderSettingsPart | undefined, use
   if (composed.leftOut.length) logInfo(`[profiles] sanitised the settings copy for profile ${account}: removed ${composed.leftOut.join(', ')}`)
   return null
 }
+
+/** Removes a file; one that is not there is no fault. */
+const removeFile = (file: string): void => fs.rmSync(file, { force: true })
 
 /** The bytes of a file; null: no file. Throws for any other failure. The buffer is the bound, not a stat: one
  *  descriptor, one read of at most the cap and one byte more, so a file that grows between a stat and a read is never
@@ -377,10 +380,10 @@ export function bringAccountInstructions(part: ProviderSettingsPart, userDir: st
     const src = path.join(userDir, name)
     let bytes: Buffer | 'too-large' | null
     try {
-      if (!fs.statSync(src).isFile()) continue
       bytes = readUpTo(src, MAX_SHARED_SETTINGS_BYTES)
     } catch (e) {
-      if (code(e) === 'ENOENT') continue
+      // None there, or a folder by that name: the program passes it by too.
+      if (code(e) === 'ENOENT' || code(e) === 'EISDIR') continue
       return refuse('user', 'unreadable', `your own ${name} could not be read (${code(e)}), so it was not brought`)
     }
     if (bytes === 'too-large') return refuse('user', 'too-large', `your own ${name} is larger than ${MAX_SHARED_SETTINGS_BYTES / 1024} KB, so it was not brought`)
@@ -393,17 +396,17 @@ export function bringAccountInstructions(part: ProviderSettingsPart, userDir: st
     if (bytes !== null && bytes !== 'too-large') recorded = bytes.toString('latin1').trim()
   } catch { /* no record that reads is no record */ }
 
-  // The account's (null: none). Its own without reading further: a file larger than the app ever writes, or anything at
-  // its place that is no file.
+  // The account's (null: none). Its own without more: a file larger than the app ever writes, or a folder at its place.
   let held: Buffer | 'own' | null
   try {
-    let st: fs.Stats | null = null
-    try { st = fs.lstatSync(dest) } catch (e) { if (code(e) !== 'ENOENT') throw e }
-    const read = st && !st.isFile() ? 'own' : readUpTo(dest, MAX_SHARED_SETTINGS_BYTES)
+    const read = readUpTo(dest, MAX_SHARED_SETTINGS_BYTES)
     held = read === 'too-large' ? 'own' : read
   } catch (e) {
-    const why = `this account's ${decl.file} could not be read (${code(e)}), so it was left as it is`
-    return wanted ? refuse('account', 'unreadable', why) : skip(why)
+    if (code(e) === 'EISDIR') held = 'own'
+    else {
+      const why = `this account's ${decl.file} could not be read (${code(e)}), so it was left as it is`
+      return wanted ? refuse('account', 'unreadable', why) : skip(why)
+    }
   }
   const wantedHash = wanted ? sha256(wanted) : null
   const heldHash = Buffer.isBuffer(held) ? sha256(held) : null
@@ -430,7 +433,7 @@ export function bringAccountInstructions(part: ProviderSettingsPart, userDir: st
       // The user's own is gone, or holds nothing: the copy the app made goes, and its record.
       if (held !== null) {
         if (!unchanged()) return skip(changed)
-        fs.rmSync(dest, { force: true })
+        removeFile(dest)
         logInfo(`[profiles] ${decl.file} of ${account} updated: taken out, as your own is gone`)
       }
     } else if (heldHash !== wantedHash) {
@@ -443,7 +446,7 @@ export function bringAccountInstructions(part: ProviderSettingsPart, userDir: st
   // The record after the copy. One that cannot be written leaves a copy that equals the user's file, which the next start
   // records again.
   try {
-    if (!wanted) { if (recorded) fs.rmSync(record, { force: true }) }
+    if (!wanted) { if (recorded) removeFile(record) }
     else if (recorded !== wantedHash) atomicWriteFileSync(record, wantedHash!, { mode: 0o600 })
   } catch (e) {
     logWarn(`[profiles] ${account}: the record of ${decl.file} could not be written (${code(e)})`)
