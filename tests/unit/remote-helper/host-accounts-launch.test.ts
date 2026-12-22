@@ -343,7 +343,7 @@ describe('a sign-in tab (3.1.4)', () => {
     start(id, { profileId: 'profile-personal', remoteAccountSignIn: true })
     await until(() => launchOf() !== null)
     expect(ssh.scripts()).toEqual(['account', 'hold', 'bridge'])
-    expect((ssh.calls[0]).values.slice(3)).toEqual(['profile-personal', 'make', '.claude', 'projects,memory,agents,skills,commands,plugins', 'CLAUDE.md', 'settings.json', 'keep'])
+    expect((ssh.calls[0]).values.slice(3)).toEqual(['profile-personal', 'make', '.claude', 'projects,memory,agents,skills,commands,plugins', 'CLAUDE.md', 'settings.json', 'keep', 'any'])
     expect(launchOf()?.argv?.slice(4)).toEqual(['/usr/local/bin/claude', 'auth', 'login', '--claudeai', '--email', 'personal@example.com'])
     expect(launchOf()?.env?.CLAUDE_CONFIG_DIR).toBe('/home/dev/.aicc/accounts/profile-personal')
     // As a plain SSH tab: the away clock, not kept.
