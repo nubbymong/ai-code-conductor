@@ -140,6 +140,23 @@ describe.skipIf(!POSIX || !BASE)('the account script writes only over the settin
     expect(r.stdout).not.toContain(`AICC-RESULT ${N} f1 `)
   })
 
+  it('a read that ends short, or a file whose size cannot be told, is skipped as `mode`, never taken for the whole file', () => {
+    const standIn = (name: string, body: string): string => {
+      const dir = path.join(root, `tools${++count}`)
+      fs.mkdirSync(dir)
+      fs.writeFileSync(path.join(dir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
+      return dir
+    }
+    const a = home(OLD)
+    const input = hostReadsInput(a.home, [{ from: 'home', path: `.aicc/accounts/${P}/config.toml` }], 'posix')
+    // od gives the first two bytes and fails; wc gives no size (its line count, which the checks use, stays the real one).
+    for (const tools of [standIn('od', 'printf " 6d 6f\\n"; exit 1'), standIn('wc', '[ "$1" = -c ] && exit 1\nexec /usr/bin/wc "$@"')]) {
+      const r = spawnSync('/bin/sh', ['-c', scriptText('reads'), 'aicc', N, D, I], { env: { HOME: a.home, PATH: `${tools}:/usr/bin:/bin` }, input, encoding: 'utf8', timeout: 20_000 })
+      expect(r.stdout, r.stderr).toContain(`AICC-RESULT ${N} f0 skip mode\n`)
+      expect(r.stdout, r.stderr).not.toContain(`AICC-RESULT ${N} f0 ok`)
+    }
+  })
+
   it('a hash tool that prints in another way writes nothing', () => {
     const tools = path.join(root, `tools${++count}`)
     fs.mkdirSync(tools)

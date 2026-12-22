@@ -999,6 +999,9 @@ describe('loaded scripts (C3): the fixed loader, and the text it runs', () => {
     const one = textOf('reads').split('\n').find((l) => l.startsWith('function AiccOne('))!
     expect(one).toContain("}finally{$s.Dispose()}}catch{$y='mode'}};")
     expect(scriptText('reads')).toContain('[ -r "$x" ] || { sk $j mode; return 0; }; n=$(wc -c < "$x")')
+    // ...and there, a size that cannot be told, or bytes that are not that many, are said the same way.
+    expect(scriptText('reads')).toContain('[ -n "$n" ] || { sk $j mode; return 0; }')
+    expect(scriptText('reads')).toContain('[ ${#1} -eq $((n*2)) ] || { sk $j mode; return 0; }')
   })
 
   // Lane L8 part 1's fix round (review MAJOR 2): a review's read, the sh
