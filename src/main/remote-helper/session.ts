@@ -123,6 +123,7 @@ import { CLIPBOARD_CAP, HOOK_KINDS_OFFERED_WITH, SUDO_TOKEN_RE, WAYLAND_CAP, che
 import { stripSpoofableText } from '../../shared/safe-text'
 import { noteLinkGivenUp } from '../helper-health'
 import { isFinalReach, startedNothingAs, type ReachState } from '../../shared/machine-reach'
+import { refusalPlaceOf } from '../../shared/machine-setup-rows'
 import type { TabStanding } from '../../shared/reach-view'
 
 /** Where a tab stands for main: the window's standings, and `exited` (its program's own exit, shown while linked), which is main's alone. */
@@ -2443,6 +2444,7 @@ export class RemoteDriver implements HelperPtyDriver {
       }
       if (!l || l.ok || l.how === undefined) return null
       this.why = l.why
+      this.reached(l.why, l.how)
       return new StartFailure(l.why, false, l.how)
     } finally {
       const at = this.whenClosed.indexOf(stop)
@@ -2554,8 +2556,15 @@ export class RemoteDriver implements HelperPtyDriver {
     return scriptHostOf(this.o.machine)
   }
 
+  /** MACP41 stage 9: how far ssh got for the words `why` (absent: no ssh failure behind them), for the setting a refusal names. */
+  private whyReach: { why: string; reach: ReachState } | null = null
+  private reached(why: string, reach: ReachState | undefined): void {
+    this.whyReach = reach ? { why, reach } : null
+  }
+
   private failWith(why: string, ownSteps = false, answered = false, reach?: ReachState): never {
     this.why = why
+    this.reached(why, reach)
     this.whySteps = ownSteps ? why : undefined
     // A start that fails lets go of its anchored hold's exec
     // (every caller is a step of the start; a holder it made was ended first).
@@ -3345,6 +3354,7 @@ export class RemoteDriver implements HelperPtyDriver {
       if ((this.attachOnly || this.adopted) && !this.closed && this.waitsOnOwner && classifyAttach(err, true).kind !== 'gone') return this.waitOnOwner(record, hooks)
       if (err instanceof GoneError) this.keptGone = true
       this.why = (err as Error).message
+      this.reached(this.why, (err as { reach?: ReachState }).reach)
       // 2.1.3-beta.42 (PR 3): a start that attached to the session its machine kept for this tab (a restored tab's look record, which can be
       // a few seconds old; the machine listed it, so it ran there, whatever the app remembers) and finds no holder at its FIRST attach says
       // what a start that found no session says for a tab that ran: Ended, with Restart the user's own, not the note of a failed start.
@@ -3407,6 +3417,7 @@ export class RemoteDriver implements HelperPtyDriver {
       // (a final answer) leaves the machine's own state to say what it needs.
       if (kept) this.stand(err instanceof GoneError ? 'ended' : null)
       this.why = (err as Error).message
+      this.reached(this.why, (err as { reach?: ReachState }).reach)
       throw err
     }
   }
@@ -3613,7 +3624,9 @@ export class RemoteDriver implements HelperPtyDriver {
         // none; 2.1.3-beta.38 (the remote cutover): no tab names one, as
         // the remote sessions switch that chose it is gone.
         : `Press Check on the Machines page, then ${this.press(answered)}${this.untilEnded ? '; a session it keeps there is listed on that page, with End.' : '.'}`
-    return new NoticePty(`This tab could not start through the session helper on ${m.host}: ${this.why || 'it did not answer'}.${next ? ` ${next}` : ''}`, this.o.spec.cols, this.o.spec.rows)
+    // MACP41 stage 9: a refusal of a connection to a machine whose record knows its system names the setting no Check can read.
+    const place = this.whyReach?.why === this.why ? refusalPlaceOf(m, this.whyReach.reach) : ''
+    return new NoticePty(`This tab could not start through the session helper on ${m.host}: ${this.why || 'it did not answer'}.${place ? ` ${place}.` : ''}${next ? ` ${next}` : ''}`, this.o.spec.cols, this.o.spec.rows)
   }
 
   ending(sid: string, done: Promise<void>): void {

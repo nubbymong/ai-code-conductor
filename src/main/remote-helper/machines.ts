@@ -75,16 +75,16 @@ import { containerMap } from '../../shared/upgrade/container-map'
 import { readOldData } from '../../shared/upgrade/old-data'
 import type { ProviderRemoteReview } from '../providers/core'
 import {
-  SSH_NOT_CONNECTED, afterHashLine, hostKeyNotKnown, isFinalSshFailure, keyFileProblem, localSshEnd, newNonce, notStartedLogLine, readHashLine, readScriptLines, readScriptResult, runScript, sshBeforeSessionLine, sshConnectionLine, sshEndUnexplained, sshFailure, sshUserProblem, targetProblem,
+  SSH_NOT_CONNECTED, afterHashLine, hostKeyNotKnown, isFinalSshFailure, keyFileProblem, localSshEnd, newNonce, notStartedLogLine, reachOf, readHashLine, readScriptLines, readScriptResult, runScript, sshBeforeSessionLine, sshConnectionLine, sshEndUnexplained, sshFailure, sshUserProblem, targetProblem,
   type ExecResult, type ScriptResult, type SshRunner, type SshTarget,
 } from './ssh-exec'
 import { HOST_HELPER_ROWS, hostHelperRow, hostHelperRowById, readBundledHostHelpers, type BundledHostHelper, type HostPair, type HostRowId, type HostSystem } from './manifest'
 import { hostHelperOs, hostPathIsAbsolute, isHostFlavour, isWindowsJobReading, isWindowsOuterShell, type HostFlavour, type WindowsJobReading, type WindowsOuterShell } from './host-flavour'
 import { hexText, readProbeRelease, readRecordRelease } from './os-release'
-import { isIpAddressText, sameAddress } from '../../shared/machine-reach'
+import { isIpAddressText, sameAddress, type ReachState } from '../../shared/machine-reach'
 import { REMOTE_TOOLS_TIMEOUT_MS, readStoredTools, readToolsLine, toolsSystemOf } from '../machine-tools'
 import { readSetup, setupLogText, setupReadingsOf, type MachineSetup } from '../../shared/machine-setup'
-import { setupViewOf } from '../../shared/machine-setup-rows'
+import { refusalPlaceOf, setupViewOf } from '../../shared/machine-setup-rows'
 import { REMOTE_SETUP_TIMEOUT_MS, setupFromAnswer } from './setup-reads'
 import type { MachineToolsReading } from '../../shared/machine-tools'
 import { REMOTE_MEMORY_TIMEOUT_MS, readMemoryLine } from '../memory-remote'
@@ -1495,7 +1495,7 @@ interface ProvisionSeen { at: number; release?: HostRelease }
  *  `again` (2.1.3-beta.30, plan C12): an Add whose machine is not the
  *  system its question was for, before anything was sent: the helper of the
  *  machine's row, and what the probe read, for the question asked again. */
-interface ProvisionRefused { ok: false; message: string; unreachable?: true; hostKeyUnknown?: true; seen?: ProvisionSeen; again?: { system: HostFlavour; helper: BundledHostHelper; os: string; arch: string; release?: HostRelease; hostName?: string; hostKeys?: string[] }; looked?: true }
+interface ProvisionRefused { ok: false; message: string; unreachable?: true; hostKeyUnknown?: true; seen?: ProvisionSeen; again?: { system: HostFlavour; helper: BundledHostHelper; os: string; arch: string; release?: HostRelease; hostName?: string; hostKeys?: string[] }; looked?: true; reach?: ReachState }
 /** `swept`: what a Check's sweep removed and kept there, of the earlier
  *  builds' helper folders and of the sessions' own folders (none at an Add,
  *  or when the sweep did not run). */
@@ -2146,7 +2146,10 @@ export class RemoteMachines {
       const sweptNote = made.ok ? sweptText(made.swept) : ''
       const installed = made.ok && made.installed
       if (!failure) return { result: { ok: true, message: `${installed ? `${name}: this build's session helper is installed there, and it passed its check.` : `${name} passed its check.`}${sweptNote}` }, record, installed }
-      return { result: { ok: false, message: `${name} did not pass its check: ${failure.detail}${sweptNote ? `.${sweptNote}` : ''}` }, record, installed, failure }
+      // MACP41 stage 9: a refused connection names the setting no Check can read, for a machine whose record knows its system (the
+      // answer only: the record keeps the built words).
+      const place = !made.ok ? refusalPlaceOf(m, made.reach) : ''
+      return { result: { ok: false, message: `${name} did not pass its check: ${failure.detail}${place ? ` ${place}.` : ''}${sweptNote ? `.${sweptNote}` : ''}` }, record, installed, failure }
     }
   }
 
@@ -2639,7 +2642,9 @@ export class RemoteMachines {
         : this.sshFailed(target.host, r)
       // Step L5.5 (fix round): a host key ssh does not know yet, which a first look
       // that took a saved password (ownPassword, strict checking) is asked again for.
-      return f ? { ok: false, message: `${target.host} could not be reached: ${f}.`, ...(!r.notStarted && !isFinalSshFailure(r) ? { unreachable: true as const } : {}), ...(hostKeyNotKnown(r) ? { hostKeyUnknown: true as const } : {}) } : null
+      // MACP41 stage 9: how far ssh got, for the setting a Check's answer names.
+      const reach = f ? reachOf(r) ?? undefined : undefined
+      return f ? { ok: false, message: `${target.host} could not be reached: ${f}.`, ...(!r.notStarted && !isFinalSshFailure(r) ? { unreachable: true as const } : {}), ...(hostKeyNotKnown(r) ? { hostKeyUnknown: true as const } : {}), ...(reach ? { reach } : {}) } : null
     }
     const pf = unreached(probed.r)
     if (pf) return pf

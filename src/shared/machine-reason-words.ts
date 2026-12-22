@@ -389,6 +389,8 @@ export const MACHINE_ACTIONS = Object.freeze({
   /** 2.1.3-beta.42 (MACP41 stage 8): a Setup row's two actions. */
   checkAgain: 'Check again',
   copyCommand: 'Copy command',
+  /** 2.1.3-beta.42 (MACP41 stage 9): a tab notice's way to the machine's page. */
+  openMachines: 'Open Machines',
 } as const)
 
 export const MACHINE_WORDS = Object.freeze({
@@ -568,6 +570,22 @@ export const MACHINE_SETUP_WORDS: Readonly<Record<SetupNeedId, SetupWords>> = fr
     ],
   },
   'linux.containers': { name: 'Containers' },
+})
+
+/**
+ * 2.1.3-beta.42 (lane MACP41, stage 9, #814): the two needs no Check can read (the setup table's failure-words rows, whose
+ * connection working already proves them), named with their place beside the built words of a refusal (shared/
+ * machine-setup-rows.ts refusalPlaceOf). Each leads with what to check, never with a cause. A Mac's second place is its
+ * firewall: a connection that is not answered may be its block-all setting.
+ */
+export const MACHINE_REFUSAL_PLACES: Readonly<Record<'mac.connect' | 'windows.connect-key', readonly Readonly<SetupPlaceWords>[]>> = Object.freeze({
+  'mac.connect': Object.freeze([
+    Object.freeze({ lead: 'Check Remote Login', path: Object.freeze(['System Settings', 'General', 'Sharing', 'Remote Login']) }),
+    Object.freeze({ lead: 'Check the firewall', path: Object.freeze(['System Settings', 'Network', 'Firewall']) }),
+  ]),
+  'windows.connect-key': Object.freeze([
+    Object.freeze({ lead: 'For an administrator, check the key file', path: Object.freeze(['C:\\ProgramData\\ssh\\administrators_authorized_keys']) }),
+  ]),
 })
 
 /**
