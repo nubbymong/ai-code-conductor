@@ -62,7 +62,7 @@
  */
 import type { IPty } from 'node-pty'
 import { IPC, ptyPlanModeNoteChannel, ptyUsualPathNoteChannel } from '../../shared/ipc-channels'
-import { REMOTE_ROUTE_REASONS, SSH_THROUGH_HELPER, isUnderTmuxReason, routeNoteOf, routeStateLine, type RemoteActionResult, type RemoteMachineSessions } from '../../shared/remote-machines'
+import { REMOTE_DID_RE, REMOTE_ROUTE_REASONS, SSH_THROUGH_HELPER, isUnderTmuxReason, routeNoteOf, routeStateLine, type RemoteActionResult, type RemoteMachineSessions } from '../../shared/remote-machines'
 import type { HelperUpdateNotice } from '../../shared/helper-update'
 import type { HostAccountNotice, HostAccountsState, HostAdoptRequest, HostAdoptResult, HostMachineAccounts, HostSignOutRequest, HostSignOutResult } from '../../shared/host-accounts'
 import type { CodexOptions, DetachedRemote, DetachedRemoteLiveness, RemotePlanModeWhy, SessionSandboxState, SshEndRemoteResult, SubmitNotDeliveredReason, SubmitTextResult } from '../../shared/types'
@@ -648,12 +648,13 @@ export function remoteTabConversation(sessionId: string): string | undefined {
 }
 
 /** The same as a save's resume target (session-resume-enrich.ts
- *  getProviderResumeTarget): the conversation and the tab's folder on its
- *  machine. The next run hands it back with the restored tab's spawn
- *  (RemoteSpawnOptions.resume); only its id is used there. */
-export function remoteTabResumeTarget(sessionId: string): { uuid: string; cwd: string } | undefined {
+ *  getProviderResumeTarget): the conversation, the tab's folder on its
+ *  machine and the machine it was learned on (`did`; none for one a restore
+ *  brought back with none). The next run hands it back with the restored tab's
+ *  spawn (RemoteSpawnOptions.resume), where its id and `did` are used. */
+export function remoteTabResumeTarget(sessionId: string): { uuid: string; cwd: string; did?: string } | undefined {
   const c = conversations.get(sessionId)
-  return c?.id ? { uuid: c.id, cwd: c.cwd } : undefined
+  return c?.id ? { uuid: c.id, cwd: c.cwd, ...(c.did ? { did: c.did } : {}) } : undefined
 }
 
 /** How many open tabs go through the helper on machine `did` (Remove waits for none). */
@@ -1117,8 +1118,9 @@ export interface RemoteSpawnOptions {
    *  (remoteTabResumeTarget, at the last run's save), on its first start this
    *  run; for a provider that resumes by it (conversationOf), kept for the
    *  tab at that start, whatever the start does, while no hook event of the
-   *  tab named one this run. Its id, and its folder for the next save. */
-  resume?: { uuid: string; cwd: string }
+   *  tab named one this run. Its id, its folder for the next save, and the
+   *  machine it was learned on (`did`; none in a record saved before). */
+  resume?: { uuid: string; cwd: string; did?: string }
   /** The user asked to pick the conversation (Restart and pick a
    *  conversation). For a provider that resumes by its hook events
    *  (conversationOf), its CLI's own list there opens
@@ -1354,7 +1356,8 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   if (ssh && provider?.remoteLaunch?.conversationOf && !conversations.get(sessionId)?.id) {
     const saved = savedConversation(resumeUnlessFresh(options, options.resume))
     const savedCwd = options.resume?.cwd
-    if (saved && typeof savedCwd === 'string' && savedCwd !== '') conversations.set(sessionId, { ...conversations.get(sessionId), id: saved, cwd: savedCwd })
+    // The machine it was learned on is the record's own, never one an earlier mark of the tab left (the launch below checks it).
+    if (saved && typeof savedCwd === 'string' && savedCwd !== '') conversations.set(sessionId, { ...conversations.get(sessionId), id: saved, cwd: savedCwd, did: savedMachine(options.resume) })
   }
   // 2.1.3-beta.38 fix round (the remote cutover, ADR-046): a run with no
   // remote machines starts no SSH tab on either path. Nothing starts, and the
@@ -2273,6 +2276,13 @@ function firstCommandWhy(reason: SubmitNotDeliveredReason, taken: boolean): Remo
 function savedConversation(resume: RemoteSpawnOptions['resume']): string | undefined {
   const id = resume?.uuid
   return typeof id === 'string' && SAVED_CONVERSATION_RE.test(id) ? id : undefined
+}
+
+/** The machine a restored tab's conversation was learned on (RemoteSpawnOptions.resume.did), when it is a device id of the app's own
+ *  shape; undefined otherwise (a record saved before names none). */
+function savedMachine(resume: RemoteSpawnOptions['resume']): string | undefined {
+  const did = resume?.did
+  return typeof did === 'string' && REMOTE_DID_RE.test(did) ? did : undefined
 }
 
 /** Why a tab started before the helper's deps are in starts nothing: a

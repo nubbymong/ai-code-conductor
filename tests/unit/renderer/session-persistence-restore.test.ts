@@ -570,3 +570,31 @@ describe('restoreSavedSessions -- the next start after Not now (#820)', () => {
     expect(useSessionStore.getState().getSession('nn')!.neverStarted).toBeUndefined()
   })
 })
+
+// 2.1.3-beta.42 (CDXR42 PR 2): the machine a saved conversation was learned on travels with it, both ways, so the restored tab's
+// start can be told apart from one on another machine.
+describe('restoreSavedSessions -- the machine of a saved conversation', () => {
+  const DID = '0123456789abcdef0123456789abcdef'
+  const T = { uuid: '97f30254-1111-4111-8111-111111111111', cwd: '/home/dev/work' }
+  const onMachine = (id: string): SavedSession => ({ ...ssh(id, {}), resumeUuid: T.uuid, resumeCwd: T.cwd, resumeDid: DID })
+
+  it('comes back on the restored session and is written again with it', async () => {
+    await restoreSavedSessions(state([onMachine('s-far')]), ref(), deps())
+    expect(useSessionStore.getState().getSession('s-far')).toMatchObject({ resumeUuid: T.uuid, resumeDid: DID })
+    expect(buildSessionState().sessions[0]).toMatchObject({ resumeUuid: T.uuid, resumeDid: DID })
+  })
+
+  it('a record with none has none', async () => {
+    await restoreSavedSessions(state([{ ...ssh('s-old', {}), resumeUuid: T.uuid, resumeCwd: T.cwd }]), ref(), deps())
+    expect(useSessionStore.getState().getSession('s-old')?.resumeDid).toBeUndefined()
+    expect(buildSessionState().sessions[0].resumeDid).toBeUndefined()
+  })
+
+  it('a save-time lookup of this computer\'s own conversation leaves no machine beside it', async () => {
+    await restoreSavedSessions(state([{ ...ssh('s-far', {}), provider: 'claude', resumeDid: DID }]), ref(), deps())
+    lookup = async () => T
+    const next = await buildSessionStateWithResumeTargets()
+    expect(next.sessions[0].resumeUuid).toBe(T.uuid)
+    expect(next.sessions[0].resumeDid).toBeUndefined()
+  })
+})

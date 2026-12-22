@@ -181,6 +181,7 @@ function keepOneTabPerSavedConversation(
         if (s === keeper) continue
         delete s.resumeUuid
         delete s.resumeCwd
+        delete s.resumeDid
         delete s.pendingResumeUuid
         lost.set(s, `the saved tab state named ${uuid}, which tab ${keeper.id} is also saved on and keeps (${why}); one conversation is never resumed by two tabs, so this tab starts without it`)
       }
@@ -305,6 +306,8 @@ export async function preferNewerConversationRecords(
       const was = saved(s)
       s.resumeUuid = m.target.uuid
       s.resumeCwd = m.target.cwd
+      // A record's conversation is one of this computer's: no machine goes with it.
+      delete s.resumeDid
       delete s.pendingResumeUuid
       log(m.newer
         ? `[session-state] restore: tab ${s.id} resumes ${m.target.uuid} (its conversation record of ${describeTime(m.record.updatedAt)}, newer than the saved tab state, last written at ${describeTime(writtenAt)}, which had ${was})`

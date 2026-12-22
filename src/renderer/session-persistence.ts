@@ -81,6 +81,7 @@ export function buildSessionState(): SessionState {
     // of its own: one would be stale after /clear or /resume inside the tab.
     resumeUuid: s.resumeUuid,
     resumeCwd: s.resumeCwd,
+    resumeDid: s.resumeDid,
     claudeOptions: (s.provider ?? 'claude') === 'claude' ? {
       model: s.model || undefined,
       legacyVersion: s.legacyVersion,
@@ -236,6 +237,8 @@ export async function buildSessionStateWithResumeTargets(): Promise<SessionState
         if (open && target && target.uuid && target.cwd) {
           saved.resumeUuid = target.uuid
           saved.resumeCwd = target.cwd
+          // This computer's own conversation: no machine goes with it.
+          delete saved.resumeDid
         }
       } catch {
         // best-effort: leave whatever was already on the record
@@ -781,6 +784,7 @@ export async function restoreSavedSessions(
         // TerminalView passes `resume:{uuid,cwd}` through pty.spawn on relaunch.
         resumeUuid: saved.resumeUuid,
         resumeCwd: saved.resumeCwd,
+        resumeDid: saved.resumeDid,
         codexOptions: saved.codexOptions,
         providerAccountId: saved.provider === 'codex' && typeof saved.providerAccountId === 'string' ? saved.providerAccountId : undefined,
         // Its provider cannot launch now (off, or Codex not set up: the launch

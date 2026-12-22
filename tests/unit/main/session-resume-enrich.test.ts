@@ -551,3 +551,51 @@ describe('enrichSessionStateWithResumeTargets keeps one conversation on one tab'
     expect(targetOf(s, 'B')).toEqual(X)
   })
 })
+
+// 2.1.3-beta.42 (CDXR42 PR 2): a conversation on another machine is saved with that machine's id, so the next run never puts it on
+// another machine's launch line. It belongs to the conversation beside it: it goes wherever that goes, and goes away with it.
+describe('enrichSessionStateWithResumeTargets saves the machine a conversation on another machine was learned on', () => {
+  const DID = '0123456789abcdef0123456789abcdef'
+  const ON = '019dd000-0001-7000-8000-0000000000a7'
+  const there = { uuid: ON, cwd: '/home/dev/work', did: DID }
+  const didOf = (s: SessionState, id = 's1') => (s.sessions.find((x) => x.id === id) as { resumeDid?: string } | undefined)?.resumeDid
+
+  it('a Codex tab\'s kept conversation is saved with its machine', () => {
+    const s = state([{ id: 's1', provider: 'codex', sessionType: 'ssh' }])
+    enrichSessionStateWithResumeTargets(s, mkDeps({ getProviderResumeTarget: () => there }))
+    expect(s.sessions[0]).toMatchObject({ resumeUuid: ON, resumeCwd: '/home/dev/work', resumeDid: DID })
+  })
+
+  it('a Claude tab on another machine too', () => {
+    const s = state([{ id: 's1', provider: 'claude', sessionType: 'ssh' }])
+    enrichSessionStateWithResumeTargets(s, mkDeps({ getExactResumeTarget: () => null, getRemoteResumeTarget: () => there }))
+    expect(didOf(s)).toBe(DID)
+  })
+
+  it('a conversation saved in place of it names no machine of its own (a local one has none, and a stale one is not left beside it)', () => {
+    const s = state([{ id: 's1', provider: 'codex', resumeUuid: ON, resumeCwd: 'C:/p', resumeDid: DID }, { id: 's2', provider: 'claude', resumeDid: DID }])
+    enrichSessionStateWithResumeTargets(s, mkDeps({ getProviderResumeTarget: () => ({ uuid: ON, cwd: 'C:/p' }) }))
+    expect(didOf(s, 's1')).toBeUndefined()
+    expect(didOf(s, 's2')).toBeUndefined()
+  })
+
+  it('the last saved target comes back with its machine, and only a machine id of the app\'s own shape', () => {
+    const s = state([{ id: 's1', provider: 'claude' }, { id: 's2', provider: 'claude' }])
+    const prev = state([
+      { id: 's1', provider: 'claude', resumeUuid: ON, resumeCwd: '/home/dev/work', resumeDid: DID },
+      { id: 's2', provider: 'claude', resumeUuid: '019dd000-0001-7000-8000-0000000000a8', resumeCwd: '/home/dev/work', resumeDid: 'rocky' },
+    ])
+    enrichSessionStateWithResumeTargets(s, mkDeps({ getExactResumeTarget: () => null, isBinderAvailable: () => true }), prev)
+    expect(s.sessions[0]).toMatchObject({ resumeUuid: ON, resumeDid: DID })
+    expect(s.sessions[1].resumeUuid).toBe('019dd000-0001-7000-8000-0000000000a8')
+    expect(didOf(s, 's2')).toBeUndefined()
+  })
+
+  it('a tab saved with no conversation is saved with no machine either (one conversation, one tab)', () => {
+    const s = state([{ id: 'A', provider: 'claude', resumeUuid: ON, resumeCwd: '/home/dev/work', resumeDid: DID }, { id: 'B', provider: 'claude', sessionType: 'ssh' }])
+    enrichSessionStateWithResumeTargets(s, mkDeps({ getExactResumeTarget: () => null, getRemoteResumeTarget: (id) => (id === 'B' ? there : null) }))
+    expect(s.sessions[0].resumeUuid).toBeUndefined()
+    expect(didOf(s, 'A')).toBeUndefined()
+    expect(didOf(s, 'B')).toBe(DID)
+  })
+})
