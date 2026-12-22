@@ -4878,7 +4878,7 @@
       }
     ]
   },
-  "limits": {
+  "limits_read": {
     "_doc": "The limits read (capability limits, from helper 0.5.0, 2.1.3-beta.42, PARI42 PR 8; protocol section 15, \"The limits read\"). `requests` are limits.read frames a holder takes or refuses; `reports` are a made-up .claude.json (`file`) and the limits.report the holder answers for it at `now`, exactly as written. Nothing here is a real account or figure. Read by helper/tests/fixtures.rs (the holder) and by the app's tests of src/shared/helper-limits.ts.",
     "cap": "limits",
     "read": "limits.read",

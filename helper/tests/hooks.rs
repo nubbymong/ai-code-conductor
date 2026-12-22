@@ -1265,7 +1265,7 @@ fn a_launch_asks_for_the_inbox_and_a_connection_that_did_not_ack_it_sends_none_o
     let held = Held(hold(&store_dir, sid));
     let mut app = App::connect(&held.0, &ACK_CAPS);
     let caps: Vec<&str> = app.client.hello.caps.iter().map(String::as_str).collect();
-    assert_eq!(caps[caps.len().saturating_sub(3)..].to_vec(), vec!["inbox", "health", "usage"], "{caps:?}");
+    assert_eq!(caps[caps.len().saturating_sub(4)..].to_vec(), vec!["inbox", "health", "usage", "limits"], "{caps:?}");
     for bad in [Value::uint(1), Value::Bool(false), Value::str("true"), Value::Null] {
         let refused = launch_answer(&mut app, &work, vec![("inbox", bad.clone())]);
         assert_eq!((t_of(&refused), refused.get("code").and_then(Value::as_str)), ("error", Some("bad-field")), "inbox {}: {}", bad.to_json(), refused.to_json());

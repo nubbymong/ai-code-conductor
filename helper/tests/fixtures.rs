@@ -1180,9 +1180,10 @@ fn the_inbox_limits_match_the_constants() {
     // A holder offers it on every system, last until `health` came after it
     // (helper 0.3.0, the holder's own report), and `usage` after that
     // (helper 0.4.0, the usage read).
-    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 3], inbox::CAP);
-    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 2], serve::HEALTH_CAP);
-    assert_eq!(serve::HOLDER_CAPS.last().copied(), Some(serve::USAGE_CAP));
+    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 4], inbox::CAP);
+    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 3], serve::HEALTH_CAP);
+    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 2], serve::USAGE_CAP);
+    assert_eq!(serve::HOLDER_CAPS.last().copied(), Some(serve::LIMITS_CAP));
     assert_eq!(strings(part, "ack"), vec!["core", "local", inbox::CAP]);
     assert_eq!(strings(part, "hook_ack"), hook::INBOX_ACK_CAPS.to_vec());
     let l = part.get("limits").expect("limits");
@@ -1315,7 +1316,8 @@ fn a_launch_asks_for_the_inbox_as_the_fixtures_say() {
 /// The usage read (helper 0.4.0, plan 2.1.3-beta.36 lane SVB; protocol
 /// section 15, "The usage read"): the capability, the two messages and the
 /// report's bounds the app reads by are the helper's own, the report of the
-/// frames file is the one `src/usage.rs` pins, and the holder offers it last.
+/// frames file is the one `src/usage.rs` pins, and the holder offers it last
+/// but for `limits` (from helper 0.5.0).
 #[test]
 fn the_usage_limits_match_the_constants_and_its_frames_read() {
     let doc = load("limits.json");
@@ -1325,7 +1327,8 @@ fn the_usage_limits_match_the_constants_and_its_frames_read() {
     assert_eq!(text(u, "read"), aicc_helper::usage::READ);
     assert_eq!(text(u, "report"), aicc_helper::usage::REPORT);
     assert_eq!(serve::USAGE_CAP, aicc_helper::usage::CAP);
-    assert_eq!(serve::HOLDER_CAPS.last().copied(), Some(serve::USAGE_CAP));
+    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 2], serve::USAGE_CAP);
+    assert_eq!(serve::LIMITS_CAP, aicc_helper::limits::CAP);
     assert_eq!(n("report_bytes"), aicc_helper::usage::MAX_REPORT_BYTES as u64);
     assert_eq!(n("number_max"), aicc_helper::usage::MAX_NUMBER);
     assert_eq!(n("procs_max"), aicc_helper::usage::MAX_PROCS);
@@ -1349,14 +1352,14 @@ fn the_usage_limits_match_the_constants_and_its_frames_read() {
     assert_eq!(aicc_helper::usage::parse_read(&read), Ok(2));
 }
 
-// ── local.json `limits`: the limits read (capability `limits`, from helper
+// ── local.json `limits_read`: the limits read (capability `limits`, from helper
 // 0.5.0, 2.1.3-beta.42, PARI42 PR 8; protocol section 15, "The limits read").
 // The app reads the same vectors (src/shared/helper-limits.ts) ────────────
 
 #[test]
 fn the_limits_vectors_read_and_answer_as_the_fixtures_say() {
     let doc = load("local.json");
-    let part = doc.get("limits").expect("limits");
+    let part = doc.get("limits_read").expect("limits_read");
     assert_eq!(text(part, "cap"), aicc_helper::limits::CAP);
     assert_eq!(text(part, "read"), aicc_helper::limits::READ);
     assert_eq!(text(part, "report"), aicc_helper::limits::REPORT);

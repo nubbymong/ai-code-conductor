@@ -3920,7 +3920,7 @@ object once per start or attach through the installed helper's field mode,
 
 Code: `helper/src/limits.rs`, `helper/src/field.rs`, `helper/src/serve.rs`;
 tests: the cases in `helper/src/limits.rs`, the capability in
-`helper/src/serve.rs`, the vectors in `helper/fixtures/local.json` `limits`,
+`helper/src/serve.rs`, the vectors in `helper/fixtures/local.json` `limits_read`,
 read by `helper/tests/fixtures.rs` and by the app. The app's contract:
 `src/shared/helper-limits.ts`; who asks: `src/main/remote-helper/machine-limits.ts`.
 
