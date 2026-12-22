@@ -12,9 +12,10 @@
 // Run twice: as on this computer (no SSH variables: also how a session the
 // app's helper holds on a machine starts), and as inside an SSH session, where
 // Codex copies by writing a clipboard (OSC 52). No sign-in and no key: nothing
-// reaches anyone, the provider named is a loopback port nothing listens on
-// (the conversation case submits its word, and the turn fails there). The
-// clipboard on a CI runner is this test's own; nothing read from it is logged.
+// reaches anyone, the provider named is a loopback server of this test's own
+// that answers every request with an error (the conversation case submits its
+// word, and the turn fails there). The clipboard on a CI runner is this test's
+// own; nothing read from it is logged.
 //
 // WHAT IS NOT SEEN HERE: a paste on Linux. The descriptor declares it from
 // Codex's source; a Linux runner has no display and so no clipboard to paste
@@ -22,8 +23,9 @@
 //
 // HOST QUARANTINE: this suite starts the REAL Codex CLI on a terminal and makes temp folders. It runs only in CI's `codex-conformance` job, which installs the CLI and sets CCC_CODEX_PRESS_BIN. [CI] [VM] only -- never run on the owner's machine.
 vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
 import fs from 'node:fs'
+import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
@@ -52,6 +54,15 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 /** An SGR mouse report, `col` and `row` from 0. */
 const mouse = (button: number, col: number, row: number, release = false): string => `\u001b[<${button};${col + 1};${row + 1}${release ? 'm' : 'M'}`
 const occurrences = (text: string, word: string): number => text.split(word).length - 1
+
+/** The provider Codex is given: every request is answered at once with a 400, so a submitted word's turn fails there and then.
+ *  A port nothing listens on does not do that: Codex 0.177.1 can hold such a turn while it waits for a network. */
+const provider = http.createServer((req, res) => {
+  req.resume()
+  res.writeHead(400, { 'content-type': 'application/json', connection: 'close' })
+  res.end('{"error":{"message":"right press check: no model here","type":"invalid_request_error"}}')
+})
+let providerPort = 0
 
 /** The ConPTY a Windows PTY runs under: the bundled one when its files sit
  *  beside node-pty's native module, as the app chooses for Codex. */
@@ -87,7 +98,7 @@ async function startCodex(label: string, extraEnv: Record<string, string>): Prom
   fs.writeFileSync(path.join(dirs.codex, 'config.toml'), [
     'model = "gpt-5.5"', 'model_provider = "rightpress"', 'check_for_update_on_startup = false',
     'approval_policy = "never"', 'sandbox_mode = "danger-full-access"', '',
-    '[model_providers.rightpress]', 'name = "right press check"', 'base_url = "http://127.0.0.1:9/v1"', 'env_key = "RIGHT_PRESS_KEY"',
+    '[model_providers.rightpress]', 'name = "right press check"', `base_url = "http://127.0.0.1:${providerPort}/v1"`, 'env_key = "RIGHT_PRESS_KEY"',
     'wire_api = "responses"', 'request_max_retries = 0', 'stream_max_retries = 0', '',
     '[notice]', 'hide_full_access_warning = true', '',
     `[projects.'${dirs.work}']`, 'trust_level = "trusted"', '',
@@ -240,6 +251,12 @@ async function rightPress(tui: Tui, col: number, row: number): Promise<{ before:
 const draftOf = async (tui: Tui): Promise<string> => codexComposerDraft(await tui.screen(), null) ?? ''
 
 describe.skipIf(!LIVE)(`the real Codex ${VERSION}: a right press on its own selection (${process.platform})`, () => {
+  beforeAll(async () => {
+    await new Promise<void>((resolve, reject) => { provider.once('error', reject); provider.listen(0, '127.0.0.1', () => resolve()) })
+    providerPort = (provider.address() as { port: number }).port
+  })
+  afterAll(() => { provider.closeAllConnections(); provider.close() })
+
   it('on this computer: the press copies, the app\'s rule sees it, and an empty press pastes only where Codex does', async () => {
     const tui = await startCodex('this computer', {})
     try {
@@ -301,7 +318,7 @@ describe.skipIf(!LIVE)(`the real Codex ${VERSION}: a right press on its own sele
       // An Enter that follows typed text at once is read by Codex as part of a paste, a new line: wait for a still screen first.
       await settled(tui, 500)
       tui.write('\r')
-      // Sent to a port nothing listens on: the turn fails, and the message stands in the conversation over an empty composer.
+      // Sent to this test's own provider, which answers with an error: the turn fails, and the message stands in the conversation over an empty composer.
       const at = await until(async () => {
         const rows = await tui.screen()
         const read = readCodexScreen(rows, null)
