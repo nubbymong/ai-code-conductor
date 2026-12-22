@@ -75,7 +75,12 @@ assistant would have had to copy the Claude Code path to do what it does.
    script writes the result only while the file still holds the bytes that were
    read (their SHA-256, or `-` for none). A file that is there and was not taken
    (the user's over 128 KiB, the account's over the 256 KiB a read on a machine
-   takes, or one that cannot be opened) is never read as none. The script travels with each start, so a machine holds no older one.
+   takes, one that cannot be opened, or one whose read ends short) is never read
+   as none. The script travels with each start, so a machine holds no older one.
+   **What is promised about another writer, here and on a machine:** the app
+   writes an account's own file only over the bytes it read, compared right
+   before the new file is moved into place, so a write by the program that lands
+   between that compare and the move is lost.
    A sign-in tab writes nothing.
 6. **What an account says.** A start that could not read a file, or left a tool
    entry out, leaves one line on that account's details (the same channel as the

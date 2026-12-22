@@ -116,8 +116,10 @@ probe (ADR) must confirm. R5 fixtures fix field types, lengths and refusals.
   own, and `account` takes one more value, `settings held`: `any` (the app's
   copy), `-` (no file) or the SHA-256 of the bytes read. It writes or removes
   the file only while that still holds, never through a link, and otherwise
-  answers `settings changed`; a file there that cannot be opened is `skip mode`
-  to `reads`, never an empty one. `accounts`, through the launcher, reads
+  answers `settings changed`; a file there that cannot be opened, or whose read
+  ends short, is `skip mode` to `reads`, never an empty one. What is promised
+  about a write that lands between that look and the move: ADR-068, rule 5.
+  `accounts`, through the launcher, reads
   every sign-in there and the machine's own in one exec, each file by the
   helper's field mode with `--keys` (below), printing `AICC-FIELD <nonce>
   <own or profile id> <id or cr>` before each answer; `signout` runs the
