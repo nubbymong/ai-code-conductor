@@ -103,7 +103,7 @@ import { setupActiveListeners } from './stores/activeStore'
 import { setupSessionsAtWorkPush } from './lib/sessionsAtWork'
 import LoggingConsentPrompt from './components/LoggingConsentPrompt'
 import LogsWipeModal from './components/LogsWipeModal'
-import { bootChain, appReadyWord, type BootGate } from './utils/bootGates'
+import { bootChain, appReadyWord, SAVED_SESSIONS_HOLD_MAX_MS, type BootGate } from './utils/bootGates'
 import { useSplashUp, shownGate, launchDialogsHeld } from './lib/splash-hold'
 import { AppReady } from './components/AppReady'
 import ResumeSessionsPrompt from './components/ResumeSessionsPrompt'
@@ -393,6 +393,8 @@ export default function App() {
   // 2.1.3-beta.42 (#825): every session back behind one cover. From the moment a restore is decided (Resume, or the turn of one that asks nothing) until
   // the cover has gone: the restoring turn stands, the app under it is inert, the launch dialogs wait, and app:ready says a restore is under way.
   const [restoreRunOn, setRestoreRunOn] = useState(false)
+  // 2.1.3-beta.42 (#825): true once the start-up load of the saved sessions is over (read, failed, or given up on). The release notes wait for it.
+  const [savedSessionsRead, setSavedSessionsRead] = useState(false)
   const restoreView = useRestoreView()
   const restoreStartedRef = useRef(false)
   // The cover store follows the run (TerminalView reads it, and the front tab says it is shown when it goes).
@@ -718,6 +720,10 @@ export default function App() {
     hasRestoredRef.current = true
 
     async function postConfigInit() {
+      // 2.1.3-beta.42 (#825): the release notes come after the sessions, and whether there are any to bring back is known only once the saved ones
+      // are read, below. Until then a run that only brings the notes is held (bootGates: savedSessionsUnread). The load ends the hold, read or
+      // failed; this timer, set before the first await, ends it when a step here never answers.
+      const notesHold = setTimeout(() => setSavedSessionsRead(true), SAVED_SESSIONS_HOLD_MAX_MS)
       const appMeta = useAppMetaStore.getState().meta
       // What's New diffs from this (O2): taken from the same pre-stamp
       // snapshot as every boot decision below, before lastRunVersion is
@@ -857,6 +863,8 @@ export default function App() {
         // Leave restoreUnsettledRef TRUE: the load failed, so the on-disk recovery
         // state is unknown and a zero-session close must not clear it.
       }
+      clearTimeout(notesHold)
+      setSavedSessionsRead(true)
 
       // Cloud agents is retired in 2.1.3 (replaced in 2.2): main sends no
       // agent's status or output, so nothing listens for one here.
@@ -1584,6 +1592,7 @@ export default function App() {
     configLoaded,
     onboardingDue,
     onboardingBehind: harness.kind === 'notes' && !harness.ahead,
+    savedSessionsUnread: !savedSessionsRead,
     restoring: unaskedRestore || restoreRunOn,
     logsWipeBytes,
     showTraining,

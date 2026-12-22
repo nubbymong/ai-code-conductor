@@ -113,6 +113,12 @@ export type BootGate =
   | 'codexReplace'
   | 'helloCodex'
 
+/**
+ * The longest the release notes are held for the start-up load of the saved sessions (BootGateState.savedSessionsUnread). The load ends the hold
+ * itself, read or failed; this ends it for one that never answers. Main's own wait inside the load is a few seconds.
+ */
+export const SAVED_SESSIONS_HOLD_MAX_MS = 20_000
+
 export interface BootGateState {
   configLoaded: boolean
   /** null = wipe detection still running, 0 = nothing to wipe, >0 = wipe pending. */
@@ -123,6 +129,9 @@ export interface BootGateState {
   /** The harness run that is due only brings the release notes (harnessRun: kind 'notes', not ahead): it waits behind the restore. A full
    *  flow, the Codex sign-in page and a notes run that carries the machines page are not behind. Optional: absent === false. */
   onboardingBehind?: boolean
+  /** The start-up load of the saved sessions is not over (not read, not failed, not given up on), so whether a restore comes first is not known:
+   *  a run that only brings the release notes is not drawn yet. Optional: absent === false. */
+  savedSessionsUnread?: boolean
   /** A restore run is due or under way, and its cover stands (App: an unasked restore waiting, or the run, its hold included). Optional:
    *  absent === false. */
   restoring?: boolean
@@ -181,7 +190,8 @@ export function pickBootGate(s: BootGateState): BootGate | null {
   // The sessions come back before the release notes: the run first (its cover), then the prompt for the rest, then the notes' run.
   if (s.restoring) return 'restoring'
   if (s.resumePending) return 'resume'
-  if (s.onboardingDue) return 'onboarding'
+  // The notes' run. Not before the saved sessions are read: a restore found then comes first, and the notes would be drawn for a moment and taken away.
+  if (s.onboardingDue) return s.savedSessionsUnread ? null : 'onboarding'
   // The flash guard for the pages below: a surface that is due and not yet armed holds them.
   if (s.whatsNewDue || s.githubOnboardingDue) return null
   if (s.multiSpawnIntroDue) return 'multiSpawnIntro'
