@@ -924,6 +924,65 @@ describe('launch or attach: the account a tab\'s usage is filed under', () => {
     expect(landed).toEqual([['reading', 'profile-work', 2]])
   })
 
+  // PARI42 PR 8 judged the machine's saved copy by the launch's address; the profile is judged by the same comparison. A profile
+  // that has signed in as another account since the launch is not the account the kept session runs on, whatever the machine's
+  // folder reads at the attach.
+  it.each([
+    ['the profile\'s new account', 'second@example.com'],
+    ['the launch\'s account, as before', 'first@example.com'],
+    ['another account again', 'third@example.com'],
+  ])('a profile that has signed in as another since the launch takes nothing of the kept session, when the folder reads %s', async (_name, folder) => {
+    profiles = [{ id: 'profile-work', accountEmail: 'first@example.com' }]
+    setHelperAccount('tab-remote', { account: 'first@example.com' }, src())
+    noteHelperStart('tab-remote', 'launch', DID)
+    await settle()
+    endHelperAccount('tab-remote', true)
+    profiles = [{ id: 'profile-work', accountEmail: 'second@example.com' }]
+    setHelperAccount('tab-remote', { account: folder }, src())
+    noteHelperStart('tab-remote', 'attach', DID)
+    await settle()
+    // No session is left open on the profile, and the tab does not carry the profile's label in place of the folder's read.
+    expect(landed.filter((c) => c[0] === 'session').at(-1)).toEqual(['session', 'tab-remote', null])
+    expect(last()).toMatchObject({ accountEmail: folder, remoteUsageNotShown: 'own-sign-in' })
+    landed = []
+    dispatchHelperStatus('tab-remote', frame(8))
+    dispatchHelperStatus('tab-remote', frame(9))
+    await settle()
+    expect(landed).toEqual([])
+    // Its own windows stand on the tab, filed under nobody.
+    expect(last()).toMatchObject({ rateLimitCurrent: 9, rateLimitWeekly: 40, usageBuckets: [], remoteUsageNotShown: 'own-sign-in' })
+  })
+
+  it('a launch kept with no address digest (an earlier version) keeps its profile, whatever address the profile has now', async () => {
+    profiles = [{ id: 'profile-work', accountEmail: 'second@example.com' }]
+    noteTabLaunch('tab-remote', DID, 'profile-work')
+    setHelperAccount('tab-remote', { account: 'first@example.com' }, src())
+    noteHelperStart('tab-remote', 'attach', DID)
+    await settle()
+    landed = []
+    dispatchHelperStatus('tab-remote', frame(8))
+    dispatchHelperStatus('tab-remote', frame(9))
+    await settle()
+    expect(landed).toEqual([['reading', 'profile-work', 2]])
+  })
+
+  it('a source that names its account (Codex) keeps it at an attach: that account is named, not found by its address', async () => {
+    const named = (): RemoteAccountUsage => ({ ...src(), account: 'profile-work' })
+    profiles = [{ id: 'profile-work' }]
+    setHelperAccount('tab-remote', { account: 'first@example.com' }, named())
+    noteHelperStart('tab-remote', 'launch', DID)
+    await settle()
+    endHelperAccount('tab-remote', true)
+    setHelperAccount('tab-remote', { account: 'first@example.com' }, named())
+    noteHelperStart('tab-remote', 'attach', DID)
+    await settle()
+    landed = []
+    dispatchHelperStatus('tab-remote', frame(8))
+    dispatchHelperStatus('tab-remote', frame(9))
+    await settle()
+    expect(landed).toEqual([['reading', 'profile-work', 2]])
+  })
+
   it('the tab\'s signals tell the start\'s kind with the machine, and only with one', () => {
     const told: unknown[][] = []
     const deps = { toolsServed: () => false, status: () => {}, event: () => {}, serve: () => false, ended: () => {}, started: (...a: unknown[]) => { told.push(a) } }
