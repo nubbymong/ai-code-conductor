@@ -34,6 +34,7 @@
 import * as fs from 'fs'
 import { z } from 'zod'
 import type { AccountLogFolderKind, AccountLogFolderOpenResult, AccountLogFolders, ProviderId } from '../shared/types'
+import { readTomlStatements, singleLineString } from './toml-statements'
 import { isOwnRealPath, localPathFormProblem } from './utils/path-validator'
 import type { FolderCheckFs } from './utils/path-validator'
 
@@ -146,165 +147,21 @@ export type LogDirSetting = { kind: 'unset' } | { kind: 'set'; value: string } |
 export const CONFIG_MAX_BYTES = 256 * 1024
 
 /**
- * The root-level `log_dir` of a TOML settings file, or none. Read the way a
- * TOML parser reads it -- strings of all four kinds, arrays and inline tables
- * skipped whole, comments, quoted and dotted keys -- and only up to the first
- * table header, since a key below one is not the root's. Anything this cannot
- * read for certain is `invalid`, never a guess: a malformed line, a second
- * `log_dir`, a `log_dir` that is not a single-line string, or one made a
- * table by a dotted key.
+ * The root-level `log_dir` of a TOML settings file, or none, by the app's one
+ * TOML reader (toml-statements.ts), which reads the whole file: one it cannot
+ * read for certain, below a table header too, is `invalid`, never a guess.
+ * So is a `log_dir` that is not a single-line string, or one made a table by
+ * a dotted key. A key below a table header is not the root's.
  */
 export function parseLogDirSetting(src: string): LogDirSetting {
-  const INVALID: LogDirSetting = { kind: 'invalid' }
-  const n = src.length
-  let i = src.charCodeAt(0) === 0xfeff ? 1 : 0
-  let found: string | null = null
-
-  const isWs = (ch: string | undefined) => ch === ' ' || ch === '\t'
-  const skipWs = (j: number): number => { while (j < n && isWs(src[j])) j++; return j }
-  const atEol = (j: number): boolean => j >= n || src[j] === '\n' || (src[j] === '\r' && src[j + 1] === '\n')
-  const skipToEol = (j: number): number => { while (j < n && src[j] !== '\n') j++; return j }
-
-  /** A basic string's escapes; null when one is not valid TOML. */
-  function readBasic(j: number): { end: number; value: string } | null {
-    let out = ''
-    j++ // the opening quote
-    while (j < n) {
-      const ch = src[j]
-      if (ch === '"') return { end: j + 1, value: out }
-      if (ch === '\n' || ch === '\r') return null
-      if (ch === '\\') {
-        const e = src[j + 1]
-        const simple: Record<string, string> = { b: '\b', t: '\t', n: '\n', f: '\f', r: '\r', e: '\u001b', '"': '"', '\\': '\\' }
-        if (e !== undefined && Object.hasOwn(simple, e)) { out += simple[e]; j += 2; continue }
-        const width = e === 'u' ? 4 : e === 'U' ? 8 : e === 'x' ? 2 : 0
-        if (!width) return null
-        const hex = src.slice(j + 2, j + 2 + width)
-        if (hex.length !== width || !/^[0-9A-Fa-f]+$/.test(hex)) return null
-        const cp = parseInt(hex, 16)
-        if (cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) return null
-        out += String.fromCodePoint(cp)
-        j += 2 + width
-        continue
-      }
-      out += ch
-      j++
-    }
-    return null
+  const read = readTomlStatements(src)
+  if (!read.ok) return { kind: 'invalid' }
+  for (const s of read.statements) {
+    if (s.kind !== 'key' || s.table.length > 0 || s.path[0] !== 'log_dir') continue
+    const value = s.path.length === 1 ? singleLineString(s) : null
+    return value === null ? { kind: 'invalid' } : { kind: 'set', value }
   }
-  function readLiteral(j: number): { end: number; value: string } | null {
-    const close = src.indexOf("'", j + 1)
-    if (close < 0) return null
-    const value = src.slice(j + 1, close)
-    if (/[\r\n]/.test(value)) return null
-    return { end: close + 1, value }
-  }
-  /** A multi-line string, skipped whole (its value is never a path here). */
-  function skipMultiline(j: number, delim: '"""' | "'''"): number | null {
-    let k = j + 3
-    while (k < n) {
-      if (delim === '"""' && src[k] === '\\') { k += 2; continue }
-      if (src.startsWith(delim, k)) {
-        // Up to two quotes of the same kind may close it (`""""` ends with one inside).
-        let end = k + 3
-        while (end < n && src[end] === delim[0] && end - k < 5) end++
-        return end
-      }
-      k++
-    }
-    return null
-  }
-  /** Any string, by its opening; value only for the single-line kinds. */
-  function readString(j: number): { end: number; value?: string } | null {
-    if (src.startsWith('"""', j)) { const e = skipMultiline(j, '"""'); return e === null ? null : { end: e } }
-    if (src.startsWith("'''", j)) { const e = skipMultiline(j, "'''"); return e === null ? null : { end: e } }
-    if (src[j] === '"') return readBasic(j)
-    if (src[j] === "'") return readLiteral(j)
-    return null
-  }
-  /** An array or inline table, skipped whole: brackets counted, strings and
-   *  comments stepped over. */
-  function skipNested(j: number): number | null {
-    const stack: string[] = []
-    let k = j
-    while (k < n) {
-      const ch = src[k]
-      if (ch === '"' || ch === "'") { const s = readString(k); if (!s) return null; k = s.end; continue }
-      if (ch === '#') { k = skipToEol(k); continue }
-      if (ch === '[' || ch === '{') { stack.push(ch === '[' ? ']' : '}'); k++; continue }
-      if (ch === ']' || ch === '}') {
-        if (stack.pop() !== ch) return null
-        k++
-        if (stack.length === 0) return k
-        continue
-      }
-      k++
-    }
-    return null
-  }
-  /** A key, dotted or not; its parts decoded. */
-  function readKey(j: number): { end: number; parts: string[] } | null {
-    const parts: string[] = []
-    let k = j
-    for (;;) {
-      k = skipWs(k)
-      if (src[k] === '"' || src[k] === "'") {
-        if (src.startsWith('"""', k) || src.startsWith("'''", k)) return null
-        const s = src[k] === '"' ? readBasic(k) : readLiteral(k)
-        if (!s) return null
-        parts.push(s.value)
-        k = s.end
-      } else {
-        const m = /^[A-Za-z0-9_-]+/.exec(src.slice(k, k + 256))
-        if (!m) return null
-        parts.push(m[0])
-        k += m[0].length
-      }
-      k = skipWs(k)
-      if (src[k] === '.') { k++; continue }
-      return { end: k, parts }
-    }
-  }
-
-  while (i < n) {
-    i = skipWs(i)
-    if (i >= n) break
-    if (src[i] === '\n') { i++; continue }
-    if (src[i] === '\r' && src[i + 1] === '\n') { i += 2; continue }
-    if (src[i] === '#') { i = skipToEol(i); continue }
-    if (src[i] === '[') break // a table header: the root table ends here
-    const key = readKey(i)
-    if (!key) return INVALID
-    i = key.end
-    if (src[i] !== '=') return INVALID
-    i = skipWs(i + 1)
-    let end: number
-    let value: string | undefined
-    if (src[i] === '"' || src[i] === "'") {
-      const s = readString(i)
-      if (!s) return INVALID
-      end = s.end
-      value = s.value
-    } else if (src[i] === '[' || src[i] === '{') {
-      const e = skipNested(i)
-      if (e === null) return INVALID
-      end = e
-    } else {
-      // A number, a boolean or a date: up to a comment or the line's end.
-      let k = i
-      while (k < n && src[k] !== '#' && src[k] !== '\n' && !(src[k] === '\r' && src[k + 1] === '\n')) k++
-      if (src.slice(i, k).trim() === '') return INVALID
-      end = k
-    }
-    if (key.parts[0] === 'log_dir') {
-      if (key.parts.length !== 1 || found !== null || value === undefined) return INVALID
-      found = value
-    }
-    i = skipWs(end)
-    if (src[i] === '#') i = skipToEol(i)
-    if (!atEol(i)) return INVALID
-  }
-  return found === null ? { kind: 'unset' } : { kind: 'set', value: found }
+  return { kind: 'unset' }
 }
 
 /** The account's `log_dir`, from its settings file, checked as a file: a
