@@ -34,6 +34,10 @@ interface Options {
    *  (counted from 0) is the first that arrives at it. */
   questionAt?: number
   question?: 'command' | 'tool'
+  /** The user presses Enter as write `n` is drawn, before the app reads it. */
+  userEntersWith?: number
+  /** The run ends once write `n` is made. */
+  endsAt?: number
   /** The user types this as write `n` is drawn. */
   userTypes?: { with: number; text: string }
   /** What the composer holds at the start. */
@@ -155,6 +159,7 @@ function codex(o: Options = {}) {
       const run = (): void => {
         for (const k of keys(taken)) key(k)
         if (o.userTypes?.with === n) composer += o.userTypes.text
+        if (o.userEntersWith === n) key(ENTER)
       }
       // A question takes its keys as they come; the composer draws a moment later.
       if (question) run()
@@ -162,7 +167,7 @@ function codex(o: Options = {}) {
       else pending.push({ at: Math.max(pending.at(-1)?.at ?? 0, t + (data.startsWith(DELETE) ? o.enterTakes ?? 50 : 50)), run })
       if (o.slow?.write === n) { t += o.slow.ms; slowRead = true }
     },
-    live: () => true,
+    live: () => o.endsAt === undefined || writes.length <= o.endsAt,
     now: () => t,
     sleep: async (ms) => {
       t += Math.max(0, ms)
@@ -495,5 +500,20 @@ describe('the turn rule\'s clock runs from the start of the read or write', () =
     const other = codex({ stall: { after: 0, ms: 450 }, turnEndsAt: 30_000 })
     expect(await take(other)).toEqual({ delivered: true })
     expect(other.sent).toEqual([{ text: TEXT, inTurn: true }])
+  })
+})
+
+describe('once the text is written, it is never typed a second time on a doubt', () => {
+  it('the user sends it before the app has read it: not typed again, and said to be there perhaps', async () => {
+    const s = codex({ userEntersWith: 1, turnEndsAt: 60_000 })
+    expect(await take(s)).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
+    expect(s.writes.filter((w) => w.includes(TEXT))).toHaveLength(1)
+  })
+
+  it('the run ends at the Enter, before a read shows the text gone: not said to be delivered', async () => {
+    const s = codex({ endsAt: 2 })
+    expect(await take(s)).toEqual({ delivered: false, reason: 'session-gone', typed: true })
+    expect(s.writes).toHaveLength(3)
   })
 })
