@@ -1,8 +1,9 @@
 /**
  * 2.1.3-beta.37, lane STALLDIAG: launchIsolatedApp
- * (tests/e2e/helpers/electron-app.ts) presses Escape three times once the
- * app's shell has drawn, and Playwright sends a key press with no limit of
- * its own. In CI run 49049037190 a held direct start stopped there, found by
+ * (tests/e2e/helpers/electron-app.ts) pressed Escape three times once the
+ * app's shell had drawn (since 2.1.3-beta.42, #840, only the stall study asks
+ * for the presses: pressEscape), and Playwright sends a key press with no
+ * limit of its own. In CI run 49049037190 a held direct start stopped there, found by
  * elimination, for about 7.5 minutes until the test's 480 s limit, with
  * nothing kept to say why. Each press now goes through pressOrRead
  * (tests/e2e/helpers/launch-stall.ts, which imports no Playwright). This pins
@@ -900,11 +901,13 @@ describe('the app log\'s tail', () => {
 })
 
 describe('tests/e2e/helpers/electron-app.ts: every Escape press of a start goes through pressOrRead', () => {
+  // A start presses only when it is asked to (2.1.3-beta.42, #840): e2e-launch-boot-surfaces.test.ts is the start that is not.
   const helper = readFileSync(resolve(__dirname, '../e2e/helpers/electron-app.ts'), 'utf8')
   const fn = helper.slice(helper.indexOf('export async function launchIsolatedApp'), helper.indexOf('export async function closeIsolatedApp'))
 
   it('presses through pressOrRead once the shell has drawn and before the start is ready, never Playwright\'s press alone', () => {
     expect(fn).toMatch(/await pressOrRead\(/)
+    expect(fn).toMatch(/if \(opts\?\.pressEscape\) \{\s+const calls = stallCalls\(/)
     expect(fn).not.toMatch(/keyboard\.press\(/)
     expect(fn.indexOf("reach('shell')")).toBeGreaterThan(0)
     expect(fn.indexOf("reach('shell')")).toBeLessThan(fn.indexOf('pressOrRead('))

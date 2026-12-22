@@ -23,6 +23,7 @@ import { emptyGitHubConfig } from '../../../src/shared/github-constants'
 import { currentTrainingVersion } from '../../../src/renderer/training-steps'
 import { STEPS, ONBOARDING_VERSION } from '../../../src/renderer/onboarding/steps'
 import { isolatedLaunchEnv } from './isolated-env'
+import { closeBootSurfaces } from './boot-surfaces'
 import { localEvidenceScrub, scrubEvidence } from './launch-evidence'
 import { listRunning, listRunningNow, noEndLines, quitApp, quitHoldLines, QUIT_LINE, readAppEnd, taskkillPids, treeKillMayEndRoot, visionBrowsersUnder, watchClose, type EndedChild, type QuitReading, type Running } from './app-end'
 import { appLogFromQuit } from './quit-reading'
@@ -140,8 +141,8 @@ export interface IsolatedApp {
 export interface LaunchProbe {
   /** A step reached: `seeded`, `launch` (electron.launch called), `launched`
    *  (it returned), `window` (firstWindow), `loaded` (domcontentloaded),
-   *  `shell` (the sidebar's anchor), `escape unanswered` (an Escape press
-   *  after the shell gave no answer in 10 s: launch-stall.ts), `ready`; or
+   *  `shell` (the sidebar's anchor), `escape unanswered` (with pressEscape, a
+   *  press after the shell gave no answer in 10 s: launch-stall.ts), `ready`; or
    *  `<step> threw`. With Date.now() and the instance's data dir. */
   step?: (name: string, at: number, dataDir: string) => void
   /** Each Escape press that answered (or threw) in time: which (`Escape 1 of
@@ -322,6 +323,11 @@ export async function launchIsolatedApp(opts?: {
    *  module only there): an experiment's arm (2.1.3-beta.38, lane SD38, the
    *  Escape stall stress spec). None by default. */
   electronArgs?: string[]
+  /** Presses Escape three times once the shell has drawn, each press raced
+   *  against 10 s (launch-stall.ts), as every start did until 2.1.3-beta.42:
+   *  for the study of the press that is not answered
+   *  (escape-stall-stress.spec.ts) alone. No other start presses a key (#840). */
+  pressEscape?: boolean
 }): Promise<IsolatedApp> {
   sweepStaleTempDirs()
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-e2e-'))
@@ -373,22 +379,28 @@ export async function launchIsolatedApp(opts?: {
     // so the wait could only ever time out.
     await page.waitForSelector('[data-tour="new-config"]', { timeout: 20000 })
     reach('shell')
-    // Belt-and-suspenders: dismiss any first-run boot-gate modal (what's-new /
-    // training) the seed didn't fully suppress, so its backdrop can't intercept
-    // clicks in tests.
-    // Each press is raced against 10 s (launch-stall.ts): Playwright sends a
-    // key press with no limit of its own, and one that never answered held a
-    // start for its test's whole limit with nothing kept (CI run 49049037190).
-    // A press that answers, or fails, is as before; one that does not answer
-    // is read (main, the renderer, the app's processes, its log), probed
-    // (a no-op key through main's native path, then a fresh DevTools
-    // session) and thrown as a LaunchStallError naming the step.
-    const calls = stallCalls(app, page, dataDir, reach)
-    for (let i = 0; i < 3; i++) {
-      const label = `Escape ${i + 1} of 3`
-      const pressed = await pressOrRead(calls, label)
-      probe?.press?.(label, pressed)
-      await page.waitForTimeout(150)
+    // Dismiss any first-run boot-gate surface (what's-new / training) the seed
+    // didn't fully suppress, so its backdrop can't intercept clicks in tests.
+    // By its own button (boot-surfaces.ts), and nothing when none stands: a
+    // start presses no key (#840: on Windows runners a press at times got no
+    // answer, and the start failed with nothing to close).
+    const closed = await closeBootSurfaces(page)
+    if (closed.length) console.log(`[e2e] first-run surfaces closed: ${closed.join(', ')}`)
+    // The stall study's presses (pressEscape). Each is raced against 10 s
+    // (launch-stall.ts): Playwright sends a key press with no limit of its own,
+    // and one that never answered held a start for its test's whole limit with
+    // nothing kept (CI run 49049037190). A press that answers, or fails, is as
+    // before; one that does not answer is read (main, the renderer, the app's
+    // processes, its log), probed (a no-op key through main's native path, then
+    // a fresh DevTools session) and thrown as a LaunchStallError naming the step.
+    if (opts?.pressEscape) {
+      const calls = stallCalls(app, page, dataDir, reach)
+      for (let i = 0; i < 3; i++) {
+        const label = `Escape ${i + 1} of 3`
+        const pressed = await pressOrRead(calls, label)
+        probe?.press?.(label, pressed)
+        await page.waitForTimeout(150)
+      }
     }
     reach('ready')
     return { app, page, dataDir }

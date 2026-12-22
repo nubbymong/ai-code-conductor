@@ -1,17 +1,22 @@
+// @vitest-environment jsdom
 /**
  * 2.1.3-beta.42 (#840): a start needs no key press.
  *
  * launchIsolatedApp pressed Escape three times once the shell had drawn, whether anything stood over it or not. On Windows runners the first
  * press at times got no answer (the key never reached the page), and the start failed there although nothing needed closing. The case here is
- * the start itself, its app a stand-in whose page answers every read and acknowledges no key press.
+ * the start itself, its app a stand-in whose page answers every read and acknowledges no key press. Then what the start does in place of the
+ * presses (boot-surfaces.ts): the button of each surface an Escape press closed, on stand-in pages, and each surface's marks as the app's
+ * own components write them.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EventEmitter } from 'events'
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdtempSync, readFileSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
-import { join } from 'path'
+import { join, resolve } from 'path'
 import { _electron } from '@playwright/test'
 import { launchIsolatedApp } from '../e2e/helpers/electron-app'
+import { BOOT_SURFACES, closeBootSurfaces, closeStandingSurface } from '../e2e/helpers/boot-surfaces'
+import { LaunchStallError, PRESS_ANSWER_MS, pressOrRead, type StallCalls } from '../e2e/helpers/launch-stall'
 
 vi.mock('@playwright/test', () => ({
   _electron: { launch: vi.fn() },
@@ -69,5 +74,124 @@ describe('launchIsolatedApp on a page that acknowledges no key press', () => {
       await vi.advanceTimersByTimeAsync(5_000)
       await start
     }
+  })
+})
+
+describe('closeBootSurfaces, the step in place of the presses', () => {
+  it('goes on at once on a page that acknowledges no key press, where the press the start made waits out its limit and throws', async () => {
+    const stand = deafApp()
+    const page = await stand.app.firstWindow()
+    const never = () => new Promise<never>(() => {})
+    const calls: StallCalls = {
+      press: () => page.keyboard.press('Escape'), main: never, renderer: never, nativeKey: never, devtoolsKey: never, frames: never,
+      processes: never, appLog: never, keep: never, scrub: (text) => text, step: () => {},
+    }
+    let thrown: unknown
+    const old = pressOrRead(calls, 'Escape 1 of 3').catch((err: unknown) => { thrown = err })
+    await expect(closeBootSurfaces(page as never)).resolves.toEqual([])
+    expect(stand.press).toHaveBeenCalledTimes(1) // the old step's, not the new one's
+    await vi.advanceTimersByTimeAsync(PRESS_ANSWER_MS - 1)
+    expect(thrown).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(120_000)
+    await old
+    expect(thrown).toBeInstanceOf(LaunchStallError)
+    stand.release()
+  })
+
+  it('presses until nothing stands, ten times at the most', async () => {
+    const answers = ['one', 'one', 'two', null]
+    const page = { evaluate: vi.fn(async () => answers.shift() ?? null), waitForTimeout: vi.fn(async () => {}) }
+    await expect(closeBootSurfaces(page as never)).resolves.toEqual(['one', 'one', 'two'])
+    expect(page.evaluate).toHaveBeenCalledTimes(4)
+    const stuck = { evaluate: vi.fn(async () => 'stuck'), waitForTimeout: vi.fn(async () => {}) }
+    await expect(closeBootSurfaces(stuck as never)).resolves.toHaveLength(10)
+    expect(stuck.evaluate).toHaveBeenCalledTimes(10)
+  })
+
+  it('goes on when the page gives the read no answer, or refuses it', async () => {
+    const said: string[] = []
+    const warn = vi.spyOn(console, 'warn').mockImplementation((line: unknown) => { said.push(String(line)) })
+    const silent = closeBootSurfaces({ evaluate: () => new Promise(() => {}), waitForTimeout: async () => {} } as never)
+    await vi.advanceTimersByTimeAsync(5_000)
+    await expect(silent).resolves.toEqual([])
+    await expect(closeBootSurfaces({ evaluate: async () => { throw new Error('closed') }, waitForTimeout: async () => {} } as never)).resolves.toEqual([])
+    expect(said).toEqual(['[e2e] the first-run surfaces were not read: no answer', '[e2e] the first-run surfaces were not read: threw'])
+    warn.mockRestore()
+  })
+})
+
+/** Each surface as its component draws it (the marks the step reads), with a second button that must not be pressed. */
+const DRAWN: Record<string, { html: string; file: string; marks: string[] }> = {
+  'the conversation indexing notice': {
+    html: '<div aria-labelledby="logging-consent-heading"><button>Skip indexing</button><button data-own>Keep indexing</button></div>',
+    file: 'components/LoggingConsentPrompt.tsx', marks: ['labelledBy="logging-consent-heading"', 'Keep indexing'],
+  },
+  'the GitHub sidebar notice': {
+    html: '<div aria-labelledby="github-onboarding-title"><button data-own> Later </button><button>Set up now</button></div>',
+    file: 'components/github/onboarding/OnboardingModal.tsx', marks: ['labelledBy="github-onboarding-title"', 'Later'],
+  },
+  'the welcome walkthrough': {
+    html: '<div role="dialog" aria-label="Welcome walkthrough"><button aria-label="Expand walkthrough"></button><button data-own aria-label="Close walkthrough">x</button></div>',
+    file: 'components/TrainingWalkthrough.tsx', marks: ['role="dialog"', "'Welcome walkthrough'", 'aria-label="Close walkthrough"'],
+  },
+  'the app tour': {
+    html: '<div role="dialog" aria-label="App tour"><button data-own>Skip tour</button><button>Next</button></div>',
+    file: 'components/GuidedTour.tsx', marks: ['role="dialog"', 'aria-label="App tour"', 'Skip tour'],
+  },
+  'the Codex introduction': {
+    html: '<div><button data-own data-testid="hc-skip">Skip</button><button>Next</button></div>',
+    file: 'onboarding/HelloCodex.tsx', marks: ['data-testid="hc-skip"'],
+  },
+  'the Codex replacement page': {
+    html: '<div><button data-own data-testid="codex-replace-not-now">Not now</button><button>Add a Codex account</button></div>',
+    file: 'onboarding/CodexReplacePage.tsx', marks: ['data-testid="codex-replace-not-now"'],
+  },
+  'the new account prompt': {
+    html: '<div aria-labelledby="new-account-heading"><button aria-label="Dismiss"></button><button data-own>Not now</button><button>Add account</button></div>',
+    file: 'components/NewAccountPrompt.tsx', marks: ['labelledBy="new-account-heading"', 'Not now'],
+  },
+}
+
+/** Draws the surfaces named, and keeps what was clicked: each button's words, or 'own' for a surface's own. */
+function draw(...names: string[]): string[] {
+  document.body.innerHTML = names.map((n) => DRAWN[n].html).join('')
+  const clicked: string[] = []
+  for (const b of Array.from(document.querySelectorAll('button'))) b.addEventListener('click', () => { clicked.push(b.hasAttribute('data-own') ? 'own' : String(b.textContent)) })
+  return clicked
+}
+
+describe('closeStandingSurface, in the page', () => {
+  afterEach(() => { document.body.innerHTML = '' })
+
+  it('knows every surface drawn here, and no other', () => {
+    expect(BOOT_SURFACES.map((s) => s.name)).toEqual(Object.keys(DRAWN))
+  })
+
+  it.each(Object.keys(DRAWN))('presses the button of %s and no other', (name) => {
+    const clicked = draw(name)
+    expect(closeStandingSurface(BOOT_SURFACES)).toBe(name)
+    expect(clicked).toEqual(['own'])
+  })
+
+  it.each(Object.entries(DRAWN))('reads %s by marks its component writes', (_name, drawn) => {
+    const source = readFileSync(resolve(__dirname, '../../src/renderer', drawn.file), 'utf8')
+    for (const mark of drawn.marks) expect(source, mark).toContain(mark)
+  })
+
+  it('presses nothing when none stands: the Resume card and the onboarding pages did not close on Escape', () => {
+    document.body.innerHTML = '<div role="dialog" aria-labelledby="resume-sessions-heading"><button>Resume</button></div><div class="ob-root"><button>Continue</button></div>'
+    const clicked: string[] = []
+    for (const b of Array.from(document.querySelectorAll('button'))) b.addEventListener('click', () => { clicked.push(String(b.textContent)) })
+    expect(closeStandingSurface(BOOT_SURFACES)).toBeNull()
+    expect(clicked).toEqual([])
+  })
+
+  it('takes one surface at a time, and passes one whose button it does not find', () => {
+    const clicked = draw('the conversation indexing notice', 'the app tour')
+    expect(closeStandingSurface(BOOT_SURFACES)).toBe('the conversation indexing notice')
+    expect(clicked).toEqual(['own'])
+    document.querySelector('[aria-labelledby="logging-consent-heading"]')?.replaceChildren()
+    expect(closeStandingSurface(BOOT_SURFACES)).toBe('the app tour')
+    expect(clicked).toEqual(['own', 'own'])
   })
 })
