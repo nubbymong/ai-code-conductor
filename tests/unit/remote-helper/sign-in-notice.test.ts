@@ -366,3 +366,41 @@ describe('signInTabOf: the one tab the start hands the watch', () => {
     expect(signInTabOf({ ...o, accounts: undefined, apart: false })).toBeUndefined()
   })
 })
+
+// 2.1.3-beta.42 (PARI42 PR 8): a tab in a container reads the container's own door, `limits.read`, once after its notice (the
+// read over ssh above does not see the container's sign-in), and takes the account it names; the other half of D8.
+describe('a tab in a container takes its account from the limits read (PARI42 PR 8)', () => {
+  let asks = 0
+  let name: () => Promise<string | null> = async () => 'box@example.com'
+  const box = () => signInTabOf({ apart: true, machine: { did: DID } as never, accounts: undefined, profileId: undefined, usage: () => USAGE, readAccount: () => { asks++; return name() } })
+  beforeEach(() => { asks = 0; name = async () => 'box@example.com' })
+
+  it('after its auth_success, one read gives it its account, with no read over ssh', async () => {
+    watchingSignIn(baseSignals(), claude, box(), deps()).event('tab-1', NOTICE)
+    await settle()
+    expect(asks).toBe(1)
+    expect(reads).toEqual([])
+    expect(moves).toEqual([{ tab: 'tab-1', read: { account: 'box@example.com' }, machineId: DID }])
+  })
+
+  it('a read that names nobody, or fails, moves nothing, and the tab files on agreement', async () => {
+    name = async () => null
+    watchingSignIn(baseSignals(), claude, box(), deps()).event('tab-1', NOTICE)
+    name = async () => { throw new Error('the link dropped') }
+    watchingSignIn(baseSignals(), claude, box(), deps()).event('tab-2', NOTICE)
+    await settle()
+    expect(moves).toEqual([])
+    expect([filesOnAgreement('tab-1'), filesOnAgreement('tab-2')]).toEqual([true, true])
+  })
+
+  it('a second notice of the tab within a minute reads nothing again; another tab\'s reads its own container', async () => {
+    const s = watchingSignIn(baseSignals(), claude, box(), deps())
+    s.event('tab-1', NOTICE)
+    await settle()
+    now += SIGN_IN_READ_EVERY_MS - 1
+    s.event('tab-1', NOTICE)
+    watchingSignIn(baseSignals(), claude, box(), deps()).event('tab-2', NOTICE)
+    await settle()
+    expect(asks).toBe(2)
+  })
+})

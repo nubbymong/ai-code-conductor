@@ -494,8 +494,8 @@ describe('Codex accounts on a machine (2.1.3-beta.25 plan phase 4)', () => {
     const rs = readFileSync(resolve(__dirname, '../../../../helper/src/codex_status.rs'), 'utf8').replace(/\r\n/g, '\n')
     expect(/pub const SHARED_SESSIONS: &str = "([^"]+)";/.exec(rs)?.[1]).toBe(`${CODEX_REMOTE_ACCOUNTS.links.home}/sessions`)
     // The status read passes it, and the walk starts from the folder the link may name.
-    expect(rs).toContain('let shared = shared_sessions(&env);')
-    expect(rs).toContain('let tail = read_tail(&home, &path, shared.as_deref(), crate::store::euid())?;')
+    expect(rs).toContain('Some(Named { home, path, shared: shared_sessions(env) })')
+    expect(rs).toContain('open_session(&named.home, &named.path, named.shared.as_deref(), crate::store::euid())')
     expect(rs).toContain('let mut folder = sessions_folder(&given, shared, me)?;')
     expect(rs).toContain('(md.uid() == me && target.as_path() == shared).then(|| shared.to_path_buf())')
     // The file is opened from the folder walked, never through the link, so a

@@ -41,7 +41,7 @@ const WAIT: Duration = Duration::from_secs(20);
 /// (`relay::TEST_HOLD`); the build the installer ships holds 30 s.
 const HOLD: Duration = Duration::from_secs(4);
 /// ADR-030 D1's words: the relay's answer in the app's place.
-const UPDATING: &str = "AI Code Conductor is updating, try again shortly";
+const UPDATING: &str = "The app is not connected, try again shortly";
 /// What the app acks on a helper tab's connection: the terminal, hook
 /// events, tool streams and the status line.
 const APP_ACK: [&str; 5] = ["core", "local", "hooks", "mcp", "status"];

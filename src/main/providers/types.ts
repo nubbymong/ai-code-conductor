@@ -1,7 +1,7 @@
 import type { BrowserWindow } from 'electron'
 import type { IPty, IPtyForkOptions } from 'node-pty'
 import type { CodexOptions, LegacyVersion, PromptButtonResult, ProviderId, SessionSandboxState, SshConfig, StatuslineData, SubmitTextResult } from '../../shared/types'
-import type { AccountUsage, UsageBucket } from '../../shared/usage-types'
+import type { AccountUsage, AllowanceCredits, CreditsInfo, UsageBucket } from '../../shared/usage-types'
 import type { RealmOwnership } from '../../shared/providers'
 import type { HarnessStatus } from '../../shared/providers/harness'
 import type { AccountLease } from './core'
@@ -346,8 +346,14 @@ export interface RemoteAccountUsage {
   tabSession?(tabId: string, profileId: string | null): void | Promise<void>
   /** The windows the tab's own status frame
    *  reported for that account (usage/remote-tab-usage.ts
-   *  helperFrameBuckets), as its session's live reading. Absent: not kept. */
+   *  helperFrameBuckets), as its session's live reading. Each carries
+   *  `readingAt` when the status said when it was read (a machine's own
+   *  clock, from a provider whose statuses say it): that provider's source
+   *  files the reading with that time, never now. Absent: not kept. */
   tabReading?(tabId: string, profileId: string, buckets: UsageBucket[]): void | Promise<void>
+  /** 2.1.3-beta.42 (PARI42 PR 8): the saved copy of the limits the tab's machine keeps, both of its account names agreed, with the
+   *  time it was read there by this computer's clock (`at`): filed under that account by a frame's checks. Absent: not kept. */
+  tabCopy?(tabId: string, profileId: string, reading: { buckets: UsageBucket[]; credits?: CreditsInfo; at: number }): void | Promise<void>
   /** PARI42 D18: the tab has sent a status (any frame of its status line, with or without a window in it, also the one its holder
    *  kept and replays at an attach), told after the tab's session on its account is open. A provider that counts a session's account
    *  in use only while the session reports (Claude Code's, whose status line the app can switch off: the session then runs on the
@@ -516,7 +522,14 @@ export interface RemoteLaunch {
 
 /** A status line as a provider gives it for the tab's strip: StatuslineData's
  *  fields less the session id, which core sets to the tab's own. */
-export type RemoteStatusLine = Partial<Omit<StatuslineData, 'sessionId'>>
+export type RemoteStatusLine = Partial<Omit<StatuslineData, 'sessionId'>> & {
+  /** 2.1.3-beta.42 (PARI42 PR 8): the limits the machine's session reports by name, and its account's credits. Only a
+   *  provider's mapping sets them (a host's own keys are cut before it), and main alone turns them into the strip's fields. */
+  machineLimits?: UsageBucket[]
+  machineCredits?: AllowanceCredits | null
+  /** The five-hour and weekly pair's time is not known (its report has none that reads): drawn so, and filed nowhere. */
+  machineTimeUnknown?: true
+}
 
 /** A provider's launch of a session on another machine through the session
  *  helper there, in two steps. Core (src/main/remote-helper) asks it by the
@@ -620,6 +633,13 @@ export interface ProviderRemoteLaunch {
    *  (remote-helper/host-reads.ts readHostForStart). Absent or null: no
    *  account is read for the tab. */
   accountField?(options: RemoteLaunchOptions, machine: RemoteLaunchMachine): RemoteHostField | null
+  /** 2.1.3-beta.42 (PARI42 PR 8, scope 5.2): the file, under the home folder there, in which the CLI keeps a saved copy of its
+   *  limits and the account it belongs to, in the shape the helper's limits read takes (`limits.read`, and the field name
+   *  `usageLimits` of an older holder): the same file as the account field's. Absent: the CLI keeps none, and nothing asks. */
+  limitsCopyFile?(options: RemoteLaunchOptions, machine: RemoteLaunchMachine): string | null
+  /** 2.1.3-beta.42 (PARI42 PR 8, D15): the field of the CLI's sign-in file on the machine whose value is one of two words,
+   *  `apiKey` or `account`, read at each start by an installed helper that knows the name. Absent or null: not read. */
+  signInMethodField?(options: RemoteLaunchOptions, machine: RemoteLaunchMachine): RemoteHostField | null
   /** 2.1.3-beta.19 section 3: the source of the tab's
    *  weekly bars and extra usage for the account its account field named:
    *  this computer's own reading of that account, when it holds it. Handed

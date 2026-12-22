@@ -9,7 +9,7 @@
 // of the three skills is the same for both, and the plugin's manifest and the browser skill are the same bytes.
 
 /** Bump when the manifest or skill content changes meaningfully. */
-export const PLUGIN_VERSION = '1.5.0'
+export const PLUGIN_VERSION = '1.5.1'
 
 /** How a page is given to the canvas: a path of a file the app can read ('path'), or the page's own text ('text'). */
 export type PluginPage = 'path' | 'text'
@@ -22,6 +22,8 @@ interface PageWords {
   readonly planCall: string
   readonly planFile: string
   readonly planReference: string
+  /** The whole section on rendering a built site: its own words end with the blank line before the next heading. */
+  readonly realSite: string
 }
 
 const PAGE_WORDS: Readonly<Record<PluginPage, PageWords>> = {
@@ -52,6 +54,30 @@ back.`,
 dot-notation sections, pills only where something is parked.
 
 `,
+    realSite: `## Render the real site (Testing)
+
+Build the project to a static directory with its own build command, then:
+
+   canvas_render { mode: "uat", distRoot: "<absolute dist path>", title: "<what it is of>", buildLabel: "<short label>", ready: true }
+
+- **One build = one run = one pack.** The user drives that one build, writes
+  notes as they go, and sends the whole run back as ONE round with one Pass or
+  Fail. So render the build you actually want tested, once, and hand back —
+  pushing a second build under them mid-run destroys the run they are in.
+- The pack is NAMED for them automatically (their config, the build label, the
+  date). \`buildLabel\` only seeds that default and the user may rename the
+  pack, so read the \`pack:\` line back from \`canvas_review\` and call it what
+  they call it.
+- The same draft/ready switch applies: \`ready: false\` while you check the
+  build yourself, \`ready: true\` for the hand-over that enters their queue.
+- \`distRoot\` must sit inside THIS session's own project folder or its
+  session worktree — build there (\`<project>/dist\`), not into a temp
+  directory. There is no way for the user to grant another folder, so if it is
+  refused, move the build and retry.
+- Pages that need a backend: mock the data layer inside the build. The canvas
+  serves static files only, and a dead fetch shows up as a broken page.
+
+`,
   },
   text: {
     designStep: `4. Send the page's text in \`html\`: a session on another machine has files the app cannot read, so there is no path to give. Render it:
@@ -65,6 +91,14 @@ dot-notation sections, pills only where something is parked.
     planFile: `Everything else is unchanged: send the page's text in \`html\`, then hand
 back.`,
     planReference: ``,
+    realSite: `## Render the real site (Testing)
+
+Not available to a session on another machine yet: the app serves a built site
+from the computer it runs on, and this build is on this machine, so
+\`canvas_render\` refuses \`mode: "uat"\` here. Send the page itself as \`html\`
+(design or plan mode) instead.
+
+`,
   },
 }
 
@@ -174,30 +208,7 @@ looks like")? Add \`intent: "show"\` — it surfaces like any ready render but
 owes no review and joins no queue. If they annotate it anyway, the canvas is
 under the normal review rules from then on.
 
-## Render the real site (Testing)
-
-Build the project to a static directory with its own build command, then:
-
-   canvas_render { mode: "uat", distRoot: "<absolute dist path>", title: "<what it is of>", buildLabel: "<short label>", ready: true }
-
-- **One build = one run = one pack.** The user drives that one build, writes
-  notes as they go, and sends the whole run back as ONE round with one Pass or
-  Fail. So render the build you actually want tested, once, and hand back —
-  pushing a second build under them mid-run destroys the run they are in.
-- The pack is NAMED for them automatically (their config, the build label, the
-  date). \`buildLabel\` only seeds that default and the user may rename the
-  pack, so read the \`pack:\` line back from \`canvas_review\` and call it what
-  they call it.
-- The same draft/ready switch applies: \`ready: false\` while you check the
-  build yourself, \`ready: true\` for the hand-over that enters their queue.
-- \`distRoot\` must sit inside THIS session's own project folder or its
-  session worktree — build there (\`<project>/dist\`), not into a temp
-  directory. There is no way for the user to grant another folder, so if it is
-  refused, move the build and retry.
-- Pages that need a backend: mock the data layer inside the build. The canvas
-  serves static files only, and a dead fetch shows up as a broken page.
-
-## How a decision reaches you
+${w.realSite}## How a decision reaches you
 
 The user's decisions on the canvas (a submitted review, an approval) reach you
 as one short line that names the canvas: \`Review R3 · 5 notes · canvas <id>\`,

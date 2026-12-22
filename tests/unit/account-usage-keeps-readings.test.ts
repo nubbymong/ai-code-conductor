@@ -340,6 +340,13 @@ describe('a helper tab that ends and starts again with the same id (#509 recheck
     expect(percents(after.buckets)).toEqual(['session:=42'])
   })
 
+  it('a window a machine dated keeps that time when it is filed, however late the frame came', () => {
+    const dated = Date.now() - 10 * HOUR
+    noteHelperTabSession('tab-1', P)
+    recordHelperTabUsage('tab-1', P, [five(41, { readingAt: dated })])
+    expect(usage.lastKnownUsage().find((u) => u.profileId === P)?.buckets.map((b) => b.readingAt)).toEqual([dated])
+  })
+
   it('started again with no end between: the earlier start\'s reading is not its new session\'s', async () => {
     writeCreds(Date.now() + HOUR)
     noteHelperTabSession('tab-1', P)
@@ -562,5 +569,57 @@ describe('the repair of what earlier builds filed', () => {
     expect(rec.weekly.some((p: { reset?: boolean }) => p.reset)).toBe(false)
     expect(rec.repairedFor).toBe(BUILD)
     expect(h.logs.some((m) => m.includes('repaired'))).toBe(true)
+  })
+})
+
+// 2.1.3-beta.42 (PARI42 PR 8): a machine's saved copy of the limits, filed for a helper tab whose two names agree, with the
+// copy's own time, by a frame's own checks; it is no status of the tab's.
+describe('a machine\'s saved copy of the limits, filed for a helper tab (PARI42 PR 8)', () => {
+  it('an older copy never replaces a newer window, and adds the windows the held figure lacks, with its own time', async () => {
+    writeCreds(Date.now() + HOUR)
+    const checkedAt = Date.now() - HOUR
+    h.disk = { [P]: { buckets: [five(50), week(20)], fetchedAt: checkedAt } }
+    noteHelperTabSession('tab-1', P)
+    usage.recordHelperTabCopy('tab-1', P, { buckets: [five(10), model(30)], at: checkedAt - HOUR })
+    const r = await accountUsageNow(P)
+    expect(percents(r.buckets)).toEqual(['session:=50', 'weekly_all:=20', 'weekly:Fable=30'])
+    expect(r.buckets[2].readingAt).toBe(checkedAt - HOUR)
+    expect(r.inSession).toBeUndefined()
+  })
+
+  // PARI42 PR 8, review: the rule is per window, by the window's own time, not the figure's: a working tab files its frames every
+  // few seconds, so the held figure as a whole is newer than any copy, and the limits by model and the credits would freeze.
+  it('a newer copy renews a window by model and the credits, while the windows a frame has just filed stay', async () => {
+    writeCreds(Date.now() + HOUR)
+    const heldAt = Date.now() - 3 * HOUR
+    h.disk = { [P]: { buckets: [five(50), week(20), model(41)], credits: { ...CREDITS, used: 1 }, fetchedAt: heldAt } }
+    noteHelperTabSession('tab-1', P)
+    usage.recordHelperTabUsage('tab-1', P, [five(60), week(21)])
+    const copiedAt = Date.now() - 60_000
+    usage.recordHelperTabCopy('tab-1', P, { buckets: [five(10), week(5), model(88)], credits: { ...CREDITS, used: 9 }, at: copiedAt })
+    const r = await accountUsageNow(P)
+    expect(percents(r.buckets)).toEqual(['session:=60', 'weekly_all:=21', 'weekly:Fable=88'])
+    expect(r.buckets[2].readingAt).toBe(copiedAt)
+    expect(r.credits?.used).toBe(9)
+    expect(r.creditsFetchedAt).toBe(copiedAt)
+  })
+
+  it('an older copy renews neither: the model window and the credits held stay, with their own time', async () => {
+    writeCreds(Date.now() + HOUR)
+    const heldAt = Date.now() - HOUR
+    h.disk = { [P]: { buckets: [five(50), model(41)], credits: { ...CREDITS, used: 1 }, fetchedAt: heldAt } }
+    noteHelperTabSession('tab-1', P)
+    usage.recordHelperTabUsage('tab-1', P, [five(60)])
+    usage.recordHelperTabCopy('tab-1', P, { buckets: [model(88)], credits: { ...CREDITS, used: 9 }, at: heldAt - HOUR })
+    const r = await accountUsageNow(P)
+    expect(percents(r.buckets)).toEqual(['session:=60', 'weekly:Fable=41'])
+    expect(r.buckets[1].readingAt).toBe(heldAt)
+    expect(r.credits?.used).toBe(1)
+  })
+
+  it('a tab not open on the account files nothing', async () => {
+    writeCreds(Date.now() + HOUR)
+    usage.recordHelperTabCopy('tab-9', P, { buckets: [five(10)], at: Date.now() })
+    expect((await accountUsageNow(P)).buckets).toEqual([])
   })
 })

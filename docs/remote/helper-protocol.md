@@ -144,7 +144,13 @@ probe (ADR) must confirm. R5 fixtures fix field types, lengths and refusals.
   and the helper itself never prints a token: it refuses any key with a part
   named `accessToken` or `refreshToken`, in any case, whatever the list
   says. A key off the list is a command line the mode does not take: exit 2,
-  nothing read. On Windows (from 2.1.3-beta.30, step L4.11) the home folder
+  nothing read. From helper 0.5.0 (2.1.3-beta.42) the list has two more
+  names, neither a member of a file: `usageLimits`, which prints the object
+  `{now, copy, account}` of the limits read (section 15, "The limits read")
+  as one JSON line, and `signIn.method`, which reads how Codex is signed in
+  from its `auth.json` and prints one of two fixed words, `apiKey` or
+  `account`, or nothing. Neither gives back a member of the file that could
+  hold a secret. On Windows (from 2.1.3-beta.30, step L4.11) the home folder
   is the profile folder (`USERPROFILE`, a drive path), every part of the
   path a plain Windows name (no stream, device name or trailing dot), and
   the file must be a regular file of at most 5 MiB, a link followed; its
@@ -2298,7 +2304,9 @@ and from 2.1.3-beta.26 the same with `sudo` last (sudo asks, below)
 after `sudo` (the session's inbox, below), and from helper 0.3.0
 (2.1.3-beta.32) the same with `health` after `inbox` (the holder's
 report, below), and from helper 0.4.0 (2.1.3-beta.36) the same with `usage`
-after `health`, last (the usage read, below),
+after `health`, last (the usage read, below), and from helper 0.5.0
+(2.1.3-beta.42) the same with `limits` after `usage`, last (the limits read,
+below),
 `session.state` is `new` before a launch and `live`
 after. `app` is only offered: it says the holder takes `appPid` in a
 launch and in an attach (below), and an ack of it allows nothing more.
@@ -2318,7 +2326,8 @@ events, `mcp` the tool streams, `away`, beside `mcp`, kept tool streams,
 beside `local`, the sudo asks passed to the app, or, without `local`, an
 asker's own, and `inbox`, beside `local`, the session's inbox, and `health`,
 with or without `local`, the holder's report, and `usage`, with or without
-`local`, the usage read (all below). A
+`local`, the usage read, and `limits`, with or without `local`, the limits
+read (all below). A
 first frame that is raw, or JSON off channel 0, gets `bad-frame`; another type
 `unknown-type`, another version `proto-mismatch`, anything else `bad-field`;
 then the holder closes the connection. With no `hello.ack` in 10 s it sends
@@ -2382,6 +2391,7 @@ the last column of section 8's table):
 | `file.put` | `file.stored` `{re, sha256}` | `{id, name, size, sha256}`, then the picture's bytes on the paste channel; only on a connection that acked `paste`, and only the attached connection, else `not-connected`; one at a time per session, else `busy`; before a launch, or while the session is ending, `not-found` (the session's pictures, below) |
 | `health.read` | `health.report` `{re, version, up, started, held, cpu, mem, errors, history}` | from helper 0.3.0, `health` (the holder's report, below): `{id}`; on any connection that acked `health`, with or without `local`, attached or not, before a launch and after; read-only |
 | `usage.read` | `usage.report` `{re, at, own, session}` | from helper 0.4.0, `usage` (the usage read, below): `{id}`; on any connection that acked `usage`, with or without `local`, attached or not, before a launch and after; read-only |
+| `limits.read` | `limits.report` `{re, now, copy, account}` | from helper 0.5.0, `limits` (the limits read, below): `{id, file}`; on any connection that acked `limits`, with or without `local`, attached or not, before a launch and after; read-only |
 
 Ids are even, as in section 9, and at most 2^53 - 1. Every message has exactly
 its fields; `code` is present only once the program has exited. The tool
@@ -2839,6 +2849,56 @@ passes the newest on: it runs, opens and writes nothing for one. Fixtures: the
   `term.exit`, `term.ended`, or either `busy` an attach can end with. The app
   drops a `seq` it has already seen. A holder that ends drops its status.
 
+**The Codex status, from the session file (from 2.1.3-beta.25; the fields
+named below from helper 0.5.0, 2.1.3-beta.42).** A launch that sets
+`AICC_HELPER_STATUS_FROM=codex-session-file` has the hook mode read Codex's
+one session file at each hook event (the whole of it, to 32 MiB, at a
+session's start, a prompt and a `Stop`; its last 512 KiB at every other
+event, a tool's before and after) and post numbers and labels with
+`status.set`: never a text, a path or a folder of the file. The file is
+`sessions/<year>/<month>/<day>/rollout-<stamp>-<conversation>.jsonl` under
+`CODEX_HOME` (or `.codex` under the home folder), matched to the event's
+`session_id`; each folder below the home folder and the file are this user's
+own and no link (but `sessions`, which may be a link to the user's own
+`.codex/sessions`), and the file is at most 1 GiB. The payload's fields, each
+optional: `model`, `effort`, `window`, `tokens`, `last`, `at` and `limits`
+(the newest report of any limit, as before; from 0.5.0 with `at`, the time of
+the line that gave it, which is not always the count's: the app dates the
+five-hour and weekly pair by it, and a status with `now` and no `limits.at`,
+which is a line with no time that reads, is of a time not known; for a helper
+from before 0.5.0, which sends neither, the status's own `at` is used), and
+from 0.5.0:
+
+| Field | What it holds |
+| --- | --- |
+| `reports` | at most 8 entries, the newest report of each limit by its id: `{id, name?, plan?, at?, primary?, secondary?, credits?}`, each window as in `limits`. `credits` `{has, unlimited, balance?}`, or `{none: true}` when the report says there are none now, only on the account's own limit (`codex`) |
+| `lines` | `{added, removed}`, the lines the conversation's completed edits added and removed, counted over the whole file |
+| `now` | the helper's wall clock when it read the file, in milliseconds since 1970 (UTC). A report's age is `now` less its `at`, both by the machine's clock, so a wrong clock there does no harm and an old report is old in the app. A report with no time that reads, or later than `now` by more than a minute, is of a time not known: the app never calls it new |
+| `ms` | the time of the conversation: the turns recorded as done before this session, and the time since it began |
+
+Read by its end alone, a file longer than 512 KiB posts the parts above
+`reports` and `now` only: the app keeps what the last whole read said of the
+rest. `lines` and `ms` are left out, never a part, for a file over 32 MiB or
+with a line of an edit over 8 MiB. The app drops any name it does not keep, so an
+older app shows what it did. Of a file over 32 MiB the holder reads its last 32 MiB, for the reports alone.
+
+- **While a turn runs.** The holder also reads the status itself: from a
+  `UserPromptSubmit`, `PreToolUse` or `PostToolUse` hook event of the main
+  agent until its `Stop`, it looks at the last session file an event named
+  every 15 seconds (a tool's event does not put the look off), reads it, to
+  32 MiB, only when its size changed since it last looked, and posts what it
+  reads as a status. After the `Stop` it looks once more, 15 seconds later,
+  whatever the size, for figures Codex wrote after its hook had read the file,
+  and then no more; a prompt or tool event of a new turn drops that look, and
+  so does another conversation's start. A look that a `Stop` or a new turn
+  overtook is not posted: the hook mode's own status is the newer one.
+- **On Windows.** The same read with Windows paths: `CODEX_HOME` or
+  `.codex` under the profile folder, a drive path of plain names, the file
+  under it (the drive letter compared without case). No link or junction is
+  followed below the `sessions` folder, which itself may be a link to the
+  user's own `.codex\sessions`. The owner of a file is not read there, as
+  the field mode's file is not.
+
 **Tool streams (capability `mcp`, from 2.1.3-beta.10).** A session's tool
 server can be a relay that its CLI starts, carrying the session's tool calls
 through its holder to the app, so the Conductor tools no longer depend on a
@@ -3001,11 +3061,13 @@ protocol change 9) its `away` part.
   answer. A batch (an array) is answered at once, with one array of the fixed
   answer to each call in it, and never held. On `mcp.back` the held calls go
   to the holder in the order they came, and then everything is as before. The
-  fixed answer has ADR-030 D1's words. To `tools/call` it is a result the
+  fixed answer has ADR-030 D1's words (from 2.1.3-beta.42 they are true both
+  while the app updates and when a link drops; a holder kept from before says
+  "AI Code Conductor is updating, try again shortly"). To `tools/call` it is a result the
   model reads,
-  `{"jsonrpc":"2.0","id":<id>,"result":{"content":[{"type":"text","text":"AI Code Conductor is updating, try again shortly"}],"isError":true}}`;
+  `{"jsonrpc":"2.0","id":<id>,"result":{"content":[{"type":"text","text":"The app is not connected, try again shortly"}],"isError":true}}`;
   to any other call, a JSON-RPC error,
-  `{"jsonrpc":"2.0","id":<id>,"error":{"code":-32603,"message":"AI Code Conductor is updating, try again shortly"}}`.
+  `{"jsonrpc":"2.0","id":<id>,"error":{"code":-32603,"message":"The app is not connected, try again shortly"}}`.
   The relay's exits stay: 0 at the end of its input, 1 when its stream ends
   from the holder's side or the connection is lost.
 - **What is not here yet.** A kept stream is given to the next attach of the
@@ -3818,6 +3880,77 @@ cases in `helper/src/usage.rs`, the capability in `helper/src/serve.rs`, and
 `src/shared/helper-usage.ts`, held to the helper's constants and this section
 by `tests/unit/scripts/helper-usage-line.test.ts`; the app's read is
 `src/main/helper-usage.ts`.
+
+**The limits read (capability `limits`, from helper 0.5.0, 2.1.3-beta.42;
+PARI42 PR 8).** Claude Code keeps the last answer to `/usage` in the
+`.claude.json` of its sign-in folder
+(`cachedUsageUtilization {fetchedAtMs, accountUuid, utilization.limits[]}`).
+It holds no secret. A holder offers `limits` last in its hello, on every
+system. A connection that acks it, with `local` or without, may send
+`limits.read` `{t, id, file}` after its ack: `file` is a path under the home
+folder, relative to it or absolute inside it, of 1 to 1024 bytes with no
+control character (the app sends the path its provider package already names
+for the account field). The read has exactly those three fields, each once,
+and an even id; anything else is `bad-field` (with `re` when the id reads),
+which counts toward the connection's budget, and the connection goes on. A
+connection that did not ack `limits` gets `unknown-type` and a close. A
+holder from before 0.5.0 does not offer it, and the app never asks it. The
+holder reads the frames of a connection in order, so at most one read is in
+flight for a connection.
+
+The file is read by the field mode's own walk (section 1, "Field mode's
+keys": under the home folder, a regular file of the user's own, at most 5 MiB,
+opened without waiting and the file opened must be the one looked at), and a
+link that leads out of the home folder is not followed for this read. It is
+parsed once, and only a closed shape leaves. The answer is `limits.report`
+`{t, re, now, copy, account}`, at most 8 KiB of JSON:
+
+| Field | What it holds |
+| --- | --- |
+| `now` | the holder's wall clock, in milliseconds since 1970 (UTC). The age of the copy is `now - copy.at`, both by the machine's clock, so a wrong clock there does no harm |
+| `copy` | `null`, or `{at, accountUuid, limits, extra}`: `at` is `fetchedAtMs` |
+| `account` | `null`, or `{uuid, email}`, both from `oauthAccount` of the same file (`accountUuid`, `emailAddress`); `null` unless both read |
+
+`limits` holds at most 16 entries, each `{group, kind, percent, resetsAt,
+severity, model}`: `group` a text; `percent` a plain number from 0 to 100;
+`kind`, `resetsAt`, `severity` and `model` (the file's
+`scope.model.display_name`) a text or `null`. `extra` is `null`, or the
+numbers and flags of `utilization.extra_usage`: `{is_enabled, utilization,
+used_credits, monthly_limit, decimal_places, currency}`, `is_enabled` a
+boolean; `utilization`, `used_credits` and `monthly_limit` each a plain number
+of at least 0 or `null`; `decimal_places` a whole number from 0 to 8 or `null`,
+the places the two amounts are written with; `currency` three ASCII letters or
+`null`. The app reads the amounts by those two, as two decimals of dollars
+when the file says neither. Every text is at most 128 bytes and free of
+control characters. A value of another shape, a member named twice, more
+than 16 limits or a report over 8 KiB gives `copy` `null`, never a part. No
+other member of the file is ever given back. For example:
+
+```
+{"t":"limits.report","re":2,"now":1766368800000,"copy":{"at":1766368200000,"accountUuid":"00000000-0000-4000-8000-000000000001","limits":[{"group":"session","kind":"session","percent":12,"resetsAt":"2026-12-22T05:00:00Z","severity":"normal","model":null},{"group":"weekly","kind":"weekly_scoped","percent":40.5,"resetsAt":"2026-12-28T09:00:00Z","severity":"warning","model":"Model Name"}],"extra":{"is_enabled":true,"utilization":12,"used_credits":120,"monthly_limit":1000,"decimal_places":2,"currency":"USD"}},"account":{"uuid":"00000000-0000-4000-8000-000000000001","email":"a@example.com"}}
+```
+
+**Who asks, and what the app does with it.** One module asks, keyed by the
+machine, the place (the machine or a container on it) and the sign-in folder:
+once when a tab's connection is up, once when a tab reports new limit windows,
+and at most once a minute for each key however many tabs; one answer serves
+every tab of the key, and the ask goes after the launch or attach has
+answered. The copy belongs to the folder's sign-in when `accountUuid` is
+`account.uuid`, and that sign-in is the tab's when `account.email`, in its
+canonical form, is the tab's. Either one missing or different, nothing of it
+is drawn or filed. It is one more reading for the tab, never the newest by
+rule: the higher figure in the same window, else the window that resets later.
+A holder that does not offer `limits` is never asked: it is one kept running
+since before the update, so only an attach reaches it, and for it alone the
+app reads the same object through the installed helper's field mode,
+`--key usageLimits`, when that helper is 0.5.0 or newer: once per start,
+after the attach, one `ssh` call the start does not wait for.
+
+Code: `helper/src/limits.rs`, `helper/src/field.rs`, `helper/src/serve.rs`;
+tests: the cases in `helper/src/limits.rs`, the capability in
+`helper/src/serve.rs`, the vectors in `helper/fixtures/local.json` `limits_read`,
+read by `helper/tests/fixtures.rs` and by the app. The app's contract:
+`src/shared/helper-limits.ts`; who asks: `src/main/remote-helper/machine-limits.ts`.
 
 **The session's picture (capability `picture`, from helper 0.5.0; lane
 MACP41, issue #813; ADR-032 amended).** One request for every system:

@@ -141,8 +141,10 @@ import { listKept, machineHolds, scriptHostOf, untilEnded } from './kept'
 import { afterHashLine, exitText, localSshEnd, markedLines, newNonce, notStartedLogLine, openScriptStream, readHashLine, readScriptResult, reachOf, runScript, sshFailure, type ExecResult, type OpenExec, type SshRunner, type SshTarget } from './ssh-exec'
 import { sessionFilesInput } from './session-files'
 import { PLUGIN_FLAT_NAMES } from '../canvas/canvas-plugin-text'
-import { readHostForStart } from './host-reads'
+import { readHostForStart, readLimitsCopyOnHost } from './host-reads'
 import { RemoteSignals, type RemoteSignalDeps } from './signals'
+import { limitsTabOf } from './machine-limits'
+import type { HelperLimitsReport } from '../../shared/helper-limits'
 import { launchFailure, launchHash, machineName, refusalText, type LaunchWords, type RemoteMachineRecord } from './machines'
 import type { ScriptHost } from './host-scripts'
 import { hasWindowsScript, windowsUploadLines } from './scripts-windows'
@@ -2733,7 +2735,16 @@ export class RemoteDriver implements HelperPtyDriver {
         this.filesSent = launch.files.length > 0
       } else if (launch.files.length + own.length > 0) await this.writeFiles(sid, held.record, { ...launch, files: [...launch.files, ...own] })
     } else if (own.length > 0 && !held.attach) await this.writeFiles(sid, held.record, { files: own })
+    // The start stands: what it read of how the CLI is signed in goes to the tab when it lands.
+    if (read?.signInMethod) this.tellSignInMethod(read.signInMethod)
     return held
+  }
+
+  /** PARI42 PR 8 (D15): how the CLI on the machine is signed in, handed to the tab when the read lands, after its account. A start
+   *  that failed never comes here, a closed tab is told nothing, and one that moved to another account since drops it
+   *  (session-signals/helper-status.ts noteHelperSignInMethod). Nothing waits for it. */
+  private tellSignInMethod(read: Promise<'apiKey' | 'account' | null>): void {
+    void read.then((method) => { if (method && !this.closed) this.signals?.signInMethod(method) }).catch(() => { /* the app's own */ })
   }
 
   /** 2.1.3-beta.21: the tab's own connection reads its holder's screen (for
@@ -2779,12 +2790,47 @@ export class RemoteDriver implements HelperPtyDriver {
    * helper copy the app put on the machine (review MINOR).
    */
   attachedOn(conn: HolderConnection): void {
+    this.askLimits(conn)
     if (conn.isClosed || !this.takesInbox()) return
     if (!conn.inbox) {
       try { decisionInbox()?.noteRoute(this.o.appPtyId, noInboxWhy(conn.hello.helperVersion, this.o.machine.helper?.version)) } catch { /* the record's own */ }
       return
     }
     this.attachInbox(conn)
+  }
+
+  /** 2.1.3-beta.42 (PARI42 PR 8, scope 5.3): the tab's connection is up (its holder answered its attach, so the ask is at no
+   *  start's expense): it asks its machine, or the container on it, for the saved copy of the limits of the sign-in folder the tab
+   *  runs on (machine-limits.ts, at most once a minute for each), for a provider that names the file
+   *  (ProviderRemoteLaunch.limitsCopyFile). A connection that did not ack `limits` is a holder from before the read, kept running
+   *  since before the update: the installed helper is asked for the same copy instead (readOlderHolderCopy). */
+  private askLimits(conn: HolderConnection): void {
+    const plan = this.current.plan
+    if (conn.isClosed || !plan || !this.signals) return
+    let file: string | null = null
+    try { file = plan.via.limitsCopyFile?.(plan.options, this.o.machine) ?? null } catch { file = null }
+    const tab = limitsTabOf({ conn, did: this.o.machine.did, file, take: (report, at) => this.signals?.limits(report, at) })
+    if (tab) this.signals.limitsFrom(tab)
+    else if (!conn.limits && file) this.readOlderHolderCopy(file)
+  }
+
+  /** Whether this start has asked the installed helper for an older holder's copy. */
+  private olderCopyAsked = false
+
+  /** 2.1.3-beta.42 (PARI42 PR 8, scope 5.5): once per start, one ssh call after the attach that nothing waits for; an installed
+   *  helper older than the read is not asked at all (host-reads.ts readLimitsCopyOnHost). */
+  private readOlderHolderCopy(file: string): void {
+    if (this.olderCopyAsked) return
+    this.olderCopyAsked = true
+    const ctx = { runner: this.o.runner, machine: this.o.machine, installId: this.o.installId, log: this.o.log }
+    void readLimitsCopyOnHost(ctx, file, remoteSessionId(this.o.appPtyId)).then((read) => {
+      if (read && !this.closed) this.signals?.limits(read.report, read.at)
+    })
+  }
+
+  /** PARI42 PR 8: the machine's copy of the limits asked at once on the tab's connection (a sign-in inside a container tab). */
+  askLimitsNow(): Promise<HelperLimitsReport | null> {
+    return this.signals ? this.signals.askLimitsNow() : Promise.resolve(null)
   }
 
   /** 2.1.3-beta.31: one connection that acked `inbox`, attached to the
@@ -2876,14 +2922,16 @@ export class RemoteDriver implements HelperPtyDriver {
    * not be reached, the exec refused, or the launch's program, arguments or
    * variables are not the ones its spec was built from.
    */
-  private async launchWithReads(plan: RemoteLaunchPlan, sid: string): Promise<{ launch: RemoteLaunch; files: RemoteHostFile[] }> {
-    let files: Awaited<ReturnType<typeof readHostForStart>>['files']
+  private async launchWithReads(plan: RemoteLaunchPlan, sid: string): Promise<{ launch: RemoteLaunch; files: RemoteHostFile[]; signInMethod?: Promise<'apiKey' | 'account' | null> }> {
+    let reads: Awaited<ReturnType<typeof readHostForStart>>
+    if (this.boundTo) this.signals?.bound(this.boundTo)
     try {
-      files = (await readHostForStart({ runner: this.o.runner, machine: this.o.machine, installId: this.o.installId, log: this.o.log, ...(this.signals ? { signals: this.signals } : {}) }, plan, sid)).files
+      reads = await readHostForStart({ runner: this.o.runner, machine: this.o.machine, installId: this.o.installId, log: this.o.log, ...(this.signals ? { signals: this.signals } : {}) }, plan, sid)
     } catch (err) {
       // readHostFiles flags a refusal of the machine's own script `answered`; no route and no answer are not.
       this.failWith((err as Error).message, false, (err as { answered?: unknown }).answered === true, (err as { reach?: ReachState }).reach, (err as { missed?: SignInMissed }).missed)
     }
+    const { files, signInMethod } = reads
     let launch: RemoteLaunch
     try {
       launch = plan.via.launch(plan.options, this.o.machine, plan.helper, files)
@@ -2897,7 +2945,7 @@ export class RemoteDriver implements HelperPtyDriver {
     if (launch.pictures !== plan.first.pictures) this.failWith('its provider\'s launch changed how its CLI reads a picture with what was read on the host', false, true)
     // 2.1.3-beta.25 phase 2: the holder takes the first launch's hook kinds (launchHooks).
     if (JSON.stringify(launch.hookKinds ?? null) !== JSON.stringify(plan.first.hookKinds ?? null)) this.failWith('its provider\'s launch changed the hook kinds of its CLI with what was read on the host', false, true)
-    return { launch, files }
+    return { launch, files, ...(signInMethod ? { signInMethod } : {}) }
   }
 
   /**
@@ -4137,6 +4185,12 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     if (this.driver.closed) return false
     this.endOnKill = false
     return true
+  }
+
+  /** 2.1.3-beta.42 (PARI42 PR 8): the copy of the limits the tab's machine (or the container it runs in) keeps, asked at once on
+   *  the tab's connection (a sign-in inside a container tab, sign-in-notice.ts); null where nothing can ask. */
+  askLimitsNow(): Promise<HelperLimitsReport | null> {
+    return this.driver.askLimitsNow()
   }
 
   /** A close, a Restart, a quit or an update. A holder that runs until it is

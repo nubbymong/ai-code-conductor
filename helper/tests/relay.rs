@@ -58,7 +58,7 @@ const APP_ACK: [&str; 4] = ["core", "local", "hooks", "mcp"];
 /// installer ships holds 30 s.
 const HOLD: Duration = Duration::from_secs(4);
 /// D1's words: the text of every answer the relay gives in the app's place.
-const UPDATING: &str = "AI Code Conductor is updating, try again shortly";
+const UPDATING: &str = "The app is not connected, try again shortly";
 
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 

@@ -123,6 +123,20 @@ describe('a call of a name that asks', () => {
     expect(asks(`function f(id) { const on = tabRunsOnAMachine(id); return on }`)).toEqual(['tabRunsOnAMachine(id)'])
   })
 
+  // PARI42 PR 8: main's own questions of PR 7, listed like the window's, so neither side can add a difference unseen.
+  it('main\'s question of a terminal: a call of terminalRunsOnAMachine is a place', () => {
+    expect(asks(`function open(id, deps) { if (terminalRunsOnAMachine(id, deps)) return no; return yes }`)).toEqual(['terminalRunsOnAMachine(id, deps)'])
+    expect(asks(`function f(id, deps) { try { return terminalRunsOnAMachine(id, deps) } catch { return true } }`)).toEqual(['terminalRunsOnAMachine(id, deps)'])
+  })
+
+  it('the tool server\'s question: a call of remoteToolSession is a place, and so is each read of what it said that is asked', () => {
+    expect(asks(`function f(id) { const remoteSession = remoteToolSession(id); return remoteSession }`)).toEqual(['remoteToolSession(id)', 'remoteSession'])
+    expect(asks(`function f(remoteSession, url) { if (remoteSession && own(url)) refuse() }`)).toEqual(['remoteSession'])
+    expect(asks(`const deps = { onAnotherMachine: (sessionId) => remoteToolSession(sessionId) }`)).toEqual(['remoteToolSession(sessionId)'])
+    // Handed on as a value: not asked there.
+    expect(asks(`function f(remoteSession, url) { return decide(url, remoteSession) }`)).toEqual([])
+  })
+
   it('a restart kind: the kind asked, and the call that says it', () => {
     expect(ts(`function f(session, via) { const kind = restartTabKind(session, via); return isFarKind(kind) || kind === 'remote' }`).map((p) => p.asks))
       .toEqual(['restartTabKind(session, via)', 'isFarKind(kind)', `kind === 'remote'`])

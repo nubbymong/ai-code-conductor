@@ -21,7 +21,7 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest'
 import { scriptCommand, scriptText, FIELD_VALUE_MAX } from '../../../src/main/remote-helper/scripts'
-import { readHostForStart, fieldAnswerOf, hostFieldProblem, type HostAccountRead } from '../../../src/main/remote-helper/host-reads'
+import { readHostForStart, readLimitsCopyOnHost, fieldAnswerOf, hostFieldProblem, type HostAccountRead } from '../../../src/main/remote-helper/host-reads'
 import { remoteLaunchOf } from '../../../src/main/remote-helper'
 import { remoteSessionId } from '../../../src/main/remote-helper/session'
 import { CLAUDE_ACCOUNT_FIELD, claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
@@ -232,5 +232,96 @@ describe('readHostForStart: every start reads the host files and the account sid
     const got = await readHostForStart(ctx(ssh), planFor(odd), remoteSessionId('acct-tab'))
     expect(ssh.scripts()).toEqual(['reads'])
     expect(got.account).toEqual({ notShown: 'not-read' })
+  })
+})
+
+// 2.1.3-beta.42 (PARI42 PR 8, scope 5.5): a holder from before the limits read offers no `limits` and is never asked over its
+// connection; for such a holder the installed helper's field mode (0.5.0 or newer) is asked for the same closed object, after the
+// attach (session.ts, session.test.ts), so the tab shows the copy as of its last attach. A start itself asks for no copy.
+describe('an older holder: the installed helper\'s field mode is asked for the copy of the limits (PARI42 PR 8)', () => {
+  const REPORT = { now: 1766368800000, copy: null, account: { uuid: 'u1', email: 'dev@example.com' } }
+  const newer = { ...MACHINE, helper: { ...MACHINE.helper, version: '0.5.0' } }
+  let printed = JSON.stringify(REPORT)
+  const answer = (c: ExecCall): FakeAnswer => (c.values[6] === 'usageLimits' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${printed}\n`, code: 0 } : fakeFieldMode(c))
+  const ctxOn = (machine: RemoteMachineRecord, ssh: FakeSsh) => ({ runner: ssh, machine, installId: INSTALL, log: (m: string) => { logs.push(m) } })
+  const keys = (ssh: FakeSsh) => ssh.calls.filter((c) => c.script === 'field').map((c) => `${c.values[5]} ${c.values[6]}`)
+  beforeEach(() => { printed = JSON.stringify(REPORT); fieldAnswer = answer })
+
+  it('from helper 0.5.0 one field read names usageLimits of the file, and its answer is read with the time it came', async () => {
+    const ssh = host()
+    const before = Date.now()
+    const got = await readLimitsCopyOnHost(ctxOn(newer, ssh), '.claude.json', 'rs-tab')
+    expect(keys(ssh)).toEqual(['.claude.json usageLimits'])
+    expect(got?.report).toEqual(REPORT)
+    expect(got?.at).toBeGreaterThanOrEqual(before)
+  })
+
+  it('an older installed helper is not asked', async () => {
+    const ssh = host()
+    expect(await readLimitsCopyOnHost(ctxOn(MACHINE, ssh), '.claude.json', 'rs-tab')).toBeNull()
+    expect(keys(ssh)).toEqual([])
+  })
+
+  it('a start asks for no copy, whatever the installed helper', async () => {
+    const ssh = host()
+    await readHostForStart({ ...ctx(ssh), machine: newer }, planFor(), 'rs-tab')
+    expect(keys(ssh)).toEqual(['.claude.json oauthAccount.emailAddress'])
+  })
+
+  it('a file that cannot be asked for, or an answer that does not read, is none with one log line', async () => {
+    const ssh = host()
+    expect(await readLimitsCopyOnHost(ctxOn(newer, ssh), '../.claude.json', 'rs-tab')).toBeNull()
+    expect(keys(ssh)).toEqual([])
+    for (const bad of ['not json', JSON.stringify({ ...REPORT, more: 1 }), `${JSON.stringify(REPORT)}${' '.repeat(9000)}`]) {
+      printed = bad
+      logs = []
+      expect(await readLimitsCopyOnHost(ctxOn(newer, host()), '.claude.json', 'rs-tab')).toBeNull()
+      expect(logs.filter((l) => l.includes('was not read'))).toHaveLength(1)
+    }
+  })
+})
+
+// PARI42 PR 8 (D15): how the machine's CLI is signed in is one more field the start reads, from an installed helper that knows the
+// name, for a provider that names its file. One of two words is handed back to the start, which tells the tab once it stands
+// (session.ts); anything else is none. No start waits for it.
+describe('how the machine\'s CLI is signed in, read at the start (PARI42 PR 8, D15)', () => {
+  const via: ProviderRemoteLaunch = { ...claudeRemoteLaunch, limitsCopyFile: undefined, signInMethodField: () => ({ file: '.tool/sign-in.json', key: 'signIn.method' }) }
+  const newer = { ...MACHINE, helper: { ...MACHINE.helper, version: '0.5.0' } }
+  let word = 'apiKey'
+  let methods: string[]
+  const answer = (c: ExecCall): FakeAnswer => (c.values[6] === 'signIn.method' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${word}\n`, code: 0 } : fakeFieldMode(c))
+  const run = (machine: RemoteMachineRecord, ssh: FakeSsh) =>
+    readHostForStart({ ...ctx(ssh), machine, signals: { account: (r: HostAccountRead) => { told.push(r) }, signInMethod: (m: string) => { methods.push(m) } } }, planFor(via), 'rs-tab')
+  beforeEach(() => { word = 'apiKey'; methods = []; fieldAnswer = answer })
+
+  it('asks the provider\'s file for the word, and hands it back to the start', async () => {
+    const ssh = host()
+    const got = await run(newer, ssh)
+    expect(ssh.calls.filter((c) => c.script === 'field').map((c) => c.values[6]).sort()).toEqual(['oauthAccount.emailAddress', 'signIn.method'])
+    expect(await got.signInMethod).toBe('apiKey')
+    word = 'account'
+    expect(await (await run(newer, host())).signInMethod).toBe('account')
+    expect(methods, 'the read itself tells the tab nothing').toEqual([])
+  })
+
+  it('any other word is none, and an older installed helper is not asked', async () => {
+    word = 'token'
+    expect(await (await run(newer, host())).signInMethod).toBeNull()
+    const ssh = host()
+    const old = await run(MACHINE, ssh)
+    expect(ssh.calls.filter((c) => c.script === 'field').map((c) => c.values[6])).toEqual(['oauthAccount.emailAddress'])
+    expect(old.signInMethod).toBeUndefined()
+    expect(methods).toEqual([])
+  })
+
+  it('a read that never answers holds no start: the files and the account come back without it', async () => {
+    const ssh = new FakeSsh({
+      answer: (c) => (c.script === 'reads' ? { stdout: result(c.values[0], {}) } : c.script === 'field' ? fakeFieldMode(c) : { code: 1 }),
+      hang: (c) => c.script === 'field' && c.values[6] === 'signIn.method',
+    })
+    const got = await Promise.race([run(newer, ssh), new Promise<'held'>((r) => setTimeout(() => r('held'), 1_000))])
+    expect(got).not.toBe('held')
+    expect(told).toEqual([{ account: 'dev@example.com' }])
+    expect(methods).toEqual([])
   })
 })

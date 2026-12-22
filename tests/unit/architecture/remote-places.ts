@@ -51,10 +51,10 @@ const ALWAYS_WORDS = new Set(['ssh', 'ssh-tmux'])
 const LOCAL_OF = new Set(['sessionType', 'where', 'conn', 'kind', 'runsOn'])
 const REMOTE_OF = new Set(['mainRunsOn', 'partnerRunsOn', 'runsOn', 'kind', 'where'])
 /** The names a read is a question when it is asked. */
-const NAMES = new Set(['isSsh', 'isRemote', 'sshConfig', 'mainRunsOn', 'partnerRunsOn', 'runsOn'])
+const NAMES = new Set(['isSsh', 'isRemote', 'sshConfig', 'mainRunsOn', 'partnerRunsOn', 'runsOn', 'remoteSession'])
 /** The names of a start's options whose `ssh` is a question when it is asked. */
 const OPTIONS_OBJECTS = new Set(['options', 'opts'])
-const CALLS = new Set(['isRemoteHelperTab', 'runsThroughRemoteHelper', 'useHelperTabHost', 'restartTabKind', 'isFarKind', 'runsOn', 'runsElsewhere', 'cliSignInOf', 'useRunsOnAMachine', 'tabRunsOnAMachine'])
+const CALLS = new Set(['isRemoteHelperTab', 'runsThroughRemoteHelper', 'useHelperTabHost', 'restartTabKind', 'isFarKind', 'runsOn', 'runsElsewhere', 'cliSignInOf', 'useRunsOnAMachine', 'tabRunsOnAMachine', 'terminalRunsOnAMachine', 'remoteToolSession'])
 
 const WRAPPERS = new Set(['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'ParenthesizedExpression', 'TSTypeAssertion'])
 const unwrap = (n: N): N => (WRAPPERS.has(n.type) ? unwrap(n.expression) : n)

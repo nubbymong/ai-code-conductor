@@ -19,6 +19,9 @@ import * as os from 'os'
 import * as path from 'path'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { RemoteHelperPty, remoteSessionId, remoteLaunchSpec, remotePlainLaunchSpec, remoteCwd, hostLang, hostRunEnv } from '../../../src/main/remote-helper/session'
+import { remoteLaunchOf } from '../../../src/main/remote-helper'
+import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
+import type { RemoteSignalDeps } from '../../../src/main/remote-helper/signals'
 import { REACH_SCHEDULE } from '../../../src/main/remote-helper/reach'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { HolderRecord } from '../../../src/main/session-helper/protocol'
@@ -541,6 +544,151 @@ describe('remote session: no ssh on this computer', () => {
     ssh.children[1].kill()
     await until('the log line', () => logs.includes(line))
     expect(ssh.scripts()).toEqual(['hold', 'bridge'])
+    t.pty.kill()
+    await t.pty.ended
+  })
+})
+
+// 2.1.3-beta.42 (PARI42 PR 8, review): a holder from before the limits read cannot be asked over its connection; only then is the
+// installed helper's field mode asked for the same object, once per start, after the attach and never held for. A holder that offers
+// `limits` costs no ssh call of its own: its connection asks (machine-limits.ts).
+describe('remote session: the machine\'s copy of the limits and an older holder', () => {
+  const NEWER: RemoteMachineRecord = { ...MACHINE, helper: { version: '0.5.0', sha256: SHA, folder: `0.5.0-${SHA.slice(0, 12)}` } }
+  const REPORT = { now: 1766368800000, copy: null, account: { uuid: 'u1', email: 'dev@example.com' } }
+
+  function started(id: string, caps: string[] | null, machine: RemoteMachineRecord = NEWER) {
+    const sid = remoteSessionId(id)
+    const holder = new FakeHolder(sid, id, store)
+    if (caps) holder.caps = caps
+    const asked: string[] = []
+    const got: unknown[] = []
+    const ssh: FakeSsh = new FakeSsh({
+      answer: (c) => {
+        if (c.script === 'hold') return holdAnswer(c, holder)
+        if (c.script === 'reads' || c.script === 'files' || c.script === 'plugin' || c.script === 'unsession') return { stdout: result(c.values[0], {}) }
+        if (c.script !== 'field') return { code: 1 }
+        asked.push(`${c.values[6]} after ${ssh.scripts().includes('bridge') ? 'the bridge' : 'nothing'}`)
+        const printed = c.values[6] === 'usageLimits' ? `${JSON.stringify(REPORT)}\n` : ''
+        return { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${printed}` }
+      },
+      bridge: () => holder.connect(),
+    })
+    const deps: RemoteSignalDeps = {
+      toolsServed: () => true, status: () => {}, event: () => {}, serve: () => true, ended: () => {}, account: () => {},
+      limits: (_id, report) => { got.push(report) },
+    }
+    const plan = remoteLaunchOf(claudeRemoteLaunch, machine, { ssh: { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: false } }, null, () => true, sid, 100, 30)
+    const pty = new RemoteHelperPty({ appPtyId: id, machine, installId: INSTALL, runner: ssh, spec: plan.spec, plan, signals: deps, log: () => {}, reach: testReach({ runner: ssh, machine, installId: INSTALL, quickMs: [10, 10] }), sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
+    pty.onData(() => {})
+    const copyAsks = () => asked.filter((a) => a.startsWith('usageLimits'))
+    return { pty, holder, ssh, got, copyAsks }
+  }
+
+  it('an older holder: the installed helper is asked once, after the attach, and the answer reaches the tab', async () => {
+    const t = started('tab-copy-old', null)
+    await until('the copy', () => t.got.length === 1)
+    expect(t.copyAsks()).toEqual(['usageLimits after the bridge'])
+    expect(t.got).toEqual([REPORT])
+    // A new link attaches again and asks no more.
+    t.ssh.children[t.ssh.scripts().indexOf('bridge')].kill()
+    await until('attached again', () => t.holder.attaches === 2)
+    await new Promise((r) => setTimeout(r, 30))
+    expect(t.copyAsks()).toHaveLength(1)
+    t.pty.kill()
+    await t.pty.ended
+  })
+
+  it('a holder that offers the limits read costs no ssh call for the copy', async () => {
+    const t = started('tab-copy-new', ['core', 'local', 'hooks', 'mcp', 'limits'])
+    await until('attached', () => t.holder.attached !== null)
+    await new Promise((r) => setTimeout(r, 30))
+    expect(t.copyAsks()).toEqual([])
+    t.pty.kill()
+    await t.pty.ended
+  })
+
+  it('an installed helper from before the limits read is not asked', async () => {
+    const t = started('tab-copy-none', null, MACHINE)
+    await until('attached', () => t.holder.attached !== null)
+    await new Promise((r) => setTimeout(r, 30))
+    expect(t.copyAsks()).toEqual([])
+    t.pty.kill()
+    await t.pty.ended
+  })
+})
+
+// 2.1.3-beta.42 (PARI42 PR 8, review): how the CLI on the machine is signed in is one more ssh call at a start, and no start waits
+// for it. Its answer is handed over when it lands, after the account, to a start that stands; a start that failed and a tab that
+// closed drop it.
+describe('remote session: the read of how the CLI is signed in holds no start', () => {
+  const NEWER: RemoteMachineRecord = { ...MACHINE, helper: { version: '0.5.0', sha256: SHA, folder: `0.5.0-${SHA.slice(0, 12)}` } }
+  const via = { ...claudeRemoteLaunch, limitsCopyFile: undefined, signInMethodField: () => ({ file: '.tool/sign-in.json', key: 'signIn.method' }) }
+  const METHOD = (c: ExecCall): boolean => c.script === 'field' && c.values[6] === 'signIn.method'
+
+  function started(id: string, opts: { holdFails?: boolean; answersAtOnce?: boolean } = {}) {
+    const sid = remoteSessionId(id)
+    const holder = new FakeHolder(sid, id, store)
+    const told: string[] = []
+    const ssh: FakeSsh = new FakeSsh({
+      answer: (c) => {
+        if (c.script === 'hold') return opts.holdFails ? { code: 1 } : holdAnswer(c, holder)
+        if (c.script === 'reads' || c.script === 'files' || c.script === 'plugin' || c.script === 'unsession') return { stdout: result(c.values[0], {}) }
+        if (c.script !== 'field') return { code: 1 }
+        return { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${c.values[6] === 'signIn.method' ? 'apiKey' : 'dev@example.com'}\n` }
+      },
+      hang: (c) => METHOD(c) && opts.answersAtOnce !== true,
+      bridge: () => holder.connect(),
+    })
+    const deps: RemoteSignalDeps = {
+      toolsServed: () => true, status: () => {}, event: () => {}, serve: () => true, ended: () => {},
+      account: () => { told.push('account') },
+      signInMethod: (_id, method) => { told.push(`method ${method}`) },
+    }
+    const plan = remoteLaunchOf(via, NEWER, { ssh: { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: false } }, null, () => true, sid, 100, 30)
+    const pty = new RemoteHelperPty({ appPtyId: id, machine: NEWER, installId: INSTALL, runner: ssh, spec: plan.spec, plan, signals: deps, log: () => {}, reach: testReach({ runner: ssh, machine: NEWER, installId: INSTALL, quickMs: [10, 10] }), sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
+    let out = ''
+    pty.onData((d) => { out += d })
+    /** The hanging read's ssh prints the word and ends. */
+    const answer = (): void => {
+      const i = ssh.calls.findIndex(METHOD)
+      ssh.children[i].stdout.write(`AICC-HASH ${ssh.calls[i].values[0]} ok ${SHA}\napiKey\n`)
+      ssh.children[i].finishAfterOutput(0)
+    }
+    return { pty, holder, ssh, told, answer, out: () => out }
+  }
+
+  const soon = (): Promise<void> => new Promise((r) => setTimeout(r, 80))
+
+  it('a read that never answers does not hold the start, and its answer is handed over when it lands, after the account', async () => {
+    const t = started('tab-method-late')
+    await until('attached', () => t.holder.attached !== null)
+    expect(t.told).toEqual(['account'])
+    t.answer()
+    await until('the word', () => t.told.length === 2)
+    expect(t.told).toEqual(['account', 'method apiKey'])
+    t.pty.kill()
+    await t.pty.ended
+  })
+
+  it('an answer that lands after the tab closed is dropped', async () => {
+    const t = started('tab-method-closed')
+    await until('attached', () => t.holder.attached !== null)
+    t.pty.kill()
+    await t.pty.ended
+    t.answer()
+    await soon()
+    expect(t.told).toEqual(['account'])
+  })
+
+  it.each([
+    ['that answered before the start failed', true],
+    ['that answers after it failed', false],
+  ])('a start that failed drops the answer of a read %s', async (_name, answersAtOnce) => {
+    const t = started(`tab-method-failed-${String(answersAtOnce)}`, { holdFails: true, answersAtOnce })
+    await until('the failed start', () => t.out().includes('could not'))
+    if (!answersAtOnce) t.answer()
+    await soon()
+    expect(t.told).toEqual(['account'])
     t.pty.kill()
     await t.pty.ended
   })

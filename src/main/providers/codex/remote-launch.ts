@@ -46,8 +46,9 @@
 //   ./remote-status.ts): its kind, Codex's conversation id (the resume
 //   above), and the turn, tool and call ids the attention mark reads, each of
 //   its own shape. The status line: the hook mode, at each of Codex's hook
-//   events, also reads the end of Codex's one session file for the
-//   conversation and posts its numbers and labels (CODEX_STATUS_FROM_ENV,
+//   events, also reads Codex's one session file for the conversation (whole at
+//   a session's start, a prompt and a Stop, else its last 512 KiB) and posts
+//   its numbers and labels (CODEX_STATUS_FROM_ENV,
 //   helper/src/codex_status.rs), cut to CODEX_REMOTE_STATUS_KEEP. The account
 //   label (the field mode's read of the email claim in Codex's own sign-in
 //   file there: codexAccountField), the bars of its limits by model (this
@@ -84,6 +85,7 @@ import { CODEX_CONVERSATION_ID_RE } from './rollout-lookup'
 import { codexConductorToolFlags, codexDaemonAutoStartOffArgs, codexLeadingFlags, codexRelayEntries, codexWindowsSandboxChoice, type CodexWindowsSandboxFacts } from './session-flags'
 import { CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_STATUS_KEEP, codexRemoteHookFields, codexRemoteStatusLine } from './remote-status'
 import { CODEX_NO_CLAIM_DEADLINE_MS } from './no-reading-deadline'
+import { HELPER_SIGN_IN_METHOD_KEY } from '../../../shared/helper-limits'
 import { isOpaqueId } from '../../../shared/providers/ids'
 import { underHostHome } from '../../../shared/account-folder'
 import type { AccountUsage, UsageBucket } from '../../../shared/usage-types'
@@ -389,6 +391,13 @@ export function codexAccountField(o: RemoteLaunchOptions, m: RemoteLaunchMachine
   return rel !== null ? { file: `${rel}/${CODEX_SIGN_IN_FILE}`, key: CODEX_SIGN_IN_KEYS.identity } : null
 }
 
+/** 2.1.3-beta.42 (PARI42 PR 8, D15): the same file as the account's, by the name that gives back how Codex pays there
+ *  (helper/src/claims.rs: one of two words, never anything of the sign-in). */
+export function codexSignInMethodField(o: RemoteLaunchOptions, m: RemoteLaunchMachine): RemoteHostField | null {
+  const field = codexAccountField(o, m)
+  return field ? { file: field.file, key: HELPER_SIGN_IN_METHOD_KEY } : null
+}
+
 /** The registry account a tab runs on: the account folder its Codex runs in
  *  on the machine (core names it `~/.aicc/accounts/<account id>`), or none
  *  (the machine's own sign-in, or a sign-in tab). */
@@ -472,6 +481,8 @@ async function codexTabReading(tabId: string, accountId: string, buckets: UsageB
   const frame = buckets.filter((b) => b && (b.key === 'session:' || b.key === 'weekly_all:') && typeof b.percent === 'number' && Number.isFinite(b.percent))
   if (frame.length === 0) return
   const now = Date.now()
+  // The time the status said its pair was read (helper-status.ts, a machine's own clock), when it did: never now then.
+  const made = frame.map((b) => b.readingAt).filter((t): t is number => typeof t === 'number' && Number.isFinite(t))
   const held = await codexHeldWindows(accountId)
   // The tab ended, or moved to another account, while the account's reading was read.
   if (CODEX_TAB_REPORTS.get(tabId) !== tab) return
@@ -481,7 +492,7 @@ async function codexTabReading(tabId: string, accountId: string, buckets: UsageB
     void import('../../debug-logger').then((l) => l.logInfo(`[codex-usage] helper tab ${tabId}: a frame was not filed under its account, because ${why}. Later refusals of this start are not logged.`)).catch(() => {})
   })
   if (!mayFile) return
-  const reading = allowanceOfFrame(frame, now)
+  const reading = allowanceOfFrame(frame, made.length > 0 ? Math.min(now, ...made) : now)
   if (reading) tab.session.record(reading)
 }
 
@@ -536,6 +547,7 @@ export const codexRemoteLaunch: ProviderRemoteLaunch = {
   // tab's account).
   accountField: codexAccountField,
   accountUsage: codexAccountUsage,
+  signInMethodField: codexSignInMethodField,
   // 2.1.3-beta.25 plan phase 4: a Codex session asks for a Claude Code review
   // on its machine, run there (claude-review-remote.ts).
   reviewsOnMachine: true,

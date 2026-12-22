@@ -35,7 +35,9 @@ export const REMOTE_TAB_USAGE_MAX_AGE_MS = 60_000
 /** What a helper tab's strip shows of its account's usage: the bars and the
  *  extra usage block (switched off when the account has none), or why not. */
 export type RemoteTabUsage =
-  | { shown: true; buckets: UsageBucket[]; extra: RateLimitExtra; extraAt?: number }
+  /** `extraAt`, `extraOffAt`: when the reading's credits say extra usage is on, or off: their own time. The newer statement of this
+   *  and a machine's saved copy is drawn, with that time. */
+  | { shown: true; buckets: UsageBucket[]; extra: RateLimitExtra; extraAt?: number; extraOffAt?: number }
   | { shown: false; why: RemoteUsageNotShown }
 
 /** Extra usage the strip does not draw: the account has none switched on. */
@@ -79,14 +81,23 @@ export function usageViewOf(u: AccountUsage | null | undefined, staleShown = fal
   const at = typeof u.fetchedAt === 'number' && Number.isFinite(u.fetchedAt) ? u.fetchedAt : undefined
   const buckets = (Array.isArray(u.buckets) ? u.buckets : []).filter(drawable).map((b) => withWindowTime(b, at))
   if (buckets.length === 0) return { shown: false, why: 'no-reading' }
-  // Credits of an earlier fetch (creditsFetchedAt set: a running session's
-  // figure carries none) are not this reading's, so no extra usage block is
-  // drawn from them.
-  const c = u.creditsFetchedAt === undefined ? u.credits : undefined
-  if (!c || c.enabled !== true || typeof c.used !== 'number' || !Number.isFinite(c.used)) return { shown: true, buckets, extra: EXTRA_USAGE_OFF }
+  // The credits are drawn, or said to be off, at their own time (PARI42 PR 8): a running session's figure carries the credits of an
+  // earlier fetch (creditsFetchedAt), else they were read with the figure. So a reading a minute old is never outbid by a copy
+  // hours old, nor the reverse, and what is drawn says how old it is.
+  const saidAt = u.creditsFetchedAt ?? at
+  const creditsAt = typeof saidAt === 'number' && Number.isFinite(saidAt) ? saidAt : undefined
+  const extra = extraOfCredits(u.credits)
+  if (extra) return { shown: true, buckets, extra, ...(creditsAt !== undefined ? { extraAt: creditsAt } : {}) }
+  const off = u.credits && u.credits.enabled !== true && creditsAt !== undefined ? { extraOffAt: creditsAt } : {}
+  return { shown: true, buckets, extra: EXTRA_USAGE_OFF, ...off }
+}
+
+/** The extra usage block the strip draws from a reading's credits, or null when the account has none switched on (PARI42 PR 8:
+ *  one rule for this computer's reading and a machine's saved copy, usage/machine-copy.ts). */
+export function extraOfCredits(c: AccountUsage['credits']): RateLimitExtra | null {
+  if (!c || c.enabled !== true || typeof c.used !== 'number' || !Number.isFinite(c.used)) return null
   const limit = typeof c.limit === 'number' && Number.isFinite(c.limit) && c.limit > 0 ? c.limit : 0
-  // Extra usage follows the same rule as a window: the time of its own reading, the figure's.
-  return { shown: true, buckets, extra: { enabled: true, utilization: limit > 0 ? Math.round((c.used / limit) * 100) : 0, usedUsd: c.used, limitUsd: limit }, ...(at !== undefined ? { extraAt: at } : {}) }
+  return { enabled: true, utilization: limit > 0 ? Math.round((c.used / limit) * 100) : 0, usedUsd: c.used, limitUsd: limit }
 }
 
 /** The status line fields a helper tab's frame carries for its account's

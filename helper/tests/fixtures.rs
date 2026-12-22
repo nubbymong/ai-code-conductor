@@ -1180,9 +1180,10 @@ fn the_inbox_limits_match_the_constants() {
     // A holder offers it on every system, last until `health` came after it
     // (helper 0.3.0, the holder's own report), and `usage` after that
     // (helper 0.4.0, the usage read).
-    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 3], inbox::CAP);
-    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 2], serve::HEALTH_CAP);
-    assert_eq!(serve::HOLDER_CAPS.last().copied(), Some(serve::USAGE_CAP));
+    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 4], inbox::CAP);
+    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 3], serve::HEALTH_CAP);
+    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 2], serve::USAGE_CAP);
+    assert_eq!(serve::HOLDER_CAPS.last().copied(), Some(serve::LIMITS_CAP));
     assert_eq!(strings(part, "ack"), vec!["core", "local", inbox::CAP]);
     assert_eq!(strings(part, "hook_ack"), hook::INBOX_ACK_CAPS.to_vec());
     let l = part.get("limits").expect("limits");
@@ -1315,7 +1316,8 @@ fn a_launch_asks_for_the_inbox_as_the_fixtures_say() {
 /// The usage read (helper 0.4.0, plan 2.1.3-beta.36 lane SVB; protocol
 /// section 15, "The usage read"): the capability, the two messages and the
 /// report's bounds the app reads by are the helper's own, the report of the
-/// frames file is the one `src/usage.rs` pins, and the holder offers it last.
+/// frames file is the one `src/usage.rs` pins, and the holder offers it last
+/// but for `limits` (from helper 0.5.0).
 #[test]
 fn the_usage_limits_match_the_constants_and_its_frames_read() {
     let doc = load("limits.json");
@@ -1325,7 +1327,8 @@ fn the_usage_limits_match_the_constants_and_its_frames_read() {
     assert_eq!(text(u, "read"), aicc_helper::usage::READ);
     assert_eq!(text(u, "report"), aicc_helper::usage::REPORT);
     assert_eq!(serve::USAGE_CAP, aicc_helper::usage::CAP);
-    assert_eq!(serve::HOLDER_CAPS.last().copied(), Some(serve::USAGE_CAP));
+    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 2], serve::USAGE_CAP);
+    assert_eq!(serve::LIMITS_CAP, aicc_helper::limits::CAP);
     assert_eq!(n("report_bytes"), aicc_helper::usage::MAX_REPORT_BYTES as u64);
     assert_eq!(n("number_max"), aicc_helper::usage::MAX_NUMBER);
     assert_eq!(n("procs_max"), aicc_helper::usage::MAX_PROCS);
@@ -1347,4 +1350,51 @@ fn the_usage_limits_match_the_constants_and_its_frames_read() {
     // The read reads, by the helper's own parser.
     let read = json::parse(br#"{"t":"usage.read","id":2}"#).unwrap();
     assert_eq!(aicc_helper::usage::parse_read(&read), Ok(2));
+}
+
+// ── local.json `limits_read`: the limits read (capability `limits`, from helper
+// 0.5.0, 2.1.3-beta.42, PARI42 PR 8; protocol section 15, "The limits read").
+// The app reads the same vectors (src/shared/helper-limits.ts) ────────────
+
+#[test]
+fn the_limits_vectors_read_and_answer_as_the_fixtures_say() {
+    let doc = load("local.json");
+    let part = doc.get("limits_read").expect("limits_read");
+    assert_eq!(text(part, "cap"), aicc_helper::limits::CAP);
+    assert_eq!(text(part, "read"), aicc_helper::limits::READ);
+    assert_eq!(text(part, "report"), aicc_helper::limits::REPORT);
+    assert_eq!(text(part, "field_key"), aicc_helper::limits::FIELD_KEY);
+    assert_eq!(text(part, "sign_in_key"), aicc_helper::claims::SIGN_IN_METHOD_KEY);
+    let number = |v: &Value, k: &str| v.get(k).and_then(Value::as_u64).unwrap_or_else(|| panic!("missing number {k}"));
+    let bounds = part.get("bounds").expect("bounds");
+    assert_eq!(number(bounds, "limits"), aicc_helper::limits::MAX_LIMITS as u64);
+    assert_eq!(number(bounds, "text_bytes"), aicc_helper::limits::MAX_TEXT_BYTES as u64);
+    assert_eq!(number(bounds, "report_bytes"), aicc_helper::limits::MAX_REPORT_BYTES as u64);
+    assert_eq!(number(bounds, "file_bytes"), aicc_helper::field::MAX_FILE_BYTES);
+
+    let requests = part.get("requests").expect("requests");
+    for case in items(requests, "valid") {
+        let name = text(case, "name");
+        let value = json::parse(text(case, "json").as_bytes()).unwrap_or_else(|e| panic!("{name}: not JSON: {e:?}"));
+        let read = aicc_helper::limits::parse_read(&value).unwrap_or_else(|r| panic!("{name}: refused: {}", r.text));
+        assert_eq!(read, (number(case, "re"), text(case, "file").to_string()), "{name}");
+    }
+    for case in items(requests, "invalid") {
+        let name = text(case, "name");
+        let value = json::parse(text(case, "json").as_bytes()).unwrap_or_else(|e| panic!("{name}: not JSON: {e:?}"));
+        let refusal = aicc_helper::limits::parse_read(&value).expect_err(name);
+        assert_eq!(refusal.code, text(case, "error"), "{name}: {}", refusal.text);
+    }
+
+    let reports = items(part, "reports");
+    assert!(reports.len() >= 8, "only {} report vectors", reports.len());
+    for case in reports {
+        let name = text(case, "name");
+        let answer = match json::parse(text(case, "file").as_bytes()) {
+            Ok(file) => aicc_helper::limits::answer_of(&file),
+            Err(_) => aicc_helper::limits::Answer::none(),
+        };
+        let message = aicc_helper::limits::report_message(number(case, "re"), number(case, "now"), &answer);
+        assert_eq!(message.to_json(), text(case, "report"), "{name}");
+    }
 }

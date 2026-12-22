@@ -3149,7 +3149,7 @@ describe('the 2.1.3-beta.12 sweep', () => {
       'It now first shows one line saying its earlier output is no longer held, and its program, if it is still running, is asked to draw its screen again.',
       'A full-screen program that started before those last 2 MiB is then drawn on the normal screen until you start it again, and the line after the notice can start part-way (in Known issues).',
       'With Claude Code and Codex sessions through the session helper on (Settings, General, under Terminal; off by default)',
-      `A tool call made while the connection is down waits up to ${holdSeconds()} seconds for the app, and if the app is not back by then, it gets the answer "${updating()}".`,
+      `A tool call made while the connection is down waits up to ${holdSeconds()} seconds for the app, and if the app is not back by then, it gets the answer "AI Code Conductor is updating, try again shortly".`,
       'Before, that session\'s tools stopped working until you typed /mcp in Claude Code or restarted the tab.',
       'are now typed into a Codex session while Codex shows its usual hint line under the prompt.',
       'with Codex 0.157.1 or 0.170.0, for that line when your Codex config moves the shortcuts key to F6.',
@@ -3341,7 +3341,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     // Fix round 1 (review MAJOR 1 and 2): the strip and the card name it, and only a
     // current reading of the account on this computer draws its bars.
     expect(body('remote-sessions')).toContain("Its status line, and its card in the sidebar, also name the Codex account it runs on there: the name of your Codex account it runs on, with the email Codex there is signed in as when you point at it, or, on the machine's own Codex sign-in, that email, read at each start from Codex's own sign-in file there (that one field, never the whole file).")
-    expect(body('remote-sessions')).toContain("Its 5-hour and weekly bars are Codex's own figures from that machine. On one of your Codex accounts, while this computer has a current reading of that account (for example, while a Codex session on this computer uses it), they show that reading instead, with the account's limits by model, never read on the machine; otherwise a note beside them says Model limits: not available.")
+    expect(body('remote-sessions')).toContain("Its 5-hour and weekly bars are Codex's own figures from that machine. From 2.1.3-beta.42 its session there also reports every limit by name, with the account's credits, its lines changed and its duration, on a Windows machine too; on one of your Codex accounts, while this computer has a current reading of that account (for example, while a Codex session on this computer uses it), the two are drawn as one list, each window once, by the higher figure, or by the one that resets later. A sign-in there with an API key shows no limit bars, as on this computer. A note beside the bars says Model limits: not available only when there is neither a report nor a reading.")
     expect(body('remote-sessions')).not.toContain('as this computer last read them')
     // Fix round 1 (review NIT 5): only what was tried is said to be tried.
     // Lane MACP41 stage 3: a whole paste into Codex there ran in CI, so the sentence that it had not is gone.
@@ -3436,7 +3436,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(k).toContain("need Codex's own Hooks need review screen answered with Trust all and continue. It opens for the first Codex session on a machine on each Codex account there (and on the machine's own Codex sign-in), because Codex records that trust per account, and again for the first after an app update brings a new session helper there")
     expect(k).toContain('Workaround: on the Hooks need review screen, choose Trust all and continue each time it opens;')
     // 2.1.3-beta.25 plan phase 3: what it has now, and what it has not yet.
-    expect(k).toContain("its status line (the model, effort, tokens, their cost at this computer's prices, context window and limits, and the word that no limits are coming when none have shown by 30 seconds, read after each of its hook events from Codex's session file on that machine: numbers and labels only, no conversation text leaves the machine), the Watchdog, and prompt buttons, broadcast, canvas notes, Compact, Model and Effort (Codex's own model and effort picker there) and Plan mode's /plan, each typed only while Codex waits at an empty prompt")
+    expect(k).toContain("its status line (the model, effort, tokens, their cost at this computer's prices, context window and limits, and the word that no limits are coming when none have shown by 30 seconds, read after each of its hook events, every 15 seconds while a turn runs and once more shortly after it ends, from Codex's session file on that machine: numbers and labels only, no conversation text leaves the machine), the Watchdog, and prompt buttons, broadcast, canvas notes, Compact, Model and Effort (Codex's own model and effort picker there) and Plan mode's /plan, each typed only while Codex waits at an empty prompt")
     // CXF38 fix round 1: only a model the app's list does not name waits for a report.
     expect(k).toContain("just after you pick, in Codex's picker, which Model and Effort open, a model the app's model list does not name")
     expect(k).not.toContain('just after you pick another model in Codex')
@@ -3447,7 +3447,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     // 2.1.3-beta.25 plan phase 5: the account name and weekly bars, and
     // image paste and Snap, are there now, so nothing is left on the not-yet list.
     expect(k).not.toContain('Not there yet')
-    expect(k).toContain("It also has its account name, the limits by model of one of your Codex accounts while this computer has a current reading of that account, and image paste and Snap (see The Machines page, Pictures and reviews).")
+    expect(k).toContain("It also has its account name, every limit its session there reports by name (from 2.1.3-beta.42), the reading this computer has of one of your Codex accounts, and image paste and Snap (see The Machines page, Pictures and reviews).")
     // Fix round 1 (review MAJOR 2): never "weekly bars as this computer last read them".
     expect(k).not.toContain("that account's weekly bars")
     expect(k).not.toContain('it is not enabled for that session')
@@ -5042,7 +5042,7 @@ describe('the 2.1.3-beta.38 Codex credits, refresh and Pick a conversation text 
   })
 
   it('a known issue gives the workaround for a remote session\'s credits', () => {
-    expect(issue('A Codex session on another machine does not show the account\'s credits on its status line')).toBe("A Codex session on another machine does not show the account's credits on its status line: the session helper there does not send them yet. Workaround: for an account of this computer, its line on the Accounts page shows its credits.")
+    expect(issue('A Codex session on another machine does not show the account\'s credits on its status line')).toBe("A Codex session on another machine does not show the account's credits on its status line when it was started by a session helper older than 2.1.3-beta.42's, nor its lines changed and duration. Workaround: Restart the tab; for an account of this computer, its line on the Accounts page shows its credits too.")
   })
 
   it('the tip, the cards, the onboarding pages, the user guide and the README say the warning\'s Pick a conversation', () => {

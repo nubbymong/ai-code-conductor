@@ -109,6 +109,7 @@ import {
 import { PictureTurn, type PressClock, type PictureKey } from './picture-press'
 import { HELPER_STATUS_CAP, HELPER_STATUS_READ } from '../../shared/helper-status'
 import { HELPER_USAGE_CAP, HELPER_USAGE_READ } from '../../shared/helper-usage'
+import { HELPER_LIMITS_CAP, HELPER_LIMITS_READ } from '../../shared/helper-limits'
 
 /** A refusal or failure, with the protocol's code when the holder named one. */
 export class HolderError extends Error {
@@ -449,6 +450,9 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
    *  read-only request and nothing else (section 15, "The usage read").
    *  Only then may readUsage() ask. */
   readonly usage: boolean
+  /** 2.1.3-beta.42 (PARI42 PR 8): true when the holder offered `limits` (helper 0.5.0): it is acked then, on every connection,
+   *  since it allows one read-only request and nothing else (section 15, "The limits read"). Only then may readLimits() ask. */
+  readonly limits: boolean
   /** The added machine the holder runs on (ConnectionOptions.machine); null
    *  for a holder on this computer. */
   readonly machine: string | null
@@ -510,6 +514,7 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
     this.inbox = opts.inbox === true && hello.caps.includes(INBOX_CAP)
     this.health = hello.caps.includes(HELPER_STATUS_CAP)
     this.usage = hello.caps.includes(HELPER_USAGE_CAP)
+    this.limits = hello.caps.includes(HELPER_LIMITS_CAP)
     this.machine = typeof opts.machine === 'string' && opts.machine !== '' ? opts.machine : null
     this.holder = { session: opts.record.session, started: opts.record.started }
     this.replyTimeoutMs = opts.replyTimeoutMs ?? REPLY_TIMEOUT_MS
@@ -523,6 +528,8 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
     if (this.health) ack.caps.push(HELPER_STATUS_CAP)
     // `usage` after it, the same way (helper 0.4.0).
     if (this.usage) ack.caps.push(HELPER_USAGE_CAP)
+    // `limits` last, the same way (helper 0.5.0).
+    if (this.limits) ack.caps.push(HELPER_LIMITS_CAP)
     stream.write(encodeJsonFrame(ack))
     openLinks.add(this)
     if (rest.length > 0) this.onBytes(rest)
@@ -708,6 +715,19 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
     if (!this.usage) throw new HolderError('unknown-type', 'this connection did not ack usage')
     let size = 0
     const reply = await this.request({ t: HELPER_USAGE_READ }, (_m, s) => { size = s })
+    return { reply, size }
+  }
+
+  /**
+   * 2.1.3-beta.42 (PARI42 PR 8; section 15, "The limits read"): one `limits.read` of the file `file` under the home folder, on
+   * a connection that acked `limits`. Resolves the holder's reply as it came and its size in bytes, unread: the caller reads
+   * it strictly (shared/helper-limits.ts readLimitsReport). Rejects with nothing sent on a connection that did not ack it, and
+   * as request() rejects.
+   */
+  async readLimits(file: string): Promise<{ reply: Json; size: number }> {
+    if (!this.limits) throw new HolderError('unknown-type', 'this connection did not ack limits')
+    let size = 0
+    const reply = await this.request({ t: HELPER_LIMITS_READ, file }, (_m, s) => { size = s })
     return { reply, size }
   }
 

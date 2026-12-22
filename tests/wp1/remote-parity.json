@@ -51,13 +51,13 @@
     829
    ],
    "closes": "later",
-   "why": "Here: src/main/claude-account-identity.ts looks every 5 seconds and follows every /login. On a machine, since PARI42 PR 5: a tab takes the account a sign-in inside its own session leaves it on (the tab's own hook events carry the notice its provider names, ProviderRemoteLaunch.signInDone; src/main/remote-helper/sign-in-notice.ts reads the machine's accounts once, for the account's own folder or, for a tab that runs on the machine's own sign-in, that sign-in, and src/main/session-signals/helper-status.ts moveHelperAccount hands the tab the account found: its label, its figures' account and the launch's record, so that an attach after the app starts again files nothing under the earlier one). What is left, each for its reason: (1) at most one read of a machine a minute, because each read is an ssh exec, so a sign-in in a tab of that machine within a minute of an earlier read is followed when the tab starts again, and its kept launch still names the earlier account until then; (2) the notice a typed /login ends with is the CLI's own, documented by Claude Code and used by the tests, but not yet seen from a real /login typed in a session (CI has no sign-in): a desktop check on the release candidate, until which Restart is the way; (3) a tab in a container is not read this way: its account is the container's, and PARI42 PR 8 joins its half through limits.read; (4) the header infers the tab's binding and does not know it (src/renderer/utils/accountChip.ts machineKind: a tab whose account's own folder holds no sign-in is taken to run on the machine's own sign-in unless its provider signs in by registry), so after a /login as another account an own-bound tab says signed in, as a local tab does, while a tab on its account's own folder says Other account, and a tab on its own folder whose folder lost its sign-in outside the app (a /logout typed in the session, then any read) says Other account, or signed in when the machine's own sign-in is that address, where it said signed out. Mend when built: close (1) only if a read of a machine can be made cheap enough to follow every sign-in, and (2) by the desktop check; PR 8 joins (3) and carries the start's binding to the renderer with the read, so that main and the header use one fact for (4)."
+   "why": "Here: src/main/claude-account-identity.ts looks every 5 seconds and follows every /login. On a machine, since PARI42 PR 5: a tab takes the account a sign-in inside its own session leaves it on (the tab's own hook events carry the notice its provider names, ProviderRemoteLaunch.signInDone; src/main/remote-helper/sign-in-notice.ts reads the machine's accounts once, for the account's own folder or, for a tab that runs on the machine's own sign-in, that sign-in, and src/main/session-signals/helper-status.ts moveHelperAccount hands the tab the account found: its label, its figures' account and the launch's record, so that an attach after the app starts again files nothing under the earlier one). What is left, each for its reason: (1) at most one read of a machine a minute, because each read is an ssh exec, so a sign-in in a tab of that machine within a minute of an earlier read is followed when the tab starts again, and its kept launch still names the earlier account until then; (2) the notice a typed /login ends with is the CLI's own, documented by Claude Code and used by the tests, but not yet seen from a real /login typed in a session (CI has no sign-in): a desktop check on the release candidate, until which Restart is the way; Since PARI42 PR 8 a tab on a container takes its account from one limits read after its sign-in, and the header is told the start's binding, so a tab after /login says what a local tab says. Mend when built: close (1) only if a read of a machine can be made cheap enough to follow every sign-in, and (2) by the desktop check."
   },
   {
    "id": "D9",
    "what": "The last kept status is taken as fresh after the app starts again",
    "state": "same",
-   "why": "Closed in this base by PARI42 PR 2: every window of a start is held back until the start's kind is known (helper-status.ts). A launch's first status is drawn with its time and filed; the status a holder kept, sent again at an attach or when a link comes back, is drawn muted with no age and filed nowhere until a status with other windows comes. The helper giving a status the time it was taken is a later improvement (PARI42 PR 8) and is not needed for this to hold."
+   "why": "Closed in this base by PARI42 PR 2: every window of a start is held back until the start's kind is known (helper-status.ts). A launch's first status is drawn with its time and filed; the status a holder kept, sent again at an attach or when a link comes back, is drawn muted with no age and filed nowhere until a status with other windows comes. Since PARI42 PR 8 (helper 0.5.0) a Codex status also says when the machine read it (its clock, and each report's own time), so its figures are drawn with their true age; this holding rule does not depend on it."
   },
   {
    "id": "D10",
@@ -74,12 +74,8 @@
   {
    "id": "D12",
    "what": "Codex 5-hour and weekly limits when the newest report is for another limit",
-   "state": "different",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 8",
-   "why": "Here: src/main/providers/codex/telemetry.ts keeps every limit by its name. On a machine: helper/src/codex_status.rs sends the newest only, and src/main/providers/codex/remote-status.ts drops one that is not the default; the earlier figures stay on the tab. Closed by PARI42 PR 8: Helper: send the newest report of each limit."
+   "state": "same",
+   "why": "Closed in this base by PARI42 PR 8: from helper 0.5.0 the helper posts the newest report of each limit by its id (helper/src/codex_status.rs reports), and the app reads them by the rules the local tail reads a rollout by (codex/remote-status.ts), so a report for another limit hides none. A session under an older helper shows the default limit only, until it is restarted."
   },
   {
    "id": "D13",
@@ -88,8 +84,8 @@
    "issues": [
     829
    ],
-   "closes": "PARI42 PR 8",
-   "why": "Here: src/main/providers/codex/telemetry.ts: the session file is followed as it grows. On a machine: helper/src/codex_status.rs: read only when a hook event comes. Closed by PARI42 PR 8: Helper: one slow look while the session works.",
+   "closes": "later",
+   "why": "Here: src/main/providers/codex/telemetry.ts follows the session file as it grows. On a machine, since PARI42 PR 8 (helper 0.5.0): the holder reads the file every 15 seconds while a turn runs, when it grew, and once more 15 seconds after the turn ends (helper/src/codex_status.rs Watch), and at each hook event as before, so a figure between steps can be up to 15 seconds behind. The two gaps named here are Codex's at every place, this computer included, not a difference between the machines: their entry stays until the Codex package closes them.",
    "gaps": [
     "codex|status|helperThere|activeStatusInEveryState",
     "codex|statusLine|helperThere|runningModelAndReasoning"
@@ -104,12 +100,8 @@
   {
    "id": "D15",
    "what": "Limits of a Codex account that pays by API key",
-   "state": "different",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 8",
-   "why": "Here: src/renderer/components/SessionStatusStrip.tsx hides them, knowing the account. On a machine: src/renderer/utils/accountChip.ts: the machine's own sign-in has no account here, so the meters are drawn. Closed by PARI42 PR 8: Read how the machine's Codex is signed in and hide them."
+   "state": "same",
+   "why": "Closed in this base by PARI42 PR 8: the start asks the helper how the CLI on the machine is signed in (one of two words, apiKey or account, never anything of the sign-in), and the strip hides the limits of an API key by the rule it has for a local account."
   },
   {
    "id": "D16",
@@ -155,12 +147,8 @@
   {
    "id": "D22",
    "what": "A tool call while the link is down",
-   "state": "different",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 8",
-   "why": "Here: A local session loses the app only while the app is away, so the words are true. On a machine: helper/src/relay.rs: the same words for a dropped link. Closed by PARI42 PR 8: Words true in both cases."
+   "state": "same",
+   "why": "Closed in this base by PARI42 PR 8: the relay answers that the app is not connected, try again shortly, true while the app updates and while a link is down. A session started by an older helper keeps the earlier words until it is restarted."
   },
   {
    "id": "D23",
@@ -191,12 +179,8 @@
   {
    "id": "D26",
    "what": "Codex on a Windows machine: every status figure",
-   "state": "missing",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 8",
-   "why": "Here: src/main/providers/codex/telemetry.ts. On a machine: helper/src/codex_status.rs: Linux and macOS only. Closed by PARI42 PR 8: Helper: the same read with Windows paths."
+   "state": "same",
+   "why": "Closed in this base by PARI42 PR 8: from helper 0.5.0 the helper reads Codex's session file on Windows too, by Windows paths, following no link or junction below the sessions folder but the app's own link to the user's own sessions folder."
   },
   {
    "id": "D27",
@@ -227,44 +211,20 @@
   {
    "id": "D30",
    "what": "Claude extra usage, and the weekly limit of each model, as fields of the tab’s status",
-   "state": "missing",
-   "issues": [
-    828,
-    829
-   ],
-   "closes": "PARI42 PR 8",
-   "why": "Here: src/main/providers/claude/statusline-gather.ts. On a machine: src/main/usage/remote-tab-usage.ts: drawn only from a reading no running session made. The status differs the same way: the local status line script sets rateLimitExtra and usageBuckets itself from the account’s usage (applyUsage in src/main/providers/claude/statusline-gather.ts), while the status a machine sends carries neither, and main joins both from this computer’s last reading of the account (src/main/session-signals/helper-status.ts helperAccountFields); scan A finds them as fields of the local status the machine does not send, and they stay on this entry until the machine’s own figure is what reaches the tab. Closed by PARI42 PR 8: With #828.",
-   "scans": [
-    "A:claude:rateLimitExtra",
-    "A:claude:usageBuckets"
-   ]
+   "state": "same",
+   "why": "Closed in this base by PARI42 PR 8: the machine's own saved copy of its limits reaches the tab (the limits read, helper-status.ts noteHelperLimits): the weekly limit of each model and the extra usage, drawn when the copy's account is the tab's by both its account id and its address. An account this computer does not hold shows them too: after an attach the tab's account is the one its session was launched on, which the launch's kept record names by a one-way digest of its address. A session started before 2.1.3-beta.42 on such an account shows none after an attach until it is restarted."
   },
   {
    "id": "D31",
    "what": "Codex limits of each model",
-   "state": "missing",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 8",
-   "why": "Here: src/main/providers/codex/telemetry.ts. On a machine: src/main/providers/codex/remote-launch.ts: this computer's reading at most 90 s old, none on the machine's own sign-in. Closed by PARI42 PR 8: Helper: send every limit by its name.",
-   "scans": [
-    "A:codex:rateLimitsAt",
-    "A:codex:usageBuckets"
-   ]
+   "state": "same",
+   "why": "Closed in this base by PARI42 PR 8: from helper 0.5.0 the machine's session reports every limit by its name, and the strip draws them beside the reading this computer holds, on the machine's own sign-in too."
   },
   {
    "id": "D32",
    "what": "Codex credits",
-   "state": "missing",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 8",
-   "why": "Here: src/main/providers/codex/telemetry.ts. On a machine: helper/src/codex_status.rs sends none. Closed by PARI42 PR 8: Helper: send them.",
-   "scans": [
-    "A:codex:allowanceCredits"
-   ]
+   "state": "same",
+   "why": "Closed in this base by PARI42 PR 8: the helper posts the account's credits with its own limit's report, and the strip draws them as it draws a local session's."
   },
   {
    "id": "D33",
@@ -275,12 +235,12 @@
   {
    "id": "D34",
    "what": "Codex lines changed and duration",
-   "state": "missing",
+   "state": "different",
    "issues": [
     829
    ],
-   "closes": "PARI42 PR 8",
-   "why": "Here: src/main/providers/codex/telemetry.ts. On a machine: Not among the fields the helper reads (helper/src/codex_status.rs). Closed by PARI42 PR 8: Helper: send both."
+   "closes": "later",
+   "why": "Here: src/main/providers/codex/telemetry.ts counts the lines changed and the running time of a session file of any size. On a machine, since PARI42 PR 8 (helper 0.5.0): helper/src/codex_status.rs counts both from a file of at most 32 MiB with no edit line over 8 MiB, and shows neither past that; the time counted there before this session is the turns Codex recorded as done, not what this computer kept of earlier runs. The bound keeps each hook event's read short."
   },
   {
    "id": "D35",
@@ -1110,6 +1070,44 @@
  ],
  "places": [
   {
+   "file": "src/main/conductor-mcp-server.ts",
+   "in": "createServer",
+   "asks": "remoteToolSession(boundSessionId)",
+   "entry": "S10",
+   "why": "The tool server asks once for each connection where the bound session runs, from main's own record and as another machine when that cannot be told, before it names or registers any tool."
+  },
+  {
+   "file": "src/main/conductor-mcp-server.ts",
+   "in": "createServer",
+   "asks": "remoteSession",
+   "nth": 1,
+   "entry": "D11",
+   "why": "The two tools that take an address tell a session on another machine that the browser is on the computer the app runs on, so it does not ask for its own localhost there."
+  },
+  {
+   "file": "src/main/conductor-mcp-server.ts",
+   "in": "createServer",
+   "asks": "remoteSession",
+   "nth": 2,
+   "entry": "K6",
+   "why": "A tool with no row in the list of tools a session on another machine is served is not registered for it, so it is neither listed nor run, and the log says why."
+  },
+  {
+   "file": "src/main/conductor-mcp-server.ts",
+   "in": "createServer",
+   "asks": "remoteSession",
+   "nth": 3,
+   "entry": "D11",
+   "why": "Before the browser is moved for a session on another machine, an address that names this computer is refused, in the same words as the push of a page refuses it."
+  },
+  {
+   "file": "src/main/conductor-mcp-server.ts",
+   "in": "createServer.onAnotherMachine",
+   "asks": "remoteToolSession(sessionId)",
+   "entry": "D20",
+   "why": "The canvas tools ask it afresh at each call, so a path to a file is read only for a session on this computer and every other session is told to send its page as html."
+  },
+  {
    "file": "src/main/config-accounts.ts",
    "in": "seedConfigAccounts",
    "asks": "t.sessionType === 'ssh'",
@@ -1323,6 +1321,20 @@
    "asks": "runsElsewhere(session, deps.savedSessions(), deps.startedOnAMachine)",
    "entry": "S13",
    "why": "The terminal's door asks it for the session behind a terminal (a partner terminal by its parent) before it opens an address that names the computer it is read on, so a localhost address printed on another machine opens nothing here and the tab says On the other machine; any other address needs no record."
+  },
+  {
+   "file": "src/main/ipc/terminal-link-handlers.ts",
+   "in": "ownAddressOfAnotherMachine",
+   "asks": "terminalRunsOnAMachine(sessionId, deps)",
+   "entry": "D11",
+   "why": "The browser pane's doors ask it of an address that names this computer, through the terminal's own rule, and a record that cannot be read counts as another machine."
+  },
+  {
+   "file": "src/main/ipc/terminal-link-handlers.ts",
+   "in": "openTerminalLinkFor",
+   "asks": "terminalRunsOnAMachine(sessionId, deps)",
+   "entry": "S13",
+   "why": "A click on such an address in a terminal asks it for that terminal, a partner by its own place, and opens nothing for one on another machine."
   },
   {
    "file": "src/main/local-sign-in-tab.ts",

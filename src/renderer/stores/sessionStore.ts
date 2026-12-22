@@ -171,6 +171,11 @@ export interface Session {
   /** Such a tab's per-model weekly bars and extra usage are not shown, and
    *  why (the strip says "not available"). Main's own; never persisted. */
   remoteUsageNotShown?: import('../../shared/types').RemoteUsageNotShown
+  /** 2.1.3-beta.42 (PARI42 PR 8): such a tab's binding on its machine, its account's own folder or the machine's own sign-in
+   *  (utils/accountChip.ts cliSignInOf reads it). Main's own; never persisted. */
+  accountBinding?: 'own' | 'folder'
+  /** 2.1.3-beta.42 (PARI42 PR 8, D15): how the CLI on the tab's machine is signed in, as main read it. */
+  signInMethod?: 'apiKey' | 'account'
   /** 2.1.3-beta.35 (CXSB): the sandbox screen the session's program shows
    *  (main's own reading of its run; StatuslineData.sandboxState): its setup
    *  under way, its failure or its menu. The run's; never persisted. */
@@ -659,6 +664,9 @@ export const NEW_RUN_CLEARED = {
   // run's; the next start reads its account again.
   remoteAccountNotShown: undefined,
   remoteUsageNotShown: undefined,
+  // PARI42 PR 8: and its binding.
+  accountBinding: undefined,
+  signInMethod: undefined,
   // 2.1.3-beta.35 (CXSB): the sandbox screen was the previous run's.
   sandboxState: undefined,
   // #266 MAJOR-4: the watchdog badge (waiting/gave-up) belongs to the
@@ -712,6 +720,9 @@ export const STRUCTURAL_SESSION_FIELDS = [
   // 2.1.3-beta.19 section 3: a helper tab's header says why it names no
   // account, from one late tick, exactly as the account fields above.
   'remoteAccountNotShown',
+  // PARI42 PR 8: the header's sign-in part reads the tab's binding beside its account.
+  'accountBinding',
+  'signInMethod',
   // sshTmuxPersistent is the same masking class: the header's SshConnectionPill
   // reads it to caption SSH-Persistent vs plain SSH, and it lands on the same
   // late ssh:sessionInfo push as the account fields. Omitting it let a

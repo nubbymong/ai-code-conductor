@@ -22,7 +22,7 @@ import { instanceRecordPath } from '../session-helper/install'
 import { getConductorMcpPort, recordHeldToolSession, serveToolStream } from '../conductor-mcp-server'
 import { conductorToolsMasterOn } from '../conductor-tools-switch'
 import { beginHelperHooks, endHelperHooks, helperHookEvent } from '../session-signals/hooks'
-import { dispatchHelperStatus, endHelperAccount, moveHelperAccount, noteHelperNoReading, noteHelperRelinked, noteHelperStart, setHelperAccount } from '../session-signals/helper-status'
+import { dispatchHelperStatus, endHelperAccount, moveHelperAccount, noteHelperLimits, noteHelperNoReading, noteHelperSignInMethod, noteHelperRelinked, noteHelperStart, setHelperAccount } from '../session-signals/helper-status'
 import { forgetMachineReach, noteMachineChecked, setRemoteHelperDeps, setRemoteMachinesUnavailable, remoteTabsOn, listRemoteSessions, endRemoteSession, endRemoteTab, restartRemoteProgram, type RemoteSignalDeps } from '../remote-helper'
 import { accountsLeftText, adoptRemoteAccounts, readRemoteAccounts, remoteAccountsState, signOutForRemove, signOutRemoteAccount } from '../remote-helper'
 import { REMOVE_SIGN_OUT_EXEC_MS, SIGN_OUT_EXEC_MS, forgetHostAccounts, setHostAccountsListener } from '../remote-helper/host-accounts'
@@ -99,7 +99,10 @@ const remoteSignals: RemoteSignalDeps = {
   // on the host: the tab's label, and its weekly bars and extra usage from
   // this computer's own reading of that account, through the provider
   // package's usage source (none: nothing is looked up).
-  account: (appPtyId, read, usage) => setHelperAccount(appPtyId, read, usage),
+  account: (appPtyId, read, usage, binding) => setHelperAccount(appPtyId, read, usage, binding),
+  // PARI42 PR 8: the machine's saved copy of the limits, for the tab's strip and its account's filing.
+  limits: (appPtyId, report, receivedAt) => noteHelperLimits(appPtyId, report, receivedAt),
+  signInMethod: (appPtyId, method) => noteHelperSignInMethod(appPtyId, method),
   // 2.1.3-beta.42 (PARI42 PR 5, D8): the account a /login inside the session signed the tab in as, once its machine was read
   // (remote-helper/sign-in-notice.ts): the tab and its kept launch take it.
   moved: (appPtyId, read, usage, machineId) => moveHelperAccount(appPtyId, read, usage, machineId),

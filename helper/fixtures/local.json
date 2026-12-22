@@ -2390,7 +2390,7 @@
             }
           }
         },
-        "json": "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"AI Code Conductor is updating, try again shortly\"}],\"isError\":true}}"
+        "json": "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"The app is not connected, try again shortly\"}],\"isError\":true}}"
       },
       {
         "name": "to any other call, with a string id",
@@ -2399,7 +2399,7 @@
           "id": "a-1",
           "method": "tools/list"
         },
-        "json": "{\"jsonrpc\":\"2.0\",\"id\":\"a-1\",\"error\":{\"code\":-32603,\"message\":\"AI Code Conductor is updating, try again shortly\"}}"
+        "json": "{\"jsonrpc\":\"2.0\",\"id\":\"a-1\",\"error\":{\"code\":-32603,\"message\":\"The app is not connected, try again shortly\"}}"
       }
     ]
   },
@@ -4474,7 +4474,8 @@
         "sudo",
         "inbox",
         "health",
-        "usage"
+        "usage",
+        "limits"
       ],
       "windows": [
         "core",
@@ -4491,7 +4492,8 @@
         "sudo",
         "inbox",
         "health",
-        "usage"
+        "usage",
+        "limits"
       ],
       "macos": [
         "core",
@@ -4508,7 +4510,8 @@
         "sudo",
         "inbox",
         "health",
-        "usage"
+        "usage",
+        "limits"
       ]
     },
     "offered_picture": [
@@ -4872,6 +4875,141 @@
         "kind": "wrong-type",
         "re": 4,
         "json": "{\"t\":\"error\",\"re\":4,\"code\":\"wrong-type\",\"text\":\"the bytes do not begin as a picture of the type named\"}"
+      }
+    ]
+  },
+  "limits_read": {
+    "_doc": "The limits read (capability limits, from helper 0.5.0, 2.1.3-beta.42, PARI42 PR 8; protocol section 15, \"The limits read\"). `requests` are limits.read frames a holder takes or refuses; `reports` are a made-up .claude.json (`file`) and the limits.report the holder answers for it at `now`, exactly as written. Nothing here is a real account or figure. Read by helper/tests/fixtures.rs (the holder) and by the app's tests of src/shared/helper-limits.ts.",
+    "cap": "limits",
+    "read": "limits.read",
+    "report": "limits.report",
+    "first_version": "0.5.0",
+    "field_key": "usageLimits",
+    "sign_in_key": "signIn.method",
+    "bounds": {
+      "limits": 16,
+      "text_bytes": 128,
+      "report_bytes": 8192,
+      "file_bytes": 5242880
+    },
+    "requests": {
+      "valid": [
+        {
+          "name": "the account field's own file",
+          "re": 2,
+          "file": ".claude.json",
+          "json": "{\"t\":\"limits.read\",\"id\":2,\"file\":\".claude.json\"}"
+        },
+        {
+          "name": "an account folder's file",
+          "re": 4,
+          "file": ".aicc/accounts/p1/.claude.json",
+          "json": "{\"t\":\"limits.read\",\"id\":4,\"file\":\".aicc/accounts/p1/.claude.json\"}"
+        }
+      ],
+      "invalid": [
+        {
+          "name": "no file",
+          "json": "{\"t\":\"limits.read\",\"id\":2}",
+          "error": "bad-field"
+        },
+        {
+          "name": "an odd id",
+          "json": "{\"t\":\"limits.read\",\"id\":3,\"file\":\".claude.json\"}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a file that is no string",
+          "json": "{\"t\":\"limits.read\",\"id\":2,\"file\":7}",
+          "error": "bad-field"
+        },
+        {
+          "name": "an empty file",
+          "json": "{\"t\":\"limits.read\",\"id\":2,\"file\":\"\"}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a control character",
+          "json": "{\"t\":\"limits.read\",\"id\":2,\"file\":\"a\\u0007b\"}",
+          "error": "bad-field"
+        },
+        {
+          "name": "another field",
+          "json": "{\"t\":\"limits.read\",\"id\":2,\"file\":\".claude.json\",\"more\":1}",
+          "error": "bad-field"
+        }
+      ]
+    },
+    "reports": [
+      {
+        "name": "the closed shape, and nothing else of the file",
+        "file": "{\"oauthAccount\":{\"accountUuid\":\"00000000-0000-4000-8000-000000000001\",\"emailAddress\":\"a@example.com\",\"organizationUuid\":\"00000000-0000-4000-8000-000000000002\",\"displayName\":\"A Name\"},\"cachedUsageUtilization\":{\"fetchedAtMs\":1766368200000,\"accountUuid\":\"00000000-0000-4000-8000-000000000001\",\"utilization\":{\"five_hour\":{\"utilization\":12},\"limits\":[{\"group\":\"session\",\"kind\":\"session\",\"percent\":12,\"resets_at\":\"2026-12-22T05:00:00Z\",\"severity\":\"normal\",\"scope\":null},{\"group\":\"weekly\",\"kind\":\"weekly_scoped\",\"percent\":40.5,\"resets_at\":\"2026-12-28T09:00:00Z\",\"severity\":\"warning\",\"scope\":{\"model\":{\"display_name\":\"Model Name\"}}}],\"extra_usage\":{\"is_enabled\":true,\"utilization\":12,\"used_credits\":120,\"monthly_limit\":1000,\"decimal_places\":2,\"currency\":\"USD\"}}},\"primaryApiKey\":\"MADE-UP-SECRET\",\"mcpServers\":{\"x\":{\"env\":{\"TOKEN\":\"MADE-UP-SECRET\"}}}}",
+        "now": 1766368800000,
+        "re": 2,
+        "report": "{\"t\":\"limits.report\",\"re\":2,\"now\":1766368800000,\"copy\":{\"at\":1766368200000,\"accountUuid\":\"00000000-0000-4000-8000-000000000001\",\"limits\":[{\"group\":\"session\",\"kind\":\"session\",\"percent\":12,\"resetsAt\":\"2026-12-22T05:00:00Z\",\"severity\":\"normal\",\"model\":null},{\"group\":\"weekly\",\"kind\":\"weekly_scoped\",\"percent\":40.5,\"resetsAt\":\"2026-12-28T09:00:00Z\",\"severity\":\"warning\",\"model\":\"Model Name\"}],\"extra\":{\"is_enabled\":true,\"utilization\":12,\"used_credits\":120,\"monthly_limit\":1000,\"decimal_places\":2,\"currency\":\"USD\"}},\"account\":{\"uuid\":\"00000000-0000-4000-8000-000000000001\",\"email\":\"a@example.com\"}}"
+      },
+      {
+        "name": "no extra usage",
+        "file": "{\"oauthAccount\":{\"accountUuid\":\"00000000-0000-4000-8000-000000000001\",\"emailAddress\":\"a@example.com\",\"organizationUuid\":\"00000000-0000-4000-8000-000000000002\",\"displayName\":\"A Name\"},\"cachedUsageUtilization\":{\"fetchedAtMs\":1766368200000,\"accountUuid\":\"00000000-0000-4000-8000-000000000001\",\"utilization\":{\"five_hour\":{\"utilization\":12},\"limits\":[{\"group\":\"session\",\"kind\":\"session\",\"percent\":12,\"resets_at\":\"2026-12-22T05:00:00Z\",\"severity\":\"normal\",\"scope\":null},{\"group\":\"weekly\",\"kind\":\"weekly_scoped\",\"percent\":40.5,\"resets_at\":\"2026-12-28T09:00:00Z\",\"severity\":\"warning\",\"scope\":{\"model\":{\"display_name\":\"Model Name\"}}}]}}}",
+        "now": 1766368800000,
+        "re": 2,
+        "report": "{\"t\":\"limits.report\",\"re\":2,\"now\":1766368800000,\"copy\":{\"at\":1766368200000,\"accountUuid\":\"00000000-0000-4000-8000-000000000001\",\"limits\":[{\"group\":\"session\",\"kind\":\"session\",\"percent\":12,\"resetsAt\":\"2026-12-22T05:00:00Z\",\"severity\":\"normal\",\"model\":null},{\"group\":\"weekly\",\"kind\":\"weekly_scoped\",\"percent\":40.5,\"resetsAt\":\"2026-12-28T09:00:00Z\",\"severity\":\"warning\",\"model\":\"Model Name\"}],\"extra\":null},\"account\":{\"uuid\":\"00000000-0000-4000-8000-000000000001\",\"email\":\"a@example.com\"}}"
+      },
+      {
+        "name": "no copy",
+        "file": "{\"oauthAccount\":{\"accountUuid\":\"00000000-0000-4000-8000-000000000001\",\"emailAddress\":\"a@example.com\",\"organizationUuid\":\"00000000-0000-4000-8000-000000000002\",\"displayName\":\"A Name\"}}",
+        "now": 1766368800000,
+        "re": 2,
+        "report": "{\"t\":\"limits.report\",\"re\":2,\"now\":1766368800000,\"copy\":null,\"account\":{\"uuid\":\"00000000-0000-4000-8000-000000000001\",\"email\":\"a@example.com\"}}"
+      },
+      {
+        "name": "no account id",
+        "file": "{\"oauthAccount\":{\"emailAddress\":\"a@example.com\"},\"cachedUsageUtilization\":{\"fetchedAtMs\":1766368200000,\"accountUuid\":\"00000000-0000-4000-8000-000000000001\",\"utilization\":{\"five_hour\":{\"utilization\":12},\"limits\":[{\"group\":\"session\",\"kind\":\"session\",\"percent\":12,\"resets_at\":\"2026-12-22T05:00:00Z\",\"severity\":\"normal\",\"scope\":null},{\"group\":\"weekly\",\"kind\":\"weekly_scoped\",\"percent\":40.5,\"resets_at\":\"2026-12-28T09:00:00Z\",\"severity\":\"warning\",\"scope\":{\"model\":{\"display_name\":\"Model Name\"}}}]}}}",
+        "now": 1766368800000,
+        "re": 2,
+        "report": "{\"t\":\"limits.report\",\"re\":2,\"now\":1766368800000,\"copy\":{\"at\":1766368200000,\"accountUuid\":\"00000000-0000-4000-8000-000000000001\",\"limits\":[{\"group\":\"session\",\"kind\":\"session\",\"percent\":12,\"resetsAt\":\"2026-12-22T05:00:00Z\",\"severity\":\"normal\",\"model\":null},{\"group\":\"weekly\",\"kind\":\"weekly_scoped\",\"percent\":40.5,\"resetsAt\":\"2026-12-28T09:00:00Z\",\"severity\":\"warning\",\"model\":\"Model Name\"}],\"extra\":null},\"account\":null}"
+      },
+      {
+        "name": "no address",
+        "file": "{\"oauthAccount\":{\"accountUuid\":\"00000000-0000-4000-8000-000000000001\"},\"cachedUsageUtilization\":{\"fetchedAtMs\":1766368200000,\"accountUuid\":\"00000000-0000-4000-8000-000000000001\",\"utilization\":{\"five_hour\":{\"utilization\":12},\"limits\":[{\"group\":\"session\",\"kind\":\"session\",\"percent\":12,\"resets_at\":\"2026-12-22T05:00:00Z\",\"severity\":\"normal\",\"scope\":null},{\"group\":\"weekly\",\"kind\":\"weekly_scoped\",\"percent\":40.5,\"resets_at\":\"2026-12-28T09:00:00Z\",\"severity\":\"warning\",\"scope\":{\"model\":{\"display_name\":\"Model Name\"}}}]}}}",
+        "now": 1766368800000,
+        "re": 2,
+        "report": "{\"t\":\"limits.report\",\"re\":2,\"now\":1766368800000,\"copy\":{\"at\":1766368200000,\"accountUuid\":\"00000000-0000-4000-8000-000000000001\",\"limits\":[{\"group\":\"session\",\"kind\":\"session\",\"percent\":12,\"resetsAt\":\"2026-12-22T05:00:00Z\",\"severity\":\"normal\",\"model\":null},{\"group\":\"weekly\",\"kind\":\"weekly_scoped\",\"percent\":40.5,\"resetsAt\":\"2026-12-28T09:00:00Z\",\"severity\":\"warning\",\"model\":\"Model Name\"}],\"extra\":null},\"account\":null}"
+      },
+      {
+        "name": "a percentage over 100",
+        "file": "{\"oauthAccount\":{\"accountUuid\":\"00000000-0000-4000-8000-000000000001\",\"emailAddress\":\"a@example.com\",\"organizationUuid\":\"00000000-0000-4000-8000-000000000002\",\"displayName\":\"A Name\"},\"cachedUsageUtilization\":{\"fetchedAtMs\":1766368200000,\"accountUuid\":\"00000000-0000-4000-8000-000000000001\",\"utilization\":{\"five_hour\":{\"utilization\":12},\"limits\":[{\"group\":\"session\",\"kind\":\"session\",\"percent\":12,\"resets_at\":\"2026-12-22T05:00:00Z\",\"severity\":\"normal\",\"scope\":null},{\"group\":\"weekly\",\"kind\":\"weekly_scoped\",\"percent\":101,\"resets_at\":\"2026-12-28T09:00:00Z\",\"severity\":\"warning\",\"scope\":{\"model\":{\"display_name\":\"Model Name\"}}}]}}}",
+        "now": 1766368800000,
+        "re": 2,
+        "report": "{\"t\":\"limits.report\",\"re\":2,\"now\":1766368800000,\"copy\":null,\"account\":{\"uuid\":\"00000000-0000-4000-8000-000000000001\",\"email\":\"a@example.com\"}}"
+      },
+      {
+        "name": "a limit of another shape",
+        "file": "{\"oauthAccount\":{\"accountUuid\":\"00000000-0000-4000-8000-000000000001\",\"emailAddress\":\"a@example.com\",\"organizationUuid\":\"00000000-0000-4000-8000-000000000002\",\"displayName\":\"A Name\"},\"cachedUsageUtilization\":{\"fetchedAtMs\":1766368200000,\"accountUuid\":\"00000000-0000-4000-8000-000000000001\",\"utilization\":{\"five_hour\":{\"utilization\":12},\"limits\":[{\"group\":\"session\",\"kind\":\"session\",\"percent\":12,\"resets_at\":\"2026-12-22T05:00:00Z\",\"severity\":\"normal\",\"scope\":null},\"x\"]}}}",
+        "now": 1766368800000,
+        "re": 2,
+        "report": "{\"t\":\"limits.report\",\"re\":2,\"now\":1766368800000,\"copy\":null,\"account\":{\"uuid\":\"00000000-0000-4000-8000-000000000001\",\"email\":\"a@example.com\"}}"
+      },
+      {
+        "name": "a name with a control character",
+        "file": "{\"oauthAccount\":{\"accountUuid\":\"00000000-0000-4000-8000-000000000001\",\"emailAddress\":\"a@example.com\",\"organizationUuid\":\"00000000-0000-4000-8000-000000000002\",\"displayName\":\"A Name\"},\"cachedUsageUtilization\":{\"fetchedAtMs\":1766368200000,\"accountUuid\":\"00000000-0000-4000-8000-000000000001\",\"utilization\":{\"five_hour\":{\"utilization\":12},\"limits\":[{\"group\":\"weekly\",\"kind\":\"weekly_scoped\",\"percent\":40.5,\"resets_at\":\"2026-12-28T09:00:00Z\",\"severity\":\"warning\",\"scope\":{\"model\":{\"display_name\":\"a\\u0007b\"}}}]}}}",
+        "now": 1766368800000,
+        "re": 2,
+        "report": "{\"t\":\"limits.report\",\"re\":2,\"now\":1766368800000,\"copy\":null,\"account\":{\"uuid\":\"00000000-0000-4000-8000-000000000001\",\"email\":\"a@example.com\"}}"
+      },
+      {
+        "name": "no limits list",
+        "file": "{\"oauthAccount\":{\"accountUuid\":\"00000000-0000-4000-8000-000000000001\",\"emailAddress\":\"a@example.com\",\"organizationUuid\":\"00000000-0000-4000-8000-000000000002\",\"displayName\":\"A Name\"},\"cachedUsageUtilization\":{\"fetchedAtMs\":1766368200000,\"accountUuid\":\"00000000-0000-4000-8000-000000000001\",\"utilization\":{}}}",
+        "now": 1766368800000,
+        "re": 2,
+        "report": "{\"t\":\"limits.report\",\"re\":2,\"now\":1766368800000,\"copy\":null,\"account\":{\"uuid\":\"00000000-0000-4000-8000-000000000001\",\"email\":\"a@example.com\"}}"
+      },
+      {
+        "name": "no file",
+        "file": "not json",
+        "now": 1766368800000,
+        "re": 2,
+        "report": "{\"t\":\"limits.report\",\"re\":2,\"now\":1766368800000,\"copy\":null,\"account\":null}"
       }
     ]
   }

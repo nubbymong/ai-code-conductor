@@ -183,3 +183,25 @@ describe('how a kind is drawn in the header (the one mapping for both assistants
     expect(cliSignInPart('not-read')).toEqual({ s: 'off', word: 'not read' })
   })
 })
+
+// 2.1.3-beta.42 (PARI42 PR 8): main tells the header the start's binding (the account's own folder, or the machine's own
+// sign-in), so the header judges by it as main does and says what a local tab says.
+describe('with the start\'s binding, a tab on a machine says what a local tab says (PARI42 PR 8)', () => {
+  const after = (state: HostSignInState, identity: string | null, own: HostSignInFacts | null) => machinesOf({ claude: claudeRead([account('p1', state, identity)], { own }) })
+  const tab = (accountEmail: string, accountBinding: 'own' | 'folder') => onMachine({ accountEmail, accountBinding })
+
+  it('on its account\'s own folder after /login as another account, which the tab took: signed in', () => {
+    expect(cliSignInOf(tab('b@x.io', 'folder'), 'signed-in', after('someone-else', 'B@x.io', null)).kind).toBe('signed-in')
+  })
+  it('on its own folder, signed in there as someone the tab did not name: Other account', () => {
+    expect(cliSignInOf(tab('a@x.io', 'folder'), 'signed-in', after('someone-else', 'b@x.io', null)).kind).toBe('other-account')
+  })
+  it('on its own folder, which lost its sign-in outside the app: signed out, whatever the machine\'s own sign-in is', () => {
+    expect(cliSignInOf(tab('home@x.io', 'folder'), 'signed-in', after('not-signed-in', null, facts('home@x.io'))).kind).toBe('signed-out')
+  })
+  it('bound to the machine\'s own sign-in, it is judged by that one, whatever its folder says', () => {
+    expect(cliSignInOf(tab('home@x.io', 'own'), 'signed-out', after('signed-in-here', 'work@x.io', facts('home@x.io'))).kind).toBe('signed-in')
+    expect(cliSignInOf(tab('home@x.io', 'own'), 'signed-in', after('signed-in-here', 'work@x.io', facts('else@x.io'))).kind).toBe('other-account')
+    expect(cliSignInOf(tab('home@x.io', 'own'), 'signed-in', after('signed-in-here', 'work@x.io', facts('home@x.io', false))).kind).toBe('signed-out')
+  })
+})
