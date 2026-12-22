@@ -44,10 +44,16 @@
 // into the turn, where Codex can take it, by the turn rule (typeIntoTurn):
 // "/" first; then Backspace and the text as one paste; then Delete and Enter
 // in one write; each write only once the one before is shown, and no later
-// than TURN_HOLD_MS after the last read that did not yet show it. A question
-// Codex asks holds its keys for a second after it comes up and after each
-// key, so no such write can answer one that came up unread. The held-turn
-// cases of the codex-conformance job prove this on the real Codex.
+// than TURN_HOLD_MS after the last read that did not yet show it.
+// A question of Codex's must not be answered by any of the three writes. The
+// approval of a command, of an edit or of more rights holds its keys for a
+// second after it comes up and after each key, and takes no paste. A tool
+// server's approval holds nothing, and before 0.179.0 a question with choices
+// does not either. So each key has its own work: the "/" answers nothing and
+// the read after it shows a question that has come up, before the text; that
+// read is made again before the Enter; and the Delete in front of the Enter
+// clears a choice that is not held. The held-turn cases of the
+// codex-conformance job run this on the real Codex.
 //
 // 2.1.3-beta.31 (plan 3.5): a caller that asks
 // for it (`paste`, the command bar's prompt door) may hand a text holding a
@@ -107,15 +113,16 @@ export const SUBMIT_ENTER_AFTER_SHOWN_MS = CODEX_PASTE_ENTER_WINDOW_MS + 30
 
 const ENTER = String.fromCharCode(13)
 /** The Enter of a text typed while a turn may run: Delete, which changes
- *  nothing at the end of a text, and Enter, in one write. The Delete reaches a
- *  question that came up unread first, and starts its hold again, so the Enter
- *  behind it answers nothing. */
+ *  nothing at the end of a text, and Enter, in one write. A question that came
+ *  up unread gets the Delete first: one that holds its keys starts its hold
+ *  again, and a tool's approval loses its choice, so the Enter behind it
+ *  answers nothing. */
 export const TURN_ENTER = `${String.fromCharCode(27)}[3~${ENTER}`
 /** #853: how old the last read that did not yet show the app's last write may
- *  be when its next write goes, in a turn. Codex holds a question's keys for a
- *  second after it comes up (codex-rs/tui/src/bottom_pane, the approval
+ *  be when its next write goes, in a turn. Codex holds an approval's keys for
+ *  a second after it comes up (codex-rs/tui/src/bottom_pane, the approval
  *  overlay's input delay), so a key this soon after that read cannot answer
- *  one that came up since. */
+ *  one that came up since. What is not held is named above. */
 export const TURN_HOLD_MS = 700
 /** #853: the same where Codex reads a text as keys (Windows). The rule's own
  *  waits between a read and the next key are at most 250 ms (one poll, or the
