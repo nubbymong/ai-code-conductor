@@ -329,10 +329,13 @@ export function setupActiveListeners(): () => void {
   applyIds(useSessionStore.getState().sessions.map((s) => s.id))
   sessionUnsub = useSessionStore.subscribe((state) => applyIds(state.sessions.map((s) => s.id)))
 
-  // A tab whose link turns to restarting ends its run.
+  // A tab whose link turns to restarting ends its run; one whose link clears opens again (what it missed is drawn).
   linkUnsub = useTabLinkStore.subscribe((state, before) => {
     if (state.links === before.links) return
-    for (const id of dataSubs.keys()) if (state.links[id] === 'restarting' && before.links[id] !== 'restarting') dropRun(id)
+    for (const id of dataSubs.keys()) {
+      if (state.links[id] === 'restarting' && before.links[id] !== 'restarting') dropRun(id)
+      if (before.links[id] && !state.links[id]) openingUntil.set(id, Date.now() + OPENING_GRACE_MS)
+    }
   })
 
   // The end of a turn and its start, from the hook events the window is told of.
