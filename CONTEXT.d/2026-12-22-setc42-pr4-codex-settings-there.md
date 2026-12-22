@@ -24,8 +24,8 @@
 - Every Codex gap of the settings item is closed; the parity list's N6 is same.
 - A Codex start on an added account there now makes the one `reads` exec a
   Claude Code start makes; if that exec fails, the start says why.
-- Lines: the product code is +293/-131 (without the changelog and the guide) and
-  the tests +753/-59, against about 50/10 planned. Not in the estimate: the merge
+- Lines: the product code is +309/-135 (without the changelog and the guide) and
+  the tests +775/-59, against about 50/10 planned. Not in the estimate: the merge
   moved out of the local copy so both places use one function, the account lines
   kept and named for each place, the reason a read was skipped, and the switch
   going to a machine.
