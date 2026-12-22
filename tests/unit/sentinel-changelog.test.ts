@@ -132,6 +132,14 @@ describe('sliceChangelog: a cut keeps the deprecation lines of the versions in r
     expect(sliceChangelog(md, '2.0.13', '2.1.0')).toBe('## 2.1.0\n- Hooks now require matcher-wrapped arrays\n\n\n## 2.0.14\n- Fix foo\n\n')
   })
 
+  it('a line end that is not near the cut is not gone back to: one very long line keeps its start, and what is left of it is not kept as a line', () => {
+    // Going back to the heading would send "## 2.2.0" and nothing of what the release says.
+    const line = `Removed the --sandbox flag. ${'and more '.repeat(2700)}It was deprecated.`
+    const s = sliceChangelog(`# Changelog\n\n## 2.2.0\n${line}\n## 2.1.9\n${LINE}\n`, '2.1.8', '2.2.0')
+    expect(s.startsWith('## 2.2.0\nRemoved the --sandbox flag. and more ')).toBe(true)
+    expect(s).toBe(`${`## 2.2.0\n${line}`.slice(0, 20_000)}\n${LINE}`)
+  })
+
   it('with the bounds not known the slice is the head of the file as before: a newer release\'s line is not told as this one\'s', () => {
     const s = sliceChangelog(long, '9.9.9', '9.9.10')
     expect(s).toBe(`## 2.2.0\n${filled(25_000)}\n`.slice(0, 20_000))

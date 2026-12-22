@@ -226,17 +226,19 @@ export const KEPT_LINE_MAX_CHARS = 300
 const SAYS_DEPRECATION = /deprecat/i
 
 /** Notes too long to send in full, cut: `head`, the text up to the last line
- *  end before `max` (up to `max` when there is none), and of the rest the whole
- *  lines that say deprecat, in any case, at most `lines` of them, each cut at
- *  KEPT_LINE_MAX_CHARS. A release can print such a line far down its notes,
+ *  end before `max` when that end is past half of `max`, else up to `max` (going
+ *  far back would leave out the start of a very long line), and of the rest the
+ *  whole lines that say deprecat, in any case, at most `lines` of them, each cut
+ *  at KEPT_LINE_MAX_CHARS. A release can print such a line far down its notes,
  *  and the analysis lists what it says. */
 export function cutNotes(text: string, max: number, lines: number = KEPT_LINES_MAX): { head: string; kept: string[] } {
   if (text.length <= max) return { head: text, kept: [] }
   const end = text.lastIndexOf('\n', max)
-  const head = text.slice(0, end > 0 ? end : max)
+  const atLineEnd = end > max / 2
+  const head = text.slice(0, atLineEnd ? end : max)
   const rest = text.slice(head.length).split('\n')
   // Cut inside a line, what is left of that line is not a whole line.
-  if (end <= 0) rest.shift()
+  if (!atLineEnd) rest.shift()
   const kept = rest.filter((l) => SAYS_DEPRECATION.test(l)).slice(0, Math.max(0, lines)).map((l) => l.slice(0, KEPT_LINE_MAX_CHARS))
   return { head, kept }
 }

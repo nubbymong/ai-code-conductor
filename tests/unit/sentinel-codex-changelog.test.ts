@@ -332,6 +332,16 @@ describe('a cut of the notes keeps the lines of the rest that say a deprecation 
     expect(shown.split('\n').slice(0, -1).every((l) => l === '- A change of this release, written by hand for this test.')).toBe(true)
   })
 
+  it('one very long line with no line end near the cut is cut inside it, so its start is still sent', () => {
+    const line = `- Removed the --sandbox flag ${'and more '.repeat(2700)}It was deprecated.`
+    const first = '- A first change.'
+    const r = assembleCodexNotes([{ version: '0.179.0', body: `${first}\n${line}\n- The old key is deprecated.` }], 20_000)
+    const [heading, short, start, kept, note, ...more] = r.text.split('\n')
+    expect([heading, short, kept, more]).toEqual(['## 0.179.0', first, '- The old key is deprecated.', []])
+    expect(start).toBe(line.slice(0, 20_000 - first.length - 1))
+    expect(`\n${note}`).toMatch(LEFT_OUT)
+  })
+
   it('is held to its bounds: the lines of all versions together, and the length of each', () => {
     const many = (v: string) => `${filled(21_000)}\n${Array.from({ length: 15 }, (_, i) => `- Deprecated in ${v}, thing ${i}.`).join('\n')}`
     const r = assembleCodexNotes([{ version: '0.178.0', body: many('the older') }, { version: '0.179.0', body: many('the newer') }])

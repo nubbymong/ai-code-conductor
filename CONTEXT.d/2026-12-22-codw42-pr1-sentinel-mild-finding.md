@@ -9,7 +9,8 @@
   only, and lets a warning take a mild finding's place (open again, a mute kept).
 - Both prompts ask for the two lists, with one shared paragraph. A cut of the
   notes now keeps the lines that say "deprecat" (20 in all, 300 characters each):
-  Codex 0.179.0 says it at character 14,606 of its notes.
+  Codex 0.179.0 says it at character 14,606 of its notes. A cut goes back to a
+  line end only when one is near, so the start of a very long line is still sent.
 - The line of 0.179.0's startup notice is a second handled change (run
   50975073687). The launch is unchanged: the warning is Codex's, and Known issues
   says what it is and how to clear it.
