@@ -126,6 +126,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'fix', description: 'A Codex session in a narrow pane that shows Codex\'s warning count is read again. From Codex 0.179.0 a session with an Effort shows that count, and in a pane under 58 columns Codex draws the row under its prompt in a shorter form the app did not know.' },
       { type: 'fix', description: 'Where Codex wraps the line under its prompt, in a narrow pane or with a long working folder, the app now reads the model and effort from it, so the Model and Effort controls follow a change made there. A line wrapped onto three rows or more is read too: before, the app took that prompt as not ready and typed nothing into it. A part of the folder longer than a whole row is still not read.' },
       { type: 'fix', description: 'A picture, a Snap or a message sent soon after Codex answers is no longer held back as busy by a spinner title left after the turn, which Codex on Windows can do: one spinner title after the title at rest now counts as a running turn for 2 seconds, not 15.' },
+      { type: 'fix', description: 'After an update that keeps your sessions running, a question still on a session\'s screen raises Needs you again, and a Codex session kept through it says its mode is Not known until it is known.' },
     ],
   },
   {
