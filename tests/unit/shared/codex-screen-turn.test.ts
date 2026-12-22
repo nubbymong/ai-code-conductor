@@ -117,3 +117,56 @@ describe('the question before full access', () => {
     expect(codexCommandTyped([plain('  Enable full access?'), ...recorded(plain(`${P} /model`))], '/model')).toBe(false)
   })
 })
+
+// The two screens below are as the conformance job recorded them (the run
+// before the reader took them).
+const STATUS = plain(`${String.fromCharCode(0x25e6)} Working (7s ${String.fromCharCode(0x2022)} esc to interrupt)`)
+
+/** Codex 0.153.4 and 0.155.1: with a draft typed in a turn, the queue hint
+ *  stands where the footer stood, the context left at its right. */
+const queueRow = (label = '', left = '100'): ScreenLine => {
+  const hint = `  tab to queue message${label}`
+  const right = `${left}% context left`
+  const text = `${hint}${' '.repeat(118 - hint.length - right.length)}${right}`
+  return { text, typed: '', inverse: '', width: W, end: 118 }
+}
+const PLAN = ` ${DOT} Plan mode`
+
+describe.each([['', 'as it is'], [PLAN, 'in Plan mode']])('a draft typed in a turn, the queue hint in place of the footer (%s: %s)', (label) => {
+  const screen = (composer: string, row: ScreenLine = queueRow(label)): ScreenLine[] => [STATUS, plain(`${P} ${composer}`), row]
+  const text = 'carry on please while you write'
+
+  it('reads busy with the composer standing on it, and the draft of one row', () => {
+    expect(readCodexScreen(screen(text), null, { title: 'work', working: true })).toEqual({ screen: 'busy', text, composer: true })
+    expect(codexComposerDraft(screen(text))).toBe(text.replace(/ /g, ''))
+    expect(codexComposerRows(screen(text))).toBe(1)
+  })
+
+  it('confirms a text, a command and a paste placeholder typed in the turn, and nothing else', () => {
+    expect(codexTextTyped(screen(text), text, null, null, { working: true })).toBe(true)
+    expect(codexTextTyped(screen(text), `${text} more`, null, null, { working: true })).toBe(false)
+    expect(codexTextTyped(screen(text), text)).toBe(false)
+    expect(codexCommandTyped(screen('/model --reasoning=high'), '/model --reasoning=high', null, null, { working: true })).toBe(true)
+    expect(codexPastedContentShown(screen('[Pasted Content 1200 chars]'), 1200, null, null, { working: true })).toBe(true)
+  })
+
+  it('is a row of a turn: busy with no status row read, and only as recorded', () => {
+    expect(readCodexScreen([plain(`${P} ${text}`), queueRow(label)], null, { title: 'work' })).toEqual({ screen: 'busy', text })
+    for (const other of [queueRow(label, '101'), plain('  tab to queue message and more'), plain(`  tab to queue message${label}`)]) {
+      expect(codexTextTyped(screen(text, other), text, null, null, { working: true }), other.text).toBe(false)
+    }
+  })
+})
+
+describe('a reply that streams on Codex 0.179.0, a hint about agents under the footer', () => {
+  const footer = plain(`  GPT-5.5 default ${DOT} /tmp/work ${DOT} p11 probe stream-reply-1 go`)
+  const hint = plain(`  ${ARROW} for agents ${DOT} esc to interrupt`)
+  const screen = (composer: ScreenLine): ScreenLine[] => [plain(RULE), composer, plain(RULE), footer, hint]
+
+  it('reads busy with the composer standing on the footer, and confirms a text typed there', () => {
+    expect(readCodexScreen(screen(EMPTY), null, { title: 'work', working: true })).toEqual({ screen: 'busy', text: '', composer: true })
+    const typed = screen(plain(`${P} carry on please`))
+    expect(codexTextTyped(typed, 'carry on please', null, null, { working: true })).toBe(true)
+    expect(codexComposerDraft(typed)).toBe('carryonplease')
+  })
+})

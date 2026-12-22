@@ -532,7 +532,8 @@ const SHORTCUTS_HINT = '? for shortcuts'
 const AGENTS = `${String.fromCharCode(0x2190)} for agents ${MIDDLE_DOT} `
 /** One row Codex draws under the footer, at the footer's indent. `busy`:
  *  Codex draws it only while a turn runs (its queue hint, under a draft typed
- *  then). */
+ *  then; 0.179.0's hint about agents while a reply streams, as the
+ *  conformance job recorded it). */
 interface HintRow { text: string; busy?: true }
 const HINT_ROWS: readonly HintRow[] = [
   { text: SHORTCUTS_HINT },
@@ -540,7 +541,17 @@ const HINT_ROWS: readonly HintRow[] = [
   { text: `${AGENTS}${SHORTCUTS_HINT}` },
   { text: `${AGENTS}f6 for shortcuts` },
   { text: 'tab to queue message', busy: true },
+  { text: `${AGENTS}esc to interrupt`, busy: true },
 ]
+/** 2.1.3-beta.42, as the conformance job recorded it (Codex 0.153.4 and
+ *  0.155.1): with a draft typed while a turn runs, the queue hint stands IN
+ *  PLACE of the footer, the context left at the right of the row; in Plan mode
+ *  the mode's name stands after the hint. The readers take it for the footer
+ *  of that composer. */
+const QUEUE_FOOTER_RE = new RegExp(`^ {1,8}tab to queue message(?: ${MIDDLE_DOT} Plan mode)? {2,}(?:100|[1-9]?\\d)% context left$`)
+/** `text` is the row the composer stands on: the footer, or (in a turn) the
+ *  queue hint where Codex draws it in the footer's place. */
+const standsOn = (text: string, footer: RegExp, inTurn = true): boolean => footer.test(text) || (inTurn && QUEUE_FOOTER_RE.test(text))
 /** 2.1.3-beta.17 C7: the warning count Codex draws at
  *  the right of the row under its footer, "<warning sign> N warning(s) .
  *  f2 to view", ending one cell from the row's right edge (both versions; a
@@ -1012,12 +1023,14 @@ function layout(lines: ScreenLine[] | null | undefined, models?: CodexFooterMode
   if (i < 0) return { screen: 'no-prompt', text: '', footer: null }
   const footer = footerRe(models)
   const { under, hint, wrapped } = rowsUnder(shown, i, footer)
-  if (under.length === 1 && footer.test(under[0].text)) {
-    return { screen: hint?.busy || turnShown(shown, title) ? 'busy' : 'ready', text, footer: wrapped ? null : under[0], composer: true }
+  if (under.length === 1 && standsOn(under[0].text, footer)) {
+    const queued = QUEUE_FOOTER_RE.test(under[0].text)
+    return { screen: queued || hint?.busy || turnShown(shown, title) ? 'busy' : 'ready', text, footer: wrapped || queued ? null : under[0], composer: true }
   }
   // #582 review round 4: a footer's first row with no folder after its dot
   // is a footer row too, read only where footerWrapped takes it.
   const noFolder = footerNoFolderRe(footer)
+  if (shown.slice(i + 1).some((l) => QUEUE_FOOTER_RE.test(l.text))) return { screen: 'busy', text, footer: null }
   if (shown.slice(i + 1).some((l) => footer.test(l.text) || noFolder?.test(l.text) === true)) return { screen: codexTitleBusy(title) ? 'busy' : 'unrecognised', text, footer: null }
   return { screen: 'no-prompt', text, footer: null }
 }
@@ -1072,7 +1085,7 @@ export function codexCommandTyped(lines: ScreenLine[] | null | undefined, comman
   const i = composerIndex(shown)
   if (i < 0 || composerContent(shown[i]) !== command) return false
   const footer = footerRe(models)
-  return confirmRows(shown, i, footer, opts).every((l) => POPUP_ROW_RE.test(l.text) || footer.test(l.text))
+  return confirmRows(shown, i, footer, opts).every((l) => POPUP_ROW_RE.test(l.text) || standsOn(l.text, footer, opts?.working === true))
 }
 
 /** A row Codex wraps the composer's text onto: indented under the text. */
@@ -1095,7 +1108,7 @@ export function codexTextTyped(lines: ScreenLine[] | null | undefined, text: str
   if (i < 0) return false
   const footer = footerRe(models)
   const below = confirmRows(shown, i, footer, opts)
-  if (below.length === 0 || !footer.test(below[below.length - 1].text)) return false
+  if (below.length === 0 || !standsOn(below[below.length - 1].text, footer, opts?.working === true)) return false
   const wrapped = below.slice(0, -1)
   if (!wrapped.every((l) => WRAPPED_ROW_RE.test(l.text))) return false
   return [composerContent(shown[i]), ...wrapped.map((l) => l.text)].join('').replace(/\s+/g, '') === want
@@ -1117,7 +1130,7 @@ export function codexComposerDraft(lines: ScreenLine[] | null | undefined, model
   if (i < 0) return null
   const footer = footerRe(models)
   const { under } = rowsUnder(shown, i, footer)
-  if (under.length === 0 || !footer.test(under[under.length - 1].text)) return null
+  if (under.length === 0 || !standsOn(under[under.length - 1].text, footer)) return null
   const wrapped = under.slice(0, -1)
   if (!wrapped.every((l) => WRAPPED_ROW_RE.test(l.text))) return null
   return [composerContent(shown[i]), ...wrapped.map((l) => l.text)].join('').replace(/\s+/g, '')
@@ -1176,7 +1189,7 @@ export function codexPastedContentShown(lines: ScreenLine[] | null | undefined, 
   if (!m || Number(m[1]) !== codePoints) return false
   const footer = footerRe(models)
   const below = confirmRows(shown, i, footer, opts)
-  return below.length === 1 && footer.test(below[0].text)
+  return below.length === 1 && standsOn(below[0].text, footer, opts?.working === true)
 }
 
 /** WP2 PR 4, P4.1 (PB9): how many rows the composer takes on screen now, from
@@ -1196,7 +1209,7 @@ export function codexComposerRows(lines: ScreenLine[] | null | undefined, models
   if (i < 0) return null
   const footer = footerRe(models)
   const { under } = rowsUnder(shown, i, footer)
-  if (under.length === 0 || !footer.test(under[under.length - 1].text)) return null
+  if (under.length === 0 || !standsOn(under[under.length - 1].text, footer)) return null
   return under.length
 }
 
