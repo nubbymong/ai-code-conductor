@@ -16,6 +16,7 @@ import { expectPart, startKit, type Kit } from './waiting-places-kit'
 import { RestoringCover, RESTORING_WORDS, trayColumns, COVER_NAMES_MAX } from '../../../src/renderer/components/RestoringCover'
 import { RESTORE_LIMITS, type Chip, type RestoreView } from '../../../src/renderer/lib/restore-run'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
+import { usePaneOcclusionStore } from '../../../src/renderer/stores/paneOcclusionStore'
 
 let kit: Kit
 
@@ -44,6 +45,14 @@ describe('when it is drawn', () => {
   it('nothing until the run says it is drawn (the first 300 ms are the app as it is)', async () => {
     await show(view({ drawn: false }))
     expect(kit.host.innerHTML).toBe('')
+  })
+
+  it('holds no native pane while it is not drawn (a run that ends first blinks none of them away), and holds them once it is', async () => {
+    const held = (): number => usePaneOcclusionStore.getState().overlays
+    await show(view({ drawn: false }))
+    expect(held()).toBe(0)
+    await show(view())
+    expect(held()).toBeGreaterThan(0)
   })
 
   it('then it is the waiting part\'s cover, named restoring-wait, saying Restoring, over a dimmed window that takes the whole of it', async () => {

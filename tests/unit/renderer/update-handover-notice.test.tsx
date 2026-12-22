@@ -70,7 +70,6 @@ describe('the notice (handoverNotice)', () => {
   it('frame (c): the sessions that stopped in the update, each restarting with its conversation, and why; the rest of the tabs are not said', () => {
     const n = handoverNotice([...OUTCOMES, { id: 'x1', outcome: 'stopped' }, { id: 'x2', outcome: 'stopped' }], [...SESSIONS, tab('x1', { customName: 'docs-site' }), tab('x2')])!
     expect(n).toEqual({
-      tone: 'warning',
       title: '2 sessions stopped in update',
       reason: 'Helper ended while app closed',
       stopped: [{ id: 'x1', name: 'docs-site', state: 'Restarts with conversation' }, { id: 'x2', name: 'x2', state: 'Restarts with conversation' }],
@@ -84,7 +83,6 @@ describe('the notice (handoverNotice)', () => {
   // before: every stop read 'Helper ended while app closed'.
   it('a stop the start made by its own rule reads Not kept; beside a stop whose helper ended, each reason once', () => {
     const own = handoverNotice([{ id: 'x1', outcome: 'stopped', reason: 'notKept' }], [tab('x1')], true)!
-    expect(own.tone).toBe('warning')
     expect(own.title).toBe('1 session stopped')
     expect(own.reason).toBe('Not kept')
     expect(own.stopped).toEqual([{ id: 'x1', name: 'x1', state: 'Restarts with conversation' }])

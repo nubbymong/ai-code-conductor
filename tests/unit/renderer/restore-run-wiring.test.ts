@@ -34,7 +34,7 @@ describe('a restore begins the run and, once landed, runs it', () => {
   it('the run is given the tabs the restore put in the store, in tab order, with the one in front; it begins nothing for a restore that did not land', () => {
     const run = APP.slice(APP.indexOf('const runRestored = '), APP.indexOf('// The cover stands a while after the run ends'))
     expect(flat(run)).toContain('const tabs = ok ? store.sessions.filter((s) => saved.has(s.id)).map((s) => s.id) : []')
-    expect(flat(run)).toContain('if (tabs.length === 0) { setRestoreRunOn(false); return }')
+    expect(flat(run)).toContain('if (tabs.length === 0) { stopHearing(ids); setRestoreRunOn(false); return }')
     expect(flat(run)).toContain('await restoreRunner.run({ ids: tabs, front: store.activeSessionId })')
   })
 
@@ -43,6 +43,17 @@ describe('a restore begins the run and, once landed, runs it', () => {
     expect(run.indexOf('await restoreRunner.run(')).toBeLessThan(run.indexOf('reportUpdateHandover('))
     expect(run).toContain("if (report === 'update') await reportUpdateHandover(useSessionStore.getState().sessions)")
     expect(run).toContain("else if (report === 'crash') await reportCrashRestore()")
+  })
+
+  it('the tabs\' output is listened for before the restore puts them in the store, and dropped when it does not land', () => {
+    const saved = APP.slice(APP.indexOf('const resumeSaved = '), APP.indexOf('const beginRestoreRun = '))
+    expect(saved.indexOf('hearFirstOutput(')).toBeGreaterThan(-1)
+    expect(saved.indexOf('hearFirstOutput(')).toBeLessThan(saved.indexOf('restoreSavedSessions('))
+    const live = APP.slice(APP.indexOf('const resumeLive = '), APP.indexOf('const unaskedRestore = '))
+    expect(live.indexOf('hearFirstOutput(')).toBeGreaterThan(-1)
+    expect(live.indexOf('hearFirstOutput(')).toBeLessThan(live.indexOf('restoreSavedSessions('))
+    const run = APP.slice(APP.indexOf('const runRestored = '), APP.indexOf('// The cover stands a while after the run ends'))
+    expect(flat(run)).toContain('if (tabs.length === 0) { stopHearing(ids); setRestoreRunOn(false); return }')
   })
 
   it('the restore that asks nothing starts once, at the restoring turn', () => {

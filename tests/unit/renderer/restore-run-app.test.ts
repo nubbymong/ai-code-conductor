@@ -9,7 +9,19 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-;(window as unknown as { electronAPI: unknown }).electronAPI = { pty: { onData: vi.fn(() => () => {}) } }
+// The output channel of each tab: who listens, and a way to say something on it.
+const dataListeners = new Map<string, Set<(data: string) => void>>()
+const emit = (id: string): void => { for (const cb of [...(dataListeners.get(id) ?? [])]) cb('x') }
+;(window as unknown as { electronAPI: unknown }).electronAPI = {
+  pty: {
+    onData: vi.fn((id: string, cb: (data: string) => void) => {
+      const set = dataListeners.get(id) ?? new Set<(data: string) => void>()
+      dataListeners.set(id, set)
+      set.add(cb)
+      return () => { set.delete(cb) }
+    }),
+  },
+}
 
 const app = await import('../../../src/renderer/lib/restore-run-app')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
@@ -26,7 +38,7 @@ const { markSpawned, clearSpawned } = await import('../../../src/renderer/ptyTra
 const tab = (id: string, over: Record<string, unknown> = {}) => ({
   id, label: id, workingDirectory: 'C:/work', color: '#89B4FA', status: 'idle', createdAt: 1, sessionType: 'local', provider: 'claude', ...over,
 })
-const IDS = ['a', 'b', 'c', 'd', 'e', 'live', 'rest1', 'rest2']
+const IDS = ['a', 'b', 'c', 'd', 'e', 'live', 'rest1', 'rest2', 'early', 'quiet']
 const setTabs = (...tabs: Array<ReturnType<typeof tab>>) => useSessionStore.setState({ sessions: tabs as never, activeSessionId: tabs[0]?.id ?? null })
 
 beforeEach(() => {
@@ -167,6 +179,34 @@ describe('the run\'s one runner', () => {
   it('is one runner for the app, with no view until a run begins', () => {
     expect(app.restoreRunner.view()).toBeNull()
     expect(app.restoreRunner.busy()).toBe(false)
+  })
+
+  it('output that came before the run began is heard: a tab that printed while its restore was landing is back, not Not ready', async () => {
+    setTabs(tab('early'))
+    // App begins listening before the restore puts the tabs in the store; the start answers and prints before the run begins.
+    app.hearFirstOutput(['early'])
+    markSpawned('early')
+    emit('early')
+    expect(app.readTab('early')).toBe('ready')
+  })
+
+  it('a run that ends leaves no listener behind, for a tab that never printed too; a restore that did not land drops its own', async () => {
+    vi.useFakeTimers()
+    try {
+      setTabs(tab('quiet'))
+      app.hearFirstOutput(['quiet'])
+      const ended = app.restoreRunner.run({ ids: ['quiet'], front: 'quiet' })
+      expect(dataListeners.get('quiet')?.size).toBe(1)
+      await vi.advanceTimersByTimeAsync(31_000)
+      await ended
+      expect(dataListeners.get('quiet')?.size).toBe(0)
+      app.hearFirstOutput(['early'])
+      app.stopHearing(['early'])
+      expect(dataListeners.get('early')?.size ?? 0).toBe(0)
+    } finally {
+      app.restoreRunner.release()
+      vi.useRealTimers()
+    }
   })
 
   it('the second run after a crash (the live tab on screen is not one of its own): its tabs are begun at once, at the live tab\'s size', async () => {
