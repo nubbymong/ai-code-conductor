@@ -24,8 +24,12 @@
 //    N in code points (PB9);
 //  - the composer is at most the pane's rows minus 4 high; a taller text
 //    scrolls inside it and cannot be confirmed on screen (PB9);
-//  - a draw can take up to about 2.9 s at 8,000 code points, and the composer
-//    looks empty meanwhile; an Enter sent before the draw is swallowed (PB9);
+//  - a long text is drawn late, on Windows seconds late and later the longer
+//    it is (#864, submitFoldedConfirmMs), and the composer looks empty
+//    meanwhile; an Enter sent before the draw is swallowed (PB9);
+//  - a long text written plain reaches Codex as keys and can be folded into
+//    several pieces, which never confirm, so past 1,000 code points it is one
+//    bracketed paste (#864);
 //  - Ctrl+U clears the composer in every state; Ctrl+C QUITS Codex when the
 //    composer is empty as the key is handled, so it is never sent (PB9);
 //  - characters outside the Basic Multilingual Plane are dropped by the
@@ -84,9 +88,19 @@ export const SUBMIT_EXACT_MAX_CODE_POINTS = 1000
  *  1,000-code-point text drew in 0.48 to 0.62 s; a 26-character one was once
  *  not drawn at 0.4 s). */
 export const SUBMIT_EXACT_CONFIRM_MS = 5_000
-/** How long the folded mode waits for the placeholder: at least 5 s (PB9
- *  drew it in under 2.9 s at 8,000 code points). */
+/** How long the folded mode waits for the placeholder where Codex takes a
+ *  paste as one (Linux and macOS): 6 s. Measured there, 8,000 code points
+ *  were drawn after 0.2 s (run 51127835755, 0.153.4, 0.155.1 and 0.179.0). */
 export const SUBMIT_FOLDED_CONFIRM_MS = 6_000
+/** #864: the same where Codex reads a paste as keys (Windows): it draws it
+ *  late, later the longer it is. Measured on hosted runners (run 51127835755):
+ *  4,000 code points after 1.9 to 4.5 s and 8,000 after 3.8 to 8.4 s (0.179.0
+ *  the slowest; in run 51023702031 it had not drawn 8,000 within 10 s). So
+ *  the wait grows with the length: 26 s at 8,000. */
+export function submitFoldedConfirmMs(codePoints: number, readsAsKeys: boolean): number {
+  const n = Number.isFinite(codePoints) && codePoints > 0 ? codePoints : 0
+  return SUBMIT_FOLDED_CONFIRM_MS + (readsAsKeys ? Math.ceil(n * 2.5) : 0)
+}
 /** How long a take-back's clear is waited for, once its key is sent. */
 export const SUBMIT_CLEAR_VERIFY_MS = 2_000
 /** The composer is at most the pane's rows minus this many rows high. */
@@ -152,12 +166,13 @@ const TURN_ONE_WRITE_BYTES = 1_000
 
 /** How long Codex may still be taking a write in, by its length in code
  *  points (PB9: 0.25 s at 200, 0.62 s at 1,000, 0.88 s at 2,000, 1.48 s at
- *  4,000, 2.85 s at 8,000), with room to spare. A clear is verified, and a
- *  take-back key sent, only after it: until then the composer looks empty
- *  while a write is still arriving. */
-export function submitIngestionWindowMs(codePoints: number): number {
+ *  4,000, 2.85 s at 8,000), with room to spare; more where it reads a paste
+ *  as keys (#864, submitFoldedConfirmMs's measurements). A clear is verified,
+ *  and a take-back key sent, only after it: until then the composer looks
+ *  empty while a write is still arriving. */
+export function submitIngestionWindowMs(codePoints: number, readsAsKeys = false): number {
   const n = Number.isFinite(codePoints) && codePoints > 0 ? codePoints : 0
-  return 1_000 + Math.ceil(n * 0.45)
+  return 1_000 + Math.ceil(n * (readsAsKeys ? 1.75 : 0.45))
 }
 
 /** Why a text is refused before anything is typed: empty, a control
@@ -465,15 +480,17 @@ function stillHolds(draft: string, own: readonly string[], folded: boolean): boo
  * 3. A text up to 1,000 code points is typed only when it fits the composer
  *    (the pane's rows minus 4, by an upper-bound estimate); one that does not
  *    is refused untyped as `too-tall`.
- * 4. Writes the text in ONE write (with `paste`, one bracketed paste for a
- *    text that needs it), then re-reads the screen once before any further
+ * 4. Writes the text in ONE write (one bracketed paste for a text past 1,000
+ *    code points, #864, and with `paste` for a shorter one that needs it),
+ *    then re-reads the screen once before any further
  *    key: a prompt there (the race window between the second ready
  *    read and the write) stops it with no further key.
  * 5. Enter, as its own write, only once the screen confirms the text: the
  *    exact mode (up to 1,000 code points) when codexTextTyped reads the whole
  *    text at the composer, polled within SUBMIT_EXACT_CONFIRM_MS; the folded
  *    mode (from 1,001) when the placeholder names exactly the text's code
- *    points, within SUBMIT_FOLDED_CONFIRM_MS. Neither confirms while a turn
+ *    points, within submitFoldedConfirmMs (longer where Codex reads a paste
+ *    as keys). Neither confirms while a turn
  *    runs (its row, or B2 the title's spinner). A prompt appearing meanwhile
  *    stops it with no further key. 2.1.3-beta.31 (#538, F6, plan D24): a paste
  *    holding characters outside the BMP is confirmed too by the composer
@@ -536,6 +553,10 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   const body = paste ? pasteBody(text) : text
   const codePoints = [...body].length
   const folded = codePoints > SUBMIT_EXACT_MAX_CODE_POINTS
+  // #864: past that length the text goes as one paste too: a plain write of it
+  // comes as keys, which Codex can fold in pieces and then does not show whole.
+  const marked = paste || folded
+  const readsAsKeys = deps.textReadsAsKeys === true
   // 2.1.3-beta.31 (#538, F6, plan D24): the paste less every character
   // outside the BMP, as Codex on Windows takes it in (on Linux and macOS it
   // keeps them), and how many those are.
@@ -626,7 +647,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       log('the text was not confirmed; nothing taken back (the clipboard route)')
       return answer(notDelivered(reason))
     }
-    const ingested = wroteAt + submitIngestionWindowMs(codePoints)
+    const ingested = wroteAt + submitIngestionWindowMs(codePoints, readsAsKeys)
     if (deps.now() < ingested) await deps.sleep(ingested - deps.now())
     if (!deps.live()) return answer(notDelivered('session-gone'))
     // #868: a screen Codex has half drawn is looked at again, for as long as a clear is waited for.
@@ -703,6 +724,8 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     const blank = (line: string): boolean => (paste ? codexPromptKeeps(line).text : line).replace(/\s+/g, '') === ''
     let held = draft
     let cleared = false
+    /** What the box held on the last read after a take-back key. */
+    let left: string | null = draft
     for (let round = 0; round < rounds && !cleared; round++) {
       const more = round + 1 < rounds
       // Ctrl+U this round clears the line `rounds - 1 - round` (a Backspace
@@ -732,6 +755,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
           return answer(next === '' ? notDelivered(reason) : { delivered: false, reason, typed: true })
         }
         next = screen.lines ? codexComposerDraft(screen.lines, models) : null
+        left = next
         if (more && next !== null && (next !== held || !shows)) break
         if (deps.now() >= clearUntil) break
       }
@@ -761,8 +785,10 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       if (next === null || (shows && next === held) || !holdsOnlyOwnText(next, own, folded)) break
       held = next
     }
-    if (!cleared) log('the text was taken back (Ctrl+U) but the cleared composer was not seen in time')
-    return { answer: notDelivered(reason), cleared }
+    if (cleared) return { answer: notDelivered(reason), cleared }
+    log('the text was taken back (Ctrl+U) but the cleared composer was not seen in time')
+    // #864: a box not read empty since may still hold it, and the answer says so.
+    return { answer: left === '' ? notDelivered(reason) : { delivered: false, reason, typed: true }, cleared }
   }
 
   const asksFullAccess = (lines: ScreenLine[]): boolean => lines.some((l) => FULL_ACCESS_RE.test(l.text))
@@ -796,7 +822,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     const written = `${TAKE_BACK_JOIN_KEY}${PASTE_START}${body}${PASTE_END}`
     const own = [body, kept.text, `${PASTE_START}${body}${PASTE_END}`.split(String.fromCharCode(27)).join('')]
 
-    const holdMs = deps.textReadsAsKeys === true ? TURN_HOLD_KEYS_MS : TURN_HOLD_MS
+    const holdMs = readsAsKeys ? TURN_HOLD_KEYS_MS : TURN_HOLD_MS
 
     // "/" first. Each clock runs from the start of the read or write it
     // belongs to: a slow one counts against it.
@@ -882,7 +908,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       deps.write(written.slice(TAKE_BACK_JOIN_KEY.length))
     }
     unseenAt = wroteAt
-    until = wroteAt + (folded ? SUBMIT_FOLDED_CONFIRM_MS : SUBMIT_EXACT_CONFIRM_MS)
+    until = wroteAt + (folded ? submitFoldedConfirmMs(codePoints, readsAsKeys) : SUBMIT_EXACT_CONFIRM_MS)
     let tallest = 0
     let shownSince: number | null = null
     let wasShown = false
@@ -1037,9 +1063,9 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
 
   // 4. One write, then one read before any further key.
   if (!wanted()) return withdrawn()
-  const written = paste ? `${PASTE_START}${body}${PASTE_END}` : body
+  const written = marked ? `${PASTE_START}${body}${PASTE_END}` : body
   deps.write(written)
-  if (paste) log(`a text of ${codePoints} code points written as one bracketed paste`)
+  if (marked) log(`a text of ${codePoints} code points written as one bracketed paste`)
   const wroteAt = deps.now()
   if (!deps.live()) return notDelivered('session-gone')
   if (readyState(await read(), models) === 'blocked') {
@@ -1049,13 +1075,13 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
 
   // 2.1.3-beta.31 (#538): every form this paste can take in the composer,
   // the paste less the characters a composer drops among them.
-  const own = paste ? [body, kept.text, written.split(String.fromCharCode(27)).join('')] : [body]
+  const own = marked ? [body, kept.text, written.split(String.fromCharCode(27)).join('')] : [body]
 
   // 5. Confirm, then Enter. CODEX177: only once the text is still shown
   // SUBMIT_ENTER_AFTER_SHOWN_MS after the first read that showed it, past
   // Codex's paste-burst Enter window; a read that no longer shows it starts
   // that wait again.
-  const confirmUntil = wroteAt + (folded ? SUBMIT_FOLDED_CONFIRM_MS : SUBMIT_EXACT_CONFIRM_MS)
+  const confirmUntil = wroteAt + (folded ? submitFoldedConfirmMs(codePoints, readsAsKeys) : SUBMIT_EXACT_CONFIRM_MS)
   let tallest = 0
   let shownSince: number | null = null
   let sent: ComposerSubmitResult | null = null

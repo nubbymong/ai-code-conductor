@@ -39,7 +39,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   submitToCodexComposer, submitIngestionWindowMs, submitTextRefusal, estimateComposerRows, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY,
-  SUBMIT_EXACT_CONFIRM_MS, SUBMIT_FOLDED_CONFIRM_MS, PASTE_START, PASTE_END, needsBracketedPaste, pasteBody,
+  SUBMIT_EXACT_CONFIRM_MS, SUBMIT_FOLDED_CONFIRM_MS, submitFoldedConfirmMs, PASTE_START, PASTE_END, needsBracketedPaste, pasteBody,
   type ComposerSubmitDeps,
 } from '../../../src/main/providers/codex/composer-submit'
 import { codexComposerDraft, codexPickerShown, type ScreenLine } from '../../../src/shared/codex-screen'
@@ -131,6 +131,12 @@ interface SimOptions {
    *  Effort", as helper/fixtures/screens/codex172-windows-system-ready.json
    *  records it, event o:3324), and it stays. */
   pickerOnEnter?: boolean
+  /** #864: a plain write past 1,000 code points comes as keys and Codex folds
+   *  it in pieces, a placeholder each (run 51127835755: 8,000 through the
+   *  app's door was not drawn whole on Linux, 0.153.4 and 0.155.1). */
+  plainInPieces?: boolean
+  /** Ctrl+U changes nothing. */
+  ctrlUIgnored?: boolean
 }
 
 /** Codex 0.172.0's model picker rows as that recording draws them (the list
@@ -151,6 +157,7 @@ function sim(opts: SimOptions = {}) {
   let t = 0
   let pending: { text: string; drawAt: number } | null = null
   let composer = ''
+  let inPieces = false
   let quit = false
   let alive = true
   const writes: Array<{ at: number; data: string }> = []
@@ -180,6 +187,7 @@ function sim(opts: SimOptions = {}) {
   const composerRows = (): ScreenLine[] => {
     const n = [...composer].length
     if (composer === '') return [{ text: `${P} Ask Codex to do anything`, typed: P }]
+    if (n > 1000 && inPieces) return [plain(`${P} [Pasted Content 1024 chars][Pasted Content ${n - 1024} chars]`)]
     if (n > 1000) return [plain(`${P} [Pasted Content ${n - (opts.foldShortBy ?? 0)} chars]`)]
     const width = Math.max(4, (opts.wrapCols ?? cols) - 2)
     // Each line of the text starts a row of its own (#538); a long one wraps.
@@ -249,6 +257,7 @@ function sim(opts: SimOptions = {}) {
         if (pending) { composer += pending.text; pending = null }
         burstUntil = null
       }
+      if (data === TAKE_BACK_KEY && opts.ctrlUIgnored) return
       if (data === TAKE_BACK_KEY) {
         // F6: the line the cursor (at the end) is on, to its start; a folded
         // paste is one placeholder, cleared whole.
@@ -264,6 +273,7 @@ function sim(opts: SimOptions = {}) {
       if (data === CTRL_C) { if (composer === '') quit = true; return }
       let text = data
       if (firstWriteAt === null) firstWriteAt = t
+      inPieces = !!opts.plainInPieces && !data.startsWith(PASTE_START) && [...data].length > 1000
       if (data.startsWith(PASTE_START) && data.endsWith(PASTE_END)) {
         text = opts.pasteNotTaken
           ? `[200~${data.slice(PASTE_START.length, -PASTE_END.length)}[201~`
@@ -328,7 +338,7 @@ describe('the submit primitive: typed, confirmed, then Enter', () => {
     const s = sim({ drawMs: () => 2_850 })
     const r = await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000 })
     expect(r).toEqual({ delivered: true })
-    expect(s.writes.map((w) => w.data)).toEqual([text, ENTER])
+    expect(s.writes.map((w) => w.data)).toEqual([`${PASTE_START}${text}${PASTE_END}`, ENTER])
     expect(s.writes[1].at - s.writes[0].at).toBeGreaterThanOrEqual(2_850)
     expect(s.submitted).toEqual([text])
   })
@@ -338,7 +348,7 @@ describe('the submit primitive: typed, confirmed, then Enter', () => {
     const s = sim({ foldShortBy: 1 })
     const r = await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000 })
     expect(r).toEqual({ delivered: false, reason: 'not-drawn' })
-    expect(s.writes.map((w) => w.data)).toEqual([text, TAKE_BACK_KEY])
+    expect(s.writes.map((w) => w.data)).toEqual([`${PASTE_START}${text}${PASTE_END}`, TAKE_BACK_KEY])
     expect(s.submitted).toEqual([])
     expect(s.composer).toBe('')
   })
@@ -373,7 +383,7 @@ describe('take-back: Ctrl+U only, after the ingestion window', () => {
     const r = await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000 })
     expect(r).toEqual({ delivered: false, reason: 'not-drawn' })
     const [typed, back] = s.writes
-    expect(typed.data).toBe(text)
+    expect(typed.data).toBe(`${PASTE_START}${text}${PASTE_END}`)
     expect(back.data).toBe(TAKE_BACK_KEY)
     expect(back.at - typed.at).toBeGreaterThanOrEqual(submitIngestionWindowMs(8_000))
     expect(back.at - typed.at).toBeGreaterThanOrEqual(SUBMIT_FOLDED_CONFIRM_MS)
@@ -768,7 +778,7 @@ describe('the take-back clears only what the rule typed (PR #746 review)', () =>
     }
     const r = await submitToCodexComposer(text, deps, { readyWaitMs: 5_000 })
     expect(r).toEqual({ delivered: false, reason: 'not-drawn' })
-    expect(writes).toEqual([text])
+    expect(writes).toEqual([`${PASTE_START}${text}${PASTE_END}`])
   })
 })
 
@@ -1459,5 +1469,48 @@ describe('CODEX177 round 4: a command that opens a picker, checked after its Ent
     expect(s.now - s.writes[1].at).toBeGreaterThanOrEqual(2_000)
     expect(logs.filter((m) => FAILURE.test(m))).toEqual([])
     expect(logs.filter((m) => NEUTRAL.test(m)).length).toBe(1)
+  })
+})
+
+describe('#864: a long one-line message at the empty prompt goes as one paste, and is waited for by its length and system', () => {
+  it.each([1_200, 4_000, 6_000, 8_000])('%i code points: one bracketed paste, then its Enter, sent whole and once', async (n) => {
+    const text = ascii(n)
+    const s = sim({ plainInPieces: true })
+    expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000 })).toEqual({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual([`${PASTE_START}${text}${PASTE_END}`, ENTER])
+    expect(s.submitted).toEqual([text])
+  })
+
+  it('where Codex reads a paste as keys (Windows), 8,000 drawn after 9 s is waited for and sent', async () => {
+    const text = ascii(8_000)
+    const s = sim({ drawMs: () => 9_000 })
+    s.deps.textReadsAsKeys = true
+    expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: true })
+    expect(s.submitted).toEqual([text])
+  })
+
+  it('the wait grows with the length where a paste is read as keys, past twice the slowest draw measured (8.4 s at 8,000), and is as it was elsewhere', () => {
+    expect(submitFoldedConfirmMs(8_000, false)).toBe(SUBMIT_FOLDED_CONFIRM_MS)
+    expect(submitFoldedConfirmMs(8_000, true)).toBeGreaterThanOrEqual(2 * 8_415)
+    expect(submitFoldedConfirmMs(4_000, true)).toBeGreaterThanOrEqual(2 * 4_464)
+    expect(submitFoldedConfirmMs(1_200, true)).toBeLessThan(submitFoldedConfirmMs(8_000, true))
+    expect(submitIngestionWindowMs(8_000, true)).toBeGreaterThan(8_415)
+    expect(submitIngestionWindowMs(8_000, false)).toBe(submitIngestionWindowMs(8_000))
+  })
+
+  it('there the take-back comes only once that wait is over', async () => {
+    const text = ascii(8_000)
+    const s = sim({ held: true })
+    s.deps.textReadsAsKeys = true
+    expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000 })).toEqual({ delivered: false, reason: 'not-drawn' })
+    const [typed, back] = s.writes
+    expect(back.data).toBe(TAKE_BACK_KEY)
+    expect(back.at - typed.at).toBeGreaterThanOrEqual(submitFoldedConfirmMs(8_000, true))
+  })
+
+  it('a take-back whose clear is not seen says the text may still be in the box', async () => {
+    const s = sim({ foldShortBy: 1, ctrlUIgnored: true })
+    expect(await submitToCodexComposer(ascii(8_000), s.deps, { readyWaitMs: 10_000 })).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
+    expect(s.writes.map((w) => w.data)).not.toContain(ENTER)
   })
 })

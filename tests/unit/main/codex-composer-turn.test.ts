@@ -64,6 +64,8 @@ interface Options {
    *  a screen Codex has half drawn: no box and no footer, and last a row of the
    *  history with the prompt glyph (a windows-2025 run of the real CLI). */
   half?: { write: number; from: number; to: number }
+  /** #864: how long Codex takes to draw a write past 1,000 characters. */
+  longDrawMs?: number
 }
 
 const HALF: ScreenLine[] = ['  Tip: Use /mcp to list configured MCP tools.', `${P} p11 probe hold-line-1 go`].map(plain)
@@ -175,7 +177,7 @@ function codex(o: Options = {}) {
       // A question takes its keys as they come; the composer draws a moment later.
       if (question) run()
       // Codex takes its keys in the order they came.
-      else pending.push({ at: Math.max(pending.at(-1)?.at ?? 0, t + (data.startsWith(DELETE) ? o.enterTakes ?? 50 : 50)), run })
+      else pending.push({ at: Math.max(pending.at(-1)?.at ?? 0, t + (o.longDrawMs !== undefined && data.length > 1_000 ? o.longDrawMs : data.startsWith(DELETE) ? o.enterTakes ?? 50 : 50)), run })
       if (o.slow?.write === n) { t += o.slow.ms; slowRead = true }
     },
     live: () => o.endsAt === undefined || writes.length <= o.endsAt,
@@ -200,6 +202,13 @@ const take = (s: ReturnType<typeof codex>, text = TEXT, opts: Record<string, unk
   submitToCodexComposer(text, { ...s.deps, ...over }, { readyWaitMs: 5_000, whileWorking: 'take', ...opts })
 
 describe('a text that may go while Codex works', () => {
+  it('where Codex reads a paste as keys, 8,000 characters drawn after 9 s are waited for and sent into the turn (#864)', async () => {
+    const text = 'word and '.repeat(900).slice(0, 7_999) + 'z'
+    const s = codex({ longDrawMs: 9_000 })
+    expect(await take(s, text, {}, { textReadsAsKeys: true })).toEqual({ delivered: true })
+    expect(s.sent).toEqual([{ text, inTurn: true }])
+  })
+
   it('is typed into the turn: "/" first, then Backspace and the text as one paste, then Delete and Enter in one write', async () => {
     const s = codex()
     expect(await take(s)).toEqual({ delivered: true })
@@ -449,7 +458,7 @@ describe('a turn of Plan mode takes no text, on whichever read it is seen', () =
     const long = `carry on ${'abcdefghij '.repeat(110).trimEnd()}`
     const s = codex({ planModeAfterWrite: 1, turnEndsAt: 30_000 })
     expect(await take(s, long, { paste: true })).toEqual({ delivered: true })
-    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, long, ENTER])
+    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, paste(long), ENTER])
     expect(s.sent).toEqual([{ text: long, inTurn: false }])
   })
 
@@ -493,7 +502,7 @@ describe('the turn rule\'s clock runs from the start of the read or write', () =
   it('a long text: a Backspace and a read of 400 ms each, and the paste is not typed into the turn', async () => {
     const s = codex({ slow: { write: 1, ms: 400 }, turnEndsAt: 30_000 })
     expect(await take(s, long, { paste: true })).toEqual({ delivered: true })
-    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, long, ENTER])
+    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, paste(long), ENTER])
     expect(s.sent).toEqual([{ text: long, inTurn: false }])
   })
 

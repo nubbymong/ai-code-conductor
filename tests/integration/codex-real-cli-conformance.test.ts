@@ -1433,7 +1433,8 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
 //       not say Plan mode. Nothing is answered and the question is still
 //       there;
 //   (h) 1,200, 4,000, 6,000 and 8,000 characters pasted at the idle prompt:
-//       how long until the composer shows them.
+//       how long until the composer shows them; and the same lengths through
+//       the app's own door: each sent, whole and once.
 // The screens read are kept in turn.json (the reader's unit tests take theirs
 // from there). Prove-red: the cases expect the wrong words, and "approval of a
 // tool, before the Enter" is typed with the Delete left out, so the tool runs.
@@ -1457,14 +1458,6 @@ const turnStandIn = createModelStandIn as unknown as (o: { onEvent: (e: TurnEven
 const TURN_KEY_LAG_MS = 400
 /** Where Codex reads a paste as keys (Windows), only a text with no digit, line break or tab goes while a turn runs. */
 const goesInTurn = (text: string): boolean => process.platform !== 'win32' || !/[0-9\n\r\t]/.test(text)
-/** Measured: Codex 0.179.0 for Windows draws 8,000 characters pasted at it only
- *  after some seconds, later than the app waits: not within ten seconds in CI
- *  run 51023702031, between five and ten in run 51094464756. So there the app's
- *  own send may give it up or, on a faster machine, send it: whole and once, or
- *  said not drawn and never sent, are both right. Every other run here draws it
- *  in time. */
-const LATE_DRAWN_8000 = process.platform === 'win32' && VERSION === '0.179.0'
-
 describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} ${VERSION || '?'})`, () => {
   const events: TurnEvent[] = []
   const readings: Array<Record<string, unknown>> = []
@@ -1684,7 +1677,8 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     expect(tui.stopped(), 'the turn was not stopped').toBe(false)
   }), TURN_CASE_MS)
 
-  const letters = (n: number) => 'abcdefghij '.repeat(Math.ceil(n / 11)).slice(0, n - 1).trimEnd() + 'z'
+  /** Exactly `n` characters. */
+  const letters = (n: number) => 'abcdefghij '.repeat(Math.ceil(n / 11)).slice(0, n - 1) + 'z'
   it.each([
     ['three lines', 'three', `the first line of it${LF}and its second${LF}and its third`],
     ['1,200 characters', 'twelve', letters(1_200)],
@@ -1695,7 +1689,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     const takes = goesInTurn(text)
     const sent = take(tui, text)
     // A text the door gives up in the turn waits for its end: read what is on screen and end it, so the case reports.
-    const guard = setTimeout(() => { if (takes) { record({ case: `(b) ${name}: still waiting after 20 s`, rows: lastRows(tui) }); stand!.release(run) } }, 20_000)
+    const guard = setTimeout(() => { if (takes) { record({ case: `(b) ${name}: still waiting after 45 s`, rows: lastRows(tui) }); stand!.release(run) } }, 45_000)
     if (!takes) {
       await sleep(4_000)
       await tui.settled()
@@ -1705,14 +1699,6 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     const result = await sent
     clearTimeout(guard)
     record({ case: `(b) ${name} sent`, takes, result, seen: seen(run, text) })
-    if (key === 'eight' && LATE_DRAWN_8000 && !result.delivered) {
-      // Codex had not drawn it when the app stopped waiting: no Enter, the user is told, and nothing sends it later.
-      expect(result, PROVE_RED ? WRONG : 'not drawn, and said').toEqual(PROVE_RED ? { delivered: true } : { delivered: false, reason: 'not-drawn', typed: true })
-      stand!.release(run)
-      await sleep(3_000)
-      expect(carrying(text), 'it never reaches the model').toHaveLength(0)
-      return
-    }
     expect(result).toEqual({ delivered: true })
     if (takes) stand!.release(run)
     expect(await until(() => carrying(text).length > 0, 30_000), 'the text reaches the model').toBe(true)
@@ -1911,8 +1897,9 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
   }, 'long'), TURN_CASE_MS)
 
   // #864: how long the real Codex takes to draw a long paste at its idle prompt,
-  // by the door's own reader of the placeholder; the door's wait is set from it.
-  const SIZES = [['1,200', 1_200], ['4,000', 4_000], ['6,000', 6_000], ['8,000', 8_000]] as const
+  // by the door's own reader of the placeholder (the door's wait is set from it,
+  // submitFoldedConfirmMs), and the app's own door at the same lengths.
+  const SIZES = [['1,200', 1_200, 1], ['4,000', 4_000, 2], ['6,000', 6_000, 3], ['8,000', 8_000, 4]] as const
   const DRAW_MAX_MS = 120_000
   it.each(SIZES)('(h) %s characters pasted at the idle prompt are drawn, and how long that takes', (name, size) => withTui(async (tui) => {
     const started = Date.now()
@@ -1927,21 +1914,16 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     expect(ms !== null, PROVE_RED ? WRONG : 'drawn').toBe(!PROVE_RED)
   }), TURN_CASE_MS)
 
-  it('(h) 8,000 characters at the idle prompt through the app\'s own door: whole and once, or said not drawn and never sent', () => withTui(async (tui) => {
+  it.each(SIZES)('(h) %s characters at the idle prompt through the app\'s own door: sent whole and once', (name, size, n) => withTui(async (tui) => {
     // The stand-in counts a new turn by its run's marker.
-    const marker = 'p11 probe say-long-1 '
-    const text = marker + letters(8_000 - marker.length)
-    // The door writes a one-line text plain, so Codex takes it as keys and may fold it into pieces: whether it is
-    // drawn whole differs from run to run of systems and versions, also where Codex draws it late (LATE_DRAWN_8000).
+    const marker = `p11 probe say-long-${n} `
+    const text = marker + letters(size - marker.length)
     const result = await submitToCodexComposer(text, depsOf(tui), { readyWaitMs: 30_000, paste: true })
     if (result.delivered) await until(() => carrying(text).length > 0, 30_000)
     await sleep(3_000)
-    record({ case: '(h) 8,000 characters through the door', result, requests: carrying(text).length, rows: lastRows(tui) })
-    if (!result.delivered) expect(result, 'said').toMatchObject({ reason: 'not-drawn' })
-    expect(carrying(text), PROVE_RED ? WRONG : 'whole and once, or never').toHaveLength(PROVE_RED ? 2 : result.delivered ? 1 : 0)
-    // Not said delivered: nothing of it went, whole or in part. (Delivered, 0.179.0 also makes a request
-    // of its own beside the turn, which quotes the start of the text.)
-    if (!result.delivered) expect(turnRequests('say-long-1'), 'no part of it goes on its own').toHaveLength(0)
+    record({ case: `(h) ${name} characters through the door`, result, requests: carrying(text).length, rows: lastRows(tui) })
+    expect(result, PROVE_RED ? WRONG : 'sent').toEqual(PROVE_RED ? { delivered: false } : { delivered: true })
+    expect(carrying(text), 'whole and once').toHaveLength(1)
   }), TURN_CASE_MS)
 
   it.each(APPROVALS)('(g) an approval (%s) that comes up %s is not answered', (kind, where, at) => withTui(async (tui) => {
