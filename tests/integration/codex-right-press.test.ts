@@ -9,13 +9,17 @@
 // Then a press with nothing selected: nothing is drawn selected, so the app
 // leaves it to Codex where Codex pastes (Windows, and Linux by its source).
 //
-// Run twice: as on this computer (no SSH variables: also how a session the
-// app's helper holds on a machine starts), and as inside an SSH session, where
-// Codex copies by writing a clipboard (OSC 52). No sign-in and no key: nothing
+// Run twice: as on this computer (no SSH variables), and as inside an SSH
+// session, where Codex copies by writing a clipboard (OSC 52). No sign-in and no key: nothing
 // reaches anyone, the provider named is a loopback server of this test's own
 // that answers every request with an error (the conversation case submits its
 // word, and the turn fails there). The clipboard on a CI runner is this test's
 // own; nothing read from it is logged.
+//
+// And once with the one variable the app sets for Codex on another machine
+// (src/main/providers/codex/over-ssh-env.ts) and no other: the press writes
+// the selection (OSC 52), which is how that copy reaches this computer. Windows
+// and macOS show the difference: there a press with neither writes none.
 //
 // WHAT IS NOT SEEN HERE: a paste on Linux. The descriptor declares it from
 // Codex's source; a Linux runner has no display and so no clipboard to paste
@@ -33,6 +37,7 @@ import { Terminal } from '@xterm/headless'
 import { spawn as spawnPty, type IPty } from 'node-pty'
 import { readXtermScreen, readCodexScreen, codexComposerDraft, type ScreenLine } from '../../src/shared/codex-screen'
 import { isClipboardWrite, hasHighlight, pressCopied, PROGRAM_COPY_WAIT_MS, type PressScreen } from '../../src/renderer/utils/terminalInput'
+import { codexOverSshEnv } from '../../src/main/providers/codex/over-ssh-env'
 
 const BIN = process.env.CCC_CODEX_PRESS_BIN ?? ''
 const VERSION = process.env.CCC_CODEX_PRESS_VERSION ?? '?'
@@ -304,6 +309,20 @@ describe.skipIf(!LIVE)(`the real Codex ${VERSION}: a right press on its own sele
       // Watched for: it fails as soon as anything is pasted or copied.
       const happened = await until(async () => ((await draftOf(tui)) !== draft || tui.writes.length !== writes ? true : null), 2_000)
       expect(happened, 'nothing was pasted and nothing copied').toBeNull()
+    } finally {
+      await tui.close()
+    }
+  }, CASE_MS)
+
+  it('on another machine: with the variable the app sets there, the press writes the selection (OSC 52)', async () => {
+    const tui = await startCodex('another machine', codexOverSshEnv(process.platform === 'win32'))
+    try {
+      const { col, row } = await typeAndSelect(tui)
+      const press = await rightPress(tui, col + 2, row)
+      note(`another machine: sign of the copy ${press.signMs === null ? 'NOT SEEN' : `after ${press.signMs} ms; clipboard writes ${press.before.writes} to ${press.after.writes}`}`)
+      expect(press.after.writes, 'no clipboard write on the press').toBeGreaterThan(press.before.writes)
+      const sent = (tui.writes[tui.writes.length - 1] ?? '').trim()
+      expect(sent.length >= 8 && WORD.startsWith(sent), 'the write is the selection').toBe(true)
     } finally {
       await tui.close()
     }
