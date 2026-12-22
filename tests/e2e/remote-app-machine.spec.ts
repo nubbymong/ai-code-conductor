@@ -2142,11 +2142,14 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     await shows(page, again, 'echo: after-quit', 'E4-after')
   })
 
-  // E4b (2.1.3-beta.42, WAIT42 PR 7): the same quit with Save sessions, and the machine silent when the app opens: its sshd is stopped (the Linux
-  // entries, where the job gives the sshd's folder, as E3b). Resume brings the tab back behind the Restoring cover; the machine is asked once, the
-  // tab is kept, and the cover goes by itself (10 s a session and a short hold, never a wait on a machine that does not answer). The app is not
-  // stuck: no cover is left, the tab is in the list. Then the sshd is back and the tab attaches to the session it kept, as E4's did.
-  if (SSHD_DIR !== '') test('E4b: the machine silent when the saved tab is resumed: the cover goes by itself, the tab is kept, and it attaches to the same session once the machine is back', async () => {
+  // E4b (2.1.3-beta.42, WAIT42 PR 7): the same quit with Save sessions, and the machine silent when the app opens: its sshd's listening process is
+  // stopped with SIGSTOP (the Linux entries, where the job gives the sshd's folder, as E3b). The kernel still completes a connection to it and nobody
+  // ever answers. Two limits hold: the app's own connect limit (its ssh's ConnectTimeout, 8 s, which covers the wait for the machine's first line)
+  // and the run's limit for one session (10 s). The app's comes first: the tab's start says its machine was not reached and the run keeps the tab
+  // with the design's word, No answer; the run's 10 s stands behind it, with the same word. Read in this order: the cover up, the tab's own row on
+  // it kept with that word, the count, the cover gone by itself, the tab in the list. Only then SIGCONT, in the finally block, and the tab, opened,
+  // is on the session it kept, as E4's was.
+  if (SSHD_DIR !== '') test('E4b: the machine silent when the saved tab is resumed: the cover keeps the tab with No answer and goes by itself, and it attaches to the same session once the machine answers', async () => {
     test.setTimeout(480_000)
     let page = pageOf()
     const id = run.keyTab!
@@ -2160,34 +2163,48 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     const code = await Promise.race([exited, sleep(60_000).then(() => 'timeout' as const)])
     if (code === 'timeout') { hardKill(app); throw new Error('the app did not quit within 60 s of Save sessions') }
     live = null
-    const sshd = (script: string): number | null => spawnSync('bash', ['-c', script], { env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', SSHD_DIR }, encoding: 'utf8', timeout: 30_000 }).status
-    const listening = (): boolean => spawnSync('bash', ['-c', 'nc -z 127.0.0.1 2222'], { timeout: 10_000 }).status === 0
+    const sshd = (script: string) => spawnSync('bash', ['-c', script], { env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', SSHD_DIR }, encoding: 'utf8', timeout: 30_000 })
+    // The first line the machine says on a new connection, waited for `secs`: status 0 means the connection was taken.
+    const firstLine = (secs: number) => sshd(`exec 3<>/dev/tcp/127.0.0.1/2222 || exit 2; line=; IFS= read -r -t ${secs} line <&3; printf '%s' "$line"`)
     let stopped = false
     try {
-      expect(sshd('sudo -n kill "$(cat "$SSHD_DIR/sshd.pid")"'), 'the sshd was not stopped').toBe(0)
+      expect(sshd('sudo -n kill -STOP "$(cat "$SSHD_DIR/sshd.pid")"').status, 'the sshd process was not stopped').toBe(0)
       stopped = true
-      for (let i = 0; i < 40 && listening(); i++) await sleep(250)
-      expect(listening(), 'the sshd still listens').toBe(false)
+      expect(sshd('ps -o stat= -p "$(cat "$SSHD_DIR/sshd.pid")"').stdout.trim(), 'the sshd process is not in the stopped state').toMatch(/^T/)
+      const silent = firstLine(3)
+      expect([silent.status, silent.stdout], 'the stopped sshd did not take the connection and stay silent').toEqual([0, ''])
       live = await relaunch('3')
       page = live.page
       const prompt = page.getByRole('dialog', { name: /Resume previous sessions/i })
       await expect(prompt, 'the app did not offer the saved tab again').toBeVisible({ timeout: 30_000 })
+      const from = mainLines.length
+      const pressed = Date.now()
       await clickKept(prompt.getByRole('button', { name: 'Resume', exact: true }), 'E4b-resume', () => expect(prompt).toHaveCount(0, { timeout: 15_000 }), {
         dataDir, repoRoot: WATCH_REPO_ROOT, record: note,
         attach: (name, body) => test.info().attach(name, { body, contentType: 'application/json' }),
       })
-      // No cover is left, and the tab is there: kept, with its own word for where it waits, or on its way once its machine is reached.
-      await expect(page.getByTestId('restoring-overlay'), 'the Restoring cover did not go by itself with the machine silent').toHaveCount(0, { timeout: 60_000 })
+      await expect(page.getByTestId('restoring-overlay'), 'the Restoring cover was not drawn with the machine silent').toBeVisible({ timeout: 10_000 })
+      // The tab's own row and the count, read in one pass: with a tab kept the cover stays 2 s after the run has ended.
+      const keptRow = () => page.evaluate((label) => {
+        const cover = document.querySelector('[data-testid="restoring-cover"]')
+        const row = [...(cover?.querySelectorAll('[data-testid="restoring-chip"][data-st="kept"]') ?? [])].find((c) => (c.textContent ?? '').includes(label))
+        if (!cover || !row) return null
+        const read = (el: Element | null) => el?.textContent ?? ''
+        return { why: read(row.querySelector('[data-testid="restoring-chip-why"]')), count: read(cover.querySelector('[data-wait-number]')), note: read(cover.querySelector('[data-wait-note]')) }
+      }, KEY.label)
+      await expect.poll(keptRow, { message: 'the cover did not keep the tab with No answer and count it', timeout: 30_000, intervals: [100] }).toEqual({ why: 'No answer', count: '0 of 1 sessions', note: '1 kept' })
+      note('E4b-kept-after-ms', Date.now() - pressed)
+      await expect(page.getByTestId('restoring-overlay'), 'the Restoring cover did not go by itself with the machine silent').toHaveCount(0, { timeout: 30_000 })
+      note('E4b-cover-gone-after-ms', Date.now() - pressed)
       await expect(page.locator(`[data-session-id="${id}"]`), 'the tab is not in the list').toHaveCount(1, { timeout: 15_000 })
       note('E4b-tab-word', await tabWord(page, id))
+      // The app's own word of the try: the machine was not reached at this tab's start, so the tab waits for it and only attaches.
+      await expect.poll(() => mainLines.slice(from).some((l) => l.includes('was not reached at its start')), { message: 'the app did not say the tab\'s machine was not reached', timeout: 10_000 }).toBe(true)
     } finally {
-      if (stopped) {
-        sshd('sudo -n "$(command -v sshd)" -f "$SSHD_DIR/sshd_config" -E "$SSHD_DIR/sshd.log"')
-        for (let i = 0; i < 40 && !listening(); i++) await sleep(250)
-      }
+      if (stopped) sshd('sudo -n kill -CONT "$(cat "$SSHD_DIR/sshd.pid")"')
     }
-    expect(listening(), 'the sshd did not start again').toBe(true)
-    // The machine is back: the tab, opened, attaches to the session the machine kept, its output replayed (E4's own end).
+    expect(firstLine(10).stdout, 'the sshd did not answer again').toMatch(/^SSH-/)
+    // The machine answers: the tab, opened, attaches to the session the machine kept, its output replayed (E4's own end).
     const again = await openSession(page, KEY.label)
     expect(again, 'the tab is the same one').toBe(id)
     run.keyTab = again
