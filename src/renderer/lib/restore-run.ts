@@ -16,7 +16,8 @@
  *            begun: it starts at the user's click, as today. A dialog a started tab opens is read the same way.
  *   COVER    not drawn for the first 300 ms (a run that ends before is never drawn); late after 5 s with nothing back; held whole 0.5 s after the end
  *            (2 s when one was kept; at least 0.8 s under a splash, coverHoldMs).
- *   SLEEP    the limits read the clock, so a time that passed asleep is given back, once for each sleep (a timer that fires an arbitrary time late).
+ *   SLEEP    the limits read the clock, so a time that passed asleep is given back, once for each sleep, by whatever is heard first after the wake
+ *            (the run's timer fired an arbitrary time late, or a store's change).
  *   ONE RUN  at a time. A run asked for while one is under way begins when that one has ended: it is neither refused nor run beside it, so
  *            never more than three starts are under way in all.
  *
@@ -268,6 +269,7 @@ class Active {
     try {
       const { deps } = this
       const n = deps.now()
+      this.giveBackSleep(n)
       this.readAll()
       this.applyLimits(n)
       this.launch(n)
@@ -408,16 +410,19 @@ class Active {
 
   private tick(): void {
     if (this.finished) return
-    const n = this.deps.now()
-    const late = n - this.lastTick - this.lastDelay
-    if (late >= RESTORE_LIMITS.wakeGapMs) this.giveBack(late)
     this.evaluate()
   }
 
-  /** The computer slept, or the window was held: that time was not the run's, so every limit moves by it, once. */
-  private giveBack(ms: number): void {
-    this.t0 += ms
-    for (const r of this.recs) if (r.startedAt !== null) r.startedAt += ms
+  /**
+   * The computer slept, or the window was held: that time was not the run's, so every limit moves by it, once. Read by every evaluation, not by the
+   * timer's alone: after a wake a store's change can be heard first, and the limits it applies must not count the sleep. The timer is armed again
+   * after each evaluation, so the gap is measured from the last one and never given twice.
+   */
+  private giveBackSleep(n: number): void {
+    const late = n - this.lastTick - this.lastDelay
+    if (late < RESTORE_LIMITS.wakeGapMs) return
+    this.t0 += late
+    for (const r of this.recs) if (r.startedAt !== null) r.startedAt += late
   }
 
   private finish(): void {

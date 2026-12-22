@@ -401,10 +401,11 @@ describe('sleep: the time that passed asleep is given back once', () => {
     e.say('t1', 'ready')
     expect(e.runner.view()?.running).toBe(true)
     expect(e.runner.view()?.chips.map((c) => c.state)).toEqual(['ready', 'starting', 'starting'])
-    vi.advanceTimersByTime(RESTORE_LIMITS.tabMs - 2_000 - 1)
+    // The run cannot tell how much of the one tick it was waiting for passed awake, so up to that much may be counted.
+    vi.advanceTimersByTime(RESTORE_LIMITS.tabMs - 2_000 - RESTORE_LIMITS.tickMs - 1)
     expect(e.runner.view()?.chips.find((c) => c.id === 't2')?.state, 'its own 10 s are not over').toBe('starting')
-    vi.advanceTimersByTime(1)
-    expect(e.runner.view()?.chips.find((c) => c.id === 't2')?.state).toBe('kept')
+    vi.advanceTimersByTime(RESTORE_LIMITS.tickMs + 1)
+    expect(e.runner.view()?.chips.find((c) => c.id === 't2')?.state, 'and the sleep was given back once: the timer after it added nothing').toBe('kept')
   })
 
   it('a second sleep gives back its own time, again once', () => {
