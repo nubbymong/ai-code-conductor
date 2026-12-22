@@ -40,9 +40,10 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import {
-  readCodexScreen, codexComposerState, codexComposerDraft, codexComposerRows, codexTextTyped, codexCommandTyped,
+  readCodexScreen, codexComposerDraft, codexComposerRows, codexTextTyped, codexCommandTyped,
   codexPastedContentShown, codexFooterModels, type ScreenLine,
 } from '../../../src/shared/codex-screen'
+import { codexComposerState } from '../renderer/codex-screen-readings'
 import { submitToCodexComposer, TAKE_BACK_KEY, type ComposerSubmitDeps } from '../../../src/main/providers/codex/composer-submit'
 
 const DIR = resolve(__dirname, '../../../helper/fixtures/screens')
