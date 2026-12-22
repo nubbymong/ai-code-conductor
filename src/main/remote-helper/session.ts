@@ -136,7 +136,7 @@ import type { ProviderId } from '../../shared/providers/ids'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchOptions } from '../providers/types'
 import type { HostAccountNotice, HostLaunchRefusal } from '../../shared/host-accounts'
 import { accountBinding, accountSettingsMergeOf, accountSettingsText, machineAccounts, prepareAccountFolder, readMachineAccountsReach, stoppedAccountText, type HostProfile, type NotePress } from './host-accounts'
-import { accountSettingsFindings, accountSettingsLine, type SettingsMerge } from '../account-settings'
+import { accountSettingsFindings, accountSettingsLine, accountSettingsRefusalNews, type SettingsMerge } from '../account-settings'
 import { recordAccountSettingsFindings } from '../managed-launch-state'
 import { ANCHOR_HELD, holderLabel, type HolderKind, type ScriptName } from './scripts'
 import { listKept, machineHolds, scriptHostOf, untilEnded } from './kept'
@@ -3119,10 +3119,13 @@ export class RemoteDriver implements HelperPtyDriver {
   private noteOwnSettings(a: RemoteTabAccount, file: string, merge: SettingsMerge, changed: boolean): void {
     const m = this.o.machine
     const of = `${file} of ${a.profileId} on ${m.host}`
+    // As here: by machine and account, and a refusal once.
+    const key = `${m.did}/${a.profileId}`
+    const news = accountSettingsRefusalNews(key, 'refused' in merge ? merge.words : null)
     let line: string | null
-    if ('refused' in merge) line = `${of}: ${merge.words}`
+    if ('refused' in merge) line = news ? `${of}: ${merge.words}` : null
     else if (changed) line = `${of} was not written: it is not the file the app read (it changed, or it is not a plain file)`
-    else line = accountSettingsLine(`${m.did}/${a.profileId}`, of, merge.composed, merge.text !== null)
+    else line = accountSettingsLine(key, of, merge.composed, merge.text !== null)
     if (line) this.o.log(`[remote-helper] ${this.o.appPtyId}: ${line}`)
     const outcome = 'refused' in merge ? { refused: merge.refused } : merge.outcome
     recordAccountSettingsFindings(a.profileId, accountSettingsFindings(outcome, this.current.plan?.name ?? 'CLI', machineName(m)), m.did)

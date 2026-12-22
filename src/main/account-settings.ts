@@ -34,6 +34,14 @@ export interface AccountSettingsOutcome {
 
 /** The last refusal logged for each account file, so a file that stays unreadable is logged once. */
 const loggedRefusals = new Map<string, string>()
+/** Whether `words` are to be logged for the account's file `key` (as accountSettingsLine's): a refusal is said once,
+ *  until its words change or a start takes the files (`words`: null). */
+export function accountSettingsRefusalNews(key: string, words: string | null): boolean {
+  const said = loggedRefusals.get(key)
+  if (words === null) loggedRefusals.delete(key)
+  else loggedRefusals.set(key, words)
+  return words !== null && words !== said
+}
 /** What was last said to stay out of each account file, so a change is said once, written or not. */
 const loggedKept = new Map<string, string>()
 
@@ -272,8 +280,7 @@ function keepAccountFile(part: ProviderSettingsPart, userDir: string, home: stri
   const account = path.basename(home)
   const skip = (why: string): null => {
     recordSettingsSanitise(home, { removed: [], refused: why })
-    if (loggedRefusals.get(dest) !== why) logWarn(`[profiles] ${account}: ${why}`)
-    loggedRefusals.set(dest, why)
+    if (accountSettingsRefusalNews(dest, why)) logWarn(`[profiles] ${account}: ${why}`)
     return null
   }
   // The account's file is the user's own, or stands somewhere else than in the account: nothing to bring into it.
@@ -296,7 +303,7 @@ function keepAccountFile(part: ProviderSettingsPart, userDir: string, home: stri
     skip(merge.words)
     return { refused: merge.refused }
   }
-  loggedRefusals.delete(dest)
+  accountSettingsRefusalNews(dest, null)
   const { composed, text, held, outcome } = merge
   if (text !== null) {
     const unchanged = (): boolean => {
