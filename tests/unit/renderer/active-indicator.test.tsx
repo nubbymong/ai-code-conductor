@@ -11,16 +11,19 @@
  *  - A click, a focus change and a resize are not work; the user's own keys are
  *    not work either: their echo does not START the mark, and takes nothing
  *    from a session already working.
- *  - One check for the session due next, never sooner than CHECK_EVERY_MS after
- *    the last, and none while no session is working.
+ *  - One check for the session due next (CHECK_EVERY_MS on while a turn's end
+ *    is kept), never sooner than that, and none while no session is working.
  *  - A TAB THAT IS OPENING is not working: what is drawn while its start is on
  *    its way or its link attaches or restarts, its first output, and what
- *    follows either within OPENING_GRACE_MS, do not start the mark; a prompt
- *    sent or a tool about to run does, at once, and nothing is taken from a
- *    working session that attaches again. A restart ends the run and its mark.
+ *    follows either, or a link that clears, within OPENING_GRACE_MS, do not
+ *    start the mark; a prompt sent or a tool about to run does, at once, and
+ *    nothing is taken from a working session that attaches again. A restart
+ *    ends the run and its mark.
  *  - THE TURN: the main agent's Stop or StopFailure makes the session idle at
- *    once, unless its sub-flows run, and what is drawn in the next moments does
- *    not make it working; a prompt sent or a tool about to run does, at once.
+ *    once, unless its sub-flows or a heard agent run (from its SubagentStart):
+ *    then the end is kept, for the flag or the one check to take. What is drawn
+ *    in the next moments does not make it working; a prompt sent or a tool
+ *    about to run does, at once.
  *  - Subscriptions reconcile against the live session list (new subscribed,
  *    gone unsubscribed + stamp cleared); setup is idempotent.
  *  - In SessionRow: Claude sessions only, and ATTENTION and SLEEP both suppress

@@ -5,22 +5,25 @@
   gone (`stores/activeStore.ts`). A session is working from its first output
   that is not a redraw until 65 seconds pass with none (a minute, and 5 s for
   a timer redrawn once a minute). One check is set for the session due next,
-  never sooner than 10 s after it is set, and none while no session works: a
-  card turns idle 65 to 75 s after its last output.
+  never sooner than 10 s after it is set, and none while no session works:
+  silence alone makes a card idle 65 to 75 s after its last output.
 - The end of a turn ends it at once: the main agent's Stop or StopFailure (no
   agent id), unless its sub-flows run; a UserPromptSubmit or a PreToolUse
   makes it working again. Read from the hook events the window already hears;
   one rule for every assistant, here and on another machine.
-- A Stop heard while something runs behind the turn is kept, not dropped, and
-  taken when the sub-flow flag goes, unless a prompt or a tool of the main
-  agent came since. "Something runs" is the Watchdog's flag, or, before it has
-  looked, an agent the window has heard (an event with its id, until its
-  SubagentStop); one not heard of for 65 s is not counted, so a lost end holds
-  a turn for no longer than that.
+- A Stop heard while something runs behind the turn is kept, not dropped. It is
+  taken when the sub-flow flag goes, or by the check (within 10 s) once there is
+  no flag and no agent running, unless a prompt or a tool of the main agent came
+  since. "Something runs" is the Watchdog's flag, or, on a card that is on, an
+  agent whose SubagentStart the window heard: its own events keep it counted and
+  its end removes it. One not heard of for 65 s is forgotten, so a lost end
+  holds a turn for no longer than that and one check. The flag going keeps the
+  agents heard in the last 10 s, as one may have started after the Watchdog read
+  the screen.
 - A tab that is opening is not working: output drawn while its start is on its
   way or its link attaches or restarts (the link's own store), a tab's first
-  output, and what follows either within 10 s, do not start the mark. A prompt
-  or a tool starts it at once, output that goes on after the wait starts it as
+  output, and what follows either, or a link that clears (a Reconnect), within
+  10 s, do not start the mark. A prompt or a tool starts it at once, output that goes on after the wait starts it as
   usual, a working session that attaches again keeps its mark, and a restart
   ends the mark with the run.
 - What the terminal still draws after the end is held off for 3 s, not "until
@@ -29,8 +32,9 @@
 - Not work: the redraw after a click, a focus change or a resize, as before;
   and now the user's own input (keys, pastes, mouse reports, the wheel over a
   remote tmux, a line a command button or a slash command types in, a picture
-  the app types for a paste or a Snap). Its echo does not start the mark and
-  takes nothing from a working session. A chunk with no text (an SSH status
+  the app types for a paste or a Snap, whose hold a key typed meanwhile does
+  not shorten). Its echo does not start the mark and takes nothing from a
+  working session. A chunk with no text (an SSH status
   tick taken out of the stream) is not output.
 - What the readers of the working set show now, in a session whose turn's end
   is not heard (up to 75 s after its last output): the close and update dialog
@@ -42,7 +46,8 @@
 - Cost: a working session's chunk reads one map more than before; a chunk that
   would start the mark also reads the tab's link. Ten sessions printing ten times
   a second for ten minutes: 10 checks (600 passes before) and one store write
-  per change of the working set.
+  per change of the working set; while a turn's end is kept, a check every 10 s,
+  at most 60 in ten minutes.
 - Known limits, not changed here:
   - The 3 s hold after a turn's end was not measured. In the repository's
     recording the last output after a finished turn comes within 22 ms, but
@@ -55,8 +60,20 @@
   - A workflow whose first agent starts just after the turn's end still reads
     idle for the moment between (about 80 ms in the recording).
   - With the Session Watchdog off, an agent silent in its events for more than
-    65 s is not counted: a turn that ends then reads idle until its next redraw
-    after the hold.
+    65 s is forgotten although it may still run: the turn's end, kept or new, is
+    then taken, and the card reads idle until the next thing drawn after the 3 s
+    hold (3.5 s in a replay of the repository's recording with no Watchdog).
+  - A sub-agent whose start and end are not heard does not hold the mark. Codex's
+    hooks are asked for neither today, so a Codex sub-agent that runs on after
+    the main turn does not keep the card on; what it draws after the hold does
+    turn it on again.
+  - A link that drops and comes back by itself sets no link state, so what the
+    tab missed can start the mark.
+  - With no sub-flow flag yet (the Watchdog off, or not yet looked), a check that
+    falls between an agent's end and the prompt it wakes the main agent with
+    (about 0.1 s in the recording) shows idle for that moment.
+  - With two pictures on their way at once, the first answer ends the hold for
+    both.
   - A turn that ends with no Stop (Claude Code documents none for a turn you
     interrupt) reads working for about a minute after its last output.
   - A question on the screen sends no end either: once you have looked at the

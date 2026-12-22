@@ -19,10 +19,11 @@ import type { HookEventSignal } from '../../shared/hook-types'
  *    never per chunk.
  *  - A TAB THAT IS OPENING is not working: what it draws while its start is on
  *    its way or its link attaches or restarts (stores/tabLinkStore.ts), its
- *    first output, and what follows either within OPENING_GRACE_MS, do not
- *    start the mark. A turn's own event starts it at once, output that goes on
- *    after the wait starts it as always, and a working session that attaches
- *    again keeps its mark. A restart ends the run, and its mark with it.
+ *    first output, and what follows either, or a link that clears, within
+ *    OPENING_GRACE_MS, do not start the mark. A turn's own event starts it at
+ *    once, output that goes on after the wait starts it as always, and a
+ *    working session that attaches again keeps its mark. A restart ends the
+ *    run, and its mark with it.
  *  - THE TURN ENDS IT AT ONCE, from the hook events the window is told of
  *    (shared/hook-types.ts HookEventSignal; no screen is read): the main
  *    agent's Stop or StopFailure makes its session idle, unless its sub-flows
@@ -30,18 +31,19 @@ import type { HookEventSignal } from '../../shared/hook-types'
  *    make it working. Under a sub-flow flag the end is kept, and taken when the
  *    flag goes, unless a prompt or a tool of the main agent came since (a
  *    background agent that ends wakes the main one, whose own turn is over
- *    before the Watchdog has looked again). An agent heard running (an event
- *    with its id, until its own end) holds a Stop the same way before the
- *    Watchdog has looked at all; one not heard of for IDLE_AFTER_MS is not
- *    counted, as its end may have been lost. A UserPromptSubmit or a
- *    PreToolUse makes it working again at once. The hold is a short time, not
- *    "until the next event": a turn can start with no event heard (hooks
- *    switched off, a lost link), and its output must still show. A session
- *    that sends no events (or an interrupted turn, which sends no Stop) has
- *    the output rule alone.
+ *    before the Watchdog has looked again). An agent heard running (from its
+ *    SubagentStart to its own end) holds a Stop of a card that is on the same
+ *    way; one not heard of for IDLE_AFTER_MS is forgotten, as its end may have
+ *    been lost. With no flag and no such agent the one check takes the end;
+ *    the flag going keeps the agents heard in the last CHECK_EVERY_MS. A
+ *    UserPromptSubmit or a PreToolUse makes it working again at once. The hold
+ *    is a short time, not "until the next event": a turn can start with no
+ *    event heard (hooks switched off, a lost link), and its output must still
+ *    show. A session that sends no events (or an interrupted turn, which sends
+ *    no Stop) has the output rule alone.
  *  - ONE CHECK, set only while a session is in the set, for the moment the
- *    next one is due and never sooner than CHECK_EVERY_MS. A session is idle
- *    65 to 75 s after its last chunk.
+ *    next one is due (CHECK_EVERY_MS on while a turn's end is kept), never
+ *    sooner than that. Silence alone ends a mark 65 to 75 s after its last chunk.
  *  - WHAT IS NOT WORK: the redraw after a click, a focus change or a resize
  *    (noteActivityGrace), and the echo of the user's own keys (noteUserInput),
  *    which does not start the mark but takes nothing from a working session.
