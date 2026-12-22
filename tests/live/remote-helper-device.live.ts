@@ -129,7 +129,7 @@ import * as os from 'os'
 import * as path from 'path'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
 import { nodeSshRunner, execArgv, sshEnv, newNonce, readScriptResult, runScript, afterHashLine, openScriptStream, type SshRunner, type SshTarget } from '../../src/main/remote-helper/ssh-exec'
-import { POST_CONNECT_CLI_WRAPPER, RemoteHelperPty, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId } from '../../src/main/remote-helper/session'
+import { POST_CONNECT_CLI_WRAPPER, RemoteHelperPty, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, type RemoteLaunchPlan } from '../../src/main/remote-helper/session'
 import { HolderConnection, openHolderLinks } from '../../src/main/session-helper/connection'
 import { HelperHealthCollector } from '../../src/main/helper-health'
 import { createMachineUsageReader } from '../../src/main/helper-usage'
@@ -138,8 +138,6 @@ import { plainTerminalOf, remoteLaunchOf, type RemoteSignalDeps } from '../../sr
 import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
 import { PLUGIN_FLAT_NAMES, PLUGIN_TREE } from '../../src/main/canvas/canvas-plugin-text'
 import { codexRemoteLaunch, CODEX_REMOTE_ACCOUNTS } from '../../src/main/providers/codex/remote-launch'
-import { CODEX_SETTINGS_MARK } from '../../src/main/providers/codex/settings'
-import type { RemoteLaunchPlan } from '../../src/main/remote-helper/session'
 import { submitToCodexComposer } from '../../src/main/providers/codex/composer-submit'
 import { readBundledHostHelper, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
 import { hostTools, legOf, legTarget } from './host-tools'
@@ -2253,7 +2251,8 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       const first = await compose()
       expect(first.held).toBe('-')
       expect(textOf(first)).toContain('model = "e2e-model"')
-      expect(textOf(first)).toContain(CODEX_SETTINGS_MARK)
+      // The app's own last line, by its opening words: this file takes no other module of the app for it.
+      expect(textOf(first)).toContain('# AI Code Conductor: from your own Codex settings.')
       expect(await write(textOf(first), first.held)).toEqual({ ok: true, own: [] })
       expect(there(mine)).toBe(textOf(first))
       // `-` again is refused now that the file is there.
