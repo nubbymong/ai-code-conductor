@@ -235,10 +235,12 @@ function dropRun(id: string): void {
  *  map reads and one write. */
 function noteOutput(id: string): void {
   const now = Date.now()
+  const starts = !lastOutputAt.has(id)
+  // Asked ahead of the graces: a tab's first output inside one opens it all the same.
+  if (starts && isOpening(id, now)) return
   // Inside a grace this chunk is a redraw: never stamp it as activity (RC8).
   if (now < (graceUntil.get(id) ?? 0)) return
-  const starts = !lastOutputAt.has(id)
-  if (starts && (isOpening(id, now) || now < (typedUntil.get(id) ?? 0))) return
+  if (starts && now < (typedUntil.get(id) ?? 0)) return
   stampWork(id, now, starts)
 }
 
