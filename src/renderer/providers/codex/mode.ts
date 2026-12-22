@@ -173,8 +173,8 @@ export function codexModeControl(rows: Rows): SessionModeControl {
       // (observed); the tab is marked as one the app gave full access before the line goes (conversationRights).
       if (preset === 'unrestricted') return { kind: 'line', line, pick: n, before: { modePick, fullAccessGiven: true }, note: 'Confirm in Codex' }
       // A pick that may do less than the kept one is kept at once, whatever becomes of its line; any other once typed.
-      const narrower = mayDoLess(preset, givenBy(savedPreset(s))) ? keep(s, preset) : {}
-      return { kind: 'line', line, pick: n, before: { modePick, ...narrower }, ...(preset === 'plan' ? { then: '/plan' } : {}), note: `${label(preset)} from the next message` }
+      const keptNow = mayDoLess(preset, givenBy(savedPreset(s))) ? keep(s, preset) : {}
+      return { kind: 'line', line, pick: n, before: { modePick, ...keptNow }, ...(preset === 'plan' ? { then: '/plan' } : {}), note: `${label(preset)} from the next message` }
     },
     waiting: (s, n) => (s.modePick?.n === n ? { modePick: { ...s.modePick, goes: 'turnEnd' } } : null),
     answered: (s, n, typed, more, unseen) => {
