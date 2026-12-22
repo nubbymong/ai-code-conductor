@@ -181,7 +181,31 @@ fn limit_of(item: &Value) -> Result<Value, ()> {
     ]))
 }
 
-/// The extra usage's numbers and flags, `null` when the file has none.
+/// The most decimal places a currency's amounts are written with that the
+/// extra usage may say.
+const MAX_DECIMAL_PLACES: u64 = 8;
+
+/// How many decimal places the extra usage's amounts have: `null` when the file
+/// does not say.
+fn places_or_null(v: &Value) -> Result<Value, ()> {
+    match member(v, "decimal_places")? {
+        None | Some(Value::Null) => Ok(Value::Null),
+        Some(other) => other.as_u64().filter(|&n| n <= MAX_DECIMAL_PLACES).map(Value::uint).ok_or(()),
+    }
+}
+
+/// The currency of the extra usage's amounts, three letters: `null` when the
+/// file does not say.
+fn currency_or_null(v: &Value) -> Result<Value, ()> {
+    match member(v, "currency")? {
+        None | Some(Value::Null) => Ok(Value::Null),
+        Some(Value::Str(s)) if s.len() == 3 && s.bytes().all(|b| b.is_ascii_alphabetic()) => Ok(Value::Str(s.clone())),
+        _ => Err(()),
+    }
+}
+
+/// The extra usage's numbers and flags, the currency and decimal places of its
+/// amounts, `null` when the file has none.
 fn extra_of(utilization: &Value) -> Result<Value, ()> {
     let extra = match member(utilization, "extra_usage")? {
         None | Some(Value::Null) => return Ok(Value::Null),
@@ -196,6 +220,8 @@ fn extra_of(utilization: &Value) -> Result<Value, ()> {
         ("utilization", number_or_null(extra, "utilization")?),
         ("used_credits", number_or_null(extra, "used_credits")?),
         ("monthly_limit", number_or_null(extra, "monthly_limit")?),
+        ("decimal_places", places_or_null(extra)?),
+        ("currency", currency_or_null(extra)?),
     ]))
 }
 

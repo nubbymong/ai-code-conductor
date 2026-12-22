@@ -33,6 +33,10 @@ export interface HelperLimitsExtra {
   utilization: number | null
   used_credits: number | null
   monthly_limit: number | null
+  /** How many decimal places the amounts above are written with, and their currency's three letters; null when the file does
+   *  not say (read as two decimals of dollars, as a usage answer is). */
+  decimal_places: number | null
+  currency: string | null
 }
 
 export interface HelperLimitsCopy {
@@ -57,6 +61,9 @@ export interface HelperLimitsReport {
 
 type Json = Record<string, unknown>
 
+/** The most decimal places the extra usage may say (helper/src/limits.rs MAX_DECIMAL_PLACES). */
+const DECIMAL_PLACES_MAX = 8
+
 /** An object with exactly these members, or null. */
 function closed(v: unknown, members: readonly string[]): Json | null {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null
@@ -75,6 +82,8 @@ const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 
 const textOrNull = (v: unknown): v is string | null => v === null || isText(v)
 const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
 const amountOrNull = (v: unknown): v is number | null => v === null || (typeof v === 'number' && Number.isFinite(v) && v >= 0)
+const placesOrNull = (v: unknown): v is number | null => v === null || (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= DECIMAL_PLACES_MAX)
+const currencyOrNull = (v: unknown): v is string | null => v === null || (typeof v === 'string' && /^[A-Za-z]{3}$/.test(v))
 
 function limitOf(v: unknown): HelperLimit | null {
   const m = closed(v, ['group', 'kind', 'percent', 'resetsAt', 'severity', 'model'])
@@ -84,9 +93,10 @@ function limitOf(v: unknown): HelperLimit | null {
 }
 
 function extraOf(v: unknown): HelperLimitsExtra | null {
-  const m = closed(v, ['is_enabled', 'utilization', 'used_credits', 'monthly_limit'])
+  const m = closed(v, ['is_enabled', 'utilization', 'used_credits', 'monthly_limit', 'decimal_places', 'currency'])
   if (!m || typeof m.is_enabled !== 'boolean' || !amountOrNull(m.utilization) || !amountOrNull(m.used_credits) || !amountOrNull(m.monthly_limit)) return null
-  return { is_enabled: m.is_enabled, utilization: m.utilization, used_credits: m.used_credits, monthly_limit: m.monthly_limit }
+  if (!placesOrNull(m.decimal_places) || !currencyOrNull(m.currency)) return null
+  return { is_enabled: m.is_enabled, utilization: m.utilization, used_credits: m.used_credits, monthly_limit: m.monthly_limit, decimal_places: m.decimal_places, currency: m.currency }
 }
 
 /** The copy, or `undefined` for one of another shape (null is a copy there is none of). */

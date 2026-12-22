@@ -3895,14 +3895,18 @@ severity, model}`: `group` a text; `percent` a plain number from 0 to 100;
 `kind`, `resetsAt`, `severity` and `model` (the file's
 `scope.model.display_name`) a text or `null`. `extra` is `null`, or the
 numbers and flags of `utilization.extra_usage`: `{is_enabled, utilization,
-used_credits, monthly_limit}`, `is_enabled` a boolean, each other a plain
-number of at least 0 or `null`. Every text is at most 128 bytes and free of
+used_credits, monthly_limit, decimal_places, currency}`, `is_enabled` a
+boolean; `utilization`, `used_credits` and `monthly_limit` each a plain number
+of at least 0 or `null`; `decimal_places` a whole number from 0 to 8 or `null`,
+the places the two amounts are written with; `currency` three ASCII letters or
+`null`. The app reads the amounts by those two, as two decimals of dollars
+when the file says neither. Every text is at most 128 bytes and free of
 control characters. A value of another shape, a member named twice, more
 than 16 limits or a report over 8 KiB gives `copy` `null`, never a part. No
 other member of the file is ever given back. For example:
 
 ```
-{"t":"limits.report","re":2,"now":1766368800000,"copy":{"at":1766368200000,"accountUuid":"00000000-0000-4000-8000-000000000001","limits":[{"group":"session","kind":"session","percent":12,"resetsAt":"2026-12-22T05:00:00Z","severity":"normal","model":null},{"group":"weekly","kind":"weekly_scoped","percent":40.5,"resetsAt":"2026-12-28T09:00:00Z","severity":"warning","model":"Model Name"}],"extra":{"is_enabled":true,"utilization":12,"used_credits":120,"monthly_limit":1000}},"account":{"uuid":"00000000-0000-4000-8000-000000000001","email":"a@example.com"}}
+{"t":"limits.report","re":2,"now":1766368800000,"copy":{"at":1766368200000,"accountUuid":"00000000-0000-4000-8000-000000000001","limits":[{"group":"session","kind":"session","percent":12,"resetsAt":"2026-12-22T05:00:00Z","severity":"normal","model":null},{"group":"weekly","kind":"weekly_scoped","percent":40.5,"resetsAt":"2026-12-28T09:00:00Z","severity":"warning","model":"Model Name"}],"extra":{"is_enabled":true,"utilization":12,"used_credits":120,"monthly_limit":1000,"decimal_places":2,"currency":"USD"}},"account":{"uuid":"00000000-0000-4000-8000-000000000001","email":"a@example.com"}}
 ```
 
 **Who asks, and what the app does with it.** One module asks, keyed by the

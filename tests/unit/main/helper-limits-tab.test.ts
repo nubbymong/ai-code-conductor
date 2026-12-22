@@ -58,7 +58,7 @@ function report(over: { email?: string; uuid?: string; copyUuid?: string; ageMs?
         limit('weekly', 'weekly_all', 20, WEEK_RESET),
         limit('weekly', 'weekly_scoped', over.model ?? 55, WEEK_RESET, 'Model Name'),
       ],
-      extra: over.extra === false ? null : { is_enabled: true, utilization: 12, used_credits: 120, monthly_limit: 1000 },
+      extra: over.extra === false ? null : { is_enabled: true, utilization: 12, used_credits: 120, monthly_limit: 1000, decimal_places: 2, currency: 'USD' },
     },
     account: { uuid: over.uuid ?? UUID, email: over.email ?? 'me@example.com' },
   }
@@ -189,7 +189,7 @@ describe('a held account: the copy is one more reading, filed with its own time'
       buckets: [{ key: 'session:', label: '5h', group: 'session', percent: 10, resetsAt: SESSION_RESET, severity: 'normal' }],
       credits: { currency: 'USD', used: 9, limit: 10, remaining: 1, enabled },
     })
-    const off = (r: HelperLimitsReport): HelperLimitsReport => ({ ...r, copy: { ...r.copy!, extra: { is_enabled: false, utilization: null, used_credits: null, monthly_limit: null } } })
+    const off = (r: HelperLimitsReport): HelperLimitsReport => ({ ...r, copy: { ...r.copy!, extra: { is_enabled: false, utilization: null, used_credits: null, monthly_limit: null, decimal_places: null, currency: null } } })
     const extra = () => last().rateLimitExtra as { enabled: boolean }
 
     it('a reading a minute old that says off beats a copy five hours old that says on', async () => {
