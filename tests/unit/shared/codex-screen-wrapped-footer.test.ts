@@ -1411,6 +1411,16 @@ describe('a row of Codex\'s own under a wrapped footer is never more title (#845
     }
   })
 
+  // The cut edit reminder is read by the start of "previous message", not by any word beginning with p.
+  it('a title row that says "to edit" and then other words beginning with p reads ready', () => {
+    // Row one ends at cell 48, so a first word of three letters wraps too.
+    const head = `  o3 low ${DOT} /a ${DOT} `
+    const one = sized(50)(`${head}${'t'.repeat(48 - head.length)}`)
+    for (const words of ['how to edit pages', 'Steps to edit project metadata']) {
+      expect(readCodexScreen([...ruled(50), one, sized(50)(`  ${words}`)]), words).toEqual({ screen: 'ready', text: '' })
+    }
+  })
+
   // The safe side: a title that itself begins a row with such words refuses the screen.
   it('a title row beginning with those words refuses too, and one that only looks alike reads ready', () => {
     const at = (words: string) => [...ruled(50), ...titledFooter(2, 50, 46, false).slice(0, 1), sized(50)(`  ${words}`)]
