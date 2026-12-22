@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-21T18:35:03.907Z",
-  "head": "34d507b7749a707616fb6981f538e8d059994fd0",
-  "tree": "d61b574cb9700550cc29d53a00280cc3dc50db73",
+  "generatedAt": "2026-12-22T00:49:31.873Z",
+  "head": "26f95fd5988972338ab77d81804ef0a98417a430",
+  "tree": "e12fbfc03fa25201105db361c434a312d6275149",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6042,
+  "trackedFileCount": 6045,
   "excludedFileCount": 1109,
-  "scannedFileCount": 4933,
+  "scannedFileCount": 4936,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1294,
-  "pathDigest": "6e93ec136bf5112f76ba69f04acfb67af92f88074c0b82e3a05c459beca79ed3",
+  "matchedPathCount": 1295,
+  "pathDigest": "3a22ef8f98d48cb2839391da7a14d9173f4b856bb1a7c1f5a6a835a59b70ba20",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -3686,7 +3686,7 @@
         "P10",
         "P11"
       ],
-      "lineCount": 74
+      "lineCount": 75
     },
     {
       "path": "src/renderer/onboarding/RenamePage.tsx",
@@ -9107,6 +9107,13 @@
       "lineCount": 2
     },
     {
+      "path": "tests/unit/renderer/notes-run-arm.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
+    },
+    {
       "path": "tests/unit/renderer/onboarding-assistants-radiogroup.test.tsx",
       "predicates": [
         "P13"
@@ -9175,7 +9182,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 85
+      "lineCount": 88
     },
     {
       "path": "tests/unit/renderer/onboarding-registry.test.ts",

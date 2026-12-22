@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "6e93ec136bf5112f76ba69f04acfb67af92f88074c0b82e3a05c459beca79ed3",
-  "manifestHead": "34d507b7749a707616fb6981f538e8d059994fd0",
+  "manifestPathDigest": "3a22ef8f98d48cb2839391da7a14d9173f4b856bb1a7c1f5a6a835a59b70ba20",
+  "manifestHead": "26f95fd5988972338ab77d81804ef0a98417a430",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -13468,6 +13468,16 @@
       "disposition": "retain",
       "evidence": "existing test retained unchanged; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json",
       "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/notes-run-arm.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane WAIT42 PR 7 (issue 825): the arm of the release-notes run is read once, when it is armed, not at each render (src/renderer/hooks/useNotesRunArm.ts); no provider name is compared and no Codex code path is added (WP1.68); tests/unit/renderer/notes-run-arm.test.tsx",
+      "note": "P13: a case hands harnessRun its codexSetupHandOff flag (false); no Codex code path, nothing here starts Codex"
     },
     {
       "path": "tests/unit/renderer/onboarding-assistants-radiogroup.test.tsx",
