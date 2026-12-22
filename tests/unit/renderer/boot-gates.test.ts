@@ -94,7 +94,7 @@ describe('pickBootGate — the tour and the first-config dialog own turns (#609)
     const flags = [
       'onboardingDue', 'showTraining', 'showTrainingAll', 'tourActive', 'showGuidedConfig',
       'showGitHubOnboarding', 'codexReconfirmDue', 'loggingConsentSeen', 'resumePending',
-      'multiSpawnIntroDue', 'codexReplaceDue', 'helloCodexOpen', 'whatsNewDue', 'githubOnboardingDue', 'restoring', 'onboardingBehind',
+      'multiSpawnIntroDue', 'codexReplaceDue', 'helloCodexOpen', 'whatsNewDue', 'githubOnboardingDue', 'restoring', 'onboardingBehind', 'savedSessionsUnread',
     ] as const
     for (let mask = 0; mask < (1 << flags.length); mask++) {
       const over: Record<string, boolean> = {}
@@ -386,6 +386,18 @@ describe('pickBootGate: the restoring turn and the resume turn come before the r
     expect(pickBootGate(T(r({ multiSpawnIntroDue: true })))).toBe('multiSpawnIntro')
     expect(pickBootGate(T(r({ restoring: true, multiSpawnIntroDue: true, codexReplaceDue: true, helloCodexOpen: true })))).toBe('restoring')
     expect(pickBootGate(T(r({ resumePending: true, multiSpawnIntroDue: true })))).toBe('resume')
+  })
+
+  it('until the start-up load of the saved sessions has answered, the release notes are not drawn: a restore may still come first', () => {
+    const notes = r({ onboardingDue: true, onboardingBehind: true, whatsNewDue: true, savedSessionsUnread: true })
+    expect(pickBootGate(T(notes))).toBeNull()
+    expect(pickBootGate(T({ ...notes, resumePending: true }))).toBe('resume')
+    expect(pickBootGate(T({ ...notes, ...r({ restoring: true }) }))).toBe('restoring')
+    // The load over (read, failed, or given up on): the notes take their turn.
+    expect(pickBootGate(T({ ...notes, ...r({ savedSessionsUnread: false }) }))).toBe('onboarding')
+    // Nothing else waits for the load: what decides how a session starts, and a run that is not behind (the first-run set-up, a machines page).
+    expect(pickBootGate(T({ ...notes, codexReconfirmDue: true }))).toBe('codexReconfirm')
+    expect(pickBootGate(T(r({ onboardingDue: true, savedSessionsUnread: true })))).toBe('onboarding')
   })
 
   it('both are absent === false, like the other optional gates', () => {
