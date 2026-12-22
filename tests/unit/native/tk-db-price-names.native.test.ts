@@ -140,7 +140,9 @@ describe('the worker puts stored price names right when a list arrives (#843)', 
     w.fake.post({ type: 'set-pricing', pricing: NEW })
 
     expect(views(w.ask)).toEqual(at(COST['claude-opus-5-6'], COST['claude-sonnet-5-6'], 0.2 + 0.1))
-    expect(w.completed()).toBeGreaterThan(before)
+    // One message, and not a drained sweep: an open page reads again, and a
+    // first index still running is not called complete by it.
+    expect(w.msgs.filter((m) => m.type === 'index-complete').slice(before)).toEqual([expect.objectContaining({ drained: false, firstIndex: false })])
 
     // The same list again changes nothing and says nothing.
     const after = w.completed()
