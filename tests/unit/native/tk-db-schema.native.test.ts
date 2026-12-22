@@ -108,6 +108,15 @@ describe('tk-db schema v2 (usage track MP9)', () => {
     raw.close()
   }
 
+  it('the v1 database the cases here start from is written in one commit', () => {
+    const p = path.join(tmp, 'v1.db')
+    seedV1(p)
+    // The header's file change counter (offset 24) counts the commits. Each
+    // is a set of disk flushes, and on a slow runner disk one a statement ran
+    // a case past the test's limit (#839).
+    expect(fs.readFileSync(p).readUInt32BE(24)).toBe(1)
+  })
+
   it('a v1 database migrates at open: nothing is lost, the rollups are copied, Codex rollouts are queued for the account re-read, Claude history is not', () => {
     const p = path.join(tmp, 'v1.db')
     seedV1(p)
