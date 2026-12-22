@@ -22,7 +22,5 @@
 - Known limits, said in Known issues: a typed copy command (/copy) on another
   machine is not taken; a program in a Terminal only tab there may not know it
   is reached over the network.
-- Left for the other PRs of the plan: PR 2 (what Codex's review found in the
-  merged work) and PR 4 (#855, #857). The adversarial pass is
-  held to the round before stable.
+- The adversarial pass is held to the round before stable.
 - README, tips and the guided tour need nothing: no new page, panel or control.
