@@ -59,11 +59,19 @@ describe('the restoring turn', () => {
     expect(APP).toContain('resumePending: pendingRestore !== null && !unaskedRestore,')
   })
 
-  it('is covered: the app under it is inert, its cover is drawn at the turn that is drawn, and the GitHub step is not armed under it', () => {
+  it('is covered: the app under it is inert, and its cover is drawn at the turn that is drawn', () => {
     expect(APP).toContain("bootGate === 'restoring' || bootGate === 'codexReconfirm'")
     expect(APP).toContain("{bootGate === 'restoring' && restoreView !== null && <RestoringCover view={restoreView} />}")
-    const github = APP.slice(APP.indexOf("if (shouldShowWhatsNew()) return\n    // 2.1.3-beta.42 (#825): not under the Restoring cover"), APP.indexOf('restoreRunOn])', APP.indexOf('not under the Restoring cover')))
-    expect(github).toContain('if (restoreRunOn) return')
+  })
+
+  it('the GitHub page is not armed while a restore is offered or under way, nor while the indexing notice is due: armed then, it takes their place', () => {
+    // The GitHub config loads after the saved sessions are read, so nothing but this wait keeps its page from the Resume prompt or the notice.
+    const at = APP.indexOf('if (!isGitHubOnboardingDue()) return')
+    const end = APP.indexOf('const t = setTimeout(() => setShowGitHubOnboarding(true), 120)', at)
+    expect(at).toBeGreaterThan(-1)
+    expect(APP.slice(at, end)).toContain('if (pendingRestore !== null || restoreRunOn || loggingConsentDueNow) return')
+    const deps = APP.slice(end, APP.indexOf('])', APP.indexOf('}, [githubConfig', end)) + 2)
+    for (const name of ['pendingRestore', 'restoreRunOn', 'loggingConsentDueNow']) expect(deps).toContain(name)
   })
 
   it('a sign-in question of main waits under it: the dialog that would take a password is held at the restoring turn, like the launch dialogs', () => {
