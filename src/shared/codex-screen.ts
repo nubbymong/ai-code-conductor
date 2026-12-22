@@ -572,46 +572,62 @@ const standsOn = (text: string, footer: RegExp, inTurn = true): boolean => foote
  *  recorded: the count beside "f6 for shortcuts" (both forms), a count
  *  above 2, and Codex 0.170.0's count alone under a draft (its snapshot test
  *  says the same row). Not recorded, so still read as no row of Codex's: the
- *  count with any other key than f2, beside the queue hint (P19 drew the
- *  queue hint with no count), or alone under an empty composer. */
-const WARNING_COUNT_RE = new RegExp(`^${String.fromCharCode(0x26a0)} ([1-9]\\d{0,3}) (warnings?) ${MIDDLE_DOT} f2 to view$`)
-/** What one row under the footer is: one of HINT_ROWS (`busy` its own), or
- *  C7's warning row; `countAlone`: the warning count with nothing at its
- *  left. */
-interface UnderFooterRow { busy: boolean; countAlone: boolean }
-/** C7: whether `body` (the row less the footer's indent) is the warning row:
- *  the count at the right, ending one cell from the edge where the reader
- *  knows the row's width, with at its left nothing or one of the hint rows
- *  Codex draws at rest and at least one space. */
-function warningRowOf(row: ScreenLine, body: string): UnderFooterRow | null {
-  const at = body.lastIndexOf(String.fromCharCode(0x26a0))
-  if (at < 0) return null
-  const count = WARNING_COUNT_RE.exec(body.slice(at))
-  if (!count || (count[1] === '1') !== (count[2] === 'warning')) return null
-  if (row.width !== undefined && row.end !== undefined && row.end !== row.width - 1) return null
-  const left = body.slice(0, at)
-  if (left.trim() === '') return { busy: false, countAlone: true }
-  const gap = / +$/.exec(left)
-  if (!gap) return null
-  const hint = left.slice(0, left.length - gap[0].length)
-  return HINT_ROWS.some((h) => !h.busy && h.text === hint) ? { busy: false, countAlone: false } : null
+ *  count with any other key than f2, or alone under an empty composer.
+ *  2.1.3-beta.42: beside a hint a turn draws, the row reads busy (the
+ *  conformance job's recording, Codex 0.179.0 on Windows, a reply
+ *  streaming). */
+const WARNING_COUNT_RE = new RegExp(`(?<=^| )${String.fromCharCode(0x26a0)} ([1-9]\\d{0,3}) (warnings?) ${MIDDLE_DOT} f2 to view$`)
+/** Plan mode's name as Codex draws it at the right of a row under its
+ *  composer: bare, or with the key that leaves it, written out or as the shift
+ *  glyph (the conformance job's recordings on Linux, Windows and macOS). */
+const PLAN_MODE_END_RE = new RegExp(`(?<=^| )Plan mode(?: \\((?:shift\\+tab|${String.fromCharCode(0x21e7)}tab) to cycle\\))?$`)
+/** What stands at the right of a row under the composer, read by its parts in
+ *  this one place: Plan mode's name, the warning count, or both with the
+ *  middle dot between. `left` is the rest of the row (a hint, the footer's
+ *  words, or nothing) and `gap` the blank cells after it. */
+interface RowParts { left: string; gap: number; mode: boolean; count: boolean }
+function rowParts(row: string): RowParts {
+  let rest = row.trimEnd()
+  const warning = WARNING_COUNT_RE.exec(rest)
+  const count = warning !== null && (warning[1] === '1') === (warning[2] === 'warning')
+  if (count) rest = rest.slice(0, warning.index)
+  const dot = ` ${MIDDLE_DOT} `
+  // Beside the count the name stands only with the dot between.
+  const before = !count ? rest : rest.endsWith(dot) ? rest.slice(0, -dot.length) : null
+  const named = before === null ? null : PLAN_MODE_END_RE.exec(before)
+  if (before !== null && named) rest = before.slice(0, named.index)
+  const left = rest.replace(/ +$/, '')
+  return { left, gap: rest.length - left.length, mode: named !== null, count }
 }
-/** 0.179.0, as the conformance job recorded it (2.1.3-beta.42): in Plan mode
- *  the mode's name stands at the right of the hint row under the footer. */
-const HINT_PLAN_MODE_RE = / {3,}Plan mode(?: \(shift\+tab to cycle\))?$/
+/** Codex draws what stands at the right of a row a fixed number of cells from
+ *  the edge: two on the footer, one on the row under it (the raw bytes). Held
+ *  to it where the reader knows the row's width. */
+const FOOTER_RIGHT_MARGIN = 2
+const UNDER_FOOTER_RIGHT_MARGIN = 1
+const atRightEdge = (row: ScreenLine, margin: number): boolean => row.width === undefined || row.end === undefined || row.end === row.width - margin
+/** What one row under the footer is: one of HINT_ROWS (`busy` its own), with
+ *  or without what stands at its right (rowParts); `countAlone`: the right
+ *  part with nothing at its left (C7's warning count, or Plan mode's name once
+ *  a text is typed); `planMode`: the row names Plan mode. */
+interface UnderFooterRow { busy: boolean; countAlone: boolean; planMode: boolean }
 /** Which row Codex draws under the footer `row` is, at the indent of the
- *  footer row above it: one of HINT_ROWS, or (C7) the warning row. */
+ *  footer row above it: one of HINT_ROWS as it is, or one with the warning
+ *  count, Plan mode's name or both at its right, or that right part alone. */
 function underFooterRowOf(row: ScreenLine, footerRow: ScreenLine): UnderFooterRow | null {
   const indent = /^ */.exec(footerRow.text)?.[0] ?? ''
   if (!row.text.startsWith(indent)) return null
   const body = row.text.slice(indent.length)
-  const beside = body.replace(HINT_PLAN_MODE_RE, '')
-  // The mode's name and its key alone, as recorded once a text is typed: the
-  // hidden hint rows leave it, as they leave the warning count.
-  if (beside !== body && beside.trim() === '' && body.endsWith('(shift+tab to cycle)')) return { busy: false, countAlone: true }
-  const hint = HINT_ROWS.find((h) => beside === h.text)
-  if (hint) return { busy: hint.busy === true, countAlone: false }
-  return warningRowOf(row, body)
+  const { left, gap, mode, count } = rowParts(body)
+  if (!mode && !count) {
+    const hint = HINT_ROWS.find((h) => body === h.text)
+    return hint ? { busy: hint.busy === true, countAlone: false, planMode: false } : null
+  }
+  if (!atRightEdge(row, UNDER_FOOTER_RIGHT_MARGIN)) return null
+  if (left.trim() === '') return { busy: false, countAlone: true, planMode: mode }
+  // The count stands a cell or more after a hint, the mode's name three or more.
+  if (gap < (mode ? 3 : 1)) return null
+  const hint = HINT_ROWS.find((h) => left === h.text)
+  return hint ? { busy: hint.busy === true, countAlone: false, planMode: mode } : null
 }
 /** #436: the footer's title after its folder, a second " . " and a word. */
 const TITLE_AFTER_FOLDER_RE = new RegExp(` ${MIDDLE_DOT} \\S`)
@@ -1018,7 +1034,7 @@ function composerContent(row: ScreenLine): string {
  *  directly above the composer. `title` (B2): the terminal's window title; a
  *  spinner there reads busy where the footer is under the composer, last or
  *  not (codexTitleBusy). */
-function layout(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null, startup = true, title?: string | null): { screen: CodexScreenKind; text: string; footer: ScreenLine | null; composer?: boolean } {
+function layout(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null, startup = true, title?: string | null): { screen: CodexScreenKind; text: string; footer: ScreenLine | null; composer?: boolean; planMode?: boolean } {
   if (!lines || lines.length === 0) return { screen: 'no-prompt', text: '', footer: null }
   // CXSB: Codex's sandbox setup under way is its own kind (not ready, not
   // busy: its status row is no turn); its failure and its menu are blocked.
@@ -1033,7 +1049,7 @@ function layout(lines: ScreenLine[] | null | undefined, models?: CodexFooterMode
   const { under, hint, wrapped } = rowsUnder(shown, i, footer)
   if (under.length === 1 && standsOn(under[0].text, footer)) {
     const queued = QUEUE_FOOTER_RE.test(under[0].text)
-    return { screen: queued || hint?.busy || turnShown(shown, title) ? 'busy' : 'ready', text, footer: wrapped || queued ? null : under[0], composer: true }
+    return { screen: queued || hint?.busy || turnShown(shown, title) ? 'busy' : 'ready', text, footer: wrapped || queued ? null : under[0], composer: true, planMode: hint?.planMode === true }
   }
   // #582 review round 4: a footer's first row with no folder after its dot
   // is a footer row too, read only where footerWrapped takes it.
@@ -1221,20 +1237,16 @@ export function codexComposerRows(lines: ScreenLine[] | null | undefined, models
   return under.length
 }
 
-/** Codex's Plan mode label, right-aligned in its footer after the folder. */
-const PLAN_MODE_SEGMENT_RE = /^Plan mode(?: \(shift\+tab to cycle\))?$/
-/** The cells Codex leaves after its footer's right segment (the raw bytes). */
-const PLAN_MODE_RIGHT_MARGIN = 2
 /** Whether Codex's footer shows its Plan mode (rounds 2 and 3; PM1, T19):
  *  read only from the footer row under the composer (the screen's own
- *  structure, the session's models when given), and only from its
- *  right-aligned segment after the folder, so neither a folder named "Plan
+ *  structure, the session's models when given) and the row under it, and only
+ *  from what stands at their right (rowParts), so neither a folder named "Plan
  *  mode" nor a footer-shaped line elsewhere reads as it. null when no footer
  *  shows there (a popup, a prompt or start-up: nothing to go by). */
 export function codexPlanModeOnScreen(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null): boolean | null {
-  const { screen, footer } = layout(lines, models)
+  const { screen, footer, planMode } = layout(lines, models)
   if ((screen !== 'ready' && screen !== 'busy') || footer === null) return null
-  return planModeIn(footer)
+  return planMode === true || planModeIn(footer, FOOTER_RIGHT_MARGIN)
 }
 
 /** CXF38 (2.1.3-beta.38): what Codex's own footer names. `model`: the model
@@ -1254,38 +1266,36 @@ export interface CodexFooterReading {
  *  blocking; a footer Codex wrapped onto two rows gives none). Display only:
  *  nothing is typed by it. null when no footer shows there. */
 export function codexFooterReading(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null): CodexFooterReading | null {
-  const { screen, footer } = layout(lines, models)
+  const { screen, footer, planMode } = layout(lines, models)
   if ((screen !== 'ready' && screen !== 'busy') || footer === null) return null
   const groups = footerRe(models).exec(footer.text)?.groups
   if (!groups) return null
   return {
     model: codexFooterName(groups.model) ? groups.model : null,
     level: groups.level === 'default' ? null : groups.level,
-    planMode: planModeIn(footer),
+    planMode: planMode === true || planModeIn(footer, FOOTER_RIGHT_MARGIN),
   }
 }
 
 /** #853: whether a row under the composer says Codex is in its Plan mode: at
- *  the right of the footer, or of the hint row under it (0.179.0), or in the
- *  queue hint that stands in the footer's place. A question with choices can
- *  come up in a turn of that mode. */
+ *  the right of the footer, or of the row under it (0.179.0), or in the queue
+ *  hint that stands in the footer's place. A question with choices can come up
+ *  in a turn of that mode. */
 export function codexPlanModeUnderComposer(lines: ScreenLine[] | null | undefined): boolean {
   if (!lines || lines.length === 0) return false
   const shown = shownRows(lines)
   const i = composerIndex(shown)
   if (i < 0) return false
-  return shown.slice(i + 1).some((l) => planModeIn(l) || (QUEUE_FOOTER_RE.test(l.text) && l.text.includes(`${MIDDLE_DOT} Plan mode`)))
+  return shown.slice(i + 1).some((l) => (QUEUE_FOOTER_RE.test(l.text)
+    ? l.text.includes(`${MIDDLE_DOT} Plan mode`)
+    : planModeIn(l, ANY_FOOTER_RE.test(l.text) ? FOOTER_RIGHT_MARGIN : UNDER_FOOTER_RIGHT_MARGIN)))
 }
 
-/** Whether the footer row `footer` shows Codex's Plan mode (codexPlanModeOnScreen). */
-function planModeIn(footer: ScreenLine): boolean {
-  const right = / {3,}(\S(?:.*\S)?)\s*$/.exec(footer.text)
-  if (!right || !PLAN_MODE_SEGMENT_RE.test(right[1])) return false
-  // Round 4 (E4): Codex draws the segment right-aligned, ending two cells
-  // from the right edge (the raw footer bytes: the segment, then two
-  // spaces); a screen reader that knows the row's width holds it to that.
-  if (footer.width !== undefined && footer.end !== undefined && footer.end !== footer.width - PLAN_MODE_RIGHT_MARGIN) return false
-  return true
+/** Whether `row` names Plan mode at its right, `margin` cells from the edge
+ *  (round 4, E4: Codex draws it right-aligned). */
+function planModeIn(row: ScreenLine, margin: number): boolean {
+  const { left, gap, mode } = rowParts(row.text)
+  return mode && (left === '' || gap >= 3) && atRightEdge(row, margin)
 }
 
 /**

@@ -214,10 +214,10 @@ describe('Plan mode, the other rows that name it', () => {
   it.each([['its key written out', MODE_KEYS], ['its key as the shift glyph', MODE_GLYPH], ['bare', MODE]])('alone under the footer once a text is typed (%s)', (_name, words) => {
     const screen = [plain(RULE), draft, plain(RULE), footer, atEdge('', words)]
     expect(codexTextTyped(screen, 'p11 probe hold-question-first-1 go')).toBe(true)
-    expect(codexComposerDraft(screen)).toBe('p11probeholdquestionfirst1go')
+    expect(codexComposerDraft(screen)).toBe('p11probehold-question-first-1go')
     expect(readCodexScreen(screen, null, { title: 'work' })).toEqual({ screen: 'ready', text: 'p11 probe hold-question-first-1 go' })
     expect(codexPlanModeUnderComposer(screen)).toBe(true)
-    expect(codexPlanModeOnScreen(screen)).toBe(null)
+    expect(codexPlanModeOnScreen(screen)).toBe(true)
   })
 
   it('at the right of the footer, and in the queue hint that stands in its place', () => {

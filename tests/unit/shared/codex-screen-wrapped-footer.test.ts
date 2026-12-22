@@ -209,7 +209,6 @@ describe('Codex 0.170.0 and 0.172.0: the footer wrapped onto two rows (2.1.3-bet
       'at 4': plain('    reply'),
       'two spaces inside': plain('  reply  now'),
       'right-aligned': plain(`${' '.repeat(W - 2 - 'Plan mode'.length)}Plan mode`),
-      'the queue hint with the count': plain(`  tab to queue message${' '.repeat(73)}${WARNING}`),
       'a word that fits on row one': plain('  ok'),
     }
     for (const [what, two] of Object.entries(rows)) {

@@ -179,11 +179,13 @@ describe('what the count check still refuses (C7)', () => {
       'a count of 0': hintAndCount('? for shortcuts', count(1).replace(' 1 ', ' 0 ')),
       'no warning sign': hintAndCount('? for shortcuts', count(1).replace(WARN, '!')),
       'junk between': `  ? for shortcuts${' '.repeat(36)}junk${' '.repeat(38)}${WARN} 1 warning ${DOT} f2 to view`,
-      'the queue hint and the count': hintAndCount('tab to queue message', count(1)),
       'a hint not recorded': hintAndCount('f7 for shortcuts', count(1)),
     })) {
       expect(readCodexScreen(idle(plain(text))).screen, what).toBe('unrecognised')
     }
+    // 2.1.3-beta.42: beside a hint a turn draws, the row reads busy, as the hint says.
+    expect(readCodexScreen(idle(plain(hintAndCount('tab to queue message', count(1))))).screen).toBe('busy')
+    expect(readCodexScreen(idle(plain(hintAndCount(`${ARROW} for agents ${DOT} esc to interrupt`, count(1))))).screen).toBe('busy')
     // No space between the hint and the count (at the right edge all the same).
     expect(readCodexScreen(idle(at(`  ? for shortcuts${WARN} 1 warning ${DOT} f2 to view`, W - 1))).screen).toBe('unrecognised')
     // Not at the right edge, where the reader knows the row's width.
