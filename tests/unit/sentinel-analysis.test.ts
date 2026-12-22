@@ -1029,7 +1029,7 @@ describe('a deprecation that still works is a mild finding (#845)', () => {
 
 // 2.1.3-beta.42 (#845): both prompts ask for the two lists. Nothing in them forbids the second one.
 describe('the question asks for breaks and for deprecations that still work (#845)', () => {
-  const ASKS = 'Also list in deprecations any change that deprecates, warns about or plans to remove something the four surfaces name that still works in this version. The text need not name the exact key or flag. It breaks nothing yet, so never list one change in both lists.'
+  const ASKS = 'Also list in deprecations any change that deprecates or plans to remove something the four surfaces name, or warns that it is deprecated, and that still works in this version. The text need not name the exact key or flag. It breaks nothing yet, so never list one change in both lists.'
   const prompts = () => (['claude', 'codex'] as const).map((subject) => buildAnalysisPrompt('## 1.0.0\n- a change', subject, 'ab12cd34ef56ab78')!)
 
   it('holds the same paragraph in both, after the surfaces and before what to ignore, naming no assistant', () => {
