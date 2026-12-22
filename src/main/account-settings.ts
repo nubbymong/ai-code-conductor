@@ -384,12 +384,12 @@ const BLANK = /^\p{White_Space}*$/u
 const sha256 = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex')
 
 /** The ids of the Accounts page's lines about the instructions. */
-const INSTRUCTIONS_LINES: readonly string[] = ['instructions-copy-refused']
+const INSTRUCTIONS_LINES: readonly string[] = ['instructions-copy-refused', 'instructions-copy-left']
 
-/** Why the user's instructions did not reach an account at a start. */
+/** Why the user's instructions did not reach an account at a start, or (`not-removed`) why the app's copy stayed. */
 export interface AccountInstructionsRefusal {
   readonly file: 'user' | 'account'
-  readonly why: 'unreadable' | 'too-large' | 'not-written'
+  readonly why: 'unreadable' | 'too-large' | 'not-written' | 'not-removed'
 }
 
 /**
@@ -493,7 +493,8 @@ export function bringAccountInstructions(part: ProviderSettingsPart, userDir: st
       logInfo(`[profiles] ${decl.file} of ${account} updated: brought your own instructions`)
     }
   } catch (e) {
-    return refuse('user', 'not-written', `your own ${decl.file} could not be written into this account (${code(e)})`)
+    return wanted ? refuse('user', 'not-written', `your own ${decl.file} could not be written into this account (${code(e)})`)
+      : refuse('account', 'not-removed', `your own ${decl.file} is gone, but its copy could not be taken out of this account (${code(e)}), so it still applies there`)
   }
   // The record after the copy. A copy with no record stops following as soon as the user's file changes, so one written
   // just now whose record cannot be written is taken out again, and the next start begins clean. One that was there
@@ -518,6 +519,15 @@ export function bringAccountInstructions(part: ProviderSettingsPart, userDir: st
  *  settings' lines and nothing of either file. */
 export function accountInstructionsFindings(refused: AccountInstructionsRefusal | null, displayName: string): PreflightFinding[] {
   if (!refused) return []
+  if (refused.why === 'not-removed') {
+    return [{
+      id: 'instructions-copy-left',
+      severity: 'warning',
+      title: 'Old instructions were not removed',
+      detail: `Your own ${displayName} instructions are gone. The app could not take its copy out of this account on this computer. ${displayName} still follows it there.`,
+      action: 'Restart the session to try again.',
+    }]
+  }
   const whose = `${refused.file === 'user' ? 'Your own' : 'This account\'s'} ${displayName} instructions on this computer`
   const { why } = refused
   const detail = why === 'too-large' ? `${whose} are larger than ${MAX_SHARED_SETTINGS_BYTES / 1024} KB, so nothing from them was added at this start.`
