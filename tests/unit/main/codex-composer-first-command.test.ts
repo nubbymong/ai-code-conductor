@@ -8,6 +8,8 @@
 // status row may stand directly above the prompt box.
 import { describe, it, expect } from 'vitest'
 import { submitToCodexComposer, TAKE_BACK_KEY, SUBMIT_EXACT_CONFIRM_MS, type ComposerSubmitDeps } from '../../../src/main/providers/codex/composer-submit'
+import { typeLaunchFirstCommand } from '../../../src/main/session-input/first-command'
+import type { PlanModeWhy } from '../../../src/shared/types'
 import type { ScreenLine } from '../../../src/shared/codex-screen'
 
 const P = String.fromCharCode(0x203a)
@@ -27,6 +29,8 @@ interface Options {
   lateKeys?: { after: number; text: string }
   /** The user presses Enter just as the app's first take-back key goes. */
   entersBeforeTakeBack?: boolean
+  /** The take-back's key clears nothing. */
+  ignoresTakeBack?: boolean
 }
 
 function codex(o: Options = {}) {
@@ -69,7 +73,7 @@ function codex(o: Options = {}) {
       pending.push({
         at: t + 50,
         run: () => {
-          if (data === TAKE_BACK_KEY) composer = ''
+          if (data === TAKE_BACK_KEY) { if (!o.ignoresTakeBack) composer = '' }
           else if (data === ENTER) { sent.push(composer); composer = '' } else composer += data
         },
       })
@@ -135,5 +139,54 @@ describe('a command that was not sent', () => {
     expect((await submitToCodexComposer('carry on', s.deps, { readyWaitMs: 2_000 })).delivered).toBe(false)
     expect(s.writes).toEqual(['carry on'])
     expect(s.composer).toBe('carry on now')
+  })
+})
+
+/** What the tab's Plan mode note is told when the launch's /plan goes to this screen. */
+async function noteFor(s: ReturnType<typeof codex>): Promise<PlanModeWhy[]> {
+  const told: PlanModeWhy[] = []
+  await new Promise<void>((over) => {
+    typeLaunchFirstCommand({
+      sessionId: 's', command: '/plan', current: () => true, log: () => over(),
+      window: { isDestroyed: () => false, webContents: { send: (_channel, why) => { told.push(why) } } },
+      type: (_id, command, opts) => submitToCodexComposer(command, s.deps, { readyWaitMs: opts.readyWaitMs, stillWanted: opts.stillWanted, command: true, explain: true, firstReady: { interrupted: opts.interrupted } }),
+    })
+  })
+  return told
+}
+
+describe("why the tab says Plan mode is not on", () => {
+  it('the user typed beside /plan: it was the user\'s typing', async () => {
+    const s = codex({ lateKeys: { after: 80, text: 'x' } })
+    expect(await noteFor(s)).toEqual(['interrupted'])
+    expect(s.composer).toBe('/planx')
+  })
+
+  it('a turn started under /plan: it was the turn', async () => {
+    const s = codex({ row: { text: WORKING, ms: 60_000, times: 1 } })
+    expect(await noteFor(s)).toEqual(['interrupted'])
+    expect(s.writes).toEqual(['/plan', TAKE_BACK_KEY])
+  })
+
+  it('the start-up row, then the user\'s typing: it was the user\'s typing, and /plan is not typed again', async () => {
+    const s = codex({ row: { text: BOOTING, ms: 9_000, times: 1 }, lateKeys: { after: 80, text: ' hi' } })
+    expect(await noteFor(s)).toEqual(['interrupted'])
+    expect(s.writes).toEqual(['/plan'])
+  })
+
+  it('the user pressed Enter as it was erased: it was the user', async () => {
+    const s = codex({ row: { text: BOOTING, ms: 9_000, times: 1 }, entersBeforeTakeBack: true })
+    expect(await noteFor(s)).toEqual(['interrupted'])
+  })
+
+  it('still starting at every try: said so', async () => {
+    const s = codex({ row: { text: BOOTING, ms: 9_000, times: 99 } })
+    expect(await noteFor(s)).toEqual(['starting'])
+  })
+
+  it('under the start-up row but never seen cleared: not said to be starting', async () => {
+    const s = codex({ row: { text: BOOTING, ms: 9_000, times: 99 }, ignoresTakeBack: true })
+    expect(await noteFor(s)).toEqual(['unreadable'])
+    expect(s.writes).toEqual(['/plan', TAKE_BACK_KEY])
   })
 })
