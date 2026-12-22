@@ -603,6 +603,49 @@ describe('the user\'s own tools', () => {
   })
 })
 
+describe('a tool or a group the account took a key out of', () => {
+  const USER = lines('[mcp_servers.mine]', 'command = "run"', 'env = { A = "1" }')
+  /** An account that brought the tool and then took its whole entry out. */
+  const without = (): string => merged(USER, null).replace(/\[mcp_servers\.mine\]\n(?:[^#\[\n].*\n)+/, '')
+  const tools = (text: string): string[] => Object.keys(values(text)).filter((k) => k.startsWith('mcp_servers'))
+  const LATER: Array<[string, string]> = [
+    ['args', lines('[mcp_servers.mine]', 'command = "run"', 'env = { A = "1" }', 'args = ["x"]')],
+    ['a switch', lines('[mcp_servers.mine]', 'command = "run"', 'env = { A = "1" }', 'enabled = true')],
+    ['a tool allowed for good', lines('[mcp_servers.mine]', 'command = "run"', 'env = { A = "1" }', '[mcp_servers.mine.tools.read]', 'approval_mode = "approve"')],
+    ['all of them', lines('[mcp_servers.mine]', 'command = "run"', 'env = { A = "1", B = "2" }', 'args = ["x"]', 'enabled = true', '[mcp_servers.mine.tools.read]', 'approval_mode = "approve"')],
+    ['an address in place of the command', lines('[mcp_servers.mine]', 'url = "https://a"', 'enabled = true')],
+  ]
+
+  it.each(LATER)('brings nothing new of a tool the account took out, and writes no entry without one to run or call: %s', (_what, user) => {
+    const gone = without()
+    expect(tools(gone)).toEqual([])
+    const once = merged(user, gone)
+    const twice = merged(user, once)
+    expect([tools(once), tools(twice)]).toEqual([[], []])
+    expect(twice).toBe(once)
+    // Turning the tools off and on again changes nothing about that.
+    expect(tools(merged(user, merged(user, twice, ['tools'])))).toEqual([])
+  })
+
+  it('takes it as new once the user has taken the tool out and added it again', () => {
+    const moved = lines('[mcp_servers.mine]', 'url = "https://a"')
+    const dropped = merged(lines('approval_policy = "never"'), merged(moved, without()))
+    expect(values(merged(moved, dropped))['mcp_servers.mine.url']).toBe('https://a')
+  })
+
+  it('brings no new key of a group the account took a key out of', () => {
+    const first = merged(lines('sandbox_mode = "workspace-write"'), null)
+    const gone = changed(first, 'sandbox_mode = "workspace-write"\n', '')
+    const user = lines('sandbox_mode = "workspace-write"', 'default_permissions = "p"')
+    const once = compose(user, gone)
+    expect(values(once.text ?? gone)).toEqual({})
+    expect(once.own).toContain('default_permissions')
+    const other = lines('default_permissions = "p"')
+    const after = merged(other, merged(other, gone))
+    expect(values(after)).toEqual({})
+  })
+})
+
 describe('a file that can not be read', () => {
   it('the user\'s: nothing is taken, and the line is said', () => {
     const out = compose(lines('approval_policy = "never"', 'x = '), lines('a = 1'))
