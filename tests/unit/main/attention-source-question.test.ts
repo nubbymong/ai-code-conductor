@@ -119,10 +119,13 @@ describe.each(ROUTES)('a question Codex asks: $name', (route) => {
     expect(took()).toEqual([false])
   })
 
-  it('every other PreToolUse clears, as before', () => {
+  it('another call beside it leaves it: the question names its own call, whose end clears it', () => {
     route.send(TAB, raw('PreToolUse', ASK, 'call_q'))
     route.send(TAB, raw('PreToolUse', 'shell', 'call_s'))
-    expect(took()).toEqual([true, false])
+    route.send(TAB, raw('PostToolUse', 'shell', 'call_s'))
+    expect(took()).toEqual([true])
+    route.send(TAB, raw('PostToolUse', ASK, 'call_q'))
+    expect(took()).toEqual([false])
   })
 
   it('an approval form beside it works as before: the question never ends the wait for the approval', () => {

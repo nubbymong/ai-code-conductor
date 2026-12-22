@@ -8,7 +8,9 @@
 // main one), and per call where an event names one (attention-state.ts). A
 // question raises the mark at once. Only what shows THAT question is over puts it
 // out, and another agent's event changes nothing:
-//  - the asking agent's own next PreToolUse, PostToolUse or PostToolUseFailure;
+//  - the asking agent's own PostToolUse or PostToolUseFailure of that call, and
+//    its next PreToolUse only where the question names no call (another call
+//    of the agent may run beside the one that asks);
 //  - its SubagentStop, and for an MCP server's question its ElicitationResult;
 //  - a prompt sent (the asker's own; every question where the CLI's prompts come
 //    from its user alone);
@@ -257,9 +259,12 @@ export function routeAttentionEvent(e: HookEvent, opts: AttentionSourceOptions =
       const beside = facts?.attentionHooks?.ownCallWindowMs !== undefined
       over = (q) => {
         if (q.agent !== by.agent) return false
+        if (newerTurn(q, by)) return true
         // Calls run beside a waiting approval there: only a newer turn ends it here.
-        if (q.kind === 'approval' && beside) return newerTurn(q, by)
-        return !(q.callId && q.callId === by.callId)
+        if (q.kind === 'approval' && beside) return false
+        // A question whose own call is known: another call of the agent beside
+        // it answers nothing.
+        return !q.callId
       }
       break
     }
