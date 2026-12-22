@@ -793,7 +793,7 @@ const STORE_TOLD = '.told'
  *  from the start until Resume restores its tab (the resume prompt left open,
  *  or answered Don't open; after an update the user chose Save sessions for,
  *  until the renderer names the tabs coming back at its startup load, before
- *  the release notes: tabsComingBack), and from the moment its tab is first
+ *  any page it opens with: tabsComingBack), and from the moment its tab is first
  *  shown (its launch may wait at its account picker: Settings, Accounts,
  *  'Ask each time'). Then it is ended. A restored tab not on screen mounts
  *  its terminal only when it is shown (App.tsx renders it with display:
@@ -3634,10 +3634,11 @@ export class SessionHelperManager implements MachinesSource {
 
   /**
    * The start after an update the user chose Save sessions
-   * for restores its tabs only once the pages it opens with (the release
-   * notes) are closed, and the renderer names them at its startup load, before
-   * those pages. A session kept for one of them waits for it with no time
-   * limit from now, however long the pages stay open. That is all: its tab is
+   * for restores its tabs only once the pages that decide how a session starts
+   * are closed (the release notes come after the sessions), and the renderer
+   * names them at its startup load, before any page. A session kept for one of
+   * them waits for it with no time limit from now, however long the pages stay
+   * open. That is all: its tab is
    * not in the renderer's store yet, so nothing is served for it here (a hook
    * event or a status line delivered now would reach no tab, and be lost). Its
    * events stay queued in its holder until the restore's own word
