@@ -651,7 +651,7 @@ function inheritedCodexHome(env: NodeJS.ProcessEnv): Readonly<Record<string, str
 }
 
 /** S2.7.3, the harness contract: what Codex owes the app, against the one
- *  checklist (src/shared/providers/harness.ts, 19 items), item by item at each
+ *  checklist (src/shared/providers/harness.ts, 20 items), item by item at each
  *  place: this package's own members (and its window's, `descriptor.<path>`; the
  *  realm folders, the launch and the usage port as the composition root wires
  *  them; Sentinel reads its supported range and its analysis runner from the
