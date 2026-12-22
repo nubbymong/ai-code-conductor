@@ -328,6 +328,18 @@ describe("the strip's mode pill (#847)", () => {
     }
   })
 
+  // A kept Default may give a conversation its full access back, so any pick with a sandbox is narrower than it.
+  it('Standard picked over a kept Default is kept before its line is answered, and stays when it is refused', async () => {
+    let refuse: (r: { delivered: boolean; reason?: string }) => void = () => {}
+    submitCommand.mockImplementation(() => new Promise((resolve) => { refuse = resolve }))
+    record = codex({ id: 's-default', codexOptions: { permissionsPreset: 'default' }, launchedCodexPreset: 'default' })
+    await mount()
+    await pick('standard')
+    expect(record.codexOptions.permissionsPreset).toBe('standard')
+    await act(async () => { refuse({ delivered: false, reason: 'not-ready' }) })
+    expect(record.codexOptions.permissionsPreset).toBe('standard')
+  })
+
   it('Unrestricted stays off the pill and off the tab until the record shows it', async () => {
     await mount()
     await pick('unrestricted')
