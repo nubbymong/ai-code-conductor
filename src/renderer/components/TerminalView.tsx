@@ -62,7 +62,7 @@ import { createSpawnExitHold, processExitLine, type SpawnExitHold, type SpawnOut
 import { useProviderAccountsStore, providerView, accountDisplayName } from '../stores/providerAccountsStore'
 import { useLaunchAckStore, consumeLaunchAcknowledgement } from '../stores/launchAckStore'
 import { stripCursorSequences } from '../utils/terminalFormatting'
-import { isControlReportOnly, resolveContextMenuIntent, contextMenuClickRow, mouseDownKeepsSelection, blindPasteNeedsMenu, sanitizeClipboardForPaste, sanitizePasteIntoTerminal, isMouseTracking, isOrdinaryEditable, programPress, pressIsTheApps, isClipboardWrite, hasHighlight, watchProgramCopy, PROGRAM_COPY_WAIT_MS, type ProgramPress, type PressScreen } from '../utils/terminalInput'
+import { isControlReportOnly, resolveContextMenuIntent, contextMenuClickRow, mouseDownKeepsSelection, blindPasteNeedsMenu, sanitizeClipboardForPaste, sanitizePasteIntoTerminal, isMouseTracking, isOrdinaryEditable, programPress, pressIsTheApps, isClipboardWrite, hasHighlight, watchProgramCopy, PROGRAM_COPY_WAIT_MS, selectKey, type ProgramPress, type PressScreen } from '../utils/terminalInput'
 import { tryGetRendererProvider } from '../providers/core'
 import { readProgramCopy, programCopyAllowed, isProgramCopyKey } from '../../shared/program-clipboard'
 import TerminalContextMenu from './TerminalContextMenu'
@@ -811,7 +811,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       const tab = store.sessions.find((s) => s.id === tabId)
       if (!tab || tab.programCopyHinted) return
       store.updateSession(tabId, { programCopyHinted: true })
-      const drag = window.electronPlatform === 'darwin' ? 'try Option+drag' : 'try Shift+drag'
+      const drag = `try ${selectKey(window.electronPlatform)}+drag`
       usePasteHintStore.getState().notify(tabId, { text: TOAST_WORDS.copyNotTaken, hint: [drag], title: COPY_NOT_TAKEN_WHY, tone: 'info', ms: TOAST_MS.paste, untilSeen: true, origin: 'program-copy' })
     }
     /** The data of one OSC 52: a write the rule takes goes to main, which checks

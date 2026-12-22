@@ -16,6 +16,13 @@ export function isControlReportOnly(data: string): boolean {
   return stripped.length === 0
 }
 
+/** The key held while dragging that selects over a program that tracks the
+ *  mouse: Option on a Mac (TerminalView sets macOptionClickForcesSelection),
+ *  Shift elsewhere. */
+export function selectKey(platform: string | undefined): 'Shift' | 'Option' {
+  return platform === 'darwin' ? 'Option' : 'Shift'
+}
+
 // Decides what a right-click contextmenu event should do in a terminal.
 //
 // The old two-way version of this ('copy' | 'paste') was built on a premise
