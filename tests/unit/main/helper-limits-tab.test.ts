@@ -609,4 +609,20 @@ describe('the limits, credits and sign-in method a machine reports for a tab (PA
     noteHelperSignInMethod('tab-key', 'apiKey')
     expect(last().remoteSignInMethod).toBe('apiKey')
   })
+
+  // The read is of the account the start found, and may land after a /login in the session has moved the tab to another.
+  it('a start\'s late answer of how the sign-in pays is dropped for a tab that moved since that start', async () => {
+    profiles = [{ id: 'profile-work', accountEmail: 'me@example.com' }, { id: 'profile-home', accountEmail: 'home@example.com' }]
+    await start('tab-moved')
+    expect(moveHelperAccount('tab-moved', { account: 'home@example.com' }, SOURCE, DID)).toBe('moved')
+    await settle()
+    const before = sent.length
+    noteHelperSignInMethod('tab-moved', 'apiKey')
+    expect(sent.length).toBe(before)
+    expect(sent.some((p) => p.remoteSignInMethod !== undefined)).toBe(false)
+    // The next start reads it again, and its answer is taken.
+    await start('tab-moved', 'home@example.com')
+    noteHelperSignInMethod('tab-moved', 'account')
+    expect(last().remoteSignInMethod).toBe('account')
+  })
 })
