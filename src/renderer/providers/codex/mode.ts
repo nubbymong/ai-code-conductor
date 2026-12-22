@@ -34,8 +34,16 @@ const LINES: Partial<Record<CodexPermissionsPreset, string>> = {
   unrestricted: '/permissions :danger-full-access',
 }
 
-/** How much a mode may do: a mode set in the tab is kept for the next start only when it may do no more than the kept one. */
-const REACH: Record<CodexPermissionsPreset, number> = { 'read-only': 0, plan: 0, default: 1, standard: 1, 'approve-for-me': 1, auto: 1, unrestricted: 2 }
+/** A mode with rights of its own (Default has none). */
+type Named = Exclude<CodexPermissionsPreset, 'default'>
+
+/** Which of two modes may do less, for a pick, a mode read in the record and the pill's words: the sandbox first (the
+ *  tens), then who may let a step out of it. Standard asks the user, Auto asks nobody, Approve for me has Codex's
+ *  reviewer decide. */
+const REACH: Record<Named, number> = { 'read-only': 0, plan: 0, standard: 10, auto: 11, 'approve-for-me': 12, unrestricted: 20 }
+const mayDoLess = (a: Named, b: Named): boolean => REACH[a] < REACH[b]
+/** A wider sandbox, whoever may let a step out of it. */
+const widerSandbox = (a: Named, b: Named): boolean => Math.floor(REACH[a] / 10) > Math.floor(REACH[b] / 10)
 
 const SANDBOX_WORDS: Record<RunRights['sandbox'], string> = { 'read-only': 'read-only', workspace: 'workspace', none: 'none', other: 'not known' }
 const ASKS_WORDS: Record<RunRights['asks'], string> = { 'on-request': 'on request', never: 'never', other: 'not known' }
@@ -48,7 +56,7 @@ let picks = 0
 /** A line of the pick is still to be typed. */
 const onItsWay = (p: ModePick): boolean => p.goes === 'typing' || p.goes === 'turnEnd'
 /** What a kept choice may give a next start: Default may give back a conversation's full access. */
-const keptReach = (p: CodexPermissionsPreset): number => (p === 'default' ? REACH.unrestricted : REACH[p])
+const givenBy = (p: CodexPermissionsPreset): Named => (p === 'default' ? 'unrestricted' : p)
 /** The run's record already says `mode`. */
 function says(s: Session, mode: string): boolean {
   const shown = s.rights?.unknown ? undefined : s.rights?.turn ?? s.rights?.conv
@@ -105,7 +113,7 @@ export function codexModeControl(rows: Rows): SessionModeControl {
       // On Default a resume takes its sandbox from config.toml, except full access, which it keeps (M1).
       const keepsFull = (rights?.conv ?? shown).sandbox === 'none' && resumeKeepsFullAccess(s)
       if (saved === 'default') { if (s.fullAccessGiven !== true) more.push(keepsFull ? 'A restart keeps full access' : "A restart takes config.toml's sandbox") }
-      else if (as.mode !== 'custom' && REACH[as.mode] > REACH[saved]) more.push(`A restart goes back to ${label(saved)}`)
+      else if (as.mode !== 'custom' && mayDoLess(saved, as.mode)) more.push(`A restart goes back to ${label(saved)}`)
     } else if (rights?.unknown) {
       read = { id: null, label: 'Not known', from: 'session' }
       more.unshift('Not known until Codex writes it')
@@ -137,7 +145,7 @@ export function codexModeControl(rows: Rows): SessionModeControl {
       // Default picked while the turn or the conversation runs with no sandbox: a resume would keep that (#852), so the
       // tab is marked as one that restarts as Standard.
       const leavesFull = preset === 'default' && (s.rights?.turn?.sandbox === 'none' || s.rights?.conv?.sandbox === 'none')
-      if (!liveRun(s) || !line) {
+      if (preset === 'default' || !liveRun(s) || !line) {
         return { kind: 'nextStart', save: { ...keep(s, preset), modePick: { n: ++picks, mode: preset, goes: 'nextStart' }, ...(leavesFull ? { fullAccessGiven: true } : {}) } }
       }
       // Codex's own menu is where the mode is chosen: an earlier choice for the next start is over.
@@ -149,7 +157,7 @@ export function codexModeControl(rows: Rows): SessionModeControl {
       // (observed); the tab is marked as one the app gave full access before the line goes (conversationRights).
       if (preset === 'unrestricted') return { kind: 'line', line, pick: n, before: { modePick, fullAccessGiven: true }, note: 'Confirm in Codex' }
       // A pick that may do less than the kept one is kept at once, whatever becomes of its line; any other once typed.
-      const narrower = REACH[preset] < keptReach(savedPreset(s)) ? keep(s, preset) : {}
+      const narrower = mayDoLess(preset, givenBy(savedPreset(s))) ? keep(s, preset) : {}
       return { kind: 'line', line, pick: n, before: { modePick, ...narrower }, ...(preset === 'plan' ? { then: '/plan' } : {}), note: `${label(preset)} from the next message` }
     },
     waiting: (s, n) => (s.modePick?.n === n ? { modePick: { ...s.modePick, goes: 'turnEnd' } } : null),
@@ -180,8 +188,8 @@ export function codexModeControl(rows: Rows): SessionModeControl {
       if (!was || codexModeOf(was) === mode) return null
       const done = pick?.goes === 'typed' ? { modePick: undefined } : {}
       const saved = savedPreset(s)
-      // A /permissions mode typed in the tab: kept when it may do no more than the kept one; on Default, Default stays.
-      const kept = s.modePick?.goes !== 'nextStart' && mode !== 'custom' && saved !== 'default' && mode !== saved && REACH[mode] <= REACH[saved] ? keep(s, mode) : {}
+      // A /permissions mode typed in the tab: kept when its sandbox is no wider than the kept one's; on Default, Default stays.
+      const kept = s.modePick?.goes !== 'nextStart' && mode !== 'custom' && saved !== 'default' && mode !== saved && !widerSandbox(mode, saved) ? keep(s, mode) : {}
       const patch = { ...kept, ...done }
       return Object.keys(patch).length > 0 ? patch : null
     },

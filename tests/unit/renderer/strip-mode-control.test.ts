@@ -194,6 +194,8 @@ describe("Codex's mode control: what the tab keeps once the record says it (#847
     expect(observed({ rights: { conv: rights({ sandbox: 'none', asks: 'never' }) } }, standard)).toBeNull()
     expect(observed({ codexOptions: { permissionsPreset: 'default' }, ...readOnly }, standard)).toBeNull()
     expect(observed({ rights: { conv: rights({ wider: true }) } }, standard)).toBeNull()
+    // The same sandbox with another to let a step out: the user chose it in Codex, so it is kept.
+    expect(observed({ rights: { conv: rights({ reviewer: 'assistant' }) } }, standard)).toEqual(kept('approve-for-me'))
   })
 
   it('the record says nothing over the kept choice when it was not read before, or its mode did not change', () => {
@@ -290,6 +292,18 @@ describe("the strip's mode pill (#847)", () => {
     expect(record.codexOptions.permissionsPreset).toBe('read-only')
     expect(record.modePick).toBeUndefined()
     expect(notes.at(-1)).toBeTruthy()
+  })
+
+  // Approve for me can let a step out of the sandbox and Auto asks nobody: Standard asks the user, so it may do less than
+  // either, and a pick of it is kept whatever becomes of its line.
+  it('Standard picked over a kept Approve for me or Auto is kept at once, though its line is refused', async () => {
+    submitCommand.mockImplementation(() => Promise.resolve({ delivered: false, reason: 'not-ready' }))
+    for (const over of ['approve-for-me', 'auto']) {
+      record = codex({ id: 's-' + over, codexOptions: { permissionsPreset: over as 'auto' }, launchedCodexPreset: over as 'auto' })
+      await mount()
+      await pick('standard')
+      expect(record.codexOptions.permissionsPreset, over).toBe('standard')
+    }
   })
 
   it('Unrestricted stays off the pill and off the tab until the record shows it', async () => {
