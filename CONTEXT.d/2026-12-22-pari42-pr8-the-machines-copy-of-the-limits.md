@@ -41,6 +41,11 @@ dated by `limits.at` alone, else its time is not known; and a conversation that 
 before. None of the Rust tests of the limits line's time, of the last look after a `Stop` or of the forgotten file was seen red:
 this PC has no Rust toolchain, and CI ran only the mended code.
 
+**At the next merge check.** The same comparison now decides the profile, not only the copy: at an attach, a profile found by its
+address that no longer has the address the launch named takes nothing of the kept session. No session stays open on it, the tab
+does not take its label, and the tab's own windows are filed under nobody. A record with no digest, and a source that names its
+account (Codex), are as before.
+
 **A whole read of a 32 MiB session file**, as the Rust test timed it on CI run 51009237015: a made-up file of 33,501,121 bytes and
 8,796 lines, just written (so read from the system's cache), opened by the holder's walk, read whole and parsed, in a debug test
 build, not the shipped release build. ubuntu-latest (x86_64) 2.5 s; windows-2025 2.6 s; windows-11-arm 3.8 s; macos-latest (arm64)

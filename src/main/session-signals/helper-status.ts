@@ -676,16 +676,21 @@ async function applyHelperStart(appPtyId: string): Promise<void> {
   }
   setFilesOnAgreement(appPtyId, false)
   const source = st.usage
-  const want = kept.profileId !== null && st.held?.some((p) => p.id === kept.profileId) ? kept.profileId : undefined
-  const moved = source !== undefined && want !== st.profileId
+  const named = typeof source?.account === 'string' && source.account !== ''
+  const listed = kept.profileId !== null && st.held?.some((p) => p.id === kept.profileId) ? kept.profileId : undefined
   // PARI42 PR 8: the session kept for the tab runs on the account it was launched on, and a machine's saved copy is judged by that
   // account's own address from here on: this computer's for an account it holds, else the digest its launch kept. Where the launch
   // kept a digest, a held profile gives its copy only while its address is still the launch's: the profile may have signed in as
   // another account since, and then neither account's copy is this session's. A record from before the digest has none: there the
   // held profile's address is taken where the attach moved or there is no account held, and else the start's read stands.
-  const address = want === undefined ? undefined : st.held?.find((p) => p.id === want)?.accountEmail
+  const address = listed === undefined ? undefined : st.held?.find((p) => p.id === listed)?.accountEmail
   const mine = address ? launchAddressDigest(address) : undefined
-  const judged = want === undefined ? kept.addressDigest : kept.addressDigest === undefined || mine === kept.addressDigest ? mine : undefined
+  const judged = listed === undefined ? kept.addressDigest : kept.addressDigest === undefined || mine === kept.addressDigest ? mine : undefined
+  // The same comparison decides the profile: one found by its address that no longer has the launch's is not the session's account,
+  // so the tab is on an account not held here. A source that names its account (Codex) has named it, whatever its address.
+  const another = !named && listed !== undefined && kept.addressDigest !== undefined && mine !== kept.addressDigest
+  const want = another ? undefined : listed
+  const moved = source !== undefined && want !== st.profileId
   if (moved || want === undefined || (kept.addressDigest !== undefined && judged !== st.copyFor)) {
     const before = st.copy
     st.copyFor = judged
@@ -707,7 +712,6 @@ async function applyHelperStart(appPtyId: string): Promise<void> {
   st.usageNotShown = undefined
   // Its label: that account's own (a source that names accounts by their
   // folder keeps the start's read).
-  const named = typeof source.account === 'string' && source.account !== ''
   const label = named ? undefined : sanitiseRemoteAccountEmail(st.held?.find((p) => p.id === want)?.accountEmail)
   if (label) { st.email = label; st.accountNotShown = undefined }
   if (source.tabSession) await inTabOrder(appPtyId, () => source.tabSession?.(appPtyId, want))
