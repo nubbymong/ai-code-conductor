@@ -14,8 +14,8 @@ import { writeSessionTokenFile, isTokenFileNotReady, TOKEN_FILE_NOT_READY } from
 // effort pills to the main window (see background-context.ts). StopFailure
 // (#235) is the session watchdog's authoritative overload/server-error
 // signal — see src/main/watchdog/watchdog-manager.ts. PermissionRequest,
-// PostToolUseFailure, Elicitation, ElicitationResult and Interrupt are what
-// Needs you is read from (#861, attention-source.ts); an event a CLI is too
+// PermissionDenied, PostToolUseFailure, Elicitation, ElicitationResult and
+// Interrupt are what Needs you is read from (#861, attention-source.ts); an event a CLI is too
 // old for is left out (claudeHookKinds). PreCompact remains unused for now.
 export const MVP_EVENTS: HookEventKind[] = [
   'PreToolUse',
@@ -28,6 +28,7 @@ export const MVP_EVENTS: HookEventKind[] = [
   'SubagentStop',
   'StopFailure',
   'PermissionRequest',
+  'PermissionDenied',
   'PostToolUseFailure',
   'Elicitation',
   'ElicitationResult',

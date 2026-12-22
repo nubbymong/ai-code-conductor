@@ -12,6 +12,7 @@
 //    its next PreToolUse only where the question names no call (another call
 //    of the agent may run beside the one that asks);
 //  - its SubagentStop, and for an MCP server's question its ElicitationResult;
+//  - its PermissionDenied of that call (Claude Code's auto mode refused it);
 //  - a prompt sent (the asker's own; every question where the CLI's prompts come
 //    from its user alone);
 //  - the main agent's Stop, for its own questions, and for every one when the
@@ -63,7 +64,7 @@ export const ATTENTION_RAISE_EVENTS: ReadonlySet<string> = new Set(['PermissionR
 /** The events that show someone is acting again, or that a question was answered
  *  or called off: each ends the questions it is about, never another agent's. */
 export const ATTENTION_CLEAR_EVENTS: ReadonlySet<string> = new Set([
-  'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'ElicitationResult', 'Interrupt',
+  'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionDenied', 'ElicitationResult', 'Interrupt',
 ])
 
 // true = a question, or a turn waiting for its user; false = someone is acting;
@@ -368,9 +369,11 @@ export function routeAttentionEvent(e: HookEvent, opts: AttentionSourceOptions =
     }
     case 'PostToolUse':
     case 'PostToolUseFailure':
+    case 'PermissionDenied':
       endCalls(sid, (c) => c.agent === by.agent && (!by.callId || !c.callId || c.callId === by.callId))
       over = (q) => {
-        if (q.agent !== by.agent) return false
+        // A denied call never ran, so no MCP server asked anything from it.
+        if (q.agent !== by.agent || (e.event === 'PermissionDenied' && q.kind === 'elicitation')) return false
         if (newerTurn(q, by)) return true
         // Which of several calls it asks for is not known: the end of one of
         // them ends nothing, and only when all have ended is it over. Where its

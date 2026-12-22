@@ -54,7 +54,7 @@ const MACHINE: RemoteMachineRecord = {
 const SSH_TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: false }
 const INSTALL = 'f'.repeat(32)
 // The events asked of a host whose Claude Code version is not known: the nine, and #861's four (Interrupt is asked from 2.1.335 only).
-const ASKED = ['PreToolUse', 'PostToolUse', 'Notification', 'SessionStart', 'Stop', 'UserPromptSubmit', 'SubagentStart', 'SubagentStop', 'StopFailure', 'PermissionRequest', 'PostToolUseFailure', 'Elicitation', 'ElicitationResult']
+const ASKED = ['PreToolUse', 'PostToolUse', 'Notification', 'SessionStart', 'Stop', 'UserPromptSubmit', 'SubagentStart', 'SubagentStop', 'StopFailure', 'PermissionRequest', 'PermissionDenied', 'PostToolUseFailure', 'Elicitation', 'ElicitationResult']
 
 /** What the provider's status line mapping was handed, each time. */
 let statusInputs: Array<Record<string, unknown>> = []

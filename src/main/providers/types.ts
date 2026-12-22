@@ -481,7 +481,7 @@ export interface RemoteLaunch {
    *  events are named by, as a held session on this computer declares them
    *  (SessionProvider.heldHookKinds; Codex: its six). The holder takes them
    *  in the launch (`hookKinds`, to a holder that takes them) and the tab's
-   *  connections report only events of them. Absent: the fourteen Claude Code's
+   *  connections report only events of them. Absent: the fifteen Claude Code's
    *  settings file injects (session-helper/protocol.ts HELPER_HOOK_KINDS; a
    *  holder of helper 0.4.0 or older takes the first nine). */
   readonly hookKinds?: readonly string[]

@@ -682,11 +682,12 @@ export class HooksGateway {
 }
 
 /** Of the events #861 added, those whose hook answer a CLI acts on as a
- *  decision: a permission (PermissionRequest) and an MCP server's question
- *  (Elicitation, ElicitationResult). They are answered with no body at all. Other
+ *  decision: a permission (PermissionRequest), a denied call to try again
+ *  (PermissionDenied) and an MCP server's question (Elicitation,
+ *  ElicitationResult). They are answered with no body at all. Other
  *  events' answers can decide too (PreToolUse's, say) and get '{}', which
  *  decides nothing. The app answers none. */
-const DECIDING_EVENTS: ReadonlySet<string> = new Set(['PermissionRequest', 'Elicitation', 'ElicitationResult'])
+const DECIDING_EVENTS: ReadonlySet<string> = new Set(['PermissionRequest', 'PermissionDenied', 'Elicitation', 'ElicitationResult'])
 
 /** The event a hook's body names: Claude Code's `hook_event_name`, else `event`. */
 function eventNameOf(parsed: Record<string, unknown>): string | undefined {

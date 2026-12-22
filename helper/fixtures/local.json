@@ -1808,6 +1808,7 @@
       "SubagentStop",
       "StopFailure",
       "PermissionRequest",
+      "PermissionDenied",
       "PostToolUseFailure",
       "Elicitation",
       "ElicitationResult",

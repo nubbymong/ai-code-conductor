@@ -74,11 +74,11 @@ pub const MAX_TERM_CELLS: u64 = 1000;
 /// The largest integer a JavaScript number holds exactly: request ids and offsets.
 pub const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 /// The hook events a holder takes when its launch declared none
-/// (`hookKinds`), and before a launch: the fourteen the app injects into a
+/// (`hookKinds`), and before a launch: the fifteen the app injects into a
 /// Claude Code session (src/main/hooks/session-hooks-writer.ts, MVP_EVENTS).
-/// The last five are what Needs you is read from (helper 0.5.0); a holder from
+/// The last six are what Needs you is read from (helper 0.5.0); a holder from
 /// before takes the first nine and refuses the others.
-pub const HOOK_KINDS: [&str; 14] = ["PreToolUse", "PostToolUse", "Notification", "SessionStart", "Stop", "UserPromptSubmit", "SubagentStart", "SubagentStop", "StopFailure", "PermissionRequest", "PostToolUseFailure", "Elicitation", "ElicitationResult", "Interrupt"];
+pub const HOOK_KINDS: [&str; 15] = ["PreToolUse", "PostToolUse", "Notification", "SessionStart", "Stop", "UserPromptSubmit", "SubagentStart", "SubagentStop", "StopFailure", "PermissionRequest", "PermissionDenied", "PostToolUseFailure", "Elicitation", "ElicitationResult", "Interrupt"];
 /// The most hook kinds a launch may declare (`hookKinds`).
 pub const MAX_HOOK_KINDS: usize = 16;
 /// The longest hook kind, in characters (each an ASCII letter or digit).

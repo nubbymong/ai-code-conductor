@@ -2688,7 +2688,8 @@ treats the payload as untrusted text. Fixtures: the `hooks` part of
   declares none: `PreToolUse`, `PostToolUse`, `Notification`,
   `SessionStart`, `Stop`, `UserPromptSubmit`, `SubagentStart`,
   `SubagentStop`, `StopFailure` and, from helper 0.5.0, `PermissionRequest`,
-  `PostToolUseFailure`, `Elicitation`, `ElicitationResult` and `Interrupt`
+  `PermissionDenied`, `PostToolUseFailure`, `Elicitation`,
+  `ElicitationResult` and `Interrupt`
   (a holder from before takes the first nine). Which kinds a session
   takes is its holder's to decide (`hookKinds`, above), and a kind it does
   not take is answered `bad-field` and lost, and that names none of its own
