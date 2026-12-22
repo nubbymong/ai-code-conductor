@@ -2,7 +2,8 @@
 // Descriptor and copy only; every action is a provider-neutral request.
 import type { ConfigForm, ConversationRights, PermissionChoice, RendererProviderDescriptor } from '../core'
 import { defaultProviderActions } from '../core'
-import type { Session, SessionModeControl, SessionModelControl } from '../../stores/sessionStore'
+import type { Session, SessionModelControl } from '../../stores/sessionStore'
+import { codexModeControl } from './mode'
 import type { TerminalConfig } from '../../stores/configStore'
 import type { CliBarCommand } from '../../../shared/types'
 import { codexEffortSupported, codexNewConfigModel } from '../../codex-models'
@@ -191,25 +192,6 @@ const CODEX_PRESETS: readonly PermissionChoice[] = CODEX_PERMISSION_PRESETS.map(
 
 type Opts = NonNullable<TerminalConfig['codexOptions']>
 
-const codexSavedPreset = (s: Session): CodexPermissionsPreset => s.codexOptions?.permissionsPreset ?? 'standard'
-const codexSavePreset = (s: Session, preset: CodexPermissionsPreset): Partial<Session> => ({ codexOptions: { ...s.codexOptions, permissionsPreset: preset } })
-
-// 2.1.3-beta.42 (#847): the mode pill's member. This first form saves a pick
-// for the next start and says where its reading is from.
-const codexModeControl: SessionModeControl = {
-  modes: () => CODEX_PERMISSION_PRESETS.map((id) => ({ id, ...CODEX_PRESET_ROWS[id], hint: CODEX_PRESET_ROWS[id].hint ?? '' })),
-  current: (s) => {
-    const live = liveRun(s)
-    const id = (live ? s.launchedCodexPreset : undefined) ?? codexSavedPreset(s)
-    return { id, label: CODEX_PRESET_ROWS[id].label, title: live ? 'As started' : 'Applies at the next start', from: live ? 'launch' : 'saved' }
-  },
-  apply: (s, id) => {
-    const preset = CODEX_PERMISSION_PRESETS.find((p) => p === id)
-    return preset ? { kind: 'nextStart', save: codexSavePreset(s, preset) } : { kind: 'refused', why: NOT_OFFERED }
-  },
-  send: () => ({ typed: false, reason: NOT_OFFERED }),
-}
-
 const codexConfigForm: ConfigForm<TerminalConfig> = {
   // 2.1.3-beta.42 (PARI42 PR 7, D19): Index transcripts is this computer's, as Claude Code's is: a session on a machine is never indexed
   // (main/logging/should-register-run.ts), so a switch for it would set nothing. It comes back with the transcripts of a machine (D25).
@@ -359,7 +341,7 @@ export const codexDescriptor: RendererProviderDescriptor = {
   rightPress: { copiesFrom: '0.156.0', pastes: { from: '0.158.0', platforms: ['win32', 'linux'] } },
   // 2.1.3-beta.38 (lane PICKM38): the status strip's Model and Effort.
   modelControl: codexModelControl,
-  modeControl: codexModeControl,
+  modeControl: codexModeControl(CODEX_PRESET_ROWS),
   configForm: codexConfigForm,
   actions: (ctx) => defaultProviderActions(codexDescriptor, ctx),
 }

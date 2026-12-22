@@ -363,6 +363,11 @@ export interface Session {
    *  re-attached tab, another machine, a version not read) the strip's Model
    *  and Effort take the harness's own picker. */
   launchedCliVersion?: string
+  /** 2.1.3-beta.42 (#847): what the run's own record says it may do (StatuslineData.rights); runtime only, cleared with the
+   *  run. Absent: it has written nothing yet. */
+  rights?: import('../../shared/types').RunRightsReport
+  /** 2.1.3-beta.42 (#847): the mode a line typed into this run asked for, until its record says it. Runtime only. */
+  modeAsked?: string
   /** WP2: the provider account this Codex session runs under, copied from
    *  its config (an opaque registry id). Absent = the provider default. The
    *  per-launch acknowledgement an unverified sign-in needs is never kept
@@ -608,6 +613,8 @@ export const NEW_RUN_CLEARED = {
   // 2.1.3-beta.38 (lane PICKM38): and the version it started; the new
   // run's start stamps its own.
   launchedCliVersion: undefined,
+  rights: undefined,
+  modeAsked: undefined,
   // Graceful-fail: the previous run's live indicators must not linger on the
   // restarted card. Clearing effortLive re-hides the effort pill (and fastMode
   // the bolt) until the new run's first statusline tick confirms them.

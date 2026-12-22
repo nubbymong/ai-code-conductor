@@ -47,10 +47,12 @@ export interface ModeReading {
 
 /** What a pick does: the model control's answers. A line may be followed by
  *  one more (`then`), typed only when the first one was. `asked`: the mode
- *  the line asks for, kept on the record until the session says it. */
+ *  the line asks for, kept on the record until the session says it. `before`:
+ *  what the record takes before the line is typed; `keep`: once it was typed.
+ *  `note`: what the strip says of it then. */
 export type ModeApply<Patch> =
   | Exclude<ModelApply<Patch>, { readonly kind: 'line' }>
-  | { readonly kind: 'line'; readonly line: string; readonly then?: string; readonly keep?: Patch; readonly asked: string }
+  | { readonly kind: 'line'; readonly line: string; readonly then?: string; readonly before?: Patch; readonly keep?: Patch; readonly asked: string; readonly note?: string }
 
 export interface ModeControl<Rec, Patch> {
   readonly modes: (rec: Rec) => readonly ModeChoice[]

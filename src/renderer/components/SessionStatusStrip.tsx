@@ -20,10 +20,9 @@ import { useSwitchDialogStore } from './switch-account/SwitchAccountDialog'
 import { machineOwnAccountName, nameByEmail, sessionProviderAccount } from '../utils/accountChip'
 import { useProviderAccountChip, useEmailChipColourKey, useSwitchAccountItems } from '../hooks/useAccountChip'
 import { resolveIdentityColor } from '../../shared/identity-colors'
-import { CODEX_PERMISSION_PRESETS, type CodexPermissionsPreset } from '../../shared/types'
 import { TabToast } from './TabToast'
 import { ModelEffortControls } from './strip/ModelEffortControls'
-import { PILL_STYLE, PillNote, RESTART_TO_APPLY } from './strip/stripParts'
+import { ModeControl } from './strip/ModeControl'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers'
 import AiUsageChip from './github/AiUsageChip'
 import { allowanceCreditsOf, codexCreditsText, creditsCount } from './accounts/usage-parts'
@@ -103,15 +102,6 @@ const EMPTY_HIDDEN: string[] = []
  *  and the Model and Effort controls' notes too (2.1.3-beta.38). */
 export const CODEX_NOTE_MS = 6000
 
-// -- A Codex session's Permissions pill --
-//
-// 2.1.3-beta.31 (change 8): moved here from the command row, beside Compact;
-// the command row is then the same row in every harness. Its note sits after
-// it and is the first thing in the strip to give way (session-strip-layout's
-// STRIP_PILL_NOTE_*), its words kept in the pill's title. (Its Model pill and
-// its native model select went in 2.1.3-beta.38 for the Model and Effort
-// controls every harness has: strip/ModelEffortControls.tsx.)
-
 /** How often the shown live Codex session's footer is read. */
 const FOOTER_READ_MS = 1000
 
@@ -122,22 +112,19 @@ const sameFooter = (a: CodexFooterReading | null | undefined, b: CodexFooterRead
  * P3.8 rounds 2 and 3 (PM1, T19), CXF38 (2.1.3-beta.38): Codex's own footer
  * on the shown tab's live run, read once a second while `active` (the footer
  * row under its composer, by the typing gate's rule and the session's
- * models): its model, its level and its Plan mode, for the Model and Effort
- * controls (through the record) and the Permissions pill alike. The last reading holds while no footer shows (a
- * popup or a prompt is up) and goes with the run; it is written to the tab's
- * record only when it changed (for the sidebar card; runtime only). null
- * until one is read on this run.
+ * models): its model, its level and its Plan mode, for the Model, Effort and
+ * mode controls, through the record. The last reading holds while no footer
+ * shows (a popup or a prompt is up) and goes with the run; it is written to
+ * the tab's record only when it changed (runtime only).
  */
-function useCodexFooterReading(session: Session | null, active: boolean): CodexFooterReading | null {
+function useCodexFooterReading(session: Session | null, active: boolean): void {
   const sessionId = session?.id ?? null
   const run = active && session ? session.createdAt : null
-  const [held, setHeld] = React.useState<{ sessionId: string; run: number; reading: CodexFooterReading } | null>(null)
   React.useEffect(() => {
     if (sessionId === null || run === null) return
     const read = () => {
       const now = codexFooterShown(sessionId)
       if (now === null) return
-      setHeld((prev) => (prev && prev.sessionId === sessionId && prev.run === run && sameFooter(prev.reading, now) ? prev : { sessionId, run, reading: now }))
       const store = useSessionStore.getState()
       const record = store.sessions.find((x) => x.id === sessionId)
       if (record && record.createdAt === run && !sameFooter(record.codexFooter, now)) store.updateSession?.(sessionId, { codexFooter: now })
@@ -146,47 +133,6 @@ function useCodexFooterReading(session: Session | null, active: boolean): CodexF
     const t = setInterval(read, FOOTER_READ_MS)
     return () => clearInterval(t)
   }, [sessionId, run])
-  if (sessionId === null || run === null) return null
-  if (held && held.sessionId === sessionId && held.run === run) return held.reading
-  return session?.codexFooter ?? null
-}
-
-function PermissionsPresetDropdown({ footer, live, launched, goesOnAsStandard, value, onChange }: { footer: CodexFooterReading | null; live: boolean; launched?: CodexPermissionsPreset; goesOnAsStandard: boolean; value: CodexPermissionsPreset; onChange: (next: CodexPermissionsPreset) => void }) {
-  const [dirty, setDirty] = React.useState(false)
-  // P3.8 round 3 (PB1): a live run is compared with the preset it launched
-  // with (main's record, per run), so the hint and the label survive a
-  // remount: "Restart session to apply" while the choice differs from the
-  // run. Without that record (a stopped session) a change made here is.
-  const known = live && launched !== undefined
-  const pendingRestart = known ? launched !== value : dirty
-  // P3.8 rounds 2 and 3 (PM1): a Plan mode run starts read-only and is in
-  // Codex's Plan mode only while its footer says so; the pill says which,
-  // for a run launched in Plan mode and still set to it. Any other choice
-  // reads as chosen.
-  const truthful = known && launched === 'plan' && value === 'plan'
-  const planShown = truthful && footer ? footer.planMode : null
-  const label = (p: CodexPermissionsPreset): string => (p === 'plan' && truthful && planShown !== true ? 'read-only (Plan mode off)' : p)
-  const planTitle = truthful ? (planShown === true ? "In Codex's Plan mode (read-only)" : 'Read-only; Codex is not in Plan mode: type /plan to plan, /permissions to change what it may do') : 'Permissions'
-  // #852: where the app gave the tab full access, the conversation it resumes
-  // on Default goes on as Standard.
-  const title = value === 'default' && goesOnAsStandard ? 'Permissions. This conversation restarts as Standard'
-    : pendingRestart ? `${planTitle}. ${RESTART_TO_APPLY}` : planTitle
-  return (
-    <>
-      <select
-        value={value}
-        onChange={(e) => { setDirty(true); onChange(e.target.value as CodexPermissionsPreset) }}
-        className={`${CONTROL_PILL} shrink-0`}
-        style={PILL_STYLE}
-        aria-label="Permissions"
-        title={title}
-        data-testid="codex-permissions-pill"
-      >
-        {CODEX_PERMISSION_PRESETS.map((p) => (<option key={p} value={p}>{label(p)}</option>))}
-      </select>
-      {pendingRestart && <PillNote text={RESTART_TO_APPLY} />}
-    </>
-  )
 }
 
 /** 2.1.3-beta.19 section 3: the strip's note for a tab
@@ -287,7 +233,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   // CXF38: the shown tab's Codex footer, read once a second while its run is
   // live (useCodexFooterReading).
   const isCodexSession = !!session && session.provider === 'codex'
-  const codexFooter = useCodexFooterReading(session, isCodexSession && !session.ptyExited && !session.neverStarted)
+  useCodexFooterReading(session, isCodexSession && !session.ptyExited && !session.neverStarted)
   // Copilot AI-credit meter gate. The chip self-gates on githubAiUsageEnabled
   // (returns null when off), so we read the same flag here to avoid rendering
   // an orphaned separator with no chip after it.
@@ -442,12 +388,8 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   // harness with the model control has), so with the master off it keeps
   // them, as a Claude session's does. A provider with no controls and nothing
   // at the far left collapses the band.
-  const hasControls = isClaude || isCodexSession || hasModelControl
+  const hasControls = isClaude || isCodexSession || hasModelControl || !!tryGetRendererProvider(providerId)?.modeControl
   if (!statusLineEnabled && !hasControls && !(canSwitchAccount || (sl.showAccount && providerChip))) return null
-  // 2.1.3-beta.31 (change 8): a Codex session's Permissions pill, in the
-  // controls (the only provider with one).
-  const codexOptions = hasControls && !isClaude ? session.codexOptions : undefined
-
   // "The meters should appear, but nothing has arrived yet." Shimmering forever
   // on a session that has nothing to say is worse than the blank it replaces, so
   // this excludes the cases that will never report: a shell-only session runs
@@ -829,30 +771,16 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
       {/* Controls: Mode + Model as a pair, Compact as a normal action, Restart
           visually separated behind a divider with a quiet danger-on-hover
           treatment. (UAT R2 Tasks 2 + 4.) A Codex session has them too (P3.8,
-          row 61), Compact running Codex's own /compact, and since
-          2.1.3-beta.31 its Permissions pill, moved here from the command row
-          (change 8); Model and Effort are every harness's (2.1.3-beta.38). */}
+          row 61), Compact running Codex's own /compact; the mode pill (2.1.3-beta.42)
+          and Model and Effort (2.1.3-beta.38) are every harness's that names them. */}
       {hasControls && (
         <div className={STRIP_CONTROLS_CLASS} data-testid="strip-controls" data-strip-ctrl="" onClickCapture={holdWhileLinked}>
           {/* Account switch moved to the far-left of the strip (first child,
               above) so the account sits in one consistent place for every
               session type. The Model / Compact / Restart controls remain here. */}
-          {codexOptions && (
-            <>
-              {/* Keyed by the run (P3.8 round 1, J4): a pill's "Restart session to
-                  apply" goes with the Restart it asked for, one that starts the
-                  session's own view alone again included (sessionViewKey). */}
-              <PermissionsPresetDropdown
-                key={'preset-' + sessionViewKey(session)}
-                footer={codexFooter}
-                live={!session.ptyExited && !session.neverStarted}
-                launched={session.launchedCodexPreset}
-                goesOnAsStandard={session.fullAccessGiven === true}
-                value={codexOptions.permissionsPreset ?? 'standard'}
-                onChange={(next) => updateSession(session.id, { codexOptions: { ...codexOptions, permissionsPreset: next } })}
-              />
-            </>
-          )}
+          {/* 2.1.3-beta.42 (#847): the mode pill, on the harness's mode control; keyed by the session's view, so nothing it
+              holds crosses tabs. Its notes are the strip's one note (below), and Restart session to apply. */}
+          <ModeControl key={'mode-' + sessionViewKey(session)} session={session} onNote={noteFromModel} />
           {/* 2.1.3-beta.38 (lane PICKM38): Model and Effort, each a menu on the
               one menu part, from the harness's model control; keyed by the
               session's view, so nothing they hold crosses tabs. Their notes

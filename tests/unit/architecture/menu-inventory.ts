@@ -23,7 +23,7 @@ const C = 'src/renderer/components/'
 
 /** The menus on the part, by their number: every live menu, nothing is owed. 41 is the Start session dialog's
  *  Account menu, 42 the status strip's Effort menu, 43 a page tab's menu, 44, 45 and 46 the Logs page's More,
- *  the open conversation's More and its Export. */
+ *  the open conversation's More and its Export, 47 the status strip's mode menu. */
 export const MENUS: readonly MenuDef[] = [
   { n: 1, name: 'Session row', fn: C + 'sidebar/SessionContextMenu.tsx#sessionMenu' },
   { n: 2, name: 'Config row', fn: C + 'sidebar/sidebarMenus.tsx#configMenu' },
@@ -70,6 +70,7 @@ export const MENUS: readonly MenuDef[] = [
   { n: 44, name: 'Logs more', fn: C + 'GlobalLogsView.tsx#logsMenu' },
   { n: 45, name: 'Conversation more', fn: C + 'logs/OpenConversation.tsx#conversationMenu' },
   { n: 46, name: 'Conversation export', fn: C + 'logs/ConversationButtons.tsx#exportMenu' },
+  { n: 47, name: 'Mode', fn: C + 'strip/ModeControl.tsx#modeMenu' },
 ]
 
 /** The numbers of the live menus. */
@@ -95,6 +96,7 @@ export const MOUNTS: Record<string, { mounts: number; menus: number[]; what: str
   'src/renderer/components/TabToast.tsx': { mounts: 1, menus: [12], what: "a tab notice's More menu" },
   'src/renderer/components/TerminalContextMenu.tsx': { mounts: 1, menus: [13], what: "the terminal's right-click menu, at the pointer on the terminal" },
   'src/renderer/components/strip/ModelEffortControls.tsx': { mounts: 2, menus: [15, 42], what: "the status strip's Model menu (its models, the older under More versions) and its Effort menu (the levels the model runs)" },
+  'src/renderer/components/strip/ModeControl.tsx': { mounts: 1, menus: [47], what: "the status strip's mode menu (what the session may do)" },
   'src/renderer/components/ConductorServicesPanel.tsx': { mounts: 1, menus: [24, 25, 26], what: "the Services head's, a service row's and a helper card's, one at a time" },
   'src/renderer/components/sentinel/SentinelPanel.tsx': { mounts: 1, menus: [27], what: "the Sentinel head's" },
   'src/renderer/components/accounts/AccountsPage.tsx': { mounts: 2, menus: [28, 29], what: "an account card's right-click menu, and the account details' \"...\"" },
@@ -124,6 +126,7 @@ export const TRIGGERS: Record<string, { count: number; mountedIn: string; what: 
   'src/renderer/components/Sidebar.tsx': { count: 1, mountedIn: 'src/renderer/components/Sidebar.tsx', what: 'New, a labelled button of the top strip' },
   'src/renderer/components/TabBar.tsx': { count: 1, mountedIn: 'src/renderer/components/TabBar.tsx', what: 'the More tabs count, which carries the worst state of the tabs it lists' },
   'src/renderer/components/strip/ModelEffortControls.tsx': { count: 2, mountedIn: 'src/renderer/components/strip/ModelEffortControls.tsx', what: 'the status strip\'s Model and Effort controls, which show the model and the level they open the menus of' },
+  'src/renderer/components/strip/ModeControl.tsx': { count: 1, mountedIn: 'src/renderer/components/strip/ModeControl.tsx', what: "the status strip's mode pill, which shows the mode it opens the menu of" },
   'src/renderer/components/machines/AddMachinePanel.tsx': { count: 1, mountedIn: 'src/renderer/components/machines/AddMachinePanel.tsx', what: 'Fill from config, a labelled button' },
   'src/renderer/components/CanvasHistoryControl.tsx': { count: 1, mountedIn: 'src/renderer/components/CanvasHistoryControl.tsx', what: 'the version control, "plan v3 of 3"' },
   'src/renderer/components/AgentCanvasButton.tsx': { count: 1, mountedIn: 'src/renderer/components/CanvasQueuePopover.tsx', what: "the Canvas button's count, which opens the review queue" },

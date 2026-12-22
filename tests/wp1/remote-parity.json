@@ -782,6 +782,15 @@
    "why": "Found by the second round of CTRL42 PR 3, not in the comparison of 20 December: on this computer the list is the app's own, reads the conversation picked, and gives Codex the words that resume it on Standard only where it last had full access or cannot be read (scripts/codex-resume-picker.js). On a machine the list is Codex's own and the words are on the line before the pick, so every pick on Default goes on as Standard (src/renderer/providers/codex/index.ts codexConversationRights). It is the careful side. Ending it needs the machine's record of the conversation read before the start."
   },
   {
+   "id": "N9",
+   "what": "Claude Code's mode: set from the app",
+   "state": "missing",
+   "issues": [847],
+   "closes": "later",
+   "why": "Not a difference between the machines: the app sets Claude Code's mode at no place, this computer included (Shift+Tab in the session does). The harness contract names the gap at the helper-there place; this entry stays until the Claude package closes it.",
+   "gaps": ["claude|mode|helperThere|modeFromTheApp"]
+  },
+  {
    "id": "S1",
    "what": "Model name, context figures, auto-compact level, and Claude cost, duration and lines",
    "state": "same",
@@ -1076,7 +1085,8 @@
     "D84",
     "N1",
     "N6",
-    "N8"
+    "N8",
+    "N9"
    ],
    "why": "A start is built by one function here and by another there, so the settings, permissions, variables and flags each gives, and every name scan B finds, fall under this kind; it is the same only when the two builders give the same."
   },

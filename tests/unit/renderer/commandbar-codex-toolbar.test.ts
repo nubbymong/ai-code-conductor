@@ -185,6 +185,15 @@ afterEach(() => {
   container.remove()
 })
 
+/** The strip's mode pill (2.1.3-beta.42, #847), and a pick in its menu. */
+const modePill = () => container.querySelector('[data-testid="strip-mode"]') as HTMLButtonElement | null
+const modeValues = () => Array.from(document.querySelectorAll('[data-testid="mode-menu"] [data-value]')).map((b) => b.getAttribute('data-value'))
+const pickMode = (value: string) => {
+  act(() => { modePill()!.click() })
+  const row = document.querySelector(`[data-testid="mode-menu"] [data-value="${value}"]`) as HTMLElement | null
+  expect(row, `a row for ${value}`).not.toBeNull()
+  act(() => { row!.click() })
+}
 /** The strip's Model or Effort control (2.1.3-beta.38). */
 const control = (which: 'model' | 'effort') => container.querySelector(`[data-testid="strip-${which}"]`) as HTMLButtonElement | null
 /** The values of an open menu's rows, in order, a fold's after its row (open it first: openFold). */
@@ -216,7 +225,7 @@ describe('the pills are on the status strip, not the command row (#538 change 8)
     bar()
     expect(container.querySelectorAll('select')).toHaveLength(0)
     expect(container.querySelector('[data-testid="codex-model-pill"]')).toBeNull()
-    expect(container.querySelector('[data-testid="codex-permissions-pill"]')).toBeNull()
+    expect(modePill()).toBeNull()
     expect(container.textContent).not.toContain('Restart session to apply')
     expect(container.textContent ?? '').not.toContain('Mode')
   })
@@ -307,9 +316,9 @@ describe('the pills are on the status strip, not the command row (#538 change 8)
     mockSessions = [mkCodex()]
     strip()
     const controls = container.querySelector('[data-testid="strip-controls"]')!
-    const pill = controls.querySelector('[data-testid="codex-permissions-pill"]') as HTMLSelectElement
+    const pill = controls.querySelector('[data-testid="strip-mode"]') as HTMLButtonElement
     expect(pill).not.toBeNull()
-    expect(pill.value).toBe('standard')
+    expect(pill.textContent).toBe('Standard')
     const compact = controls.querySelector('[title="Compact the conversation"]')!
     expect(pill.compareDocumentPosition(compact) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
@@ -327,7 +336,7 @@ describe('the pills are on the status strip, not the command row (#538 change 8)
   it('Claude sessions: the strip draws no Codex pill, and the bar no Mode button (moved to BottomBar in P4b)', () => {
     mockSessions = [mkClaude()]
     strip()
-    expect(container.querySelector('[data-testid="codex-permissions-pill"]')).toBeNull()
+    expect(modePill()).toBeNull()
     expect(container.querySelector('[data-testid="codex-model-pill"]')).toBeNull()
     act(() => { root.unmount() })
     root = createRoot(container)
@@ -406,15 +415,11 @@ describe('the pills are on the status strip, not the command row (#538 change 8)
     expect(mockUpdate).toHaveBeenLastCalledWith('s-1', { codexOptions: { model: 'gpt-5.5', reasoningEffort: undefined, permissionsPreset: 'standard' } })
   })
 
-  it('Codex sessions: permissions-preset selector visible', () => {
+  it('Codex sessions: the mode pill names the mode', () => {
     mockSessions = [mkCodex()]
     mockActiveSessionId = 's-1'
     strip()
-    const text = container.textContent ?? ''
-    const hasPreset = ['read-only', 'standard', 'auto', 'unrestricted'].some((p) =>
-      text.includes(p),
-    )
-    expect(hasPreset).toBe(true)
+    expect(modePill()!.textContent).toBe('Standard')
   })
 })
 
@@ -580,10 +585,10 @@ describe('the Codex Model and Effort controls on a live session (P3.8 round 1)',
   it("the permissions pill's hint goes with the Restart too (J4), and it offers Plan mode", () => {
     mockSessions = [liveCodex()]
     show()
-    const sel = Array.from(container.querySelectorAll('select')).find((s) => Array.from(s.options).some((o) => o.value === 'unrestricted')) as HTMLSelectElement
-    expect(Array.from(sel.options).map((o) => o.value)).toEqual(['default', 'read-only', 'standard', 'plan', 'approve-for-me', 'auto', 'unrestricted'])
-    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!
-    act(() => { setter.call(sel, 'auto'); sel.dispatchEvent(new Event('change', { bubbles: true })) })
+    act(() => { modePill()!.click() })
+    expect(modeValues()).toEqual(['default', 'read-only', 'standard', 'plan', 'approve-for-me', 'auto', 'unrestricted'])
+    act(() => { modePill()!.click() })
+    pickMode('auto')
     expect(container.textContent).toContain('Restart session to apply')
     mockSessions = [liveCodex({ createdAt: 2000 })]
     show()
@@ -592,24 +597,22 @@ describe('the Codex Model and Effort controls on a live session (P3.8 round 1)',
 
   // 2.1.3-beta.42 (#852): a Restart does apply config.toml's sandbox to the
   // conversation that is there, so 'default' has the note of every choice.
-  it("the permissions pill on 'default' has the note of every choice: Restart session to apply", () => {
-    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!
-    const sel = () => container.querySelector('[data-testid="codex-permissions-pill"]') as HTMLSelectElement
-    // A live run that launched with Standard, set to Default since.
+  it("on 'default' the pill keeps what the run has, with the note of every choice: Restart session to apply", () => {
+    // A live run that launched with Standard, set to Default since: the run is still on Standard.
     mockSessions = [liveCodex({ launchedCodexPreset: 'standard', codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' } })]
     show()
-    expect(sel().value).toBe('default')
+    expect(modePill()!.textContent).toBe('Standard')
     expect(container.textContent).toContain('Restart session to apply')
-    expect(sel().title).toBe('Permissions. Restart session to apply')
+    expect(modePill()!.title).toBe('As started. Restart session to apply')
     // A live run that launched with Default, still on it: no note.
     mockSessions = [liveCodex({ createdAt: 2000, launchedCodexPreset: 'default', codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' } })]
     show()
     expect(container.textContent).not.toContain('Restart session to apply')
-    expect(sel().title).toBe('Permissions')
+    expect(modePill()!.textContent).toBe('Default')
     // A stopped session: the pick saves it for the next start.
     mockSessions = [{ ...mkStopped(), createdAt: 3000, codexOptions: { model: 'gpt-5.5', permissionsPreset: 'standard' } }]
     show()
-    act(() => { setter.call(sel(), 'default'); sel().dispatchEvent(new Event('change', { bubbles: true })) })
+    pickMode('default')
     expect(mockUpdate).toHaveBeenLastCalledWith('s-1', { codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' } })
   })
 
@@ -621,25 +624,19 @@ describe('the Codex Model and Effort controls on a live session (P3.8 round 1)',
   })
 
   it("on 'default', a tab the app gave full access says the conversation restarts as Standard", () => {
-    const sel = () => container.querySelector('[data-testid="codex-permissions-pill"]') as HTMLSelectElement
     mockSessions = [liveCodex({ launchedCodexPreset: 'unrestricted', fullAccessGiven: true, codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' } })]
     show()
-    expect(sel().title).toBe('Permissions. This conversation restarts as Standard')
+    expect(modePill()!.title).toContain('This conversation restarts as Standard')
     mockSessions = [liveCodex({ createdAt: 2000, launchedCodexPreset: 'standard', fullAccessGiven: false, codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' } })]
     show()
-    expect(sel().title).not.toContain('restarts as Standard')
+    expect(modePill()!.title).not.toContain('restarts as Standard')
   })
 
   it('both hints go with a session that started again on its own, its view alone mounted again (the same createdAt, a new sessionGeneration)', () => {
-    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!
-    const pick = (option: string, value: string) => {
-      const sel = Array.from(container.querySelectorAll('select')).find((s) => Array.from(s.options).some((o) => o.value === option)) as HTMLSelectElement
-      act(() => { setter.call(sel, value); sel.dispatchEvent(new Event('change', { bubbles: true })) })
-    }
-    // The permissions pill of a run that has not said what it launched with.
+    // The mode pill of a run that has not said what it launched with.
     mockSessions = [liveCodex()]
     show()
-    pick('unrestricted', 'auto')
+    pickMode('auto')
     expect(container.textContent).toContain('Restart session to apply')
     mockSessions = [liveCodex({ sessionGeneration: 1 })]
     show()
@@ -738,61 +735,46 @@ describe('the Codex Model and Effort controls on a live session (P3.8 round 1)',
   })
 
   // P3.8 round 2 (PM1): the pill says what is true. A live Plan mode session
-  // runs read-only; it reads "plan" only while Codex's own footer shows its
-  // Plan mode. A stopped session's choice reads "plan" (applied at its start).
-  it("a live Plan mode session's pill reads read-only until Codex's footer shows Plan mode", async () => {
+  // runs read-only; it reads "Plan mode" only while Codex's own footer shows its
+  // Plan mode. A stopped session's choice reads "Plan mode" (applied at its start).
+  it("a live Plan mode session's pill reads read-only once Codex's footer shows no Plan mode", async () => {
     vi.useFakeTimers()
     const S = await import('./codex-composer-screens')
     screen = S.READY
     off = registerScreenReader('s-1', () => screen as never)
     markSpawned('s-1')
-    const planOption = () => {
-      const sel = Array.from(container.querySelectorAll('select')).find((s) => Array.from(s.options).some((o) => o.value === 'unrestricted')) as HTMLSelectElement
-      return Array.from(sel.options).find((o) => o.value === 'plan')!.textContent
-    }
+    mockUpdate.mockImplementation((id: string, patch: Record<string, unknown>) => { mockSessions = mockSessions.map((x) => (x.id === id ? { ...x, ...patch } : x)) })
     mockSessions = [liveCodex({ codexOptions: { model: 'gpt-5.5', permissionsPreset: 'plan' }, launchedCodexPreset: 'plan' })]
     show()
-    expect(planOption()).toMatch(/read-only/)
-    screen = S.READY_PLAN
-    act(() => { vi.advanceTimersByTime(1000) })
-    expect(planOption()).toBe('plan')
-    screen = S.TYPED_PLAN // a popup is up: no footer to go by, the last reading holds
-    act(() => { vi.advanceTimersByTime(1000) })
-    expect(planOption()).toBe('plan')
-    screen = S.READY // Codex left Plan mode (the plan accepted): read-only still
-    act(() => { vi.advanceTimersByTime(1000) })
-    expect(planOption()).toMatch(/read-only/)
+    show()
+    expect(modePill()!.textContent).toBe('Read-only')
+    const after = (next: typeof screen) => { screen = next; act(() => { vi.advanceTimersByTime(1000) }); show() }
+    after(S.READY_PLAN)
+    expect(modePill()!.textContent).toBe('Plan mode')
+    after(S.TYPED_PLAN) // a popup is up: no footer to go by, the last reading holds
+    expect(modePill()!.textContent).toBe('Plan mode')
+    after(S.READY) // Codex left Plan mode (the plan accepted): read-only still
+    expect(modePill()!.textContent).toBe('Read-only')
     mockSessions = [{ ...mkStopped(), codexOptions: { model: 'gpt-5.5', permissionsPreset: 'plan' } }]
     show()
-    expect(planOption()).toBe('plan')
+    expect(modePill()!.textContent).toBe('Plan mode')
+    mockUpdate.mockReset()
   })
 
-  // P3.8 round 3 (PB1): the pill compares the choice for the next start with
-  // the preset the run launched with (main's record), not with its own record
-  // of a change, so a tab switch loses nothing: a Standard run with Plan mode
-  // picked for its next start reads "plan", with "Restart session to apply".
-  it('a Standard run with Plan mode picked for the next start reads plan, keeps its Restart hint across a remount, and loses it once the run is Plan mode', async () => {
-    vi.useFakeTimers()
-    const S = await import('./codex-composer-screens')
-    screen = S.READY
-    off = registerScreenReader('s-1', () => screen as never)
-    markSpawned('s-1')
-    const selected = () => {
-      const sel = Array.from(container.querySelectorAll('select')).find((s) => Array.from(s.options).some((o) => o.value === 'unrestricted')) as HTMLSelectElement
-      return sel.options[sel.selectedIndex].textContent
-    }
+  // 2.1.3-beta.42 (#847): the pill reads what the run does, never the choice
+  // kept for the tab: a Standard run reads Standard until its record says
+  // otherwise, on a remount too.
+  it('a Standard run whose kept choice is Plan mode reads Standard until the record says what it runs', () => {
     mockSessions = [liveCodex({ codexOptions: { model: 'gpt-5.5', permissionsPreset: 'plan' }, launchedCodexPreset: 'standard' })]
     show()
-    expect(selected()).toBe('plan')
-    expect(container.textContent).toContain('Restart session to apply')
+    expect(modePill()!.textContent).toBe('Standard')
     act(() => { root.unmount() })
     root = createRoot(container)
     show() // the tab shown again (the bar remounted)
-    expect(selected()).toBe('plan')
-    expect(container.textContent).toContain('Restart session to apply')
-    mockSessions = [liveCodex({ createdAt: 2000, codexOptions: { model: 'gpt-5.5', permissionsPreset: 'plan' }, launchedCodexPreset: 'plan' })]
+    expect(modePill()!.textContent).toBe('Standard')
+    mockSessions = [liveCodex({ createdAt: 2000, codexOptions: { model: 'gpt-5.5', permissionsPreset: 'plan' }, launchedCodexPreset: 'standard', rights: { conv: { sandbox: 'read-only', asks: 'on-request', reviewer: 'user' } }, codexFooter: { model: 'gpt-5.5', level: 'low', planMode: true } })]
     show()
-    expect(selected()).toMatch(/read-only/)
+    expect(modePill()!.textContent).toBe('Plan mode')
     expect(container.textContent).not.toContain('Restart session to apply')
   })
 })
