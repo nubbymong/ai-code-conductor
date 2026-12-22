@@ -194,6 +194,14 @@ describe('the worker does not read the tables again for the list it last re-keye
 
     w.fake.post({ type: 'set-pricing', pricing: { ...NEW, 'claude-haiku-6': NEW['claude-opus-5'] } })
     expect(names(other, 'tk_events')).toEqual(BOTH_NEW)
+
+    // The usual case at a start and when the fetch answers: a list that moves
+    // nothing. It is remembered all the same.
+    const unmoving = { ...NEW, 'claude-haiku-7': NEW['claude-opus-5'] }
+    w.fake.post({ type: 'set-pricing', pricing: unmoving })
+    other.insertEvents([ev(10, 'planted-later', 'claude-opus-5-6', 'claude-opus-5')])
+    w.fake.post({ type: 'set-pricing', pricing: { ...unmoving } })
+    expect(names(other, 'tk_events')).toContain('claude-opus-5-6 under claude-opus-5')
   })
 
   it('after a re-key that failed, the same list is read again', async () => {
