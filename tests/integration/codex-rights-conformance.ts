@@ -24,7 +24,7 @@ vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_
 // mode a session starts with (from the pinned version) and, from 0.164.0, each
 // picked in a running session by the line the app types, among them a change in
 // the middle of a turn. The app's own reading of the record
-// (shared/codex-rights.ts) must name the mode the writes fit. Not proved here:
+// (src/main/providers/codex/rights.ts) must name the mode the writes fit. Not proved here:
 // what Codex's own reviewer decides in Approve for me.
 //
 // CCC_CODEX_CONFORMANCE_PROVE_RED=1 checks each asserted case against rights no
