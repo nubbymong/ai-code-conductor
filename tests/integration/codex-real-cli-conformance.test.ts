@@ -1520,12 +1520,12 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   // hold that on every leg whose footer reads (12 lines, 7 of them read). The
   // footer and the door's reading are otherwise recorded, not asserted: by
   // this point the run's footer carries the thread's name from an earlier case
-  // and wraps over two rows on the Windows and macOS legs, which the app's
-  // footer reader does not read (rc 0.177.4: footer null there, the change
-  // made), and on macOS the door then left the model line unsent (the known
-  // wrapped-footer gap of the app's footer reader; app-knowledge's known
-  // issues say it). The Enter here follows the door, else the composer row
-  // itself.
+  // and wraps over more rows on the Windows and macOS legs. Until
+  // 2.1.3-beta.42 the reader gave no reading for a wrapped footer (rc 0.177.4:
+  // footer null there, the change made); since then it reads one from its
+  // first row, so the door is asserted on those legs too. A wrap the reader
+  // does not read is still a known issue of app-knowledge's. The Enter here
+  // follows the door, else the composer row itself.
   const MODEL_LINE_TAKEN = codexVersionAtLeast(VERSION, CODEX_MODEL_LINE_MIN_VERSION)
   const changedRow = (want: { model: string; level: string }): RegExp =>
     new RegExp(`Model changed to ${want.model.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} ${want.level}\\b`, 'i')

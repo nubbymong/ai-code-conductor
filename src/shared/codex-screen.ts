@@ -1069,8 +1069,9 @@ function composerContent(row: ScreenLine): string {
  *  footer row under the composer when that is the last row (or has only one
  *  of Codex's rows under it, HINT_ROWS or C7's warning row; its queue hint
  *  reads busy). #436: a footer Codex wraps onto two rows as recorded
- *  (footerWrapped) reads as the footer too, and no footer row is handed out
- *  for it (null), so its Plan mode is not read from a row cut at the edge.
+ *  (footerWrapped) reads as the footer too. 2.1.3-beta.42 (#845): the footer
+ *  handed out for it is its first row, which holds the model and the level
+ *  (lessWrap); null only where the queue hint stands in the footer's place.
  *  `startup`
  *  (round 4, E3): whether the run is still starting, so that Codex's
  *  start-up row counts; it counts only in its own place, the status row
@@ -1089,10 +1090,10 @@ function layout(lines: ScreenLine[] | null | undefined, models?: CodexFooterMode
   if (startup && i > 0 && STARTING_RE.test(shown[i - 1].text)) return { screen: 'starting', text, footer: null }
   if (i < 0) return { screen: 'no-prompt', text: '', footer: null }
   const footer = footerRe(models)
-  const { under, hint, wrapped } = rowsUnder(shown, i, footer)
+  const { under, hint } = rowsUnder(shown, i, footer)
   if (under.length === 1 && standsOn(under[0].text, footer)) {
     const queued = QUEUE_FOOTER_RE.test(under[0].text)
-    return { screen: queued || hint?.busy || turnShown(shown, title) ? 'busy' : 'ready', text, footer: wrapped || queued ? null : under[0], composer: true, planMode: hint?.planMode === true }
+    return { screen: queued || hint?.busy || turnShown(shown, title) ? 'busy' : 'ready', text, footer: queued ? null : under[0], composer: true, planMode: hint?.planMode === true }
   }
   // #582 review round 4: a footer's first row with no folder after its dot
   // is a footer row too, read only where footerWrapped takes it.
@@ -1306,8 +1307,10 @@ export interface CodexFooterReading {
 
 /** CXF38: the footer reading, from the one footer row the typing gate reads
  *  (layout: the row under the composer, Codex's shape and place, nothing
- *  blocking; a footer Codex wrapped onto two rows gives none). Display only:
- *  nothing is typed by it. null when no footer shows there. */
+ *  blocking). 2.1.3-beta.42 (#845): a footer Codex wrapped onto more rows
+ *  gives its first one, so the model, the level and Plan mode (that row, or
+ *  the row under the footer) are read there too. Display only: nothing is
+ *  typed by it. null when no footer shows there. */
 export function codexFooterReading(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null): CodexFooterReading | null {
   const { screen, footer, planMode } = layout(lines, models)
   if ((screen !== 'ready' && screen !== 'busy') || footer === null) return null
