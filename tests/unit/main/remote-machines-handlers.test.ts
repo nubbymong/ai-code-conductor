@@ -25,6 +25,7 @@ import { MACHINES_NO_ANSWER } from '../../../src/shared/machines'
 import { accountKeyOf, accountsInUse } from '../../../src/shared/account-views'
 import { PROVIDER_IDS } from '../../../src/shared/providers/ids'
 import { initSessionAccounts, noteSavedSessions, sessionAccountEntries, _resetSessionAccountsForTest } from '../../../src/main/session-accounts'
+import { accountSettingsFindingsFor, recordAccountSettingsFindings, _resetManagedLaunchStateForTest } from '../../../src/main/managed-launch-state'
 import { FakeSsh, result } from '../remote-helper/fake-ssh'
 
 const h = vi.hoisted(() => {
@@ -623,6 +624,7 @@ describe('Remove forgets the record of the machine\'s sessions (lane L1)', () =>
   })
   afterEach(() => {
     _resetSessionAccountsForTest()
+    _resetManagedLaunchStateForTest()
     rmSync(recordDir, { recursive: true, force: true })
   })
 
@@ -667,6 +669,20 @@ describe('Remove forgets the record of the machine\'s sessions (lane L1)', () =>
     expect((h.stored as { machines: unknown[] }).machines).toHaveLength(1)
     expect(sessionAccountEntries()).toHaveLength(1)
     expect(inUse()).toEqual([accountKeyOf(OTHER, ACCOUNT)])
+  })
+
+  // 2.1.3-beta.42 (#846): the line a start on a machine left on an account's details goes with the machine.
+  it('Remove takes the machine\'s settings lines with it: this computer\'s line and another machine\'s stay', async () => {
+    const line = (title: string) => [{ id: 'settings-copy-refused' as const, severity: 'warning' as const, title, detail: title, action: title }]
+    const elsewhere = 'acct-fedcba9876543210'
+    recordAccountSettingsFindings(ACCOUNT, line('here'))
+    recordAccountSettingsFindings(ACCOUNT, line('gone'), DID)
+    recordAccountSettingsFindings(ACCOUNT, line('kept'), 'f'.repeat(32))
+    recordAccountSettingsFindings(elsewhere, line('gone'), DID)
+    register()
+    expect((await call(IPC.MACHINES_REMOTE_REMOVE, DID, { forget: true })).ok).toBe(true)
+    expect(accountSettingsFindingsFor(ACCOUNT)?.findings.map((f) => f.title)).toEqual(['kept', 'here'])
+    expect(accountSettingsFindingsFor(elsewhere)).toBeNull()
   })
 
   it('another machine\'s session is not forgotten with this one\'s', async () => {
