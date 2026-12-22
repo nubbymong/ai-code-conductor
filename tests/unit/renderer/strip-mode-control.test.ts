@@ -228,9 +228,9 @@ describe("Codex's mode control: what the tab keeps once the record says it (#847
     expect(observed(reviewed, reviewed)).toBeNull()
   })
 
-  // A /permissions typed before this run's first record line was read is a change all the same: it is told from the
-  // mode the run was started with.
-  it('with no reading before it, a mode that may do less than the start\'s and the kept one is kept', () => {
+  // A /permissions typed before this run's first record line was read is a change all the same: what may do less than
+  // the kept choice is kept, whatever the run was started with.
+  it('with no reading before it, a mode that may do less than the kept one is kept', () => {
     const on = (preset: 'unrestricted' | 'approve-for-me' | 'plan' | 'default') => ({ launchedCodexPreset: preset, ...kept(preset) })
     const readOnly = { rights: { conv: rights({ sandbox: 'read-only' }) } }
     const first = (over: Partial<Session>, start: Partial<Session> = {}) => observed({ ...start, ...over }, start)
