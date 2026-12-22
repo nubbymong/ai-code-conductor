@@ -13,7 +13,11 @@
 - Whose click it was is settled at the right mousedown (the context menu comes
   at the release on Windows), and the wait for a sign is bounded by the clock.
 - A real-Codex step in `codex-conformance` (pinned leg, each OS, the newest
-  supported version) checks the signs: `tests/integration/codex-right-press.test.ts`.
+  supported version) checks the signs, on a selection in the composer and one in
+  the conversation: `tests/integration/codex-right-press.test.ts`. Not seen
+  anywhere: a paste on Linux (declared from Codex's source; the runner has no
+  clipboard). The end-to-end check's fake Codex does not react to the mouse, so
+  it does not show that the press reached the program.
 - The version is the one the app knows for the run: a tab restored or resumed
   when the app opened has none, so it counts as a program that only copies. An
   empty right click in such a tab may still paste and open the menu, until the

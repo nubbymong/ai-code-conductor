@@ -5,15 +5,20 @@
 // pressCopied). Both rest on what Codex does, so it is proven here on the newest
 // version the app supports, on each OS: type a word into the composer, select
 // it with the mouse, press the right button, and the app's rule must see the
-// copy. Then a press with nothing selected: Codex pastes on Windows (and
-// Linux), not on macOS, never over SSH.
+// copy; the same for a word in the conversation, the case that was reported.
+// Then a press with nothing selected: nothing is drawn selected, so the app
+// leaves it to Codex where Codex pastes (Windows, and Linux by its source).
 //
 // Run twice: as on this computer (no SSH variables: also how a session the
 // app's helper holds on a machine starts), and as inside an SSH session, where
-// Codex copies by writing a clipboard (OSC 52). No sign-in, no key, no model
-// request: nothing is ever sent, the provider named is a loopback port nothing
-// listens on. The clipboard on a CI runner is this test's own; nothing read
-// from it is logged.
+// Codex copies by writing a clipboard (OSC 52). No sign-in and no key: nothing
+// reaches anyone, the provider named is a loopback port nothing listens on
+// (the conversation case submits its word, and the turn fails there). The
+// clipboard on a CI runner is this test's own; nothing read from it is logged.
+//
+// WHAT IS NOT SEEN HERE: a paste on Linux. The descriptor declares it from
+// Codex's source; a Linux runner has no display and so no clipboard to paste
+// from, and Codex pastes nothing there.
 //
 // HOST QUARANTINE: this suite starts the REAL Codex CLI on a terminal and makes temp folders. It runs only in CI's `codex-conformance` job, which installs the CLI and sets CCC_CODEX_PRESS_BIN. [CI] [VM] only -- never run on the owner's machine.
 vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
@@ -25,7 +30,7 @@ import { createRequire } from 'node:module'
 import { Terminal } from '@xterm/headless'
 import { spawn as spawnPty, type IPty } from 'node-pty'
 import { readXtermScreen, readCodexScreen, codexComposerDraft, type ScreenLine } from '../../src/shared/codex-screen'
-import { isClipboardWrite, pressCopied, PROGRAM_COPY_WAIT_MS, type PressScreen } from '../../src/renderer/utils/terminalInput'
+import { isClipboardWrite, hasHighlight, pressCopied, PROGRAM_COPY_WAIT_MS, type PressScreen } from '../../src/renderer/utils/terminalInput'
 
 const BIN = process.env.CCC_CODEX_PRESS_BIN ?? ''
 const VERSION = process.env.CCC_CODEX_PRESS_VERSION ?? '?'
@@ -149,7 +154,7 @@ async function startCodex(label: string, extraEnv: Record<string, string>): Prom
     if (/[Pp]ress [Ee]nter to continue/.test(text)) { if (answer('enter', '\r')) { await sleep(1200); continue } }
     const read = readCodexScreen(await screen(), null)
     if (read.screen === 'ready' && read.text === '') {
-      await sleep(1_000)
+      await settled(tui, 1_000, 5_000)
       ready = readCodexScreen(await screen(), null).screen === 'ready'
     }
   }
@@ -163,7 +168,8 @@ async function startCodex(label: string, extraEnv: Record<string, string>): Prom
 async function deselect(tui: Tui, col: number, row: number): Promise<void> {
   tui.write(mouse(0, col, row))
   tui.write(mouse(0, col, row, true))
-  await sleep(1_500)
+  await until(async () => (hasHighlight(await tui.screen()) ? null : true), 10_000)
+  await settled(tui)
 }
 
 /** Waits until `read` gives something, at most `ms`. */
@@ -177,6 +183,31 @@ async function until<T>(read: () => Promise<T | null>, ms: number): Promise<T | 
   }
 }
 
+/** Waits until the screen and the clipboard writes have been still for
+ *  `stillMs`, at most `ms`: what the last input did has happened. */
+async function settled(tui: Tui, stillMs = 1_000, ms = 10_000): Promise<void> {
+  let last = ''
+  let since = Date.now()
+  await until(async () => {
+    const now = JSON.stringify(await tui.press())
+    if (now !== last) { last = now; since = Date.now(); return null }
+    return Date.now() - since >= stillMs ? true : null
+  }, ms)
+}
+
+/** Selects the word at `col`, `row` with the left button, and waits for what the release does. */
+async function dragOverWord(tui: Tui, col: number, row: number): Promise<void> {
+  tui.write(mouse(0, col, row))
+  await sleep(100)
+  tui.write(mouse(32, col + WORD.length, row))
+  await sleep(100)
+  tui.write(mouse(0, col + WORD.length, row, true))
+  const lit = await until(async () => ((await tui.screen())[row]?.inverse?.includes(WORD.slice(0, 8)) ? true : null), 10_000)
+  expect(lit, 'the selection did not show in reverse video').toBe(true)
+  // Codex copies on release by default here: let that finish first.
+  await settled(tui)
+}
+
 /** Types the word, selects it with the left button, and waits for what the release does to settle. */
 async function typeAndSelect(tui: Tui): Promise<{ col: number; row: number }> {
   expect(tui.mouseTracked(), 'Codex tracks the mouse').toBe(true)
@@ -188,16 +219,8 @@ async function typeAndSelect(tui: Tui): Promise<{ col: number; row: number }> {
   }, 10_000)
   expect(at, 'the word did not show in the composer').not.toBeNull()
   const { row, col } = at!
-  await sleep(500)
-  tui.write(mouse(0, col, row))
-  await sleep(100)
-  tui.write(mouse(32, col + WORD.length, row))
-  await sleep(100)
-  tui.write(mouse(0, col + WORD.length, row, true))
-  const lit = await until(async () => ((await tui.screen())[row]?.inverse?.includes(WORD.slice(0, 8)) ? true : null), 10_000)
-  expect(lit, 'the selection did not show in reverse video').toBe(true)
-  // Codex copies on release by default here: let that finish first.
-  await sleep(1_500)
+  await settled(tui, 500)
+  await dragOverWord(tui, col, row)
   return { col, row }
 }
 
@@ -229,6 +252,8 @@ describe.skipIf(!LIVE)(`the real Codex ${VERSION}: a right press on its own sele
 
       // Nothing selected: what a press pastes. The copy put the word on this runner's clipboard.
       await deselect(tui, col, row)
+      // The app leaves a press to a Codex that pastes only where nothing is drawn selected.
+      expect(hasHighlight(await tui.screen()), 'nothing drawn in reverse video with nothing selected').toBe(false)
       const before = occurrences(await draftOf(tui), WORD)
       tui.write(mouse(2, col + 2, row))
       tui.write(mouse(2, col + 2, row, true))
@@ -259,9 +284,38 @@ describe.skipIf(!LIVE)(`the real Codex ${VERSION}: a right press on its own sele
       const writes = tui.writes.length
       tui.write(mouse(2, col + 2, row))
       tui.write(mouse(2, col + 2, row, true))
-      await sleep(2_000)
-      expect(await draftOf(tui), 'nothing was pasted').toBe(draft)
-      expect(tui.writes.length, 'and nothing was copied').toBe(writes)
+      // Watched for: it fails as soon as anything is pasted or copied.
+      const happened = await until(async () => ((await draftOf(tui)) !== draft || tui.writes.length !== writes ? true : null), 2_000)
+      expect(happened, 'nothing was pasted and nothing copied').toBeNull()
+    } finally {
+      await tui.close()
+    }
+  }, CASE_MS)
+
+  it('a selection in the conversation is copied by the press too', async () => {
+    const tui = await startCodex('the conversation', {})
+    try {
+      expect(tui.mouseTracked(), 'Codex tracks the mouse').toBe(true)
+      tui.write(WORD)
+      await until(async () => ((await draftOf(tui)).includes(WORD) ? true : null), 10_000)
+      tui.write('\r')
+      // Sent to a port nothing listens on: the turn fails, and the message stands in the conversation over an empty composer.
+      const at = await until(async () => {
+        const rows = await tui.screen()
+        const read = readCodexScreen(rows, null)
+        if (read.screen !== 'ready' || read.text !== '') return null
+        const row = rows.findIndex((l) => l.text.includes(WORD))
+        return row < 0 ? null : { row, col: rows[row].text.indexOf(WORD) }
+      }, 30_000)
+      const shown = (await tui.screen()).map((l) => l.text).filter((t) => t.trim() !== '').slice(-14)
+      expect(at, `the word did not show in the conversation: ${JSON.stringify(shown)}`).not.toBeNull()
+      const { row, col } = at!
+      await settled(tui)
+      await dragOverWord(tui, col, row)
+      const press = await rightPress(tui, col + 2, row)
+      note(`the conversation: sign of the copy ${press.signMs === null ? 'NOT SEEN' : `after ${press.signMs} ms`}`)
+      expect(press.signMs, `no sign of the copy: ${JSON.stringify(press.after.rows.filter((r) => r.text.trim() !== '').slice(-10))}`).not.toBeNull()
+      expect(press.signMs, 'the sign came within the time the app waits for it').toBeLessThanOrEqual(PROGRAM_COPY_WAIT_MS.here)
     } finally {
       await tui.close()
     }
