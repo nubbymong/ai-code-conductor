@@ -370,14 +370,16 @@ describe.skipIf(!LIVE)(`the user's own Codex settings in an added account (${OS_
 
   // Each pair is one setting under two names (Codex's own alias table): the
   // account holds one, the user the other.
-  const PAIRS: ReadonlyArray<{ feature: string; account: string; user: string; own: boolean }> = [
+  const PAIRS: ReadonlyArray<{ feature: string; account: string; user: string; own: boolean; unread?: boolean }> = [
     { feature: 'multi_agent', account: 'features.collab = false\n', user: 'features.multi_agent = true\n', own: false },
     { feature: 'apps', account: 'features.apps = false\n', user: 'features.connectors = true\n', own: false },
     { feature: 'memories', account: 'features.memories = true\n', user: 'features.memory_tool = false\n', own: true },
     // Codex takes the new name over this old one wherever both stand, so here the account holds the old name.
     { feature: 'image_generation', account: 'features.imagegenext = false\n', user: 'features.image_generation = true\n', own: false },
     { feature: 'exec_permission_approvals', account: 'features.exec_permission_approvals = true\n', user: 'features.request_permissions = false\n', own: true },
-    { feature: 'unified_exec', account: 'features.experimental_use_unified_exec_tool = false\n', user: 'features.unified_exec = true\n', own: false },
+    // Measured in CI at every version run: `features list` shows unified_exec on whatever the old name says, so its
+    // reading cannot tell whose value counts. Only the written file is checked here.
+    { feature: 'unified_exec', account: 'features.experimental_use_unified_exec_tool = false\n', user: 'features.unified_exec = true\n', own: false, unread: true },
     { feature: 'web_search_request', account: 'web_search = "disabled"\n', user: 'features.web_search_request = true\n', own: false },
   ]
 
@@ -388,6 +390,8 @@ describe.skipIf(!LIVE)(`the user's own Codex settings in an added account (${OS_
       if (!listed.has(p.feature)) { note(`own settings (d): ${p.feature} is not listed here; its row is not read`); continue }
       const f = folders(p.user, p.account)
       f.merge()
+      if (f.text() !== p.account) problems.push(`${p.feature}: the merge brought the user's name in beside the account's`)
+      if (p.unread) continue
       const merged = (await features(f.account)).get(p.feature)?.on
       const control = (await features(home(`${p.account}${p.user}`))).get(p.feature)?.on
       note(`own settings (d): ${p.feature} merged ${merged}, both in one file ${control}`)
