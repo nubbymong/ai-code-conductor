@@ -39,9 +39,8 @@ assistant would have had to copy the Claude Code path to do what it does.
 3. **What each assistant gives.** Claude Code: `settings.json`, `.claude`,
    `whole`, its cleaner as it was, and no `choices`. Codex: `config.toml`, the home
    itself, not `whole` (the file in an account is Codex's own: it holds trust and
-   what Codex itself writes), a merge as below, and one choice, `tools`. Codex has
-   the part on this computer; on a machine its claim still names the gap
-   `userSettings`.
+   what Codex itself writes), a merge as below, and one choice, `tools`. Both have
+   the part on this computer and on a machine.
    - **The fifth member, `choices`,** is the groups of settings the user may turn
      off for one account: each an id, a label and a help line, in the program's own
      words. `compose` takes the ids left out. Why a member: the choice is per
@@ -69,8 +68,15 @@ assistant would have had to copy the Claude Code path to do what it does.
    holds what was read.
 5. **On a machine** the app asks the user's file among the reads of a start on an
    added account, for every program whose accounts have the part, unless its
-   launch reads it already. The `account` script writes what the part composed
-   where the file is the app's copy, and keeps the program's own otherwise.
+   launch reads it already. Where the account's file is the app's copy (`whole`),
+   the `account` script writes what the part composed. Where it is the program's
+   own, the account's file is read too, the two are decoded, bounded and composed
+   by the same function as on this computer, with the account's switches, and the
+   script writes the result only while the file still holds the bytes that were
+   read (their SHA-256, or `-` for none). A file that is there and was not taken
+   (the user's over 128 KiB, the account's over the 256 KiB a read on a machine
+   takes, or one that cannot be opened) is never read as none. The script travels with each start, so a machine holds no older one.
+   A sign-in tab writes nothing.
 6. **What an account says.** A start that could not read a file, or left a tool
    entry out, leaves one line on that account's details (the same channel as the
    launch reports, asked by the account's id), in fixed words with no content of
@@ -161,12 +167,12 @@ where rule 3 puts them.
   it does, the part is wrong. The profile home build brings a file that is the
   app's copy; the accounts service's launch brings the part, for every package
   that has one, into an added account before a session or an agent starts there
-  (never for a review). A file the program owns (not `whole`) is written on this
-  computer and not yet on a machine.
+  (never for a review), and a start on a machine brings it into the account's
+  folder there.
 - Claude Code's copy is 0600 on macOS and Linux (it had the default rights inside
   a folder that is 0700). That is the one difference this part makes on disk.
-- Codex's gaps are on the closed lists (the conformance test, the parity list's
-  N6) until the parts of the lane that close them.
+- Codex's gaps of this item are closed: none is left on the conformance test's
+  list, and the parity list's N6 reads the same on both sides.
 - Not chosen: a separate copy path per assistant; a second record of what the app
   brought; writing the user's keys as `-c` arguments (they would not reach a
   program that reads its file, and the launch line would hold the user's values).

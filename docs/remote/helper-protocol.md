@@ -110,7 +110,14 @@ probe (ADR) must confirm. R5 fixtures fix field types, lengths and refusals.
   `~/.claude/settings.json`. Three fixed scripts: `account` makes the
   folder at a sign-in (`make`) or brings its links and settings copy up to
   date at a launch on it (`refresh`, which makes nothing and answers `gone`
-  for a folder that is not there); `accounts`, through the launcher, reads
+  for a folder that is not there). From 2.1.3-beta.42 a program whose settings
+  file in the folder is its own (Codex's `config.toml`, its accounts under the
+  same folder) has that file read by `reads` at a start on it, with the user's
+  own, and `account` takes one more value, `settings held`: `any` (the app's
+  copy), `-` (no file) or the SHA-256 of the bytes read. It writes or removes
+  the file only while that still holds, never through a link, and otherwise
+  answers `settings changed`; a file there that cannot be opened is `skip mode`
+  to `reads`, never an empty one. `accounts`, through the launcher, reads
   every sign-in there and the machine's own in one exec, each file by the
   helper's field mode with `--keys` (below), printing `AICC-FIELD <nonce>
   <own or profile id> <id or cr>` before each answer; `signout` runs the
