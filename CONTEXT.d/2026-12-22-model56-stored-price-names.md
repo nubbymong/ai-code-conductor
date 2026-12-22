@@ -18,6 +18,10 @@
   the two names differently moves it then.
 - A list that is empty or shorter moves nothing. A write that fails moves
   nothing, is logged once, and the next list tries again.
+- The worker keeps, for its run, the list of the last re-key that ran to its
+  end, and does not read the tables for that same list again (it is set at the
+  start and again when the fetch answers, often unchanged). After a failure the
+  same list is read again.
 - The re-key was chosen over changing the totals' upserts: it runs before
   anything is read with the new list, so later turns land on the new name (or,
   at the same price, stay in a row under the stored one), and one rule covers live reading, the rebuild and an account's stamp. A list

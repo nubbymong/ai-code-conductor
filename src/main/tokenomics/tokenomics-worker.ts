@@ -405,13 +405,20 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
     const next = closerPriceModel(model, stored, priceKeys)
     return next !== null && !samePrice(pricing[stored], pricing[next]) ? next : null
   }
+  /** The list of the last re-key that ran to its end, or '' after one that
+   *  failed: the same list again has nothing left to move, so is not read for. */
+  let rekeyedList = ''
   /** A new price list: it prices what is read and shown from now on, and
    *  (#843) puts right the names of turns stored before it held their model.
    *  Returns how many names moved. */
   const setPricing = (p: Record<string, TkPricing>): number => {
     pricing = p
     priceKeys = Object.keys(p)
-    return db ? db.rekeyPriceModels(priceNameMove) : 0
+    const list = JSON.stringify(p)
+    if (!db || list === rekeyedList) return 0
+    const moved = db.rekeyPriceModels(priceNameMove)
+    rekeyedList = moved === null ? '' : list
+    return moved ?? 0
   }
 
   /** What a walk of the Claude projects folder found (2.1.3-beta.5): the

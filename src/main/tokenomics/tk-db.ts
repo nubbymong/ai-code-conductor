@@ -350,9 +350,9 @@ export interface TkDb {
    *  events, the live daily and hourly totals and the per-session models (and a
    *  rebuild's totals while one runs). `closer` gives the name a stored pair of
    *  model and price name takes now, or null to leave it. Returns how many
-   *  pairs moved. Never throws: a failure moves nothing, is logged once, and
-   *  the next call tries again. */
-  rekeyPriceModels(closer: (model: string, stored: string) => string | null): number
+   *  pairs moved. Never throws: a failure moves nothing, is logged once, gives
+   *  null, and the next call tries again. */
+  rekeyPriceModels(closer: (model: string, stored: string) => string | null): number | null
   /** Insert events AND advance that file's cursor in ONE transaction. Two
    *  separate transactions leave a window where the rows are committed and the
    *  cursor is not; the next tick then re-reads the same bytes against a moved
@@ -968,7 +968,7 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     }
   })
   let priceNameFailureLogged = false
-  const rekeyPriceModels = (closer: (model: string, stored: string) => string | null): number => {
+  const rekeyPriceModels = (closer: (model: string, stored: string) => string | null): number | null => {
     try {
       // Prepared per call: a rebuild swaps the rollup tables.
       const pairs = sqlite.prepare(['tk_events', DAILY, HEAT, 'tk_session_models'].map(priceNameRows).join(' UNION '))
@@ -986,7 +986,7 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
         priceNameFailureLogged = true
         opts.log?.(`[tokenomics] stored price names not refreshed, tried again when the price list is next set: ${err instanceof Error ? err.message : String(err)}`)
       }
-      return 0
+      return null
     }
   }
 
