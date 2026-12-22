@@ -174,7 +174,7 @@ const CODEX_PRESET_ROWS: Record<CodexPermissionsPreset, Omit<PermissionChoice, '
   plan: { label: 'Plan mode', hint: 'Starts read-only in Codex Plan mode -- plans first; /permissions lets it write' },
   'approve-for-me': { label: 'Approve for me', hint: "Workspace writes, Codex's own reviewer answers its questions" },
   // The two presets that never ask: a red state on the row and on the shut line (the editor's notes).
-  auto: { label: 'Auto', hint: 'Workspace writes, no prompts', tone: 'danger' },
+  auto: { label: 'Auto', hint: "Workspace writes, no prompts. Most of the app's own tools are refused", tone: 'danger' },
   unrestricted: { label: 'Unrestricted', hint: 'Full machine access -- rare', tone: 'danger' },
 }
 const CODEX_PRESETS: readonly PermissionChoice[] = CODEX_PERMISSION_PRESETS.map((value) => ({ value, ...CODEX_PRESET_ROWS[value] }))
