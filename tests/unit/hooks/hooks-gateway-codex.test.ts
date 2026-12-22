@@ -10,6 +10,7 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import http from 'node:http'
 import { HooksGateway } from '../../../src/main/hooks/hooks-gateway'
+import { buildHooksBlock } from '../../../src/main/hooks/session-hooks-writer'
 import type { HookEvent } from '../../../src/shared/hook-types'
 
 /** How long a request may take to be answered before it counts as held. */
@@ -51,7 +52,7 @@ describe('HooksGateway: a Codex session\'s events', () => {
     const secret = gw.registerSession('codex-1')
     const res = await post(port!, 'codex-1', secret, codexPermission)
     expect(res.status).toBe(200)
-    expect(res.body).toBe('{}')
+    expect(res.body).toBe('')
     expect(seen.map((e) => e.event)).toEqual(['PermissionRequest'])
     expect(seen[0].sessionId).toBe('codex-1')
   })
@@ -64,10 +65,10 @@ describe('HooksGateway: a Codex session\'s events', () => {
     const secret = gw.registerSession('claude-1')
     const spec = await post(port!, 'claude-1', secret, { event: 'PermissionRequest', sessionId: 'claude-1', tool_name: 'Bash', payload: { tool_input: { command: 'rm -rf build' } } })
     expect(spec.status).toBe(200)
-    expect(spec.body).toBe('{}')
+    expect(spec.body).toBe('')
     const real = await post(port!, 'claude-1', secret, { session_id: 'claude-1', hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'rm -rf build' } })
     expect(real.status).toBe(200)
-    expect(real.body).toBe('{}')
+    expect(real.body).toBe('')
     expect(buf.map((e) => e.event)).toEqual(['PermissionRequest', 'PermissionRequest'])
     // No request id is made up and added to what was sent.
     for (const e of buf) expect((e.payload as { requestId?: unknown }).requestId).toBeUndefined()
@@ -81,7 +82,7 @@ describe('HooksGateway: a Codex session\'s events', () => {
     const secret = gw.registerSession('codex-4')
     const res = await post(port!, 'codex-4', secret, codexPermission, OLD_MARKER)
     expect(res.status).toBe(200)
-    expect(res.body).toBe('{}')
+    expect(res.body).toBe('')
     expect(seen.map((e) => e.event)).toEqual(['PermissionRequest'])
   })
 
@@ -106,5 +107,66 @@ describe('HooksGateway: a Codex session\'s events', () => {
     const tp = 'C:\\Users\\User\\res\\codex-realms\\r1\\sessions\\2026\\09\\29\\rollout-2026-09-29T14-28-50-01a0ef12-02ef-7fd2-93be-e5cbe9eaa3e6.jsonl'
     await post(port!, 'codex-3', secret, { session_id: '01a0ef12-02ef-7fd2-93be-e5cbe9eaa3e6', hook_event_name: 'SessionStart', source: 'startup', transcript_path: tp, cwd: 'C:\\p' })
     expect(paths).toEqual([['codex-3', tp]])
+  })
+})
+
+// #861: these three events' answers decide something in the CLI (allow or deny
+// a tool, answer an MCP server's question). The app decides nothing: an empty
+// 200, at once, whatever it is doing.
+describe('HooksGateway: an event whose answer could decide gets an empty one', () => {
+  let gw: HooksGateway
+  afterEach(async () => { await gw?.stop() })
+  const EVENTS = ['PermissionRequest', 'Elicitation', 'ElicitationResult']
+
+  it('a 200 with no body, for each, and the event is passed on', async () => {
+    gw = new HooksGateway({ emit: () => {}, defaultPort: 0 })
+    const seen: string[] = []
+    gw.subscribe((e) => seen.push(e.event))
+    const { port } = await gw.start()
+    const secret = gw.registerSession('d1')
+    for (const hook_event_name of EVENTS) {
+      const res = await post(port!, 'd1', secret, { hook_event_name, tool_name: 'Bash' })
+      expect([res.status, res.body], hook_event_name).toEqual([200, ''])
+    }
+    expect(seen).toEqual(EVENTS)
+  })
+
+  it('at once, while the app is slow to answer a turn\'s end, and never with the reply meant for one', async () => {
+    let asked = 0
+    const replies = { reply: () => { asked++; return new Promise<never>(() => {}) }, written: () => {} }
+    gw = new HooksGateway({ emit: () => {}, defaultPort: 0, replies: replies as never })
+    const { port } = await gw.start()
+    const secret = gw.registerSession('d2')
+    // The agent id of the request is what a Stop's reply turns on: none here.
+    const res = await post(port!, 'd2', secret, { hook_event_name: 'PermissionRequest', event: 'Stop' })
+    expect([res.status, res.body]).toEqual([200, ''])
+    expect(res.ms).toBeLessThan(HELD_AFTER_MS)
+    expect(asked).toBe(0)
+  })
+
+  it('a refused one (no session, a wrong token) is not a 2xx, which no CLI reads as a decision', async () => {
+    gw = new HooksGateway({ emit: () => {}, defaultPort: 0 })
+    const { port } = await gw.start()
+    gw.registerSession('d3')
+    for (const [sid, token] of [['d3', 'wrong'], ['gone', 'wrong']]) {
+      const res = await post(port!, sid, token, { hook_event_name: 'PermissionRequest' })
+      expect(res.status, sid).toBe(404)
+    }
+  })
+
+  it('once the app has closed, the request reaches nothing', async () => {
+    gw = new HooksGateway({ emit: () => {}, defaultPort: 0 })
+    const { port } = await gw.start()
+    const secret = gw.registerSession('d4')
+    await gw.stop()
+    await expect(post(port!, 'd4', secret, { hook_event_name: 'PermissionRequest' })).rejects.toThrow()
+  })
+
+  it('no hook entry the app writes asks the CLI to block on a failed answer', () => {
+    for (const [kind, entries] of Object.entries(buildHooksBlock('d5', 19334, 'secret', '2.1.351'))) {
+      const text = JSON.stringify(entries)
+      expect(text, kind).not.toContain('onFailure')
+      expect(text, kind).not.toContain('decision')
+    }
   })
 })
