@@ -16,7 +16,7 @@
  *   Ctrl+V with no text there says nothing to paste, as before.
  */
 import { writeSessionInput } from '../components/terminal/tmuxWheelScroll'
-import { noteUserInput } from '../stores/activeStore'
+import { ACTIVITY_GRACE_MS, noteUserInput } from '../stores/activeStore'
 import { usePasteHintStore } from '../stores/pasteHintStore'
 import { useSessionStore } from '../stores/sessionStore'
 import { hasSpawned } from '../ptyTracker'
@@ -141,7 +141,7 @@ async function typedForUser(sessionId: string, ask: () => Promise<PasteKeyResult
   try {
     return await ask()
   } finally {
-    noteUserInput(sessionId)
+    noteUserInput(sessionId, ACTIVITY_GRACE_MS, true)
   }
 }
 
