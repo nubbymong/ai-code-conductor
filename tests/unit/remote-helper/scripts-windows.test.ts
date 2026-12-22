@@ -998,7 +998,8 @@ describe('loaded scripts (C3): the fixed loader, and the text it runs', () => {
   it('a file that is there and cannot be opened or read is said to be there, as the sh table says it, never read as an empty one', () => {
     const one = textOf('reads').split('\n').find((l) => l.startsWith('function AiccOne('))!
     expect(one).toContain("}finally{$s.Dispose()}}catch{$y='mode'}};")
-    expect(scriptText('reads')).toContain('[ -r "$x" ] || { sk $j mode; return 0; }; n=$(wc -c < "$x")')
+    // A count that fails is no count: GNU wc prints 0 for a read that failed, and 0 bytes would match no hex.
+    expect(scriptText('reads')).toContain('[ -r "$x" ] || { sk $j mode; return 0; }; n=$(wc -c < "$x") || n=;')
     // ...and there, a size that cannot be told, or bytes that are not that many, are said the same way.
     expect(scriptText('reads')).toContain('[ -n "$n" ] || { sk $j mode; return 0; }')
     expect(scriptText('reads')).toContain('[ ${#1} -eq $((n*2)) ] || { sk $j mode; return 0; }')
