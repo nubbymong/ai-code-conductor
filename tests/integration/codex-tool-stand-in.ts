@@ -10,7 +10,9 @@ import http from 'node:http'
 /** What a run's turn gets: a call of `tool` with `args`, and, once Codex sends
  *  its result back, `reply` after `delayMs`; or `reply` alone. A call is sent
  *  after CALL_DELAY_MS, as a real model takes its time: the prompt's own hook
- *  (async) has run by then, so the events are recorded in their order. */
+ *  (async) has run by then, so the events are recorded in their order. A tool
+ *  Codex holds back for its own search (from about 0.177, with a model that
+ *  has it) is searched for first, as a real model does. */
 export interface ScriptedStep {
   tool?: string
   args?: unknown
@@ -20,7 +22,7 @@ export interface ScriptedStep {
 
 export interface ToolStandInEvent {
   run: string | null
-  step: 'call' | 'no-tool' | 'answer' | 'reply' | 'other'
+  step: 'search' | 'call' | 'no-tool' | 'answer' | 'reply' | 'other'
   tool?: string
   namespace?: string
   /** The names of the tools the request offered, when the one asked for is not among them. */
@@ -40,14 +42,17 @@ const textsOf = (item: Item): string[] => {
   return Array.isArray(content) ? content.map((p: Item) => (typeof p?.text === 'string' ? p.text : '')) : []
 }
 
-/** The run the last user message that names one names, and whether a tool's result came after it. */
-function turnOf(input: Item[]): { run: string; output: string | null } | null {
+/** The run the last user message that names one names, whether a tool's result
+ *  came after it, and what Codex's tool search found after it (null: none yet). */
+function turnOf(input: Item[]): { run: string; output: string | null; searched: Item[] | null } | null {
   for (let i = input.length - 1; i >= 0; i--) {
     if (input[i]?.role !== 'user') continue
     const run = textsOf(input[i]).map((t) => RUN_RE.exec(t)?.[1]).find((r) => r !== undefined)
     if (!run) continue
-    const result = input.slice(i + 1).find((x) => x?.type === 'function_call_output')
-    return { run, output: result ? JSON.stringify(result.output).slice(0, 400) : null }
+    const after = input.slice(i + 1)
+    const result = after.find((x) => x?.type === 'function_call_output')
+    const search = after.find((x) => x?.type === 'tool_search_output')
+    return { run, output: result ? JSON.stringify(result.output).slice(0, 400) : null, searched: search && Array.isArray(search.tools) ? (search.tools as Item[]) : null }
   }
   return null
 }
@@ -104,9 +109,14 @@ export function createToolStandIn(script: Readonly<Record<string, ScriptedStep>>
         return
       }
       if (step.tool && turn.output === null) {
-        const found = findTool(tools, step.tool)
+        const found = findTool(tools, step.tool) ?? findTool(turn.searched ?? [], step.tool)
+        if (!found && turn.searched === null && tools.some((t) => t?.type === 'tool_search')) {
+          onEvent({ run: turn.run, step: 'search', tool: step.tool })
+          send(res, model, { type: 'tool_search_call', call_id: `call_p11_search_${n + 1}`, status: 'completed', execution: 'client', arguments: { query: step.tool } })
+          return
+        }
         if (!found) {
-          onEvent({ run: turn.run, step: 'no-tool', tool: step.tool, offered: toolNames(tools) })
+          onEvent({ run: turn.run, step: 'no-tool', tool: step.tool, offered: toolNames([...tools, ...(turn.searched ?? [])]) })
           send(res, model, message('p11 the tool was not offered'))
           return
         }
