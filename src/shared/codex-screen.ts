@@ -1300,10 +1300,11 @@ export function codexPlanModeUnderComposer(lines: ScreenLine[] | null | undefine
 }
 
 /** Whether `row` names Plan mode at its right, `margin` cells from the edge
- *  (round 4, E4: Codex draws it right-aligned). */
+ *  (round 4, E4: Codex draws it right-aligned): alone, three blank cells after
+ *  the rest, or one after the mark where Codex cut the footer's folder. */
 function planModeIn(row: ScreenLine, margin: number): boolean {
   const { left, gap, mode } = rowParts(row.text)
-  return mode && (left === '' || gap >= 3) && atRightEdge(row, margin)
+  return mode && (left === '' || gap >= 3 || (gap === 1 && left.endsWith(String.fromCharCode(0x2026)))) && atRightEdge(row, margin)
 }
 
 /**

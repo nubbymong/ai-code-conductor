@@ -5,8 +5,9 @@
   then. Where Codex reads a paste as keys (Windows), a text holding a digit, a tab or a line break waits too. A text that waits
   says so (Waiting for Codex), and one that was not typed says what was in the way. The Watchdog's retry is unchanged. In a turn
   of Codex's Plan mode, Codex takes a message when its turn ends. The app types on only after a fresh look at the screen.
-- Limit: where Codex does not draw Plan mode on screen (a long folder or a narrow window), the app cannot tell that the turn is
-  one of Plan mode and types as into any turn; PR 2 reads the mode from the conversation's record.
+- Codex draws Plan mode after a folder it has cut to fit, and the app reads it there too.
+- Limit, for PR 2: in a window so narrow that Codex leaves Plan mode's name out, the app cannot tell that the turn is one of
+  Plan mode and types as into any turn. PR 2 reads the mode from the conversation's record.
 - A model pick and an effort pick made while one waits go as one line. A text that may already have reached Codex says May
   already be sent and has no Send again. Tell session says it is waiting, and a warning that is cancelled or closed takes the
   text back.
