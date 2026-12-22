@@ -9,7 +9,7 @@ import type { RateLimitExtra } from '../../shared/types'
 import type { HelperLimitsReport } from '../../shared/helper-limits'
 import { withWindowTime } from '../../shared/usage-labels'
 import { parseUsage } from './usage-buckets'
-import { extraOfCredits } from './remote-tab-usage'
+import { EXTRA_USAGE_OFF, extraOfCredits } from './remote-tab-usage'
 
 /** A limit resets within a week: one said to reset further ahead than this, by this computer's clock, is not taken (its window is
  *  drawn with no reset). */
@@ -18,7 +18,8 @@ export const RESET_AHEAD_MAX_MS = 9 * 24 * 60 * 60_000
 export interface MachineCopyReading {
   buckets: UsageBucket[]
   credits?: CreditsInfo
-  /** The extra usage the strip draws from the copy, or null when it has none switched on. */
+  /** What the copy says of extra usage: the block to draw, the block switched off, or null when the file has none (nothing
+   *  said). */
   extra: RateLimitExtra | null
   /** When the CLI read it, by this computer's clock. */
   at: number
@@ -44,7 +45,7 @@ export function machineCopyReading(report: HelperLimitsReport, receivedAt: numbe
   return {
     buckets: parsed.buckets.map((b) => withWindowTime(b, at)),
     ...(parsed.credits ? { credits: parsed.credits } : {}),
-    extra: extraOfCredits(parsed.credits),
+    extra: copy.extra ? extraOfCredits(parsed.credits) ?? EXTRA_USAGE_OFF : null,
     at,
   }
 }

@@ -390,9 +390,13 @@ function helperAccountFields(appPtyId: string): Partial<StatuslineData> {
     // as it came, by key and not by provider.
     const own = mine.length > 0 && readings.some((r) => r.some((b) => mine.some((o) => o.key === b.key))) ? mine : []
     const buckets = sanitiseUsageBuckets(windowsDrawn(own, readings, now))
-    // Extra usage: the newer of the held reading's and the copy's (both times this computer's).
+    // Extra usage: the newer statement of the held reading's and the copy's wins, on or off (both times this computer's); one that
+    // says nothing of it takes no part.
     const extras: Array<{ extra: RateLimitExtra; at: number | undefined }> = []
-    if (view && !another(view.buckets) && view.extra.enabled) extras.push({ extra: view.extra, at: view.extraAt })
+    if (view && !another(view.buckets)) {
+      if (view.extra.enabled) extras.push({ extra: view.extra, at: view.extraAt })
+      else if (view.extraOffAt !== undefined) extras.push({ extra: EXTRA_USAGE_OFF, at: view.extraOffAt })
+    }
     if (copy?.extra) extras.push({ extra: copy.extra, at: copy.at })
     const newest = extras.sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0]
     const extra = sanitiseRateLimitExtra(newest?.extra ?? (view && !another(view.buckets) ? view.extra : EXTRA_USAGE_OFF))

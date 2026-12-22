@@ -35,7 +35,8 @@ export const REMOTE_TAB_USAGE_MAX_AGE_MS = 60_000
 /** What a helper tab's strip shows of its account's usage: the bars and the
  *  extra usage block (switched off when the account has none), or why not. */
 export type RemoteTabUsage =
-  | { shown: true; buckets: UsageBucket[]; extra: RateLimitExtra; extraAt?: number }
+  /** `extraOffAt`: when the reading says extra usage is off (its credits' own time): a statement an older copy gives way to. */
+  | { shown: true; buckets: UsageBucket[]; extra: RateLimitExtra; extraAt?: number; extraOffAt?: number }
   | { shown: false; why: RemoteUsageNotShown }
 
 /** Extra usage the strip does not draw: the account has none switched on. */
@@ -83,7 +84,10 @@ export function usageViewOf(u: AccountUsage | null | undefined, staleShown = fal
   // figure carries none) are not this reading's, so no extra usage block is
   // drawn from them.
   const extra = extraOfCredits(u.creditsFetchedAt === undefined ? u.credits : undefined)
-  if (!extra) return { shown: true, buckets, extra: EXTRA_USAGE_OFF }
+  // Credits that say extra usage is off say so at their own time (PARI42 PR 8: the newer statement wins, on or off).
+  const saidAt = u.creditsFetchedAt ?? at
+  const off = u.credits && u.credits.enabled !== true && typeof saidAt === 'number' && Number.isFinite(saidAt) ? { extraOffAt: saidAt } : {}
+  if (!extra) return { shown: true, buckets, extra: EXTRA_USAGE_OFF, ...off }
   // Extra usage follows the same rule as a window: the time of its own reading, the figure's.
   return { shown: true, buckets, extra, ...(at !== undefined ? { extraAt: at } : {}) }
 }
