@@ -1,0 +1,616 @@
+// The user's own Codex settings in an account the app added (ADR-068, #846): what the account's config.toml holds
+// after the app has merged the user's config.toml into it. Text in, text out; no disk, no program.
+import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { readTomlStatements, type TomlValue } from '../../../../src/main/toml-statements'
+import { CODEX_SETTINGS_MARK, CODEX_SETTINGS_PART, codexKeyRule } from '../../../../src/main/providers/codex/settings'
+import { CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION } from '../../../../src/main/providers/codex/cli-contract'
+
+const lines = (...l: string[]): string => l.join('\n') + '\n'
+
+const compose = (user: string | null, account: string | null, off?: string[]) =>
+  CODEX_SETTINGS_PART.compose(user, account, off)
+
+/** The merged file of an account that is composed as the app composes it at a start. */
+function merged(user: string | null, account: string | null = null, off?: string[]): string {
+  const out = compose(user, account, off)
+  expect(out.refused).toBeUndefined()
+  return out.text ?? account ?? ''
+}
+
+function plain(v: TomlValue): unknown {
+  if (v.type === 'array') return v.value.map(plain)
+  if (v.type === 'table') return Object.fromEntries(v.value.map(([k, x]) => [k, plain(x)]))
+  return v.value
+}
+
+/** Every value the file holds, by its dotted path, as a program that reads it would see it. */
+function values(text: string): Record<string, unknown> {
+  const read = readTomlStatements(text)
+  if (!read.ok) throw new Error(`the composed file does not read, line ${read.line}:\n${text}`)
+  const out: Record<string, unknown> = {}
+  const add = (path: string[], v: TomlValue): void => {
+    if (v.type === 'table' && v.value.length) for (const [k, x] of v.value) add([...path, k], x)
+    else out[path.join('.')] = plain(v)
+  }
+  for (const s of read.statements) if (s.kind === 'key') add(s.path, s.value)
+  return out
+}
+
+/** The app's line: the keys it says it brought, each with its hash ('-' first: the account took it out). */
+function mine(text: string): Record<string, string> {
+  const found = text.split(/\r?\n/).filter((l) => l.startsWith(CODEX_SETTINGS_MARK))
+  expect(found.length).toBeLessThan(2)
+  return found.length ? JSON.parse(found[0].slice(CODEX_SETTINGS_MARK.length)) : {}
+}
+
+/** The account's file with one line replaced, as a user or the program would change it. */
+const changed = (text: string, from: string, to: string): string => {
+  expect(text).toContain(from)
+  return text.replace(from, to)
+}
+
+describe('the part', () => {
+  it('is the account\'s config.toml, kept in place and never written whole', () => {
+    expect([CODEX_SETTINGS_PART.file, CODEX_SETTINGS_PART.accountFolder, CODEX_SETTINGS_PART.whole]).toEqual(['config.toml', '', false])
+  })
+
+  it('offers one choice, the user\'s own tools, with a label and a help line about a token', () => {
+    expect(CODEX_SETTINGS_PART.choices.map((c) => c.id)).toEqual(['tools'])
+    expect(CODEX_SETTINGS_PART.choices[0].label).toMatch(/tools from your own Codex settings/i)
+    expect(CODEX_SETTINGS_PART.choices[0].help).toMatch(/token/i)
+  })
+
+  it('writes nothing where the user has no file and the account none', () => {
+    expect(compose(null, null)).toMatchObject({ text: null, leftOut: [], own: [] })
+  })
+})
+
+describe('the merge, rule by rule', () => {
+  const user = lines('approval_policy = "never"', '', '[tui]', 'animations = false')
+
+  it('brings a key the account lacks and names it in its line, written last (rule 6)', () => {
+    const out = merged(user, null)
+    expect(values(out)).toEqual({ approval_policy: 'never', 'tui.animations': false })
+    expect(Object.keys(mine(out))).toEqual(['approval_policy', 'tui.animations'])
+    expect(out.trimEnd().split('\n').at(-1)!.startsWith(CODEX_SETTINGS_MARK)).toBe(true)
+    expect(compose(user, null).brought).toEqual(['approval_policy', 'tui.animations'])
+  })
+
+  it('takes a key the account holds with the same value as the app\'s, so it follows the user\'s file (rule 1)', () => {
+    const account = lines('approval_policy = "never"')
+    const first = merged(user, account)
+    expect(mine(first)).toHaveProperty('approval_policy')
+    const later = merged(changed(user, '"never"', '"on-request"'), first)
+    expect(values(later).approval_policy).toBe('on-request')
+  })
+
+  it('leaves a key the account set with another value as the account\'s own, and names it (rule 2)', () => {
+    const account = lines('approval_policy = "untrusted" # mine')
+    const out = compose(user, account)
+    expect(values(out.text!).approval_policy).toBe('untrusted')
+    expect(out.text).toContain('approval_policy = "untrusted" # mine')
+    expect(mine(out.text!)).not.toHaveProperty('approval_policy')
+    expect(out.own).toEqual(['approval_policy'])
+  })
+
+  it('follows the user\'s file for a key it brought: a new value, and gone when the user takes it out (rule 3)', () => {
+    const first = merged(user, lines('# the account\'s', 'history.persistence = "none"'))
+    const next = merged(changed(user, 'false', 'true'), first)
+    expect(values(next)['tui.animations']).toBe(true)
+    const gone = merged(lines('approval_policy = "never"'), next)
+    expect(values(gone)).toEqual({ approval_policy: 'never', 'history.persistence': 'none' })
+    expect(gone).not.toContain('[tui]')
+    expect(gone).toContain('# the account\'s')
+    expect(mine(gone)).toEqual({ approval_policy: mine(first).approval_policy })
+  })
+
+  it('takes out a key it brought when the user\'s own file is gone', () => {
+    const first = merged(user, lines('history.persistence = "none"'))
+    const out = merged(null, first)
+    expect(out).toBe(lines('history.persistence = "none"'))
+  })
+
+  it('leaves a brought key the account changed as the account\'s own, out of the line (rule 4)', () => {
+    const first = merged(user, null)
+    const edited = changed(first, 'approval_policy = "never"', 'approval_policy = "untrusted"')
+    const out = compose(changed(user, '"never"', '"on-failure"'), edited)
+    expect(values(out.text!).approval_policy).toBe('untrusted')
+    expect(mine(out.text!)).not.toHaveProperty('approval_policy')
+    expect(out.own).toContain('approval_policy')
+  })
+
+  it('keeps a brought key the account took out, and marks it while the user has it (rule 5)', () => {
+    const first = merged(user, null)
+    const without = changed(first, 'approval_policy = "never"\n', '')
+    const out = merged(user, without)
+    expect(values(out)).not.toHaveProperty('approval_policy')
+    expect(mine(out).approval_policy.startsWith('-')).toBe(true)
+    expect(values(merged(changed(user, '"never"', '"on-request"'), out))).not.toHaveProperty('approval_policy')
+    const dropped = merged(lines('[tui]', 'animations = false'), out)
+    expect(mine(dropped)).not.toHaveProperty('approval_policy')
+    expect(values(merged(user, dropped)).approval_policy).toBe('never')
+  })
+
+  it('leaves the account\'s form where the two files overlap without being the same (rule 7)', () => {
+    const account = lines('features = { apps = true }')
+    const out = compose(lines('[features]', 'unified_exec = true'), account)
+    expect(out.text ?? account).toBe(account)
+    expect(out.own).toContain('features.unified_exec')
+  })
+
+  it('does not put a table where the account has a single value, or the other way round', () => {
+    const account = lines('tools = 1')
+    expect(merged(lines('[tools]', 'view_image = true'), account)).toBe(account)
+    const table = lines('[history]', 'persistence = "none"')
+    expect(merged(lines('history = "x"'), table)).toBe(table)
+  })
+
+  it('takes an inline table of the account as the app\'s only when every key in it is', () => {
+    const user = lines('sandbox_workspace_write = { network_access = true, exclude_slash_tmp = true }')
+    const first = merged(user, null)
+    expect(first).toContain('sandbox_workspace_write = { network_access = true, exclude_slash_tmp = true }')
+    const next = merged(lines('sandbox_workspace_write = { network_access = false }'), first)
+    expect(values(next)).toEqual({ 'sandbox_workspace_write.network_access': false })
+    const edited = changed(first, 'exclude_slash_tmp = true', 'exclude_slash_tmp = false')
+    const kept = merged(lines('sandbox_workspace_write = { network_access = false }'), edited)
+    expect(values(kept)).toEqual(values(edited))
+    expect(mine(kept)).toEqual({})
+  })
+
+  it('writes a value as the user wrote it, without the user\'s comments', () => {
+    const user = lines('# mine alone', 'project_doc_fallback_filenames = [ # which', '  \'A.md\', # first', ']', 'project_doc_max_bytes = 65_536 # enough')
+    const out = merged(user, null)
+    expect(out).toContain('65_536')
+    expect(out).toContain('\'A.md\',')
+    expect(out).not.toContain('#  ')
+    expect(out).not.toContain('which')
+    expect(out).not.toContain('first')
+    expect(out).not.toContain('mine alone')
+    expect(out).not.toContain('enough')
+    expect(values(out)).toEqual(values(user))
+  })
+
+  it('writes a key under the account\'s own table header, beside its dotted keys, or under a new header at the end', () => {
+    const account = lines('[features]', 'apps = false', '', '[history]', 'persistence = "none"')
+    const out = merged(lines('model = "m"', '[features]', 'unified_exec = true', '[tui]', 'animations = false'), account)
+    expect(out).toContain('[features]\napps = false\nunified_exec = true')
+    expect(out.indexOf('model = "m"')).toBeLessThan(out.indexOf('[features]'))
+    expect(out.indexOf('[tui]')).toBeGreaterThan(out.indexOf('[history]'))
+    expect(values(out)).toMatchObject({ model: 'm', 'features.unified_exec': true, 'tui.animations': false, 'features.apps': false })
+
+    const dotted = lines('features.apps = false')
+    const beside = merged(lines('[features]', 'unified_exec = true'), dotted)
+    expect(beside).toContain('features.apps = false\nfeatures.unified_exec = true')
+
+    const sub = lines('[features]', 'multi_agent_v2.enabled = true')
+    const nested = merged(lines('[features.multi_agent_v2]', 'usage_hint_enabled = false'), sub)
+    expect(values(nested)).toMatchObject({ 'features.multi_agent_v2.enabled': true, 'features.multi_agent_v2.usage_hint_enabled': false })
+  })
+
+  it('writes a key whose name needs quotes so that it reads back as the same name', () => {
+    const user = lines('[tui.model_availability_nux]', '[permissions."my profile".filesystem]', '"/srv/a b" = "read"', '[shell_environment_policy.set]', '"A.B" = "1"')
+    const out = merged(user, null)
+    expect(values(out)).toEqual({ 'permissions.my profile.filesystem./srv/a b': 'read', 'shell_environment_policy.set.A.B': '1' })
+    expect(merged(user, out)).toBe(out)
+  })
+
+  it('gives the same file from the same input twice, keeping the account\'s comments, order, blank lines and CRLF', () => {
+    const account = ['# top', 'history.persistence = "none"', '', '[features] # mine', 'apps = false # off', ''].join('\r\n')
+    const out = merged(user, account)
+    expect(out.startsWith('# top\r\nhistory.persistence = "none"\r\n')).toBe(true)
+    expect(out).toContain('[features] # mine\r\napps = false # off\r\n')
+    expect(out.replace(/\r\n/g, '')).not.toContain('\n')
+    expect(merged(user, out)).toBe(out)
+    expect(compose(user, out).brought).toEqual([])
+  })
+
+  it('keeps a byte-order mark the account\'s file starts with', () => {
+    const out = merged(user, '\uFEFFhistory.persistence = "none"\n')
+    expect(out.charCodeAt(0)).toBe(0xfeff)
+    expect(merged(user, out)).toBe(out)
+  })
+
+  it('finds its line wherever it stands and puts it back at the end; two of them count as none', () => {
+    const first = merged(user, null)
+    const line = first.trimEnd().split('\n').at(-1)!
+    const moved = line + '\n' + first.replace(line + '\n', '') + 'history.persistence = "none"\n'
+    const out = merged(changed(user, '"never"', '"on-request"'), moved)
+    expect(values(out).approval_policy).toBe('on-request')
+    expect(out.trimEnd().split('\n').at(-1)!.startsWith(CODEX_SETTINGS_MARK)).toBe(true)
+    expect(mine(out)).toHaveProperty('approval_policy')
+
+    const twice = merged(changed(user, '"never"', '"on-failure"'), first + line + '\n')
+    expect(values(twice).approval_policy).toBe('never')
+    expect(mine(twice)).not.toHaveProperty('approval_policy')
+  })
+})
+
+describe('after the program has written the account\'s file anew', () => {
+  const user = lines('approval_policy = "never"', 'sandbox_workspace_write = { network_access = true }', '[tui]', 'animations = false')
+  /** What Codex's /import leaves: no comment, so no app's line; tables as tables; strings in other quotes. */
+  const rewritten = lines('approval_policy = \'never\'', '', '[sandbox_workspace_write]', 'network_access = true', '', '[tui]', 'animations = false')
+
+  it('takes the unchanged keys as the app\'s again, so a key the user then removes goes', () => {
+    const first = merged(user, rewritten)
+    const out = merged(lines('[tui]', 'animations = false'), first)
+    expect(values(out)).toEqual({ 'tui.animations': false })
+  })
+
+  it('and a key the user then changes gets the new value', () => {
+    const first = merged(user, rewritten)
+    const out = merged(changed(user, 'network_access = true', 'network_access = false'), first)
+    expect(values(out)['sandbox_workspace_write.network_access']).toBe(false)
+  })
+
+  it('a key changed before the first of those two starts stays the account\'s own and is named', () => {
+    const out = compose(changed(user, '"never"', '"on-request"'), rewritten)
+    expect(values(out.text!).approval_policy).toBe('never')
+    expect(out.own).toContain('approval_policy')
+  })
+})
+
+describe('keys that are used together are taken or left whole', () => {
+  // [name, key A, the user's value, the account's other value, key B, the user's value, the account's other value]
+  const groups: Array<[string, string, string, string, string, string, string]> = [
+    ['sandbox mode and workspace settings', 'sandbox_mode', '"read-only"', '"workspace-write"', 'sandbox_workspace_write.network_access', 'true', 'false'],
+    ['permission profiles', 'default_permissions', '"a"', '"z"', 'permissions.a.description', '"b"', '"c"'],
+    ['environment filters', 'shell_environment_policy.exclude', '["A"]', '["Z"]', 'shell_environment_policy.include_only', '["B"]', '["C"]'],
+    ['environment filter forms', 'shell_environment_policy.filters', '[{ pattern = "A" }]', '[{ pattern = "Z" }]', 'shell_environment_policy.exclude', '["B"]', '["C"]'],
+    ['the key map', 'tui.keymap.chat.interrupt_turn', '"a"', '"z"', 'tui.keymap.global.open_transcript', '"b"', '"c"'],
+    ['web search', 'web_search', '"live"', '"cached"', 'features.web_search_request', 'true', 'false'],
+    ['instructions', 'instructions', '"a"', '"z"', 'model_instructions_file', '"/b.md"', '"/c.md"'],
+    ['compact prompt', 'compact_prompt', '"a"', '"z"', 'experimental_compact_prompt_file', '"/b.md"', '"/c.md"'],
+    ['model and effort', 'model', '"a"', '"z"', 'model_reasoning_effort', '"low"', '"high"'],
+    ['agent threads', 'agents.max_threads', '2', '9', 'features.multi_agent_v2.max_concurrent_threads_per_session', '3', '4'],
+    ['memories', 'memories.no_memories_if_mcp_or_web_search', 'true', 'false', 'memories.disable_on_external_context', 'true', 'false'],
+    ['starfield', 'tui.whimsy', 'true', 'false', 'tui.effects.starfield', 'true', 'false'],
+    ['old name of a size', 'ghost_snapshot.ignore_untracked_files_over_bytes', '1', '9', 'ghost_snapshot.ignore_large_untracked_files', '2', '3'],
+    ['old name of a folder count', 'ghost_snapshot.large_untracked_dir_warning_threshold', '1', '9', 'ghost_snapshot.ignore_large_untracked_dirs', '2', '3'],
+    ['apps', 'features.connectors', 'true', 'false', 'features.apps', 'true', 'false'],
+    ['multi agent', 'features.collab', 'true', 'false', 'features.multi_agent', 'true', 'false'],
+    ['memory feature', 'features.memory_tool', 'true', 'false', 'features.memories', 'true', 'false'],
+    ['image generation', 'features.imagegenext', 'true', 'false', 'features.image_generation', 'true', 'false'],
+    ['permission approvals', 'features.request_permissions', 'true', 'false', 'features.exec_permission_approvals', 'true', 'false'],
+    ['unified exec', 'experimental_use_unified_exec_tool', 'true', 'false', 'features.unified_exec', 'true', 'false'],
+    ['unified exec feature', 'features.experimental_use_unified_exec_tool', 'true', 'false', 'features.unified_exec', 'true', 'false'],
+  ]
+
+  it.each(groups)('%s: one key the account sets keeps every key of the user\'s group out', (_n, a, va, a2, b, vb, b2) => {
+    const user = lines(`${a} = ${va}`, `${b} = ${vb}`)
+    for (const [key, value] of [[a, a2], [b, b2]]) {
+      const account = lines(`${key} = ${value}`)
+      const out = compose(user, account)
+      expect(out.text ?? account, key).toBe(account)
+    }
+    expect(Object.keys(values(merged(user, null))).sort()).toEqual([a, b].sort())
+  })
+
+  it.each(groups)('%s: what the app brought becomes the account\'s own once the account changes one of them', (_n, a, va, a2, b, vb, b2) => {
+    const first = merged(lines(`${a} = ${va}`, `${b} = ${vb}`), null)
+    const own = b.slice(b.lastIndexOf('.') + 1)
+    const edited = changed(first, `${own} = ${vb}`, `${own} = ${b2}`)
+    const out = merged(lines(`${a} = ${a2}`), edited)
+    expect(values(out)).toEqual(values(edited))
+    expect(mine(out)).toEqual({})
+  })
+
+  it('a key the account holds with the user\'s value, but without the rest of the user\'s group, is the account\'s own', () => {
+    const user = lines('sandbox_mode = "workspace-write"', '[sandbox_workspace_write]', 'network_access = true')
+    const account = lines('sandbox_mode = "workspace-write"')
+    const out = compose(user, account)
+    expect(out.text ?? account).toBe(account)
+    expect(out.own).toContain('sandbox_workspace_write.network_access')
+  })
+
+  it('a key the user adds to a group the app brought is brought too', () => {
+    const first = merged(lines('sandbox_mode = "workspace-write"'), null)
+    const out = merged(lines('sandbox_mode = "workspace-write"', '[sandbox_workspace_write]', 'network_access = true'), first)
+    expect(values(out)['sandbox_workspace_write.network_access']).toBe(true)
+  })
+})
+
+describe('what never crosses from the user\'s file, and is said', () => {
+  const refused: Record<string, string[]> = {
+    'sign-in': ['cli_auth_credentials_store = "file"', 'forced_login_method = "api"', 'forced_chatgpt_workspace_id = "w"',
+      'features.secret_auth_storage = true', 'features.chatgpt_account_switching = true', 'features.use_agent_identity = true', 'features.runtime_agent_instances = true'],
+    'another provider': ['model_provider = "openai"', 'model_providers.x.name = "x"', 'oss_provider = "ollama"', 'model_catalog_json = "/c.json"',
+      'apps_mcp_product_sku = "s"', 'responses_api_metadata = "m"'],
+    'an address': ['openai_base_url = "https://a"', 'chatgpt_base_url = "https://a"', 'experimental_realtime_ws_base_url = "wss://a"',
+      'experimental_thread_store = "x"', 'otel.environment = "e"', 'features.multi_agent_v2.message_board_remote.bearer_token_env_var = "V"',
+      'features.network_proxy.credential_broker = true', 'features.network_proxy.credentials.a.auth = ["x"]', 'features.psp = true',
+      'some_endpoint = "https://a"', 'a.url = "https://a"', 'b.endpoint = "https://a"', 'c.token_url.d = 1'],
+    'a folder': ['log_dir = "/l"', 'sqlite_home = "/s"', 'features.local_thread_store_compression = true', 'features.background_paginated_rollout_migration = true'],
+    'a program that runs by itself': ['hooks.Stop = [{ hooks = [{ type = "command", command = "x" }] }]', 'features.hooks = true',
+      'features.codex_hooks = true', 'features.chronicle = true', 'features.telepathy = true'],
+    'a profile': ['profile = "p"', 'profiles.p.model = "m"'],
+    'a relative path': ['model_instructions_file = "notes.md"', 'experimental_compact_prompt_file = "./c.md"',
+      'agents.helper.config_file = "roles/h.toml"', 'sandbox_workspace_write.writable_roots = ["/ok", "rel"]'],
+  }
+
+  it.each(Object.entries(refused))('%s', (_kind, keys) => {
+    for (const key of keys) {
+      const name = key.slice(0, key.indexOf(' = '))
+      const out = compose(lines(key), null)
+      expect(out.text, key).toBeNull()
+      expect(out.leftOut.join('\n'), key).toContain(name.startsWith('hooks.') ? 'hooks' : name)
+    }
+  })
+
+  it('and once more when it stands inside an inline table: the whole table stays out, named with that key', () => {
+    for (const [user, key] of [
+      ['features = { apps = true, hooks = true }', 'features.hooks'],
+      ['features = { apps = true, secret_auth_storage = true }', 'features.secret_auth_storage'],
+      ['features = { apps = true, multi_agent_v2 = { message_board_remote = { url = "https://a" } } }', 'features.multi_agent_v2.message_board_remote'],
+      ['x = { y = 1, z_url = "https://a" }', 'x.z_url'],
+      ['features = { apps = true, network_proxy = { credentials = {} } }', 'features.network_proxy.credentials'],
+      ['list = [{ endpoint = "https://a" }]', 'list.endpoint'],
+    ]) {
+      const out = compose(lines(user), null)
+      expect(out.text, user).toBeNull()
+      expect(out.leftOut.join('\n'), user).toContain(key)
+    }
+  })
+
+  it('takes the two proxies the user set for the sandbox, and variables of any name the user set for commands', () => {
+    const user = lines('[features.network_proxy]', 'enabled = true', 'proxy_url = "http://localhost:1"', 'socks_url = "socks5://localhost:2"',
+      '[shell_environment_policy.set]', 'API_URL = "https://a"', 'MY_ENDPOINT = "e"', '[agents.fetch_url]', 'description = "d"', '[permissions.gate_endpoint]', 'description = "d"')
+    expect(values(merged(user, null))).toEqual(values(user))
+  })
+
+  it('takes the rest of the sanitised list the plan names as carried', () => {
+    const user = lines('features.respect_system_proxy = true', 'features.system_proxy_fallback = true', 'features.credential_masking = true',
+      'features.guardianv3.max_instruction_tokens = 5', 'features.shell_snapshot = false', 'tui.keymap.chat.next_permission_mode = "x"',
+      'shell_environment_policy.experimental_use_profile = true', 'project_doc_max_bytes = 65536', 'sandbox_mode = "workspace-write"',
+      'approval_policy = "never"', 'web_search = "live"', 'memories.generate_memories = false', 'analytics.enabled = false', 'brand_new_key = 1',
+      'model_instructions_file = "~/i.md"', 'experimental_compact_prompt_file = "C:\\\\c.md"', 'agents.h.config_file = "/h.toml"',
+      'sandbox_workspace_write.writable_roots = ["/a", "D:/b", "~/c"]')
+    expect(values(merged(user, null))).toEqual(values(user))
+  })
+
+  it('a role whose file stays out stays out whole', () => {
+    const user = lines('[agents.helper]', 'description = "d"', 'config_file = "roles/h.toml"', '[agents.other]', 'description = "e"')
+    expect(values(merged(user, null))).toEqual({ 'agents.other.description': 'e' })
+  })
+
+  it('an array of tables is not carried', () => {
+    const out = compose(lines('[[later]]', 'name = "a"'), null)
+    expect(out.text).toBeNull()
+    expect(out.leftOut.join()).toContain('later')
+  })
+
+  it('the account\'s own things are not carried and not said, and an inline table of nothing else is not said either', () => {
+    for (const user of [
+      lines('projects."/p".trust_level = "trusted"', 'notice.hide_full_access_warning = true', 'tui.model_availability_nux.m = 1',
+        'windows.sandbox = "elevated"', 'features.elevated_windows_sandbox = true', 'features.experimental_windows_sandbox = true',
+        'features.enable_experimental_windows_sandbox = true', 'features.windows_sandbox_service = true', 'hooks.state.x.enabled = false',
+        'plugins.p.enabled = true', 'marketplaces.m.source = "x"', 'apps.a.enabled = true', 'tool_suggest.disabled_tools = []', '[[skills.config]]', 'path = "/t"'),
+      lines('windows = { sandbox = "elevated" }', 'skills = { config = [{ path = "/s", enabled = false }] }'),
+    ]) {
+      const out = compose(user, null)
+      expect(out.text, user).toBeNull()
+      expect(out.leftOut, user).toEqual([])
+    }
+  })
+
+  describe('the model and its limits, only when the user chose them for another provider', () => {
+    const model = ['model = "m"', 'review_model = "r"', 'model_context_window = 32000', 'model_reasoning_effort = "low"',
+      'plan_mode_reasoning_effort = "low"', 'agents.default_subagent_reasoning_effort = "low"', 'tool_output_token_limit = 100', 'memories.extract_model = "x"']
+    const names = model.map((l) => l.slice(0, l.indexOf(' = ')))
+
+    it('a provider of the user\'s own with a small window: none of them', () => {
+      const out = compose(lines('model_provider = "other"', ...model, 'approval_policy = "never"'), null)
+      expect(Object.keys(values(out.text!))).toEqual(['approval_policy'])
+      for (const n of names) expect(out.leftOut.join('\n')).toContain(n)
+    })
+
+    it('an address and no provider: none of them', () => {
+      expect(compose(lines('openai_base_url = "https://a"', ...model), null).text).toBeNull()
+    })
+
+    it('a provider set in the account\'s own file: none of them', () => {
+      const account = lines('model_provider = "other"')
+      const out = compose(lines(...model), account)
+      expect(out.text ?? account).toBe(account)
+    })
+
+    it('openai named, or oss_provider alone: they are carried', () => {
+      for (const first of ['model_provider = "openai"', 'oss_provider = "ollama"']) {
+        expect(Object.keys(values(merged(lines(first, ...model), null))).sort(), first).toEqual([...names].sort())
+      }
+    })
+
+    it('a model already brought goes when the user turns to another provider', () => {
+      const first = merged(lines(...model), null)
+      expect(merged(lines('model_provider = "other"', ...model), first)).toBe('')
+    })
+  })
+})
+
+describe('the user\'s own tools', () => {
+  const TOKEN = 'tok-standIn-5f31'
+  const user = lines('notify = ["n", "--x"]', 'mcp_oauth_credentials_store = "file"',
+    '[mcp_servers.mine]', 'command = "run"', 'args = ["a"]', '[mcp_servers.mine.env]', `API_TOKEN = "${TOKEN}"`,
+    '[mcp_servers.web]', 'url = "https://tools.example/mcp"', 'bearer_token_env_var = "V"',
+    '[mcp_servers.web.http_headers]', `Authorization = "${TOKEN}"`)
+
+  it('are carried by default, whole, address and token and all', () => {
+    const out = merged(user, null)
+    expect(values(out)).toEqual(values(user))
+    expect(mine(out)).toHaveProperty(['mcp_servers.web.url'])
+    expect(out.split('\n').filter((l) => l.startsWith('#')).join()).not.toContain(TOKEN)
+  })
+
+  it('are left out when the user turns the choice off, every one and notify, and said by name only', () => {
+    const out = compose(user, null, ['tools'])
+    expect(out.text).toBeNull()
+    expect(out.leftOut.join()).toContain('notify')
+    expect(out.leftOut.join()).toContain('mcp_servers.mine')
+    expect(JSON.stringify(out)).not.toContain(TOKEN)
+  })
+
+  it('go from the account at its next start when turned off, and come back when turned on', () => {
+    const account = lines('history.persistence = "none"')
+    const on = merged(user, account)
+    const off = merged(user, on, ['tools'])
+    expect(off).toBe(account)
+    expect(values(merged(user, off))).toEqual({ ...values(user), 'history.persistence': 'none' })
+  })
+
+  it('a server the account takes out stays out, on or off', () => {
+    const on = merged(user, null)
+    const without = on.replace(/\[mcp_servers\.web\][\s\S]*?(?=\n#|$)/, '')
+    const again = merged(user, without)
+    expect(values(again)).not.toHaveProperty(['mcp_servers.web.url'])
+    const offOn = merged(user, merged(user, again, ['tools']))
+    expect(values(offOn)).not.toHaveProperty(['mcp_servers.web.url'])
+  })
+
+  it.each([[undefined], [['tools']]])('an account\'s own tool of the same name wins (left out: %j)', (off) => {
+    const account = lines('[mcp_servers.mine]', 'command = "own"')
+    const out = merged(user, account, off)
+    const got = values(out)
+    expect(got['mcp_servers.mine.command']).toBe('own')
+    expect(got).not.toHaveProperty(['mcp_servers.mine.env.API_TOKEN'])
+    expect(got).not.toHaveProperty(['mcp_servers.mine.args'])
+    expect(out).toContain('[mcp_servers.mine]\ncommand = "own"')
+  })
+
+  it('an approval the program wrote for a brought tool does not freeze the tool', () => {
+    const first = merged(user, null)
+    const approved = changed(first, '# AI Code', '[mcp_servers.mine.tools.read]\napproval_mode = "approve"\n# AI Code')
+    const next = merged(changed(user, `API_TOKEN = "${TOKEN}"`, 'API_TOKEN = "new"'), approved)
+    expect(values(next)['mcp_servers.mine.env.API_TOKEN']).toBe('new')
+    expect(values(next)['mcp_servers.mine.tools.read.approval_mode']).toBe('approve')
+  })
+
+  it('a tool that is taken out leaves no entry behind that the program can not load', () => {
+    const first = merged(user, null)
+    const approved = changed(first, '# AI Code', '[mcp_servers.mine.tools.read]\napproval_mode = "approve"\n# AI Code')
+    const account = changed(approved, 'bearer_token_env_var = "V"', 'bearer_token_env_var = "V"\nenabled = false')
+    for (const out of [merged(user, account, ['tools']), merged(lines('approval_policy = "never"'), account)]) {
+      expect(Object.keys(values(out)).filter((k) => k.startsWith('mcp_servers'))).toEqual([])
+      expect(out).not.toContain('[mcp_servers')
+      expect(out).not.toContain(TOKEN)
+    }
+  })
+
+  it('an account\'s switch for one tool stays its own while the tool follows the user\'s file', () => {
+    const first = merged(user, null)
+    const disabled = changed(first, 'command = "run"', 'command = "run"\nenabled = false')
+    const next = merged(changed(user, '["a"]', '["b"]'), disabled)
+    expect(values(next)['mcp_servers.mine.args']).toEqual(['b'])
+    expect(values(next)['mcp_servers.mine.enabled']).toBe(false)
+  })
+
+  it('a change of the account to what a brought tool runs makes the tool the account\'s own, as it stands', () => {
+    const first = merged(user, null)
+    const edited = changed(first, 'command = "run"', 'command = "other"')
+    const off = merged(user, edited, ['tools'])
+    expect(values(off)['mcp_servers.mine.command']).toBe('other')
+    expect(values(off)['mcp_servers.mine.env.API_TOKEN']).toBe(TOKEN)
+    expect(values(off)).not.toHaveProperty(['mcp_servers.web.url'])
+  })
+
+  it('the app\'s own tool names are never carried', () => {
+    const out = compose(lines('[mcp_servers.conductor]', 'command = "x"', '[mcp_servers.conductor-vision]', 'url = "https://a"'), null)
+    expect(out.text).toBeNull()
+    expect(out.leftOut.join()).toContain('mcp_servers.conductor')
+  })
+
+  it('a server entry with neither command nor url is not carried, and is named as one Codex can not load', () => {
+    const user = lines('[mcp_servers.conductor.tools.a]', 'approval_mode = "approve"', '[mcp_servers.lost.tools.b]', 'approval_mode = "approve"',
+      '[mcp_servers.empty]', '[mcp_servers.fine]', 'command = "c"')
+    const out = compose(user, null)
+    expect(values(out.text!)).toEqual({ 'mcp_servers.fine.command': 'c' })
+    expect(out.unloadable).toEqual(['conductor', 'lost', 'empty'])
+    expect(compose(user, null, ['tools']).unloadable ?? []).toEqual([])
+  })
+})
+
+describe('a file that can not be read', () => {
+  it('the user\'s: nothing is taken, and the line is said', () => {
+    const out = compose(lines('approval_policy = "never"', 'x = '), lines('a = 1'))
+    expect(out).toMatchObject({ text: null, refusedAt: { file: 'user', line: 2 } })
+    expect(out.refused).toContain('line 2')
+  })
+
+  it('the account\'s: it is left as it is, and the line is said', () => {
+    const out = compose(lines('approval_policy = "never"'), lines('a = 1', '', 'b = [', ''))
+    expect(out.text).toBeNull()
+    expect(out.refusedAt).toMatchObject({ file: 'account' })
+    expect(out.refused).not.toContain('b = [')
+  })
+})
+
+describe('the facts the rules stand on', () => {
+  const fixture = JSON.parse(readFileSync(join(process.cwd(), 'tests/fixtures/codex/config-keys.json'), 'utf8')) as {
+    versions: string[]; schemaKeys: string[]; projectLocalDenylist: string[]; projectSanitiserRemoves: string[]
+  }
+  /** Keys that name a file, an address or a credential and are carried all the same, and why. */
+  const CARRIED_BECAUSE: Record<string, string> = {
+    'agents.*.config_file': 'carried when absolute only',
+    allow_login_shell: 'a switch, not a sign-in',
+    experimental_compact_prompt_file: 'carried when absolute only',
+    model_instructions_file: 'carried when absolute only',
+    'features.apps_mcp_path_override': 'a path on the sign-in\'s own host',
+    'features.apps_mcp_path_override.path': 'a path on the sign-in\'s own host',
+    'features.auth_elicitation': 'a feature switch',
+    'features.code_mode.direct_only_tool_namespaces': 'names of tools',
+    'features.command_sessions_world_state': 'a feature switch',
+    'features.compact_filesystem_context': 'a feature switch',
+    'features.compress_skill_paths': 'a feature switch',
+    'features.credential_masking': 'a feature switch',
+    'features.critical_path_timing': 'a feature switch',
+    'features.file_backed_tool_audio': 'a feature switch',
+    'features.guardianv2.review_scope.sandboxed_exec_commands': 'a feature setting',
+    'features.login_shell_package_path': 'a feature switch',
+    'features.mcp_oauth_refresh_coordination': 'a feature switch',
+    'features.multi_agent_v2.disable_direct_message': 'a feature switch',
+    'features.multi_env_copy_file': 'a feature switch',
+    'features.network_proxy.proxy_url': 'a proxy the user set for the sandbox',
+    'features.network_proxy.socks_url': 'a proxy the user set for the sandbox',
+    'features.output_token_replay': 'a feature switch',
+    'features.pathless_host_skills': 'a feature switch',
+    'features.rollout_budget.reminder_at_remaining_tokens': 'numbers',
+    'features.send_message_to_user_async.direct_only': 'a feature switch',
+    'features.token_budget': 'numbers',
+    file_opener: 'the editor a file link opens in',
+    model_auto_compact_token_limit_scope: 'a limit, held back with the model for another provider',
+    project_doc_fallback_filenames: 'names of files read in the project',
+    'sandbox_workspace_write.exclude_tmpdir_env_var': 'a switch',
+    'shell_environment_policy.experimental_use_profile': 'a switch',
+    'tui.close_command_center_on_chat_switch': 'a switch',
+    'features.shell_snapshot': 'a feature switch',
+    'features.respect_system_proxy': 'a feature switch',
+    'features.system_proxy_fallback': 'a feature switch',
+    'features.guardianv3.max_instruction_tokens': 'a limit',
+    'features.guardianv3.shadow_board_limit_mib': 'a limit',
+    'features.guardianv3.shadow_enabled': 'a switch',
+    'features.guardianv3.housekeeper.routing_instructions': 'text',
+    'features.guardianv3.reviewer.retrieval_instructions': 'text',
+    'features.network_proxy': 'a feature switch or the sandbox\'s own network rules',
+    'features.network_proxy.enabled': 'a feature switch',
+    'shell_environment_policy.set': 'variables the user set for commands',
+    'tui.keymap.chat.previous_permission_mode': 'a key of the keyboard',
+    'tui.keymap.chat.next_permission_mode': 'a key of the keyboard',
+  }
+  const pathOf = (key: string): string[] => key.split('.').map((s) => (s === '*' || s === '[]' ? 'x' : s))
+
+  it('the fixture covers the app\'s oldest and pinned Codex', () => {
+    expect(fixture.versions).toContain(CODEX_MIN_SUPPORTED_VERSION)
+    expect(fixture.versions).toContain(CODEX_PINNED_CLI_VERSION)
+  })
+
+  it('every key of the schema that names a file, an address or a credential is on the rule list, or carried for a reason', () => {
+    const unexplained = fixture.schemaKeys.filter((k) => codexKeyRule(pathOf(k)) === 'carried' && !Object.hasOwn(CARRIED_BECAUSE, k))
+    expect(unexplained).toEqual([])
+  })
+
+  it('every key Codex refuses from a project folder is on the rule list, or carried for a reason', () => {
+    const unexplained = [...fixture.projectLocalDenylist, ...fixture.projectSanitiserRemoves]
+      .filter((k) => codexKeyRule(pathOf(k)) === 'carried' && !Object.hasOwn(CARRIED_BECAUSE, k))
+    expect(unexplained).toEqual([])
+  })
+})
