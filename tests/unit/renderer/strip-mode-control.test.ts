@@ -114,7 +114,10 @@ describe("Codex's mode control: what the pill says (#847)", () => {
   })
 
   it('with nothing written yet it is the mode the run was started with', () => {
-    expect(control().current(codex({ launchedCodexPreset: 'unrestricted' }))).toMatchObject({ label: 'Unrestricted', tone: 'danger', from: 'launch', title: 'As started' })
+    const full = { codexOptions: { permissionsPreset: 'unrestricted' as const }, launchedCodexPreset: 'unrestricted' as const }
+    expect(control().current(codex(full))).toMatchObject({ label: 'Unrestricted', tone: 'danger', from: 'launch', title: 'As started' })
+    // A pick made since says what a restart gives, before anything is written too.
+    expect(control().current(codex({ launchedCodexPreset: 'unrestricted' })).title).toBe('As started. A restart goes back to Standard')
     expect(control().current(codex({ rights: { unknown: true } }))).toMatchObject({ id: null, label: 'Not known' })
     // The conversation's setting is read and the running turn is not: the pill does not name the setting as what runs.
     expect(control().current(codex({ rights: { conv: rights({ sandbox: 'read-only' }), unknown: true } }))).toMatchObject({ id: null, label: 'Not known' })
@@ -146,6 +149,9 @@ describe("Codex's mode control: what the pill says (#847)", () => {
     expect(onDefault.title).toContain("A restart takes config.toml's sandbox")
     const given = control().current(codex({ codexOptions: { permissionsPreset: 'default' }, launchedCodexPreset: 'default', fullAccessGiven: true }))
     expect(given.title).toContain('This conversation restarts as Standard')
+    // A Custom reading says it too, also where the kept mode has the same sandbox; Default keeps its own words.
+    expect(control().current(codex({ rights: { conv: rights({ wider: true }) } })).title).toContain('A restart goes back to Standard')
+    expect(control().current(codex({ codexOptions: { permissionsPreset: 'default' }, launchedCodexPreset: 'default', rights: { conv: rights({ wider: true }) } })).title).not.toContain('goes back')
   })
 })
 

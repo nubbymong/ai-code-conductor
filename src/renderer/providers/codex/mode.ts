@@ -123,7 +123,6 @@ export function codexModeControl(rows: Rows): SessionModeControl {
       // On Default a resume takes its sandbox from config.toml, except full access, which it keeps (M1).
       const keepsFull = (rights?.conv ?? shown).sandbox === 'none' && resumeKeepsFullAccess(s)
       if (saved === 'default') { if (s.fullAccessGiven !== true) more.push(keepsFull ? 'A restart keeps full access' : "A restart takes config.toml's sandbox") }
-      else if (as.mode !== 'custom' && mayDoLess(saved, as.mode)) more.push(`A restart goes back to ${label(saved)}`)
     } else if (rights?.unknown) {
       read = { id: null, label: 'Not known', from: 'session' }
       more.unshift('Not known until Codex writes it')
@@ -134,6 +133,8 @@ export function codexModeControl(rows: Rows): SessionModeControl {
       read = { id: planOff ? 'read-only' : id, label: planOff ? label('read-only') : label(id), from: 'launch', ...(rows[id].tone ? { tone: rows[id].tone } : {}) }
       more.unshift(planOff ? 'As started. Codex is not in Plan mode: type /plan' : 'As started')
     }
+    // What a restart gives, wherever it is not what the pill shows (on Default the words above say it).
+    if (saved !== 'default' && saved !== read.id) more.push(`A restart goes back to ${label(saved)}`)
     // Asked for and not yet in the record: the pill keeps what the record says.
     if (asked !== undefined && label(asked) !== read.label) more.unshift(`Asked for ${label(asked)}${pick?.goes === 'turnEnd' ? '. Waiting for Codex' : ''}`)
     // Refused while no pill was there to say so: said until the pill reads what was picked, or another pick.
