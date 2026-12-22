@@ -173,11 +173,16 @@ file would close all three, and would be a record that can be behind.
 The part has a sixth member, `instructions`: the program's name for the user's
 own instructions file in an added account, and the names it reads in the user's
 folder before it (Codex: `AGENTS.md`, and `AGENTS.override.md` first), or
-`null`. The start on an added account on this computer copies it by the rule a
-Windows machine's account has (ADR-030): written while the account has no such
-file or still holds what the app wrote (the hash is recorded beside it), taken
-out when the user's is gone, and a file the account made its own is never
-touched. Claude Code says `null`: its `CLAUDE.md` is composed by the home build
+`null`. Every run on an added account on this computer (a session, a background
+run, a review, an analysis) is preceded by one copy of it, by the rule a Windows
+machine's account has (ADR-030): written while the account has no such file or
+still holds what the app wrote (the hash is recorded beside it), taken out when
+the user's is gone, and a file the account made its own is never touched. A
+review and an analysis read the account folder's file whatever their switches
+say, as they do on the user's own sign-in, so they are given it whatever the
+account has run before; the settings file they ignore is not brought for them. A
+name read before the plain one that cannot be read is passed by, as Codex passes
+it by; a new copy whose record cannot be written is taken out again. Claude Code says `null`: its `CLAUDE.md` is composed by the home build
 with a header and the account's own overlay, so the app owns that file whole, the
 opposite rule; its writer stays in account-profiles.ts. On a machine the account
 folder links the same name (`CODEX_SHARED_FILES`, built from the declaration);
@@ -194,12 +199,12 @@ where rule 3 puts them.
 
 ## Consequences
 
-- A third assistant gives five members and needs no line of the app changed: if
+- A third assistant gives six members and needs no line of the app changed: if
   it does, the part is wrong. The profile home build brings a file that is the
   app's copy; the accounts service's launch brings the part, for every package
   that has one, into an added account before a session or an agent starts there
-  (never for a review), and a start on a machine brings it into the account's
-  folder there.
+  (a review brings the instructions file only, amended 2026-12-22, #866), and a
+  start on a machine brings it into the account's folder there.
 - Claude Code's copy is 0600 on macOS and Linux (it had the default rights inside
   a folder that is 0700). That is the one difference this part makes on disk.
 - Codex's gaps of this item are closed: none is left on the conformance test's
