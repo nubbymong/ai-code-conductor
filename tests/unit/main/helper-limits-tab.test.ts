@@ -14,7 +14,11 @@
 // PURE: electron and the fan-out's neighbours are mocked, as in
 // statusline-helper-account.test.ts; the account list, the usage read and the
 // filing are a stand-in usage source.
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import * as fs from 'fs'
+import * as os from 'os'
+import { join } from 'path'
+import { createHash } from 'crypto'
 import type { AccountUsage, UsageBucket } from '../../../src/shared/usage-types'
 import type { RemoteAccountUsage } from '../../../src/main/providers/types'
 import type { HelperLimitsReport } from '../../../src/shared/helper-limits'
@@ -31,7 +35,7 @@ vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: (
 
 const { setHelperAccount, noteHelperLimits, noteHelperSignInMethod, dispatchHelperStatus, noteHelperStart, endHelperAccount, _resetHelperUsageForTest } = await import('../../../src/main/session-signals/helper-status')
 const { setStatusWindow } = await import('../../../src/main/session-signals/status-post')
-const { _resetTabLaunchAccountsForTest, noteTabLaunch } = await import('../../../src/main/remote-helper/tab-launch-account')
+const { _resetTabLaunchAccountsForTest, initTabLaunchAccounts, noteTabLaunch } = await import('../../../src/main/remote-helper/tab-launch-account')
 
 const { codexRemoteStatusLine, CODEX_REMOTE_STATUS_KEEP } = await import('../../../src/main/providers/codex/remote-status')
 const { keepFields } = await import('../../../src/main/remote-helper/session-files')
@@ -246,8 +250,9 @@ describe('a held account: the copy is one more reading, filed with its own time'
 })
 
 // PARI42 PR 8, review (focus 1): an attach takes the account its session was launched on, and a copy is then judged by that
-// account's own address; with none known here there is no copy. The start's read names the folder's account of now. Each report
-// here arrives after the attach is applied, as the holder's answer does.
+// account's own address: this computer's for an account it holds, else the one-way digest the launch kept of it. With neither
+// there is no copy. The start's read names the folder's account of now. Each report here arrives after the attach is applied,
+// as the holder's answer does.
 describe('after an attach moves the account, a copy is judged by the launch account alone', () => {
   async function attach(tab: string, email: string): Promise<void> {
     setHelperAccount(tab, { account: email }, SOURCE)
@@ -276,22 +281,89 @@ describe('after an attach moves the account, a copy is judged by the launch acco
     expect(filed).toEqual([])
   })
 
-  it('a session launched on an account not held here shows no copy after an attach: its record names no address', async () => {
+  /** A launch on an account this computer does not hold, let go of with its session running on. */
+  async function launchedElsewhere(tab: string, email: string): Promise<void> {
     profiles = []
-    setHelperAccount('tab-c', { account: 'first@example.com' }, SOURCE)
-    noteHelperStart('tab-c', 'launch', DID)
-    noteHelperLimits('tab-c', report({ email: 'first@example.com' }), NOW)
+    setHelperAccount(tab, { account: email }, SOURCE)
+    noteHelperStart(tab, 'launch', DID)
     await settle()
-    expect(shown()).toContain('weekly_scoped:Model Name=55') // the launch's own run takes it
-    endHelperAccount('tab-c', true)
+    endHelperAccount(tab, true)
     sent = []
-    await attach('tab-c', 'second@example.com')
-    noteHelperLimits('tab-c', report({ email: 'second@example.com' }), NOW)
+  }
+
+  it('a session launched on an account not held here shows its copy again after an attach', async () => {
+    await launchedElsewhere('tab-c', 'First@Example.com')
+    await attach('tab-c', 'first@example.com')
+    noteHelperLimits('tab-c', report({ email: ' first@example.COM ' }), NOW)
+    await settle()
+    expect(shown()).toContain('weekly_scoped:Model Name=55')
+    expect(last().remoteUsageNotShown).toBeUndefined()
+    expect((last().rateLimitExtra as { enabled?: boolean }).enabled).toBe(true)
+  })
+
+  it('and no other account\'s: the folder signed in as another since the launch', async () => {
+    await launchedElsewhere('tab-f', 'first@example.com')
+    await attach('tab-f', 'second@example.com')
+    noteHelperLimits('tab-f', report({ email: 'second@example.com' }), NOW)
     await settle()
     expect(shown()).toEqual([])
-    noteHelperLimits('tab-c', report({ email: 'first@example.com' }), NOW)
+    expect(last().remoteUsageNotShown).toBe('own-sign-in')
+    expect(sent.some((p) => (p.rateLimitExtra as { enabled?: boolean } | undefined)?.enabled === true)).toBe(false)
+  })
+
+  it('an account held at the launch and removed from this computer since is known by the same digest', async () => {
+    setHelperAccount('tab-g', { account: 'me@example.com' }, SOURCE)
+    noteHelperStart('tab-g', 'launch', DID)
     await settle()
-    expect(shown()).toEqual([])
+    endHelperAccount('tab-g', true)
+    profiles = []
+    sent = []
+    await attach('tab-g', 'me@example.com')
+    noteHelperLimits('tab-g', report(), NOW)
+    await settle()
+    expect(shown()).toContain('weekly_scoped:Model Name=55')
+  })
+
+  describe('what the launch keeps on disk of the address', () => {
+    const PREFIX = 'ccc-limits-tab-'
+    let dir = ''
+    let file = ''
+    beforeEach(() => {
+      dir = fs.mkdtempSync(join(os.tmpdir(), PREFIX))
+      file = join(dir, 'tab-launch-accounts.json')
+      initTabLaunchAccounts({ file: () => file, now: () => NOW })
+    })
+    afterEach(() => {
+      _resetTabLaunchAccountsForTest()
+      // TEST CLEANUP GUARD: this suite's own temp folder only.
+      if (dir && dir.includes(PREFIX)) fs.rmSync(dir, { recursive: true, force: true })
+    })
+
+    it('a one-way digest with a fixed text in front, never the address, and the next run reads it', async () => {
+      await launchedElsewhere('tab-h', 'First@Example.com')
+      const text = fs.readFileSync(file, 'utf8')
+      expect(text).not.toMatch(/@|first|example/i)
+      const kept = (JSON.parse(text) as { tabs: Array<Record<string, unknown>> }).tabs[0]
+      expect(Object.keys(kept).sort()).toEqual(['addressDigest', 'at', 'machineId', 'profileId', 'tabId'])
+      expect(kept.addressDigest).toMatch(/^[0-9a-f]{64}$/)
+      expect(kept.addressDigest).not.toBe(createHash('sha256').update('first@example.com').digest('hex'))
+      initTabLaunchAccounts({ file: () => file, now: () => NOW }) // the app started again
+      await attach('tab-h', 'first@example.com')
+      noteHelperLimits('tab-h', report({ email: 'first@example.com' }), NOW)
+      await settle()
+      expect(shown()).toContain('weekly_scoped:Model Name=55')
+    })
+
+    it('a record written before the digest (a session kept from an earlier version) gives no copy', async () => {
+      fs.writeFileSync(file, JSON.stringify({ version: 1, tabs: [{ tabId: 'tab-i', machineId: DID, profileId: null, at: NOW }] }))
+      initTabLaunchAccounts({ file: () => file, now: () => NOW })
+      profiles = []
+      await attach('tab-i', 'first@example.com')
+      noteHelperLimits('tab-i', report({ email: 'first@example.com' }), NOW)
+      await settle()
+      expect(shown()).toEqual([])
+      expect(last().remoteUsageNotShown).toBe('own-sign-in')
+    })
   })
 
   it('a copy that came before the attach was applied is filed under the launch account when it agrees with it', async () => {
