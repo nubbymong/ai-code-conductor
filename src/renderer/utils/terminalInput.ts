@@ -1,6 +1,6 @@
 import { TOP_BORDER_ROW_RE } from '../../shared/claude-screen'
 import { isContextMenuGesture, type PointerGestureLike } from '../lib/pointer'
-import { compareVersions } from '../../shared/version-order'
+import { compareVersions, finalRelease } from '../../shared/version-order'
 import type { ProviderRightPress } from '../providers/core'
 
 // Detects xterm onData payloads that are terminal CONTROL REPORTS only (focus
@@ -99,8 +99,9 @@ export type ProgramPress = 'nothing' | 'copies' | 'copies-and-pastes'
 /** What the assistant's own right press does HERE, from what its package
  *  declares (none for a plain shell, or an assistant that declares nothing).
  *  On another machine its version there is not read and it pastes nothing of
- *  this computer's clipboard, so it is only watched for a copy. On this
- *  computer an unread version, or one before it copies, changes nothing. */
+ *  this computer's clipboard, so it is only watched for a copy. So is one on
+ *  this computer whose version the app has not read (a tab a start brought
+ *  back): it may well copy. A version before it copies changes nothing. */
 export function programPress(
   declared: ProviderRightPress | undefined,
   at: { version?: string; platform?: string; anotherMachine: boolean; modified?: boolean },
@@ -108,7 +109,8 @@ export function programPress(
   if (!declared) return 'nothing'
   if (at.anotherMachine) return 'copies'
   const version = at.version
-  if (!version || compareVersions(version, declared.copiesFrom) < 0) return 'nothing'
+  if (!version || !finalRelease(version)) return 'copies'
+  if (compareVersions(version, declared.copiesFrom) < 0) return 'nothing'
   const pastes = declared.pastes
   return pastes && !at.modified && compareVersions(version, pastes.from) >= 0 && pastes.platforms.includes(at.platform ?? '')
     ? 'copies-and-pastes'
