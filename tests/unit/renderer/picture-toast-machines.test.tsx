@@ -58,6 +58,20 @@ function Host({ sessionId }: { sessionId: string }) {
   )
 }
 
+/** The same, with the page hidden and shown as the app's panes do it; a press of the notice shows it. */
+let pageShown: (shown: boolean) => void = () => {}
+function Shown({ sessionId }: { sessionId: string }) {
+  const [active, setActive] = React.useState(true)
+  pageShown = setActive
+  const { focus } = useMachineFocus(() => setActive(true))
+  return (
+    <>
+      <TabToast sessionId={sessionId} />
+      <MachinesPage active={active} focusMachine={focus} />
+    </>
+  )
+}
+
 /** The paste answer main sends for a picture not pasted, applied as the app applies it. */
 async function answer(sessionId: string, reason: PasteNotPastedReason, note: string = PASTE_NOTES[reason]): Promise<void> {
   const result: PasteKeyResult = { outcome: 'not-pasted', reason, note }
@@ -72,6 +86,8 @@ const rows = () => $$('machines-bar-setup-row')
 const rowOf = (need: string) => rows().find((r) => r.dataset.need === need)
 const lit = () => rows().filter((r) => r.hasAttribute('data-arrived'))
 const listed = (machines: Array<ReturnType<typeof machine>>) => act(() => { useHostAccountsStore.getState().setMachines(remoteState(machines)) })
+const card = (m: { did: string }) => $$('remote-machine').find((c) => c.dataset.did === m.did) as HTMLElement
+const litNeeds = () => lit().map((r) => r.dataset.need)
 
 async function open(sessionId: string, machines = [MAC_A, MAC_B]): Promise<void> {
   install({ remote: remoteState(machines) })
@@ -286,6 +302,130 @@ describe('nothing missing on the page: the bar opens and nothing is lit', () => 
     await click(action())
     expect(rows().map((r) => r.dataset.need)).toEqual(['mac.stay-awake'])
     expect(lit()).toHaveLength(0)
+  })
+})
+
+/** The page open on `machines`, with its own reads in hand. */
+async function openWithReads(sessionId: string, machines: Array<ReturnType<typeof machine>>, ui: React.ReactElement = <Host sessionId={sessionId} />) {
+  const f = install({ remote: remoteState(machines) })
+  listed(machines)
+  await mount(ui)
+  return f
+}
+/** The page's next read of the list waits until it is landed. */
+function held(f: ReturnType<typeof install>): (machines: Array<ReturnType<typeof machine>>) => Promise<void> {
+  let land: (v: ReturnType<typeof remoteState>) => void = () => {}
+  f.remote.state.mockImplementation(() => new Promise((r) => { land = r }))
+  return async (machines) => { await act(async () => { land(remoteState(machines)) }); await flush() }
+}
+
+describe('a page whose list is older than the app\'s', () => {
+  it('reads the list before the press is spent, and opens the machine that was asked for', async () => {
+    const f = await openWithReads('tab-b', [MAC_A])
+    await click(card(MAC_A))
+    listed([MAC_A, MAC_B])
+    f.remote.state.mockImplementation(async () => remoteState([MAC_A, MAC_B]))
+    await answer('tab-b', 'signed-out')
+    await click(action())
+    await flush()
+    expect(barName()).toContain('mac-mini')
+    expect(litNeeds()).toEqual(['mac.image-paste'])
+  })
+
+  it('waits for a read already on its way, and starts no second one', async () => {
+    const f = await openWithReads('tab-b', [MAC_A])
+    await click(card(MAC_A))
+    const land = held(f)
+    await click($('machines-refresh'))
+    const reads = f.remote.state.mock.calls.length
+    listed([MAC_A, MAC_B])
+    await answer('tab-b', 'signed-out')
+    await click(action())
+    expect(barName()).toContain('mac-studio')
+    expect(f.remote.state.mock.calls).toHaveLength(reads)
+    await land([MAC_A, MAC_B])
+    expect(barName()).toContain('mac-mini')
+    expect(litNeeds()).toEqual(['mac.image-paste'])
+  })
+
+  it('still not there: the bar closes rather than show another machine', async () => {
+    await openWithReads('tab-b', [MAC_A])
+    await click(card(MAC_A))
+    listed([MAC_A, MAC_B])
+    await answer('tab-b', 'signed-out')
+    await click(action())
+    await flush()
+    expect($('machines-bar-title')).toBeNull()
+  })
+})
+
+describe('the wish to light a row ends with the arrival', () => {
+  const notRead = machine({ ...MAC_A, setup: undefined } as never)
+
+  it('a row that was not there on arrival is not lit by a later read', async () => {
+    const f = await openWithReads('tab-a', [notRead])
+    await answer('tab-a', 'signed-out')
+    await click(action())
+    await flush()
+    f.remote.state.mockImplementation(async () => remoteState([MAC_A]))
+    await click($('machines-refresh'))
+    await flush()
+    expect(rowOf('mac.image-paste')).toBeTruthy()
+    expect(lit()).toHaveLength(0)
+  })
+
+  it('the read on its way when you arrive may bring the row, and it is lit', async () => {
+    const f = await openWithReads('tab-a', [notRead])
+    const land = held(f)
+    await click($('machines-refresh'))
+    await answer('tab-a', 'signed-out')
+    await click(action())
+    await land([MAC_A])
+    expect(litNeeds()).toEqual(['mac.image-paste'])
+  })
+
+  it('with reduced motion it is over at once: a later read lights nothing, whatever the setting is by then', async () => {
+    reduced = true
+    await open('tab-a')
+    await answer('tab-a', 'signed-out')
+    await click(action())
+    reduced = false
+    await click($('machines-refresh'))
+    await flush()
+    expect(lit()).toHaveLength(0)
+  })
+
+  it('an animation that is cancelled ends it too', async () => {
+    await open('tab-a')
+    await answer('tab-a', 'signed-out')
+    await click(action())
+    const row = rowOf('mac.image-paste') as HTMLElement
+    await act(async () => { row.dispatchEvent(new Event('animationcancel', { bubbles: true })) })
+    await flush()
+    expect(lit()).toHaveLength(0)
+  })
+
+  it('leaving the page ends it: coming back lights nothing', async () => {
+    await openWithReads('tab-a', [MAC_A], <Shown sessionId="tab-a" />)
+    await answer('tab-a', 'signed-out')
+    await click(action())
+    expect(litNeeds()).toEqual(['mac.image-paste'])
+    await act(async () => { pageShown(false) })
+    await act(async () => { pageShown(true) })
+    await flush()
+    expect(rowOf('mac.image-paste')).toBeTruthy()
+    expect(lit()).toHaveLength(0)
+  })
+})
+
+describe('the focus where there is no Setup section', () => {
+  it('goes to the bar\'s close button, not to nowhere', async () => {
+    await open('tab-a', [machine({ ...MAC_A, setup: undefined } as never)])
+    await answer('tab-a', 'signed-out')
+    await click(action())
+    await flush()
+    expect($('machines-bar-setup')).toBeNull()
+    expect(document.activeElement).toBe($('machines-bar-close'))
   })
 })
 
