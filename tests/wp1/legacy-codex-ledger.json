@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "65b986062be06de90bc610c1c2ca6592945a394a43a502ade4ef4c1364c132a9",
-  "manifestHead": "3cd3b571bf3089caa03c28dbfcf6554b3d662372",
+  "manifestPathDigest": "31a22fdf13379946cc47b5df6e32a325054f1e151fa0d85566589822f9f939ba",
+  "manifestHead": "c59d9b38928d7e96693a0e64a053defb77de56d6",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -8032,6 +8032,60 @@
       "note": "its Codex mentions are the released types' own"
     },
     {
+      "path": "tests/fixtures/update-from-beta41/codex-hook/hook.json",
+      "predicates": [
+        "P01"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane SURV42 (#871, what a session kept through the update says afterwards): beta.41's per-launch Codex hook file in its own shape, its token left out; no legacy Codex code path (WP1.68); tests/unit/main/update-from-beta41.test.ts",
+      "note": "P01: the folder name says codex-hook"
+    },
+    {
+      "path": "tests/fixtures/update-from-beta41/kept-codex.json",
+      "predicates": [
+        "P01",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane SURV42 (#871, what a session kept through the update says afterwards): beta.41's kept record of a Codex session in its own shape; no legacy Codex code path (WP1.68); tests/unit/main/update-from-beta41.test.ts",
+      "note": "the record names its harness, as beta.41 wrote it"
+    },
+    {
+      "path": "tests/fixtures/update-from-beta41/session-state.json",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane SURV42 (#871, what a session kept through the update says afterwards): beta.41's saved tabs file in its own shape, with one tab of each harness; no legacy Codex code path (WP1.68); tests/unit/renderer/update-from-beta41-saved-tabs.test.ts",
+      "note": "its tabs name their harness, as beta.41 wrote them"
+    },
+    {
+      "path": "tests/fixtures/update-from-beta41/status-codex.json",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane SURV42 (#871, what a session kept through the update says afterwards): a status payload of helper 0.4.0 for a Codex session; no legacy Codex code path (WP1.68); tests/unit/main/update-from-beta41.test.ts",
+      "note": "P01: the file name says codex"
+    },
+    {
+      "path": "tests/fixtures/update-from-beta41/status-windows-only.json",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane SURV42 (#871, what a session kept through the update says afterwards): a status payload of helper 0.4.0 with the two limit windows only; no legacy Codex code path (WP1.68); tests/unit/main/update-from-beta41.test.ts",
+      "note": "its limit id is the Codex one"
+    },
+    {
       "path": "tests/helpers/home-guard-core.mjs",
       "predicates": [
         "P04",
@@ -11144,6 +11198,16 @@
       "disposition": "added",
       "evidence": "new WP2 P3 usage track MP10 (owner decision 2026-09-26, Q1.4: Claude attributed from the session id and the profile recorded at launch, from now on; no manual attribution) test (tests/unit/main/tokenomics-attribution.test.ts): the strict transcript name, the launch profile and its registry link, first wins and bounded memory, the supervisor handing attributions to the worker (buffered, replayed to a restarted one), and main composing it beside the transcript binder; the Codex strings are refusal cases (a Codex key is never a Claude session's account) (WP1.2); WP2 P3 usage track MP10 round 1 (review fix: the transcript path decides the account): cases for the profile a transcript path names and a session moving on to another account (WP1.2); tests/unit/main/tokenomics-attribution.test.ts; WP2 P3 usage track MP10 round 1 (spec blocker and nits): cases for the real profile layout, the old one rejected, the root reached through a link, and the linked account found without case (WP1.2); tests/unit/main/tokenomics-attribution.test.ts; WP2 P3 usage track MP10 (review nit): a case for a profile folder reported in other case on Windows (WP1.2); tests/unit/main/tokenomics-attribution.test.ts; WP2 PR 3 P3.10 follow-up (WP1.2): the MP10 wiring scan follows main's route through pty-manager's routeHookTranscriptPath (a Codex session's path kept to that session; every other one to the attribution, then the binder); tests/unit/main/tokenomics-attribution.test.ts; WP2 PR 3 P3.16a main track, M1 (WP1.68): the route notes a Claude transcript for the not-indexed windows before the attribution and the binder; tests/unit/main/tokenomics-attribution.test.ts",
       "note": "created by WP2 usage track MP10"
+    },
+    {
+      "path": "tests/unit/main/update-from-beta41.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane SURV42 (#871, what a session kept through the update says afterwards) test: beta.41's kept records are read and taken over, its hook file written again and its status payloads mapped; no legacy Codex code path (WP1.68); tests/unit/main/update-from-beta41.test.ts",
+      "note": "created by SURV42"
     },
     {
       "path": "tests/unit/main/usage-account-folders-complete.test.ts",
@@ -15262,6 +15326,17 @@
       "disposition": "added",
       "evidence": "WP2 commit 6e an install command runs once and is never restored (WP1.2); tests/unit/renderer/transient-terminal.test.tsx; WP2 provider-off enforcement (main refuses every launch of a provider that is off; WP1.60 enable/disable): the install tab options now carry noCommandSecrets; tests/unit/main/install-tab-command-secrets.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/update-from-beta41-saved-tabs.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane SURV42 (#871, what a session kept through the update says afterwards) test: beta.41's saved tabs file is brought back by a higher version, with no launched mode or version and no yes to full access; no legacy Codex code path (WP1.68); tests/unit/renderer/update-from-beta41-saved-tabs.test.ts",
+      "note": "created by SURV42"
     },
     {
       "path": "tests/unit/renderer/upgrade-flow.test.ts",
