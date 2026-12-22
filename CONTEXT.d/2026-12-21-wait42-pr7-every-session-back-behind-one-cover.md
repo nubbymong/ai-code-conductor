@@ -4,7 +4,7 @@ Every saved session now comes back by itself behind one Restoring cover: after R
 front tab starts first and alone until it has its size, then the rest in tab order, three under way at a time (the front tab counted), 10 s a session, 30 s
 for the cover; a session that is not back in time is KEPT with a word and left as it was (what the run started is never cancelled: it goes on and comes
 back by itself). Resume is the only window PR 8 still has to redraw; the chip parts it will fold are exported from `KeepRunningDialog.tsx` (`ownColour`,
-`readTheme`, `HarnessPill`, `TickMark`) and nothing else of that file moved.
+`readTheme`, `HarnessPill`, `TickMark`) and nothing else of that file moved. The cover's own chip, `RestoreChip` in `RestoringCover.tsx`, is a second chip beside that file's: PR 8 folds both into one shared chip with those parts.
 
 **The run** (`src/renderer/lib/restore-run.ts`, a plain object with its clock, readings and starter given to it; `restore-run-app.ts` gives it the app's
 stores). One run at a time: a run asked for while one is under way waits for it (neither refused nor run beside it), so never more than three starts are under
