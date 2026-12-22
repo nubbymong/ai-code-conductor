@@ -764,7 +764,8 @@ async function codexAnalysisRunner(signal: AbortSignal, account: AccountPick): P
       accountLabel,
       accountId: launch.binding.providerAccountId,
       run: async (_args, timeoutMs, stdin) => {
-        // A text-only run (round 1): no tools, no instructions from any folder.
+        // A text-only run (round 1): no tools and no project instructions. Codex
+        // still reads the AGENTS.md of the account's own folder (#866).
         // Round 2: any git the CLI runs there stops at the runs folder, never
         // prompts, and takes no optional lock.
         const env = { ...launch.env, GIT_CEILING_DIRECTORIES: parent!, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' }

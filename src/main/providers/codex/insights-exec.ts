@@ -4,8 +4,11 @@
 // The form of Sentinel's text-only Codex analysis (P3.9; cli-runner.ts,
 // `analysis`), as its own constant argv (`insights`): `codex exec --json`,
 // read-only, no tool that runs a command, browses or connects anything, web
-// search off, none of the account's config, rules or AGENTS.md, no `-m`
-// (Codex's default model for the account). The one change from that form:
+// search off, none of the account's config or rules, no project's AGENTS.md,
+// no `-m` (Codex's default model for the account). Codex still reads the
+// AGENTS.md of the account's own folder (it has no switch for that one), as on
+// the user's own sign-in: an added account holds the user's there, brought
+// before the run (#866). The one change from that form:
 // no `--ephemeral` (mockup D13): the run is kept, so its cost reaches
 // Tokenomics on the account. The instructions and all the material go on
 // stdin; no path rides the argv (completion plan 9.6 item 20): the caller

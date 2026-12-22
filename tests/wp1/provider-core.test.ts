@@ -130,6 +130,16 @@ describe('provider registry (main core)', () => {
     }
     expect(packageRegistrationProblem(withSettings({ ...part, whole: 'yes' }))).toMatch(/settings\.whole must be true or false/)
     expect(packageRegistrationProblem(withSettings({ ...part, compose: 'x' }))).toMatch(/settings\.compose\(\) must be a function/)
+    // #866: the user's instructions file, by names only: none, or a plain file and the names read before it.
+    for (const instructions of [null, { file: 'NOTES.md' }, { file: 'NOTES.md', readFirst: ['NOTES.first.md'] }]) {
+      expect(packageRegistrationProblem(withSettings({ ...part, instructions })), JSON.stringify(instructions)).toBeNull()
+    }
+    for (const instructions of ['yes', {}, { file: '' }, { file: '..' }, { file: 'a/b' }, { file: 'a\\b' }]) {
+      expect(packageRegistrationProblem(withSettings({ ...part, instructions })), JSON.stringify(instructions)).toMatch(/settings\.instructions must be null or name a plain file/)
+    }
+    for (const readFirst of ['x', [''], ['..'], ['a/b'], [1]]) {
+      expect(packageRegistrationProblem(withSettings({ ...part, instructions: { file: 'NOTES.md', readFirst } })), JSON.stringify(readFirst)).toMatch(/settings\.instructions\.readFirst must be plain file names/)
+    }
   })
 
   it('the legacy session registration is refused once a package owns the id (no split brain)', () => {
