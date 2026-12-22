@@ -159,7 +159,11 @@ function launchCodex(resumeUuid, sourceCwd, rollout) {
     console.error('\n  Failed to launch codex: the app did not pass the Codex executable for this session.\n')
     process.exit(1)
   }
-  noteUnrecorded(lib.recordPick(process.env.CCC_CODEX_PICK_FILE, resumeUuid, process.env.CCC_CODEX_PICK_DIR_ID))
+  // A resumed conversation that may have had full access last also gets the
+  // app's resume words (lib.resumeWords); `rollout` is its file. The pick's
+  // mark says when they were given, so the tab keeps that.
+  const words = resumeUuid && lib.mayHaveFullAccess(rollout) ? lib.resumeWords(process.env) : []
+  noteUnrecorded(lib.recordPick(process.env.CCC_CODEX_PICK_FILE, resumeUuid, process.env.CCC_CODEX_PICK_DIR_ID, undefined, words.length > 0))
   const retarget = lib.resolveRetargetCwd(resumeUuid, sourceCwd, process.cwd(), lib.isDirectory)
   // Codex itself never gets the pick file's name.
   const env = lib.childEnv(process.env)
@@ -176,9 +180,6 @@ function launchCodex(resumeUuid, sourceCwd, rollout) {
   // Every Codex the picker starts gets the app's flags as they came: the
   // app passes no launch-time guidance (its canvas skills are in the
   // account's own skills folder), so nothing depends on the folder.
-  // A resumed conversation that may have had full access last also gets the
-  // app's resume words (lib.resumeWords); `rollout` is its file.
-  const words = lib.mayHaveFullAccess(rollout) ? lib.resumeWords(process.env) : []
   const result = run(lib.buildResumeArgs(resumeUuid, forwarded, words))
 
   // spawnSync failed to launch (ENOENT, EACCES, etc.). status is null when
@@ -195,7 +196,7 @@ function launchCodex(resumeUuid, sourceCwd, rollout) {
     // one tab at a time write a conversation), or one that was not resumed.
     console.log(`\n  ${lib.fallbackNotice(resumeUuid, lib.openElsewhereIds(process.env))}\n`)
     // The session now runs a new conversation: the app follows that one.
-    noteUnrecorded(lib.recordPick(process.env.CCC_CODEX_PICK_FILE, null, process.env.CCC_CODEX_PICK_DIR_ID))
+    noteUnrecorded(lib.recordPick(process.env.CCC_CODEX_PICK_FILE, null, process.env.CCC_CODEX_PICK_DIR_ID, undefined, words.length > 0))
     const fresh = run(forwarded)
     if (fresh.error) {
       console.error(`\n  Failed to launch codex: ${fresh.error.message}\n`)

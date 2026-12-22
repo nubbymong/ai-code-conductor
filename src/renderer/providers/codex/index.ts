@@ -259,14 +259,16 @@ const codexRestoredRights = (record: object): object => {
 // tab's record says whether it gave that tab any: yes from the start on
 // Unrestricted on, and never back while the tab lives, so every later start on
 // Default asks for Standard on the conversation it resumes. A start from the
-// list asks too: the list says which conversations take it.
+// list asks too: the list says which conversations take it. On this computer
+// its mark of a pick that did says so; on another machine every pick takes it.
 const codexConversationRights: ConversationRights = (record, list) => {
-  const { codexOptions, fullAccessGiven } = record as { codexOptions?: Opts; fullAccessGiven?: unknown }
+  const { codexOptions, fullAccessGiven, sessionType } = record as { codexOptions?: Opts; fullAccessGiven?: unknown; sessionType?: string }
   const preset = codexOptions?.permissionsPreset
   const given = codexFullAccess(fullAccessGiven, preset) || preset === 'unrestricted'
+  const words = !!codexOptions && preset === 'default' && (given || list)
   return {
-    request: codexOptions && preset === 'default' && (given || list) ? { codexOptions: { ...codexOptions, resumePermissions: 'standard' } } : {},
-    keep: { fullAccessGiven: given },
+    request: words ? { codexOptions: { ...codexOptions, resumePermissions: 'standard' } } : {},
+    keep: { fullAccessGiven: given || (words && sessionType === 'ssh') },
   }
 }
 

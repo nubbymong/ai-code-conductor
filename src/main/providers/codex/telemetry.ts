@@ -1517,9 +1517,11 @@ export function watchAndClaimRollout(
     // Still the folder made for the launch once read: else nothing is decided.
     if (!pickFolderIntact()) return null
     const at = Math.min(st.mtimeMs, Date.now())
-    let parsed: { id?: unknown; fresh?: unknown } | null = null
-    try { parsed = JSON.parse(text) as { id?: unknown; fresh?: unknown } } catch { parsed = null }
+    let parsed: { id?: unknown; fresh?: unknown; full?: unknown } | null = null
+    try { parsed = JSON.parse(text) as { id?: unknown; fresh?: unknown; full?: unknown } } catch { parsed = null }
     done()
+    // #852: this pick was given the resume words, so the tab keeps that.
+    if (parsed?.full === true) { try { onUpdate({ sessionId, fullAccessGiven: true }) } catch { /* the sink must not break the watcher */ } }
     if (parsed && typeof parsed.id === 'string' && CODEX_CONVERSATION_ID_RE.test(parsed.id)) return { kind: 'id', id: parsed.id }
     if (parsed && parsed.fresh === true) return { kind: 'fresh', at }
     return null
@@ -1877,7 +1879,11 @@ export function watchAndClaimRollout(
       // running: its picker runs on and writes there, and
       // the next run's take-over reads it; once it is kept no longer the
       // folder goes (the provider's removeSessionPickFolder).
-      if (pickFile && pickFolder && opts?.keepPickFolder !== true) removeCodexPickFolder(pickFile, pickFolder)
+      if (pickFile && pickFolder && opts?.keepPickFolder !== true) {
+        // A mark not read yet still says whether the pick was given the resume words.
+        readPick()
+        removeCodexPickFolder(pickFile, pickFolder)
+      }
     },
   }
 }

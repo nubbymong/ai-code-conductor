@@ -716,8 +716,10 @@ function fallbackNotice(resumeUuid, openElsewhere) {
 // claims nothing before one): `{ id }` when it resumes that conversation,
 // `{ fresh: true }` when it starts a new one (New conversation, nothing to
 // list, or the fallback after a resume failed). The latest decision wins.
-function pickDecision(resumeUuid) {
-  return isResumeId(resumeUuid) ? { id: resumeUuid } : { fresh: true }
+// `full: true` beside either: the pick was given the resume words (#852).
+function pickDecision(resumeUuid, full) {
+  const what = isResumeId(resumeUuid) ? { id: resumeUuid } : { fresh: true }
+  return full ? { ...what, full: true } : what
 }
 
 // A rename Windows refuses for a moment (another program -- a virus
@@ -766,9 +768,11 @@ function writePick(file, decision, ops) {
   const folderIsMade = () => !checksFolder || (typeof io.dirId === 'string' && io.dirId !== '' && folderIdOf(path.dirname(file)) === io.dirId)
   let body = null
   if (decision && typeof decision === 'object') {
-    const keys = Object.keys(decision)
-    if (keys.length === 1 && keys[0] === 'id' && isResumeId(decision.id)) body = { id: decision.id }
-    else if (keys.length === 1 && keys[0] === 'fresh' && decision.fresh === true) body = { fresh: true }
+    const { full, ...what } = decision
+    const keys = Object.keys(what)
+    if (keys.length === 1 && keys[0] === 'id' && isResumeId(what.id)) body = { id: what.id }
+    else if (keys.length === 1 && keys[0] === 'fresh' && what.fresh === true) body = { fresh: true }
+    if (body && full === true) body.full = true
   }
   if (typeof file !== 'string' || !path.isAbsolute(file) || !body) return false
   if (!folderIsMade()) return false
@@ -806,9 +810,9 @@ const PICK_NOT_RECORDED_NOTICE = '\n  AI Code Conductor could not be told which 
 
 // `dirId`: the pick folder's identity as the app recorded it
 // (CCC_CODEX_PICK_DIR_ID); without it nothing is written.
-function recordPick(file, resumeUuid, dirId, ops) {
+function recordPick(file, resumeUuid, dirId, ops, full) {
   if (typeof file !== 'string' || file === '') return null
-  const written = writePick(file, pickDecision(resumeUuid), { ...(ops || {}), dirId: typeof dirId === 'string' ? dirId : '' })
+  const written = writePick(file, pickDecision(resumeUuid, full), { ...(ops || {}), dirId: typeof dirId === 'string' ? dirId : '' })
   return written ? null : PICK_NOT_RECORDED_NOTICE
 }
 

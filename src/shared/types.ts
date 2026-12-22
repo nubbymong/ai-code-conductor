@@ -532,6 +532,8 @@ export interface StatuslineData {
    *  nothing files them (session-signals/helper-status.ts). Main's own:
    *  dropped from every payload a host or a file sends (status-post.ts). */
   windowsTimeUnknown?: boolean
+  /** #852: the resume list on this computer gave this run's pick the resume words; the tab keeps it. Main's own. */
+  fullAccessGiven?: true
   /** When the extra usage in `rateLimitExtra` was read (epoch ms, this
    *  computer's clock), where it is not as current as the status that carries
    *  it: the time of the reading a tab through the session helper takes it
