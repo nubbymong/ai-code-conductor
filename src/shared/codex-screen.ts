@@ -1313,9 +1313,11 @@ const BACKGROUND_IDLE_RE = new RegExp(`^  (([1-9]\\d{0,3}) ${BACKGROUND_WORDS}.*
 const BACKGROUND_STATUS_RE = new RegExp(`^\\S.*\\((?:\\d{1,4}h \\d\\dm \\d\\ds|\\d{1,4}m \\d\\ds|\\d{1,2}s)(?: ${BULLET} [^()]{1,40} to interrupt)?\\) ${MIDDLE_DOT} (([1-9]\\d{0,3}) ${BACKGROUND_WORDS}.*)$`)
 /** The rows Codex may draw between that line and its composer: the previews of
  *  what waits to be sent and their wrapped rows, approvals and questions
- *  waiting, the status row's details and tip, attached images. Any other row
- *  is the conversation, and the search stops there. */
-const BACKGROUND_BETWEEN_RE = new RegExp(`^(?:${BULLET} (?:Messages to be submitted|Queued follow-up inputs)| {2}(?:${String.fromCharCode(0x21b3)} |${String.fromCharCode(0x2514)} |! |\\? |\\[Image #\\d)| {4}| {2}(?:.*\\s)?immediately\\)$)`)
+ *  waiting, the status row's details and tip, attached images, and the model
+ *  offer of a resumed conversation (from the first cell, its star and its
+ *  separator; rust-v0.179.0 tui/src/app/model_welcome.rs). Any other row is
+ *  the conversation, and the search stops there. */
+const BACKGROUND_BETWEEN_RE = new RegExp(`^(?:${BULLET} (?:Messages to be submitted|Queued follow-up inputs)| {2}(?:${String.fromCharCode(0x21b3)} |${String.fromCharCode(0x2514)} |! |\\? |\\[Image #\\d)| {4}| {2}(?:.*\\s)?immediately\\)$|${String.fromCharCode(0x2736)} .{1,80} ${MIDDLE_DOT} )`)
 /** How far above the composer the line is looked for. */
 const BACKGROUND_ROWS_ABOVE = 24
 
