@@ -451,7 +451,9 @@ function merge(account: string, statements: TomlStatement[], comments: { start: 
   for (const { name, path } of back) {
     items.push({ path, raw: 'false' })
     offKept.delete(name)
-    own.add(said(path))
+    // The same value as the user's is the user's, as anywhere.
+    if (user.carried.get(name)?.value.value === false) followed.add(name)
+    else own.add(said(path))
   }
 
   // A server the app takes out leaves nothing of its entry behind, or Codex could not load the file.
