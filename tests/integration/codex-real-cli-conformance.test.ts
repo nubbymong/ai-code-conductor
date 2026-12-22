@@ -2147,6 +2147,9 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
       expect(answered, JSON.stringify(rowsShown())).toBe(true)
       routeNew()
       expect(pushes.at(-1), PROVE_RED ? WRONG : 'the answer clears it').toBe(PROVE_RED)
+      // The turn's own end, waited for: the next case counts from after it.
+      expect(await until(() => after('Stop'), 30_000), JSON.stringify([names(from), rowsShown()])).not.toBeNull()
+      routeNew()
     }, TOOL_CASE_MS)
 
     it('Esc at it: what Codex says of it, and the mark gone by the next prompt at the latest', async () => {
@@ -2163,10 +2166,13 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
       await sleep(3_000)
       routeNew()
       record({ case: 'approval: after Esc, before any prompt', markUp: pushes.at(-1), events: names(from) })
+      const next = since(records().length)
       await say('after-deny-1')
-      expect(await until(() => after('Stop'), 30_000), JSON.stringify([names(from), rowsShown()])).not.toBeNull()
+      expect(await until(() => next('UserPromptSubmit'), 30_000), JSON.stringify([names(from), rowsShown()])).not.toBeNull()
       routeNew()
       expect(pushes.at(-1), PROVE_RED ? WRONG : 'gone by the next prompt').toBe(PROVE_RED)
+      expect(await until(() => next('Stop'), 30_000), JSON.stringify([names(from), rowsShown()])).not.toBeNull()
+      routeNew()
     }, TOOL_CASE_MS)
 
     it('of an agent it spawned: Needs you stays through the main agent\'s turn end, and goes once answered', async () => {
