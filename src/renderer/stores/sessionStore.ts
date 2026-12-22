@@ -5,6 +5,7 @@ import type { UsageSignInProblem } from '../../shared/usage-types'
 import type { AutoCompactBounds } from '../../shared/types'
 import type { CodexFooterReading } from '../../shared/codex-screen'
 import type { ModelControl } from '../../shared/providers/model-control'
+import type { ModeControl } from '../../shared/providers/mode-control'
 import type { ModelRegistry } from '../../shared/model-registry'
 import { sshAuthGiveUpMemory } from './sshAuthGiveUp'
 import { forgetSwitchOrigin } from '../utils/switchOrigin'
@@ -19,6 +20,9 @@ export type SessionStatus = 'idle' | 'working' | 'complete' | 'error' | 'disconn
  *  each harness's package gives its member, and the one the status strip reads
  *  it as (the provider core holds it with its record left open). */
 export type SessionModelControl = ModelControl<ModelRegistry, Session, Partial<Session>>
+
+/** 2.1.3-beta.42 (#847): a harness's mode control written over this record, as SessionModelControl is. */
+export type SessionModeControl = ModeControl<Session, Partial<Session>>
 export type SessionType = 'local' | 'ssh'
 export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultracode'
 

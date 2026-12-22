@@ -680,6 +680,8 @@ const CODEX_SENTINEL: HarnessCell = { members: ['setup.supportedVersions', 'revi
 const CODEX_IN_APP_CODE: HarnessCell = { gap: HARNESS_SEAM_GAP }
 /** The models and effort levels, and how a pick applies: the window part's model control, the same at every place. */
 const CODEX_MODEL_EFFORT: HarnessCell = { members: ['descriptor.modelControl'] }
+/** The mode the session runs in, shown and changed in it: the window part's mode control, the same at every place. */
+const CODEX_MODE: HarnessCell = { members: ['descriptor.modeControl'] }
 /** An image reaches the program by its own clipboard paste (ADR-032): the rule the paste module reads for a tab on
  *  this computer, held or not. A tab on a machine does not take that rule: the paste module hands it to the app's
  *  remote route (paste/helper-route.ts) before it reads the provider's rule, and the route's key and the way the CLI
@@ -722,6 +724,7 @@ export const CODEX_HARNESS: HarnessClaim = {
     accountIsolation: { local: CODEX_REALM, helperHere: CODEX_REALM, helperThere: { members: ['session.remoteLaunch.accounts'] } },
     // An added account takes none of the user's own config.toml yet, here or on a machine (#846); ADR-068.
     settings: { local: { gap: 'userSettings' }, helperHere: { gap: 'userSettings' }, helperThere: { gap: 'userSettings' } },
+    mode: { local: CODEX_MODE, helperHere: CODEX_MODE, helperThere: CODEX_MODE },
     signIn: { local: CODEX_SIGN_IN, helperHere: CODEX_SIGN_IN, helperThere: { members: ['session.remoteLaunch.accounts'] } },
     weeklyUsage: { local: CODEX_USAGE, helperHere: CODEX_USAGE, helperThere: { members: ['session.remoteLaunch.accountUsage', 'session.remoteLaunch.accountField'] } },
     tokenomics: { members: ['pricing', 'session.ingestSessionTelemetry'] },
