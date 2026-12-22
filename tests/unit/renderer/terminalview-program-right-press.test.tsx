@@ -754,6 +754,16 @@ describe('a copy a program sends to the terminal', () => {
     expect(written()).not.toHaveBeenCalled()
   })
 
+  it('nor once another press begins anywhere else in the window', async () => {
+    const term = await mount({ ssh: true })
+    await press(term)
+    await pass(60_000)
+    await mouse(document.body, 'mousedown')
+    await mouse(document.body, 'mouseup')
+    await copies(term, 'x')
+    expect(written()).not.toHaveBeenCalled()
+  })
+
   it('what is copied goes to no log', async () => {
     const consoles = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}))
     vi.mocked((window as any).electronAPI.inputDebug.log).mockClear()
