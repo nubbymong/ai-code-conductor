@@ -1448,6 +1448,36 @@ mod tests {
         }
     }
 
+    /// At a session's start and at a prompt the record's newest rights may be
+    /// the last run's, so none are posted then; a tool's event and a turn's
+    /// end post them.
+    #[test]
+    fn the_rights_are_posted_by_a_tool_s_event_and_a_stop_and_never_at_a_start_or_a_prompt() {
+        let user = crate::test_folder::fresh(&std::env::temp_dir().join(format!("aicc-codex-status-kinds-{}", std::process::id())));
+        let day = crate::test_folder::made(&user.join(".codex").join("sessions").join("2026").join("12").join("02"));
+        let file = day.join(format!("rollout-2026-12-02T00-59-00-{CONVERSATION}.jsonl"));
+        let settings = r#"{"timestamp":"2026-12-02T01:00:02.000Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"cwd":"/home/dev/work","approval_policy":"on-request","approvals_reviewer":"user","sandbox_policy":{"type":"read-only"}}}}"#;
+        std::fs::write(&file, format!("{}{settings}\n", rollout())).expect("write");
+        let home = user.to_str().expect("a UTF-8 path").to_string();
+        let env = |name: &str| match name {
+            STATUS_FROM_ENV => Some(STATUS_FROM_CODEX.to_string()),
+            "HOME" | "USERPROFILE" => Some(home.clone()),
+            _ => None,
+        };
+        let payload = Value::obj(vec![("session_id", Value::str(CONVERSATION)), ("transcript_path", Value::str(file.to_str().expect("a UTF-8 path")))]);
+        let named = named_file(&payload, env).expect("the file named");
+        for kind in ["SessionStart", "UserPromptSubmit"] {
+            let status = status_at(&named, None, kind).expect("a status");
+            assert!(status.get("rights").is_none(), "{kind}");
+            assert!(status.get("model").is_some(), "{kind}: the rest is posted");
+        }
+        for kind in ["PreToolUse", "Stop"] {
+            let status = status_at(&named, None, kind).expect("a status");
+            assert!(status.get("rights").and_then(|r| r.get("conv")).is_some(), "{kind}");
+        }
+        std::fs::remove_dir_all(&user).expect("clean up");
+    }
+
     /// The limits are read from the newest line with them, which need not be
     /// the line the counts and `at` come from: they carry that line's time,
     /// in either order.
