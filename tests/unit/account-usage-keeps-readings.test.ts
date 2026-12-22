@@ -340,6 +340,13 @@ describe('a helper tab that ends and starts again with the same id (#509 recheck
     expect(percents(after.buckets)).toEqual(['session:=42'])
   })
 
+  it('a window a machine dated keeps that time when it is filed, however late the frame came', () => {
+    const dated = Date.now() - 10 * HOUR
+    noteHelperTabSession('tab-1', P)
+    recordHelperTabUsage('tab-1', P, [five(41, { readingAt: dated })])
+    expect(usage.lastKnownUsage().find((u) => u.profileId === P)?.buckets.map((b) => b.readingAt)).toEqual([dated])
+  })
+
   it('started again with no end between: the earlier start\'s reading is not its new session\'s', async () => {
     writeCreds(Date.now() + HOUR)
     noteHelperTabSession('tab-1', P)

@@ -236,8 +236,9 @@ describe('a held account: the copy is one more reading, filed with its own time'
       ['off, read a minute ago, beats a copy five hours old that says on', false, MINUTE, 'on', 5 * 60 * MINUTE, false, null, null],
       ['off, read five hours ago, gives way to a copy a minute old that says on', false, 5 * 60 * MINUTE, 'on', MINUTE, true, 12, MINUTE],
     ] as const)('credits of their own time that say %s', async (_name, on, creditsAge, copySays, copyAge, shownOn, percent, shownAge) => {
-      // The figure's own time is the other way round from the credits', so a test that reads the figure's fails.
-      held = owned(on, creditsAge === MINUTE ? 8 * 60 * MINUTE : 2 * MINUTE, creditsAge)
+      // The figure's own time is the other way round from the credits', and younger than the copy where the credits are old,
+      // so a rule that reads the figure's time picks another winner.
+      held = owned(on, creditsAge === MINUTE ? 8 * 60 * MINUTE : MINUTE / 6, creditsAge)
       await start('t1')
       const copy = report({ ageMs: copyAge })
       noteHelperLimits('t1', copySays === 'off' ? off(copy) : copy, NOW)
