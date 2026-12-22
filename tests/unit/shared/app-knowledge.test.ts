@@ -3103,7 +3103,7 @@ describe('the 2.1.3-beta.12 known issues', () => {
   // second row, so the entry names that and keeps only the shapes it still refuses.
   // 2.1.3-beta.35 (lane CXSB review round 4): the reader also takes the folder
   // cut after a slash or at a hyphen, or moved whole onto the second row, at an empty composer too.
-  const twoRows = 'With Codex 0.170.0 or 0.172.0, the app can type nothing into a Codex session while the line under Codex\'s prompt wraps in a way the app does not read.'
+  const twoRows = 'With Codex 0.170.0 or later, the app can type nothing into a Codex session while the line under Codex\'s prompt wraps in a way the app does not read.'
   const warningCount = 'While Codex shows a warning count on the line under its prompt'
   const movedKey = 'With Codex 0.157.1 or 0.170.0, when your Codex config moves the shortcuts key to a key other than F6, the app types nothing into a Codex session'
 
@@ -3133,8 +3133,10 @@ describe('the 2.1.3-beta.12 known issues', () => {
 
   it('the three Codex screens the reader still refuses each say what is not typed and give a workaround', () => {
     expect(para(twoRows)).toContain('Workaround: widen the pane, or use a shorter working folder.')
-    expect(para(twoRows)).toContain('The app reads it when it takes two rows: the title runs on from the first row onto the second, or the folder does, cut after a slash or at a hyphen, after the drive letter of a folder outside your user folder on Windows (such as F:), or between the two backslashes that start a network folder, or the whole folder moves onto the second row (on Windows, a folder under your user folder with no hyphen or space), with the title after it once there is one.')
-    expect(para(twoRows)).toContain('It does not read the line when it takes three rows or more (a folder longer than one row, or a title that does not fit after the folder on the second row), when it wraps at a space inside the folder or just before the title, when the folder holds characters other than letters (accented ones too), digits and ordinary punctuation (such as Chinese or Japanese characters, or a long dash) and is cut beside one, or when it holds two spaces in a row')
+    // 2.1.3-beta.42 (#845): three rows and more are read, each row running on from the one above.
+    expect(para(twoRows)).toContain('From 2.1.3-beta.42 the app reads it over two rows or more, where each row runs on from the one above: the title runs on, or the folder does, cut after a slash or at a hyphen, after the drive letter of a folder outside your user folder on Windows (such as F:), or between the two backslashes that start a network folder, or the whole folder moves onto the second row (on Windows, a folder under your user folder with no hyphen or space), with the title after it once there is one.')
+    expect(para(twoRows)).toContain('It does not read the line when a part of the folder is longer than a row, when the pane is too narrow for the model, the level and the dot after them on one row, when it wraps at a space inside the folder or between the dot and the title, when the folder holds characters other than letters (accented ones too), digits and ordinary punctuation (such as Chinese or Japanese characters, or a long dash) and is cut beside one, or when it holds two spaces in a row')
+    expect(para(twoRows)).not.toContain('three rows or more (')
     expect(para(twoRows)).not.toContain('after its first prompt')
     expect(para(twoRows)).not.toContain('when the folder or the whole title runs onto the second row')
     // Narrowed to macOS in 2.1.3-beta.13: the title spinner is the busy sign on Windows and Linux.
