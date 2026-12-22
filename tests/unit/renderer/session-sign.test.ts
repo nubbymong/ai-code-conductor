@@ -13,8 +13,9 @@
  *                line, #857), else 0 (a harness with no rule)
  * A Terminal only, sign-in, install or not-started tab is nothing (never listed); an ended process is `ended`.
  *
- * Mutants this must catch: a reader built on session.status; Codex given a count; output moving counted while the
- * screen reads a ready prompt; the sub-flow flag counted as working while a count is read; a terminal tab read.
+ * Mutants this must catch: a reader built on session.status; Claude Code's footer words counted on a Codex screen;
+ * output moving counted while the screen reads a ready prompt; the sub-flow flag counted as working while a count is
+ * read; a terminal tab read.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
