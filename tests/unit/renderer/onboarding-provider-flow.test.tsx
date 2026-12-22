@@ -52,7 +52,8 @@ const setEnabled = vi.fn(ok)
 ;(globalThis as any).window.electronAPI = { ...(globalThis as any).window.electronAPI, providerAccounts: { setEnabled } }
 ;(globalThis as any).window.electronPlatform = 'win32'
 
-const { OnboardingHarness } = await import('../../../src/renderer/onboarding/OnboardingHarness')
+const { OnboardingHarness, OnboardingRun } = await import('../../../src/renderer/onboarding/OnboardingHarness')
+const { harnessRun } = await import('../../../src/renderer/onboarding/setup-handoff')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 const { useAppMetaStore } = await import('../../../src/renderer/stores/appMetaStore')
 const { resetProviderChoiceForTests, noteClaudeMissingAtSetup, noteCodexChosenOnUpgrade } = await import('../../../src/renderer/onboarding/provider-choice')
@@ -90,6 +91,11 @@ function page(): string {
 
 async function mount(whatsNewOnly = false, codexSetupOnly = false) {
   await act(async () => { root.render(<OnboardingHarness onComplete={onComplete} whatsNewOnly={whatsNewOnly} codexSetupOnly={codexSetupOnly} />) })
+}
+
+/** The harness as App mounts it (OnboardingRun, one instance per run), on the root that is already there: nothing unmounts between two runs. */
+async function mountRun(run: ReturnType<typeof harnessRun>, whatsNewOnly: boolean) {
+  await act(async () => { root.render(<OnboardingRun run={run} whatsNewOnly={whatsNewOnly} codexSetupOnly={run.codexSetupOnly} onComplete={onComplete} />) })
 }
 
 async function flush() {
@@ -286,17 +292,17 @@ describe('an upgrader who chose "Use Codex only" on the version-change setup scr
     codexOnly()
     noteClaudeMissingAtSetup()
     // First run: the page alone (App's harnessRun gives it before the sessions come back), stamping nothing.
-    await mount(false, true)
+    const handoff = harnessRun({ fullFlowDue: false, whatsNewOnly: true, codexSetupHandOff: true })
+    await mountRun(handoff, true)
     expect(page()).toBe('codexSetup')
     expect(newBadge()).toBeNull()
     await next()
     expect(onComplete).toHaveBeenCalledWith(false)
     expect(settle.settleWhatsNewOnly).not.toHaveBeenCalled()
-    act(() => { root.unmount() })
-    root = createRoot(container)
     onComplete.mockClear()
-    // Second run, the notes, behind the sessions: the in-memory hand-off is still set, and the page is not in this run.
-    await mount(true)
+    // App clears the hand-off; the notes are still armed and nothing restores between them, so the same gate renders the next run on the same
+    // root, with nothing unmounted. The in-memory hand-off is still set, and the page is not in this run.
+    await mountRun(harnessRun({ fullFlowDue: false, whatsNewOnly: true, codexSetupHandOff: false }), true)
     expect(page()).toBe('whatsNewV2')
     await next()
     expect(page()).toBe('statuses')
