@@ -201,6 +201,8 @@ function codex(o: Options = {}) {
     /** The user presses a key of their own at `at`: main counts it, then Codex takes it. */
     userPresses: (k: string, at: number) => { pending.push({ at, run: () => { userKeys++; key(k) } }) },
     userPressesNow: (k: string) => { settle(); userKeys++; key(k) },
+    /** Codex puts up a command question at `at`. */
+    asksAt: (at: number) => { pending.push({ at, run: () => { question = { kind: 'command', heldUntil: at + 1_000 } } }) },
   }
 }
 
@@ -583,25 +585,25 @@ describe('#868: a screen Codex has only half drawn says nothing about what the b
   })
 })
 
-describe('#853: a text the user sends as the app takes it back is never typed again', () => {
-  /** The user's Enter `after` ms past the take-back's first look: the first read at or after the time a long enough
-   *  wait for the paste ends. */
-  function entersAfterTheFirstLook(s: ReturnType<typeof codex>, after: number) {
-    const { readScreen, write } = s.deps
-    let wroteAt: number | null = null
-    let done = false
-    s.deps.write = (d) => { write(d); if (wroteAt === null && d.includes(PASTE_START)) wroteAt = s.now }
-    s.deps.readScreen = () => {
-      const lines = readScreen()
-      if (!done && wroteAt !== null && s.now >= wroteAt + submitIngestionWindowMs(TEXT.length)) { done = true; s.userPresses(ENTER, s.now + after) }
-      return lines
-    }
+/** Runs `then` at the take-back's first look for TEXT: the first read at or after the time the wait for its paste
+ *  ends. */
+function atTheFirstLook(s: ReturnType<typeof codex>, then: () => void) {
+  const { readScreen, write } = s.deps
+  let wroteAt: number | null = null
+  let done = false
+  s.deps.write = (d) => { write(d); if (wroteAt === null && d.includes(PASTE_START)) wroteAt = s.now }
+  s.deps.readScreen = () => {
+    const lines = readScreen()
+    if (!done && wroteAt !== null && s.now >= wroteAt + submitIngestionWindowMs(TEXT.length)) { done = true; then() }
+    return lines
   }
+}
 
+describe('#853: a text the user sends as the app takes it back is never typed again', () => {
   it.each([1, 50, 99])('the Enter %i ms after the first look: sent once, no key after it, nothing typed again', async (after) => {
     // Plan mode seen once the text is typed: the text is taken back and would go after the turn.
     const s = codex({ planModeAfterWrite: 1, turnEndsAt: 30_000 })
-    entersAfterTheFirstLook(s, after)
+    atTheFirstLook(s, () => s.userPresses(ENTER, s.now + after))
     expect(await take(s)).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
     expect(s.writes).toEqual(['/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`])
     expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
@@ -623,5 +625,29 @@ describe('#853: a text the user sends as the app takes it back is never typed ag
     expect((await take(s)).delivered).toBe(false)
     expect(s.sent).toEqual([])
     expect(s.writes.filter((w) => w.includes(TEXT))).toHaveLength(1)
+  })
+})
+
+describe('the take-back of a text typed into a turn', () => {
+  it('a question that comes up between its two looks is said as a question, and no key goes to it', async () => {
+    const s = codex({ planModeAfterWrite: 1, turnEndsAt: 30_000 })
+    atTheFirstLook(s, () => s.asksAt(s.now + 50))
+    expect(await take(s)).toEqual({ delivered: false, reason: 'prompt-on-screen', typed: true })
+    expect(s.writes).toEqual(['/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`])
+    expect(s.asked).toBe(true)
+    expect(s.answered).toBe(false)
+  })
+
+  it('where Codex reads a paste as keys, a long text is given longer to arrive before its take-back key', async () => {
+    const text = `${'word and '.repeat(445).slice(0, 3_999)}z`
+    // Plan mode once the paste is in (the third write of a long text's turn rule).
+    const s = codex({ planModeAfterWrite: 2, turnEndsAt: 60_000 })
+    let pastedAt = 0
+    let takenAt = 0
+    const write = s.deps.write
+    s.deps.write = (d) => { write(d); if (d.includes(PASTE_START)) pastedAt ||= s.now; else if (d === TAKE_BACK_KEY) takenAt ||= s.now }
+    await take(s, text, {}, { textReadsAsKeys: true })
+    expect(takenAt - pastedAt).toBeGreaterThanOrEqual(submitIngestionWindowMs(4_000, true))
+    expect(submitIngestionWindowMs(4_000, true) - submitIngestionWindowMs(4_000)).toBeGreaterThan(5_000)
   })
 })

@@ -1130,7 +1130,8 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   let tallest = 0
   let shownSince: number | null = null
   let sent: ComposerSubmitResult | null = null
-  // #853: Codex's start-up row came up over a first-prompt command.
+  // #853: Codex's start-up row came up over the text (only a first-prompt
+  // command acts on it, below).
   let startupRow = false
   for (;;) {
     await deps.sleep(shownSince === null ? SUBMIT_CONFIRM_POLL_MS : Math.max(1, shownSince + SUBMIT_ENTER_AFTER_SHOWN_MS - deps.now()))
@@ -1141,7 +1142,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       return promptAfterWrite()
     }
     tallest = Math.max(tallest, codexComposerRows(screen.lines, models) ?? 0)
-    if (opts.firstReady && readCodexScreen(screen.lines, models).screen === 'starting') startupRow = true
+    if (readCodexScreen(screen.lines, models).screen === 'starting') startupRow = true
     const shown = shownBy(screen)
     if (!shown) shownSince = null
     else if (shownSince === null) shownSince = deps.now()
