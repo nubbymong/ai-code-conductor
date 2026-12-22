@@ -472,8 +472,9 @@ export default function App() {
   // 2.1.3-beta.19 fix round: terminal views waiting for a size to start in
   // (a Restart with another pane in front): terminal/coveredPane.ts.
   const sizeWaits = useTerminalSizeWaitStore((s) => s.waiting)
-  // 2.1.3-beta.34 (lane UH): the tabs the restore notice's
-  // Start the rest starts now, without showing them (terminal/coveredPane.ts).
+  // 2.1.3-beta.42 (#825): the tabs the restore run starts now, without showing
+  // them (terminal/coveredPane.ts). The restore notice's Start the rest, the
+  // store's first user, is gone.
   const startNow = useStartNowStore((s) => s.ids)
   const anyStartsNow = sessions.some((s) => tabStartsNow(s.id, s.id === activeSessionId, startNow, sizeWaits))
   const activeSession = sessions.find((s) => s.id === activeSessionId)
@@ -835,15 +836,15 @@ export default function App() {
         })
         if (savedState) {
           // Saved for an update by an older version, it is
-          // restored at the prompt's turn with nothing asked. The offer never
+          // restored at the restoring turn with nothing asked. The offer never
           // carries the mark, and it is written back at once, so a quit or a
           // crash before that turn leaves a set the next start asks about.
           // Main hears now which tabs come back (restorePlanAtStart), so a
           // session the update kept for one waits for it with no time limit
-          // while the release notes are up. 2.1.3-beta.38: after a crash, the
-          // tabs whose session main kept live (`live`) come back at the
-          // prompt's turn with nothing asked, and the prompt offers the rest.
-          // A normal start says so only at Resume, as before.
+          // however long the pages ahead of the restore stay open.
+          // 2.1.3-beta.38: after a crash, the tabs whose session main kept
+          // live (`live`) come back at that turn with nothing asked, and the
+          // prompt offers the rest. A normal start says so only at Resume.
           const { offer, atOnce, live, stopped } = await restorePlanAtStart(savedState, __APP_VERSION__)
           setRestoreAtOnce(atOnce)
           setLiveAtOnce(live)
@@ -1544,7 +1545,7 @@ export default function App() {
   // end of this file: App returns early (loading, setup) and a hook of its own below those returns changes the order of its hooks between the loading
   // render and the next, which React refuses; a child has its own.
 
-  // 2.1.3-beta.38 (crash recovery phase 3): at the prompt's turn after a run
+  // 2.1.3-beta.38 (crash recovery phase 3): at the restoring turn after a run
   // that did not quit, the live tabs are restored with nothing asked, each
   // on its own account (the restore after an update's, `afterUpdate`), and
   // the prompt then offers the rest alone. The rest stays offered on disk

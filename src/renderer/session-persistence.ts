@@ -445,8 +445,9 @@ export function restoredTabsSignal(tabs: ReadonlyArray<TabComingBack>): Array<{ 
 /**
  * Fix round 4: the start after an update the user chose
  * Save sessions for (restoreOfferAtStart's `atOnce`) restores the saved set
- * at the resume prompt's turn, after every page the boot chain shows first
- * (the release notes). At its startup load main is told now which tabs come
+ * with nothing asked at the restoring turn, after every page that decides how
+ * a session starts (2.1.3-beta.42; the release notes come after the sessions
+ * now). At its startup load main is told now which tabs come
  * back (pty:tabsComingBack, their ids alone), so a session the update kept
  * for one of them waits for its tab with no time limit from the load on,
  * however long those pages stay open. That is all it does (fix round 5): the
@@ -470,8 +471,8 @@ export function tellMainTabsComingBack(offer: SessionState): void {
  * restoreOfferAtStart's. After a run that did not quit, main keeps each local
  * agent session whose holder still runs for its tab, as after an update, and
  * answers it `kept` (update:restoreOutcomes, asked for the local tabs alone, so
- * no machine is reached): those tabs are `live`, restored at the resume
- * prompt's turn with nothing asked, each on its own account (App's
+ * no machine is reached): those tabs are `live`, restored at the restoring
+ * turn with nothing asked, each on its own account (App's
  * resumeLive, restoreSavedSessions' `afterUpdate`), and main is told now that
  * they come back (tellMainTabsComingBack), before any page of the boot chain.
  * The resume prompt then offers the rest (splitRestoreOffer). `live` is null

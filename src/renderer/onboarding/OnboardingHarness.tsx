@@ -96,8 +96,9 @@ interface RunShape {
 /**
  * The notes page's hint when nothing follows it in this run (O3). It used
  * to say "Nothing to set up", and the very next screen after an update can be
- * the one-time "Do you use Codex?" page (it follows the notes while Codex is
- * unanswered: codex-reconfirm-gate) or the Multi Spawn startup page. So it
+ * the one-time "Do you use Codex?" page (it follows a notes run that carries
+ * the machines page while Codex is unanswered; notes read after the sessions
+ * come after the question, 2.1.3-beta.42) or the Multi Spawn startup page. So it
  * says only what is true: the settings carried over, and the Codex question
  * comes next when it does.
  */
@@ -109,9 +110,10 @@ export function notesRunEndHint(codexQuestionNext: boolean): string {
 
 /**
  * The notes page's hint when the pages that follow it are only the settings this release added (a notes run: whatsNewOnly).
- * The same rule as the end hint (O3): "and nothing else" is true only when the one-time Codex question, which comes after the
- * run, is not still to come. Since 2.1.3-beta.40 the Title bar statuses page follows the notes of nearly every upgrade, so this
- * is the hint most upgraders read, and the Codex question with it.
+ * The same rule as the end hint (O3): "and nothing else" is true only when the one-time Codex question is not still to come
+ * after the run (it is after a run that carries the machines page; any other notes run is read after the question was answered,
+ * 2.1.3-beta.42). Since 2.1.3-beta.40 the Title bar statuses page follows the notes of nearly every upgrade, so this is the hint
+ * most upgraders read.
  */
 export function notesRunSettingsHint(codexQuestionNext: boolean): string {
   return codexQuestionNext
@@ -323,9 +325,10 @@ const PAGES: BuiltStep[] = [
  *   "Use Codex only" on a setup screen in this run (first-run or version
  *   change), or Yes on the one-time "Do you use Codex?" page, to the Codex
  *   setup page (see codexHandOff): that page alone, no
- *   notes, no phases, and nothing stamped when it ends. App sets it only when
- *   neither the full flow nor the notes are due; in those runs the page joins
- *   them instead. The Codex introduction follows it when due (WP2 commit 6f).
+ *   notes, no phases, and nothing stamped when it ends. It is a run of its own
+ *   (harnessRun: 'handoff'), ahead of the restored sessions; release notes that
+ *   are due are a run after it. Only the full first-run flow, when due, carries
+ *   the page itself. The Codex introduction follows it when due (WP2 commit 6f).
  * @param onComplete `extra` is passed only when a page asked for something
  *   after the run: Hello Codex's "Start a Codex session".
  * @param onAsideChange Told whenever the pages step aside for a terminal a

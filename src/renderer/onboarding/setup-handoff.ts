@@ -6,9 +6,10 @@
 //     version change alike. "Use Codex only" saves Claude Code off and Codex
 //     on, and hands this run to the Codex setup page: a fresh install meets
 //     it in the full flow anyway (after the assistants page); an upgrader,
-//     who never sees the assistants page, gets it on its own or inside the
-//     run that is due. The hand-off is in memory only: a later start does not
-//     show the page again.
+//     who never sees the assistants page, gets it as a run of its own, ahead
+//     of the sessions (release notes that are due are a run after it), unless
+//     the full flow is due, which carries it. The hand-off is in memory only: a
+//     later start does not show the page again.
 //   - harnessRun: whether the onboarding harness is due, which run it is
 //     (the full flow, the Codex setup page alone, or the release notes),
 //     and whether that run stays ahead of the restored sessions.
