@@ -675,38 +675,47 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
 
     it('account: the settings file is written or removed only while it is still what was read (ADR-068)', async () => {
       const id = ID('held')
-      const made = nonce()
-      const r = await sandboxed('account', accountVals(made, id, 'make'))
-      expect(results(r, made), said(r)).toEqual(['end ok'])
-      const file = path.join(accountsDir(), id, 'settings.json')
-      const sha = (text: string): string => createHash('sha256').update(text).digest('hex')
-      const now = (): string | null => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null)
-      /** One refresh writing `text` (null: removing), over a file that must still be `held`. */
-      const write = async (held: string, text: string | null = 'new\n'): Promise<string[]> => {
-        const n = nonce()
-        const bytes = text === null ? null : Buffer.from(text)
-        const ran = await sandboxed('account', accountVals(n, id, 'refresh', bytes ? String(bytes.length) : '0', bytes ? bytes.toString('base64url') : '-', held))
-        expect(statusOf(ran, n), said(ran)).toBe(0)
-        expect(fs.readdirSync(path.dirname(file)).filter((f) => f.startsWith('.settings.json.'))).toEqual([])
-        return results(ran, n)
+      const dir = path.join(accountsDir(), id)
+      try {
+        const made = nonce()
+        const r = await sandboxed('account', accountVals(made, id, 'make'))
+        expect(results(r, made), said(r)).toEqual(['end ok'])
+        const file = path.join(dir, 'settings.json')
+        const sha = (text: string): string => createHash('sha256').update(text).digest('hex')
+        const now = (): string | null => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null)
+        /** One refresh writing `text` (null: removing), over a file that must still be `held`. */
+        const write = async (held: string, text: string | null = 'new\n'): Promise<string[]> => {
+          const n = nonce()
+          const bytes = text === null ? null : Buffer.from(text)
+          const ran = await sandboxed('account', accountVals(n, id, 'refresh', bytes ? String(bytes.length) : '0', bytes ? bytes.toString('base64url') : '-', held))
+          expect(statusOf(ran, n), said(ran)).toBe(0)
+          expect(fs.readdirSync(path.dirname(file)).filter((f) => f.startsWith('.settings.json.'))).toEqual([])
+          return results(ran, n)
+        }
+        // A file expected and none there; then none expected and none there.
+        expect(await write(sha('old\n'))).toEqual(['settings changed', 'end ok'])
+        expect(now()).toBeNull()
+        expect(await write('-')).toEqual(['end ok'])
+        expect(now()).toBe('new\n')
+        // Over one expected absent, or another than the one read: left as it is. Over the one read: written.
+        fs.writeFileSync(file, 'old\n')
+        expect(await write('-')).toEqual(['settings changed', 'end ok'])
+        expect(await write(sha('other\n'))).toEqual(['settings changed', 'end ok'])
+        expect(now()).toBe('old\n')
+        expect(await write(sha('old\n'))).toEqual(['end ok'])
+        expect(now()).toBe('new\n')
+        // A removal, as a write: only what was read.
+        expect(await write(sha('old\n'), null)).toEqual(['settings changed', 'end ok'])
+        expect(now()).toBe('new\n')
+        expect(await write(sha('new\n'), null)).toEqual(['end ok'])
+        expect(now()).toBeNull()
+      } finally {
+        // Its folder goes, each link first as a link: Remove's list below names every folder left here.
+        if (fs.existsSync(dir)) {
+          for (const e of fs.readdirSync(dir)) if (fs.lstatSync(path.join(dir, e)).isSymbolicLink()) fs.rmdirSync(path.join(dir, e))
+          fs.rmSync(dir, { recursive: true, force: true })
+        }
       }
-      // A file expected and none there; then none expected and none there.
-      expect(await write(sha('old\n'))).toEqual(['settings changed', 'end ok'])
-      expect(now()).toBeNull()
-      expect(await write('-')).toEqual(['end ok'])
-      expect(now()).toBe('new\n')
-      // Over one expected absent, or another than the one read: left as it is. Over the one read: written.
-      fs.writeFileSync(file, 'old\n')
-      expect(await write('-')).toEqual(['settings changed', 'end ok'])
-      expect(await write(sha('other\n'))).toEqual(['settings changed', 'end ok'])
-      expect(now()).toBe('old\n')
-      expect(await write(sha('old\n'))).toEqual(['end ok'])
-      expect(now()).toBe('new\n')
-      // A removal, as a write: only what was read.
-      expect(await write(sha('old\n'), null)).toEqual(['settings changed', 'end ok'])
-      expect(now()).toBe('new\n')
-      expect(await write(sha('new\n'), null)).toEqual(['end ok'])
-      expect(now()).toBeNull()
     }, 240_000)
 
     it('accounts: the machine\'s own, then each folder with this install\'s marker through the field mode; an earlier build\'s marked old, another install\'s elsewhere and not read', async () => {
