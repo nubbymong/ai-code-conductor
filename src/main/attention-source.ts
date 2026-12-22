@@ -385,12 +385,8 @@ export function routeAttentionEvent(e: HookEvent, opts: AttentionSourceOptions =
     case 'Interrupt': {
       if (by.agent) return
       endCalls(sid, (c) => c.agent === undefined)
-      // Esc at another agent's permission question: the main agent has none of
-      // its own, and the question on the screen is the oldest one.
-      const dismissed = payloadString(e, 'reason') === 'permission_denied' && !before.some((q) => q.agent === undefined && q.kind !== 'screen')
-        ? before.find((q) => q.kind === 'approval')
-        : undefined
-      over = (q) => q.agent === undefined || q === dismissed
+      // It names no call: at another agent's question, the screen says what was answered.
+      over = (q) => q.agent === undefined
       break
     }
     case 'Stop':
