@@ -2163,7 +2163,8 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     const code = await Promise.race([exited, sleep(60_000).then(() => 'timeout' as const)])
     if (code === 'timeout') { hardKill(app); throw new Error('the app did not quit within 60 s of Save sessions') }
     live = null
-    const sshd = (script: string) => spawnSync('bash', ['-c', script], { env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', SSHD_DIR }, encoding: 'utf8', timeout: 30_000 })
+    // --norc: what these scripts print is read, and bash reads ~/.bashrc first for a child Node starts (its stdin is a socket); the job's prints a line.
+    const sshd = (script: string) => spawnSync('bash', ['--norc', '-c', script], { env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', SSHD_DIR }, encoding: 'utf8', timeout: 30_000 })
     // The first line the machine says on a new connection, waited for `secs`: status 0 means the connection was taken.
     const firstLine = (secs: number) => sshd(`exec 3<>/dev/tcp/127.0.0.1/2222 || exit 2; line=; IFS= read -r -t ${secs} line <&3; printf '%s' "$line"`)
     let stopped = false
