@@ -47,6 +47,13 @@ test('the splash stands with the app\'s window under it, and the window draws no
     // Two windows: the splash's page, and the app's (the splash is the first to open).
     const splash = await until('the splash window', 30_000, () => splashOf(app!))
     const seenAt = Date.now()
+    // When the splash page drew its first frame, on the machine's clock, as the page itself records it (where it has recorded none yet, when its load
+    // began, which is earlier still). Main counts the splash's time from that frame, and the test can first see the page well after it.
+    const drawnAt = await splash.evaluate(async () => {
+      const paint = (): PerformanceEntry | undefined => performance.getEntriesByType('paint')[0]
+      for (let i = 0; i < 10 && !paint(); i++) await new Promise((r) => setTimeout(r, 50))
+      return performance.timeOrigin + (paint()?.startTime ?? 0)
+    })
     const main = await until('the app window', 30_000, () => appOf(app!))
     say(`splash page ${new URL(splash.url()).pathname.split('/').slice(-3).join('/')}; app window at +${Date.now() - seenAt} ms`)
 
@@ -75,11 +82,11 @@ test('the splash stands with the app\'s window under it, and the window draws no
     let backstop: NodeJS.Timeout | undefined
     const closedAt = await Promise.race([ended, new Promise<number>((_r, rej) => { backstop = setTimeout(() => rej(new Error('the splash did not end within its backstop')), 20_000) })])
     if (backstop) clearTimeout(backstop)
-    const stood = closedAt - seenAt
-    say(`the splash stood about ${stood} ms (first seen to close); ${reads} reads of the app window, ${sawWaiting} waiting blocks or prompts seen`)
+    const stood = Math.round(closedAt - drawnAt)
+    say(`the splash stood about ${stood} ms (its first frame to close; first seen ${Math.round(seenAt - drawnAt)} ms after that frame); ${reads} reads of the app window, ${sawWaiting} waiting blocks or prompts seen`)
 
-    // Not before its time from its first frame (the page is seen a little before its first frame, so the time read here is never less), and inside its
-    // backstop; the still form must not have run the whole show, and the whole show must not have ended as the still form does.
+    // Not before its time from its first frame, and inside its backstop; the still form must not have run the whole show, and the whole show must not
+    // have ended as the still form does.
     if (still) {
       expect(stood, 'the still splash stood at least its 1.6 s').toBeGreaterThan(1_400)
       expect(stood, 'the still splash did not stand the whole show').toBeLessThan(5_000)
