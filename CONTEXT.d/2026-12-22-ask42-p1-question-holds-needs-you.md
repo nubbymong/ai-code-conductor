@@ -80,7 +80,8 @@
   Esc that reaches the session before the app has heard of the question is not
   counted (no watch stands yet), so the question is never seen on the screen and
   the mark stays until the next key or event. It takes an answer faster than the
-  CLI's hook.
+  CLI's hook. An answer the CLI draws more than 2 s after the key, behind other
+  drawing, can leave the mark until the next key or event.
 - Requests with 20 agents: not measured. None of the added events is sent per
   tool call (a permission asked or denied, a failed call, an MCP question, Esc),
   so the number a minute is close to what it was (about two per tool call).
