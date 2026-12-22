@@ -157,6 +157,8 @@ describe('the model stand-in holds a turn', () => {
     expect(q.questions).toHaveLength(1)
     expect(q.questions[0].options.length).toBeGreaterThan(1)
     expect(scriptedCall(body, 'plan')).toMatchObject({ name: 'update_plan' })
+    const without = scriptedCall({ tools: [{ type: 'function', name: 'exec_command' }] }, 'plan')!
+    expect({ name: without.name, args: JSON.parse(without.arguments) }).toEqual({ name: 'exec_command', args: { cmd: 'echo p11' } })
     expect(scriptedCall({ tools: [] }, 'command')).toBeNull()
   })
 

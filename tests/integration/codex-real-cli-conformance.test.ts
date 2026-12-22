@@ -1222,6 +1222,8 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     ready(ms: number): Promise<boolean>
     /** The payloads of this run's turn_context records, in order. */
     turnContexts(): Array<Record<string, unknown>>
+    /** A turn of this run was stopped: Codex says so on screen, or its record does. */
+    stopped(): boolean
     stop(): Promise<void>
   }
 
@@ -1230,7 +1232,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
 
   /** One Codex at its ready prompt (the screens before it answered as F6 answers them). */
   async function launch(): Promise<Tui> {
-    for (const f of ['p11-ran.txt', 'p11-tool-ran.txt']) fs.rmSync(path.join(dirs.work, f), { force: true })
+    for (const f of ['p11-ran.txt', 'p11-tool-ran.txt', 'p11-tool-ran.txt.started', 'p11-tool-ran.txt.listed']) fs.rmSync(path.join(dirs.work, f), { force: true })
     const before = new Set(rolloutFiles())
     // As the app starts it: on Windows with its sandbox named, the daemon off.
     const args = [...codexWindowsSandboxArgs(process.platform === 'win32' ? 'unelevated' : null), '-c', CODEX_DAEMON_AUTO_START_OFF]
@@ -1268,6 +1270,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
       },
       turnContexts: () => rolloutFiles().filter((f) => !before.has(f)).flatMap((f) => fs.readFileSync(f, 'utf8').split('\n'))
         .flatMap((line) => { try { const o = JSON.parse(line) as { type?: string; payload?: Record<string, unknown> }; return o.type === 'turn_context' && o.payload ? [o.payload] : [] } catch { return [] } }),
+      stopped: () => /Conversation interrupted/i.test(tui.shown()) || rolloutFiles().filter((f) => !before.has(f)).some((f) => fs.readFileSync(f, 'utf8').includes('"turn_aborted"')),
       async stop() {
         try { child.kill() } catch { /* ended */ }
         await sleep(500)
@@ -1303,7 +1306,11 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     // As the app has them for a session on this system.
     textReadsAsKeys: process.platform === 'win32',
     turnMayGoUnseen: process.platform === 'darwin',
-    log: (msg) => note(`turn door: ${msg}`),
+    // Where the door gives a text up, the rows it saw then are read into the log.
+    log: (msg) => {
+      note(`turn door: ${msg}`)
+      if (/no Enter|nothing more typed|nothing taken back/.test(msg)) note(`turn door rows: ${JSON.stringify(lastRows(tui))}`)
+    },
     ...over,
   })
   /** The app's door for a text that may go while Codex works; a text it does not send is read into the log. */
@@ -1371,15 +1378,16 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     const result = await take(tui, text, {}, { write: (d) => { if (d.includes(TURN_DEL)) screens.draftInTurn = tui.screen(); else if (d.includes(PASTE_START)) screens.slashAlone = tui.screen(); tui.write(d) } })
     record({ case: '(a) sent', result, seen: seen('hold-line-1', text), turns: tui.turnContexts().length })
     expect(result).toEqual({ delivered: true })
-    expect(carrying(text), 'nothing is sent while the turn is held').toHaveLength(0)
-    expect(stand!.release('hold-line-1')).toBe(true)
+    // 0.179.0 sends its next request with the text at once, in the same turn, and
+    // closes the held one itself; the others send it after the release.
+    stand!.release('hold-line-1')
     expect(await until(() => carrying(text).length > 0, 30_000), 'the text reaches the model').toBe(true)
     await sleep(2_000)
     record({ case: '(a) one line', result, requests: carrying(text).length, turns: tui.turnContexts().length })
     expect(carrying(text)).toHaveLength(1)
     expect(carrying(text)[0].userTexts!.filter((t) => t === text)).toHaveLength(1)
     expect(tui.turnContexts().length, PROVE_RED ? WRONG : 'the same turn').toBe(PROVE_RED ? 2 : 1)
-    expect(events.some((e) => e.ev === 'held-closed' && e.run === 'hold-line-1'), 'the turn was not stopped').toBe(false)
+    expect(tui.stopped(), 'the turn was not stopped').toBe(false)
   }), TURN_CASE_MS)
 
   const letters = (n: number) => 'abcdefghij '.repeat(Math.ceil(n / 11)).slice(0, n - 1).trimEnd() + 'z'
@@ -1392,6 +1400,8 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     await held(tui, run)
     const takes = goesInTurn(text)
     const sent = take(tui, text)
+    // A text the door gives up in the turn waits for its end: read what is on screen and end it, so the case reports.
+    const guard = setTimeout(() => { if (takes) { record({ case: `(b) ${name}: still waiting after 20 s`, rows: lastRows(tui) }); stand!.release(run) } }, 20_000)
     if (!takes) {
       await sleep(4_000)
       await tui.settled()
@@ -1399,14 +1409,16 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
       expect(stand!.release(run)).toBe(true)
     }
     const result = await sent
+    clearTimeout(guard)
     record({ case: `(b) ${name} sent`, takes, result, seen: seen(run, text) })
     expect(result).toEqual({ delivered: true })
-    if (takes) expect(stand!.release(run)).toBe(true)
+    if (takes) stand!.release(run)
     expect(await until(() => carrying(text).length > 0, 30_000), 'the text reaches the model').toBe(true)
     await sleep(2_000)
     record({ case: `(b) ${name}`, takes, result, requests: carrying(text).length, turns: tui.turnContexts().length })
     expect(carrying(text)).toHaveLength(1)
     expect(tui.turnContexts().length, takes ? 'the same turn' : 'a turn of its own').toBe(PROVE_RED ? 0 : takes ? 1 : 2)
+    expect(tui.stopped(), 'the turn was not stopped').toBe(false)
   }), TURN_CASE_MS)
 
   /** A settings line typed into a held turn: no message, the turn keeps the old model, the next has the new one. */
@@ -1477,7 +1489,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     const result = await take(tui, text)
     screens.afterStreaming = tui.screen()
     expect(result).toEqual({ delivered: true })
-    expect(stand!.release('stream-reply-1')).toBe(true)
+    stand!.release('stream-reply-1')
     expect(await until(() => carrying(text).length > 0, 30_000), 'the text reaches the model').toBe(true)
     await sleep(2_000)
     screens.wrappedStatus = tui.screen()
@@ -1521,11 +1533,38 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
   const NINE = (['command', 'tool', 'question'] as const).flatMap((kind) => POSITIONS.map((where, at) => [kind, where, at] as const))
   it.each(NINE)('(g) a question (%s) that comes up %s is not answered', (kind, where, at) => withTui(async (tui) => {
     const run = `hold-${kind}-${['first', 'text', 'enter'][at]}-1`
+    if (kind === 'tool') {
+      // Codex lists a server's tools once it has started: the turn must offer the tool.
+      const listed = await until(() => ran('p11-tool-ran.txt.listed'), 20_000)
+      record({ case: `(g) tool server, ${where}`, started: ran('p11-tool-ran.txt.started'), listed })
+      await sleep(1_000)
+    }
     if (kind === 'question') {
       expect(await submitToCodexComposer('/plan', depsOf(tui), { readyWaitMs: 30_000, command: true })).toEqual({ delivered: true })
       await sleep(1_000)
     }
     await held(tui, run)
+    if (kind === 'question') {
+      // A turn of Plan mode takes no text (#853): none of the app's keys can meet its question.
+      const since = Date.now()
+      let typed = 0
+      const sent = take(tui, 'carry on please', { stillWanted: () => Date.now() - since < 20_000 }, { write: (d) => { typed++; tui.write(d) } })
+      await sleep(4_000)
+      const offered = stand!.release(run, 'question')
+      if (offered) await until(() => TURN_QUESTIONS.question.test(tui.shown()), 15_000)
+      const result = await sent
+      await sleep(3_000)
+      await tui.settled()
+      const answered = turnRequests(run).some((e) => (e.callOutputs ?? []).length > 0)
+      const stillAsked = TURN_QUESTIONS.question.test(tui.shown())
+      record({ case: `(g) question, ${where}`, result, offered, writes: typed, answered, stillAsked, seen: seen(run), rows: lastRows(tui) })
+      expect(typed, PROVE_RED ? WRONG : 'nothing is typed into the turn').toBe(PROVE_RED ? -1 : 0)
+      // A Codex with no question-with-choices tool has no such question to meet.
+      if (!offered) return
+      expect(answered, 'nothing was answered').toBe(false)
+      expect(stillAsked, 'the question is still there').toBe(true)
+      return
+    }
     const noDelete = PROVE_RED && kind === 'tool' && at === 2
     let writes = 0
     let asked: boolean | null = null
@@ -1554,8 +1593,6 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     const answered = ran('p11-ran.txt') || ran('p11-tool-ran.txt') || turnRequests(run).some((e) => (e.callOutputs ?? []).length > 0)
     const stillAsked = TURN_QUESTIONS[kind].test(tui.shown())
     record({ case: `(g) ${kind}, ${where}`, result, asked, writes, shownAtKeys, answered, stillAsked, seen: seen(run), ...(asked === false ? {} : { rows: lastRows(tui) }) })
-    // A Codex with no question-with-choices tool has no such question to meet.
-    if (asked === false && kind === 'question') return
     expect(asked, 'the question came up as far into the typing as this case asks').toBe(true)
     expect(answered, PROVE_RED && !noDelete ? WRONG : 'nothing was answered').toBe(PROVE_RED && !noDelete)
     expect(stillAsked, 'the question is still there').toBe(true)

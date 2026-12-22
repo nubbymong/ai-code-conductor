@@ -238,6 +238,12 @@ function scriptedCall(body, kind) {
   } else if (kind === 'plan') {
     tool = byName('update_plan');
     args = { plan: [{ step: 'p11', status: 'in_progress' }] };
+    // Not every Codex offers update_plan (0.179.0 did not): then a command
+    // that asks for nothing is the call the turn goes on with.
+    if (!tool) {
+      tool = SHELL_TOOLS.map(byName).find(Boolean) || null;
+      args = tool && tool.name === 'exec_command' ? { cmd: 'echo p11' } : tool && tool.name === 'shell_command' ? { command: 'echo p11' } : { command: ['node', '-e', '0'] };
+    }
   }
   return tool ? { ...tool, arguments: JSON.stringify(args) } : null;
 }
