@@ -605,12 +605,12 @@ describe('the user\'s own tools', () => {
     expect(out.leftOut.join()).toContain('mcp_servers.conductor')
   })
 
-  it('a server entry with neither command nor url is not carried, and is named as one Codex can not load', () => {
+  it('a server entry with neither command nor url, or with both, is not carried, and is named as one Codex can not load', () => {
     const user = lines('[mcp_servers.conductor.tools.a]', 'approval_mode = "approve"', '[mcp_servers.lost.tools.b]', 'approval_mode = "approve"',
-      '[mcp_servers.empty]', '[mcp_servers.fine]', 'command = "c"')
+      '[mcp_servers.empty]', '[mcp_servers.fine]', 'command = "c"', '[mcp_servers.both]', 'command = "c"', 'url = "https://a"')
     const out = compose(user, null)
     expect(values(out.text!)).toEqual({ 'mcp_servers.fine.command': 'c' })
-    expect(out.unloadable).toEqual(['conductor', 'lost', 'empty'])
+    expect(out.unloadable).toEqual(['conductor', 'lost', 'empty', 'both'])
     expect(compose(user, null, ['tools']).unloadable ?? []).toEqual([])
   })
 })

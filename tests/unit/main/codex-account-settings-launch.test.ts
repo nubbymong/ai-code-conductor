@@ -194,8 +194,8 @@ describe('what a start could not bring is said on the account', () => {
     const r = await launch(h, id, 'session')
     expect(findings(id)).toEqual([{
       id: 'settings-entry-left-out', severity: 'warning', title: 'A tool in your own settings was left out',
-      detail: 'Codex cannot load the tool entry "old" in your own settings, which has no command and no address.',
-      action: 'Add its command or address, or take the entry out, then restart the session.',
+      detail: 'Codex cannot load the tool entry "old" in your own settings: a tool needs a command or an address, and not both.',
+      action: 'Give it one of the two, or take the entry out, then restart the session.',
     }])
     expect(accountFile(r.env.CODEX_HOME)).not.toContain('mcp_servers')
   })
