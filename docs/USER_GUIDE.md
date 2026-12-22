@@ -1091,11 +1091,17 @@ confirm it (see *Sign-in recovery* below).
   failed), it offers the models it shipped with. On the status line, **Model**
   lists the newest model of each line first and the older ones under **More
   versions**, and **Effort** only the levels the model runs.
-- **Permissions.** *Read-only*, *Standard*, *Plan mode*, *Auto* and
-  *Unrestricted*. *Plan mode* starts the session read-only and turns on
-  Codex's own Plan mode once Codex is ready; if it cannot, a note says so
-  (type `/plan`, or `/permissions` to change what Codex may do). The
-  permission pill reads *plan* only while Codex shows its Plan mode.
+- **Permissions.** *Default*, *Read-only*, *Standard*, *Plan mode*, *Approve
+  for me*, *Auto* and *Unrestricted*. A new config starts on *Default*, which
+  gives Codex no permission setting, so a new conversation follows Codex's own
+  `config.toml`; a conversation that is already there keeps its own (from
+  Codex 0.160.0; change it with `/permissions`), and a tab moved from
+  *Unrestricted* to *Default* resumes as *Standard*. *Approve for me* has
+  Codex's own reviewer answer the approval questions. *Plan mode* starts the
+  session read-only and turns on Codex's own Plan mode once Codex is ready; if
+  it cannot, a note says so (type `/plan`, or `/permissions` to change what
+  Codex may do). The permission pill reads *plan* only while Codex shows its
+  Plan mode.
 - **Restart.** **Restart**, at the right of a Codex session's status line,
   carries on with the same conversation (a new one if the session had none
   yet). Its warning offers **Pick a conversation**: with it on, Restart lists
