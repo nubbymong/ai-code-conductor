@@ -60,6 +60,10 @@ describe('what is news, and what opening Sentinel marks', () => {
     expect(sentinelNewsKeys(snapOf([f({ id: 'm', severity: 'high', status: 'muted' })]), inUse, new Set())).toEqual([])
   })
 
+  it('a mild finding of the analysis (a deprecation that still works) is not news (#845)', () => {
+    expect(sentinelNewsKeys(snapOf([f({ id: 'cc:2.1.300:0123456789ab', severity: 'info', surface: 1 })]), inUse, new Set())).toEqual([])
+  })
+
   it('a finding whose id has been seen is not news, and a later one is', () => {
     const snap = snapOf([breaking('f1'), breaking('f2')])
     expect(sentinelNewsKeys(snap, inUse, new Set(['f1']))).toEqual(['f2'])
