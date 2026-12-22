@@ -5297,7 +5297,11 @@ describe('the startup warning of Codex 0.179.0 about the effort (#845)', () => {
       'The Effort still applies, nothing is broken, and there is nothing to change in config.toml (a level there is for every tab)',
       'F2 and then Esc clears a warning you have read, until the session starts again',
       'leave Effort on Default in its config, then choose the level with Effort on the status line once it runs',
+      // What a Restart goes to depends on the config: with a Model named Codex takes its own level again, and
+      // with Model on Default it brings back what the conversation saved (rust-v0.179.0, read, not run).
+      'After a Restart, look at Effort again: a config that names a Model goes back to Codex\'s own level, and one with Model on Default keeps the level the conversation had.',
     ]) expect(issue, part).toContain(part)
+    expect(issue).not.toContain('a Restart goes back to the config')
   })
 
   it('the Sentinel entry says a handled change raises no warning, and a deprecation that still works is listed as info', () => {
