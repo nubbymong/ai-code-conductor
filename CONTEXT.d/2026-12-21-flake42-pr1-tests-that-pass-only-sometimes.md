@@ -14,7 +14,8 @@ before the descriptor closes, which frees the description for every copy at once
 release (a test-only seam, for the folder lock and the file lock). That red was not run red: there is no cargo on this PC, and no CI run was made on the red
 commit. It fails on the old code every time by construction (`flock(2)`: a lock lasts while any descriptor of its open file description is open), and
 the helper jobs ran it green on the fixed tip (ubuntu, ubuntu-arm, macOS, macOS x86-64). The picture turn is the image paste of #813, which is the headline
-of the beta.42 entry, so no line of its own is owed.
+of the beta.42 entry, so no line of its own is owed. `helper/src/picture.rs` goes into the ADR-009 pass at the release candidate: a lock is now given
+back by name when it is dropped.
 A lock taken and then refused (the folder changed under it) goes through the same `Drop` now: it is a `Lock` from the moment the system gives it. Its red
 (the test seam hands out what was locked, and a copy of that descriptor is kept across the refusal) was not run red either, by construction as above.
 
@@ -51,9 +52,10 @@ count from the process's birth (its start time is known, `pids.rs`), at the cost
 (`session.ts` `ending()`, `removeFolder`). The holder answers before it drops its record (`serve.rs` `carry_out_end`: `say_ended`, then `store::remove`), and
 `unsession` keeps a folder whose holder still has a record (`held`; the next Check takes it). End (`endKept`) asks again after `held`
 (`END_FOLDER_RETRY_MS`); the tab's own end does not, by design (`end-folder-held.test.ts`). By the code this is not only a test fault: a removal that
-arrives before the record is dropped leaves a user's session folder on their machine until the next Check. Where the removal's own run over ssh succeeds,
-that order is the one way the code shows for the folder to be left, and the live case then waits 10 s for something that only a later Check does. That this
-is what the failed run met is not proven: its log holds no line from the app, so "the folder was not removed (its holder still runs)" was not seen. The mend
+arrives before the record is dropped leaves a user's session folder on their machine until the next Check. The folder is also left when the removal is
+refused for a reason other than `held`, or when its own ssh run fails: `removeFolder` logs either at once. Where the removal runs and is refused only as
+`held`, that order is what the code shows for it, and the live case then waits 10 s for something that only a later Check does. That this is what the
+failed run met is not proven: its log holds no line from the app, so "the folder was not removed (its holder still runs)" was not seen. The mend
 is the record dropped before the answer (`carry_out_end`: `store::remove`, then `say_ended`), a change to the holder's order in Rust that the plan allows.
 It is not made in this PR: its red has to hold the store's lock across the end and watch for the answer, and the answer can then wait behind a scan of the
 store (up to `LOCK_WAIT`, 10 s), a delay that has to be measured and stated before it ships. The lane's next PR carries it, with its red run on CI. A retry
