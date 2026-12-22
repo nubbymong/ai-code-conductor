@@ -1,0 +1,288 @@
+// HOST QUARANTINE: starts the REAL Claude Code CLI on a pseudo-terminal against a loopback model stand-in, and lets it ask for permission. [CI] only -- never run on the owner's machine.
+//
+// [CI] #861: a question keeps Needs you until it is answered, with the real CLI:
+// a permission question of the main agent, Esc at one, and one of a background
+// agent while the main agent's turn has ended. The CLI's hooks, as the app writes
+// them, go to the app's own gateway, and each event to the app's own rule. It runs
+// in CI's `claude-conformance` job, on its Windows legs (the job sets
+// CCC_CLAUDE_CONFORMANCE_BIN); elsewhere every case is skipped. No sign-in, no
+// network beyond loopback, a made-up API key, and fresh folders for every case.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import { createRequire } from 'node:module'
+import fs from 'node:fs'
+import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
+import { Terminal } from '@xterm/headless'
+import type { HookEvent } from '../../src/shared/hook-types'
+import type { SessionProvider } from '../../src/main/providers/types'
+
+vi.mock('../../src/main/config-manager', () => ({ readConfig: () => null }))
+vi.mock('../../src/main/pty-manager', () => ({ getActivePtySessionIds: () => [] }))
+vi.mock('../../src/main/ipc/channel-handlers', () => ({ pushAttention: () => {} }))
+
+const { HooksGateway } = await import('../../src/main/hooks/hooks-gateway')
+const { buildHooksBlock } = await import('../../src/main/hooks/session-hooks-writer')
+const { claudeHookKinds } = await import('../../src/main/hooks/helper-hook-commands')
+const { routeAttentionEvent } = await import('../../src/main/attention-source')
+const { ClaudeProvider } = await import('../../src/main/providers/claude')
+
+const BIN = process.env.CCC_CLAUDE_CONFORMANCE_BIN ?? ''
+const LIVE = BIN.length > 0 && process.platform === 'win32'
+const ROOT = path.resolve(__dirname, '..', '..')
+const COLS = 120
+const ROWS = 40
+const API_KEY = 'sk-ant-qa-attention-placeholder-not-a-key-000000000'
+const CASE_MS = 240_000
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+// -- the model stand-in --------------------------------------------------
+type Block = Record<string, unknown>
+const blocks = (c: unknown): Block[] => (typeof c === 'string' ? [{ type: 'text', text: c }] : Array.isArray(c) ? (c as Block[]) : [])
+/** Each scripted call is made once: a later request that quotes a prompt gets text. */
+const called = new Set<string>()
+let requests = 0
+
+function reply(res: http.ServerResponse, body: Block, content: Block, stop: 'end_turn' | 'tool_use'): void {
+  const id = ++requests
+  const message = { id: `msg_qa_${id}`, type: 'message', role: 'assistant', model: body.model ?? 'qa', stop_sequence: null }
+  if (body.stream !== true) {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ ...message, content: [content], stop_reason: stop, usage: { input_tokens: 10, output_tokens: 1 } }))
+    return
+  }
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'request-id': `req_qa_${id}` })
+  const sse = (event: string, data: unknown): void => { try { res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`) } catch { /* closed */ } }
+  sse('message_start', { type: 'message_start', message: { ...message, content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 1 } } })
+  if (content.type === 'text') {
+    sse('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } })
+    sse('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: content.text } })
+  } else {
+    sse('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: `toolu_qa_${id}`, name: content.name, input: {} } })
+    sse('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify(content.input) } })
+  }
+  sse('content_block_stop', { type: 'content_block_stop', index: 0 })
+  sse('message_delta', { type: 'message_delta', delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: 10 } })
+  sse('message_stop', { type: 'message_stop' })
+  res.end()
+}
+
+const standIn = http.createServer((req, res) => {
+  const chunks: Buffer[] = []
+  req.on('data', (c: Buffer) => chunks.push(c))
+  req.on('end', () => {
+    const route = (req.url ?? '').split('?')[0]
+    if (route === '/v1/messages/count_tokens') { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"input_tokens":1}'); return }
+    if (req.method !== 'POST' || route !== '/v1/messages') { res.writeHead(404); res.end('{}'); return }
+    let body: Block = {}
+    try { body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as Block } catch { body = {} }
+    const say = (text: string): void => reply(res, body, { type: 'text', text }, 'end_turn')
+    const tools = Array.isArray(body.tools) ? (body.tools as Array<{ name?: string }>).map((t) => String(t?.name ?? '')) : []
+    if (body.stream !== true || tools.length === 0) return say('ok')
+    const msgs = Array.isArray(body.messages) ? (body.messages as Array<{ role?: string; content?: unknown }>) : []
+    const last = blocks([...msgs].reverse().find((m) => m?.role === 'user')?.content)
+    if (last.some((b) => b?.type === 'tool_result')) return say('qa done')
+    const m = /\bqa (main|subask|sub) ([a-z0-9-]+)/.exec(last.map((b) => (typeof b?.text === 'string' ? b.text : '')).join('\n'))
+    if (!m || called.has(`${m[1]} ${m[2]}`)) return say('qa ok')
+    called.add(`${m[1]} ${m[2]}`)
+    if (m[1] === 'sub') {
+      const name = ['Agent', 'Task'].find((t) => tools.includes(t))
+      if (!name) return say('qa no agent tool')
+      return reply(res, body, { type: 'tool_use', name, input: { description: 'qa helper', prompt: `qa subask ${m[2]}`, subagent_type: 'general-purpose', run_in_background: true } }, 'tool_use')
+    }
+    // A command Claude Code asks permission for: it writes a file.
+    reply(res, body, { type: 'tool_use', name: 'Bash', input: { command: `node -e "require('fs').writeFileSync('qa-${m[2]}.txt','x')"`, description: 'qa writes a file' } }, 'tool_use')
+  })
+})
+
+// -- node-pty, the way the app's own spawns take it ------------------------
+interface PtyHandle {
+  write(data: string): void
+  kill(): void
+  onData(cb: (d: string) => void): void
+  onExit(cb: (e: { exitCode: number }) => void): void
+}
+function spawnPty(file: string, args: string[], cwd: string, env: Record<string, string>): PtyHandle {
+  const nodePty = createRequire(path.join(ROOT, 'package.json'))('node-pty') as { spawn: (f: string, a: string[], o: Record<string, unknown>) => PtyHandle }
+  return nodePty.spawn(file, args, { name: 'xterm-256color', cols: COLS, rows: ROWS, cwd, env, useConpty: true })
+}
+
+// -- one run ---------------------------------------------------------------
+const READY = /(?:^|\n) {0,2}\u2500{8,} *\n {0,2}[\u276f>](?:[ \u00a0][^\n]*)?\n {0,2}\u2500{8,}/u
+const BUSY = /esc to interrupt/i
+const QUESTION = /Do you want to (?:proceed|allow)/i
+const START_RULES = [
+  { re: /text style|Dark mode/i, keys: ['\r'] },
+  { re: /use this API key/i, keys: ['\u001b[A', '\r'] },
+  { re: /trust (the files in )?this folder/i, keys: ['\r'] },
+  { re: /Press Enter to continue/i, keys: ['\r'] },
+]
+const claude: SessionProvider = new ClaudeProvider()
+let version = ''
+let gateway: InstanceType<typeof HooksGateway>
+let gatewayPort = 0
+let standInPort = 0
+let runs = 0
+
+interface Run {
+  events: HookEvent[]
+  /** The mark as the app last pushed it (false before any push). */
+  marked(): boolean
+  screen(): string
+  type(data: string): Promise<void>
+  submit(line: string): Promise<void>
+  until(pred: () => boolean, label: string, ms?: number): Promise<void>
+  end(): Promise<void>
+}
+
+async function start(name: string): Promise<Run> {
+  const sid = `qa-attention-${++runs}`
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-qa-attention-'))
+  const d: Record<string, string> = {}
+  for (const n of ['home', 'appdata', 'localappdata', 'claude', 'tmp', 'work']) { d[n] = path.join(base, n); fs.mkdirSync(d[n], { recursive: true }) }
+  const project = { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true, projectOnboardingSeenCount: 1, allowedTools: [] }
+  fs.writeFileSync(path.join(d.claude, '.claude.json'), JSON.stringify({
+    hasCompletedOnboarding: true, lastOnboardingVersion: version, theme: 'dark', numStartups: 3, autoUpdates: false,
+    hasAcknowledgedCostThreshold: true, customApiKeyResponses: { approved: [API_KEY.slice(-20)], rejected: [] },
+    projects: { [d.work]: project, [d.work.replace(/\\/g, '/')]: project },
+  }))
+  const events: HookEvent[] = []
+  const pushes: boolean[] = []
+  const unsubscribe = gateway.subscribe((e) => {
+    if (e.sessionId !== sid) return
+    events.push(e)
+    routeAttentionEvent(e, { assistantOf: () => claude, push: (_sid, needs) => { pushes.push(needs) } })
+  })
+  const settingsFile = path.join(d.claude, 'qa-settings.json')
+  fs.writeFileSync(settingsFile, JSON.stringify({ hooks: buildHooksBlock(sid, gatewayPort, gateway.registerSession(sid), version) }))
+  const env: Record<string, string> = {}
+  for (const n of ['PATH', 'PATHEXT', 'SystemRoot', 'windir', 'ComSpec', 'SystemDrive', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'CommonProgramFiles', 'CommonProgramFiles(x86)', 'CommonProgramW6432', 'ProgramData', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'OS', 'USERNAME', 'USERDOMAIN', 'COMPUTERNAME']) {
+    if (process.env[n]) env[n] = process.env[n] as string
+  }
+  Object.assign(env, {
+    HOME: d.home, USERPROFILE: d.home, APPDATA: d.appdata, LOCALAPPDATA: d.localappdata, CLAUDE_CONFIG_DIR: d.claude, TEMP: d.tmp, TMP: d.tmp,
+    ANTHROPIC_BASE_URL: `http://127.0.0.1:${standInPort}`, ANTHROPIC_API_KEY: API_KEY, DISABLE_AUTOUPDATER: '1', DISABLE_TELEMETRY: '1',
+    DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+  })
+  const pane = new Terminal({ cols: COLS, rows: ROWS, scrollback: 500, allowProposedApi: true })
+  const term = spawnPty(BIN, ['--settings', settingsFile], d.work, env)
+  let exited = false
+  pane.onData((x) => { try { term.write(x) } catch { /* ended */ } })
+  term.onData((x) => pane.write(x))
+  term.onExit(() => { exited = true })
+
+  const screen = (): string => {
+    const buf = pane.buffer.active
+    const rows: string[] = []
+    for (let y = buf.baseY; y < buf.baseY + pane.rows; y++) rows.push(buf.getLine(y)?.translateToString(true).replace(/\s+$/, '') ?? '')
+    return rows.join('\n')
+  }
+  const type = async (s: string): Promise<void> => { try { term.write(s) } catch { /* ended */ } await sleep(200) }
+  const seen = (): string => JSON.stringify({ events: events.map((e) => [e.event, e.agentId ? 'agent' : 'main']), pushes, rows: screen().split('\n').filter((r) => r.trim() !== '').slice(-18) })
+  const until = async (pred: () => boolean, label: string, ms = 60_000): Promise<void> => {
+    const end = Date.now() + ms
+    for (;;) {
+      await sleep(150)
+      await new Promise<void>((r) => pane.write('', () => r()))
+      if (pred()) return
+      if (exited || Date.now() >= end) throw new Error(`${name}: ${label} ${exited ? 'never came: Claude Code ended' : `not within ${ms} ms`} ${seen()}`)
+    }
+  }
+  const run: Run = {
+    events,
+    marked: () => pushes.at(-1) === true,
+    screen,
+    type,
+    submit: async (line) => { await type(line); await sleep(300); await type('\r') },
+    until,
+    end: async () => {
+      console.log(`QUESTION-ATTENTION ${name}: Claude Code ${version} ${seen()}`)
+      unsubscribe()
+      gateway.unregisterSession(sid)
+      if (!exited) { try { term.kill() } catch { /* gone */ } }
+      await sleep(500)
+      try { pane.dispose() } catch { /* gone */ }
+      try { fs.rmSync(base, { recursive: true, force: true, maxRetries: 3, retryDelay: 500 }) } catch { /* a leftover temp folder is harmless */ }
+    },
+  }
+  // To the first ready prompt, answering what a first start asks.
+  const used = new Map<number, number>()
+  const readyBy = Date.now() + 60_000
+  while (!(READY.test(screen()) && !BUSY.test(screen()))) {
+    await sleep(300)
+    const i = START_RULES.findIndex((r) => r.re.test(screen()))
+    if (i >= 0 && (used.get(i) ?? 0) < 3) { used.set(i, (used.get(i) ?? 0) + 1); for (const key of START_RULES[i].keys) await type(key); await sleep(800) }
+    if (exited || Date.now() >= readyBy) { await run.end(); throw new Error(`${name}: no ready prompt ${seen()}`) }
+  }
+  await sleep(800)
+  return run
+}
+
+describe.skipIf(!LIVE)('Needs you from the real Claude Code\'s own hooks (Windows)', () => {
+  beforeAll(async () => {
+    version = (execFileSync(BIN, ['--version'], { encoding: 'utf8', timeout: 30_000, windowsHide: true }).match(/\d+\.\d+\.\d+/) ?? [''])[0]
+    await new Promise<void>((r) => standIn.listen(0, '127.0.0.1', r))
+    standInPort = (standIn.address() as { port: number }).port
+    gateway = new HooksGateway({ emit: () => {}, defaultPort: 0 })
+    gatewayPort = (await gateway.start()).port!
+  }, 60_000)
+
+  afterAll(async () => {
+    await gateway?.stop()
+    standIn.closeAllConnections()
+    await new Promise<void>((r) => standIn.close(() => r()))
+  }, 30_000)
+
+  it('a permission question of the main agent: Needs you while it shows, gone once it is answered', async () => {
+    const run = await start('main')
+    try {
+      await run.submit('qa main m1')
+      await run.until(() => QUESTION.test(run.screen()), 'the question')
+      await run.until(() => run.marked(), 'Needs you', 5_000)
+      await sleep(3_000)
+      expect(run.marked(), 'still asking: still marked').toBe(true)
+      await run.type('\r')
+      await run.until(() => !run.marked(), 'the mark gone once answered', 30_000)
+    } finally { await run.end() }
+  }, CASE_MS)
+
+  it('Esc at the question ends it', async () => {
+    const run = await start('esc')
+    try {
+      await run.submit('qa main m2')
+      await run.until(() => QUESTION.test(run.screen()), 'the question')
+      await run.until(() => run.marked(), 'Needs you', 5_000)
+      await run.type('\x1b')
+      await run.until(() => !QUESTION.test(run.screen()), 'the question dismissed', 15_000)
+      if (claudeHookKinds(['Interrupt'], version).length === 1) {
+        // This version says Esc was pressed, and the app asks for it.
+        await run.until(() => !run.marked(), 'the mark gone after Esc', 15_000)
+        expect(run.events.some((e) => e.event === 'Interrupt'), 'Interrupt was sent').toBe(true)
+      } else {
+        // An older one is not asked (it would warn about the name): the mark goes at the next prompt.
+        await sleep(3_000)
+        console.log(`QUESTION-ATTENTION esc: after Esc and before a prompt the mark is ${run.marked() ? 'up' : 'gone'}`)
+        await run.submit('qa hello h1')
+        await run.until(() => !run.marked(), 'the mark gone at the next prompt', 30_000)
+      }
+    } finally { await run.end() }
+  }, CASE_MS)
+
+  it('a background agent asks while the main agent\'s turn is over: Needs you stays until it is answered', async () => {
+    const run = await start('background')
+    try {
+      await run.submit('qa sub s1')
+      await run.until(() => QUESTION.test(run.screen()), 'the background agent\'s question', 90_000)
+      await run.until(() => run.marked(), 'Needs you', 5_000)
+      await run.until(() => run.events.some((e) => e.event === 'Stop' && !e.agentId), 'the main agent\'s turn ended', 30_000)
+      await sleep(3_000)
+      expect(run.marked(), 'the main turn is over and the agent still asks').toBe(true)
+      const asked = run.events.filter((e) => e.event === 'PermissionRequest')
+      console.log(`QUESTION-ATTENTION background: PermissionRequest ${JSON.stringify(asked.map((e) => ({ namesAnAgent: !!e.agentId, tool: e.toolName })))}`)
+      await run.type('\r')
+      await run.until(() => !run.marked(), 'the mark gone once answered', 30_000)
+    } finally { await run.end() }
+  }, CASE_MS)
+})

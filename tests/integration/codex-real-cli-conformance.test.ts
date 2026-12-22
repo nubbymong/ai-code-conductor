@@ -1848,6 +1848,8 @@ describe.skipIf(!LIVE || process.platform !== 'win32')(`the Windows sandbox on t
 // Codex's own line after it; a reply quoting that line counts none.
 const TOOL_CASE_MS = 180_000
 const KEEPS_RUNNING = process.platform === 'win32' ? 'ping -n 600 127.0.0.1' : 'sleep 600'
+/** A command that writes, asked to run outside the sandbox: Codex asks first. */
+const ASKS_FIRST = { cmd: `node -e "require('fs').writeFileSync('p11-asked.txt','x')"`, sandbox_permissions: 'require_escalated', justification: 'p11 probe' }
 const QUOTED = `2 background terminals running ${String.fromCharCode(0xb7)} /ps to view ${String.fromCharCode(0xb7)} /stop to close`
 const RECORDER = [
   "let data = ''",
@@ -1880,7 +1882,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
     ? fs.readFileSync(recordFile, 'utf8').split('\n').filter((l) => l !== '').map((l) => JSON.parse(l) as Record<string, unknown>)
     : [])
   const recorded = (event: string, tool: string) => records().find((r) => r.hook_event_name === event && r.tool_name === tool) ?? null
-  const tools = new CodexProvider().questionTools
+  const codexFacts = new CodexProvider()
 
   /** Hands each new record to the app's attention source, as the gateway hands it on. */
   function routeNew(): void {
@@ -1888,7 +1890,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
     for (; routed < all.length; routed++) {
       const r = all[routed]
       const e: HookEvent = { sessionId: 'tools', event: String(r.hook_event_name) as HookEvent['event'], toolName: typeof r.tool_name === 'string' ? r.tool_name : undefined, payload: r, ts: Date.now() }
-      routeAttentionEvent(e, { isCodexSession: () => true, questionTools: () => tools, push: (_s, v) => { pushes.push(v) }, setTimer: () => 0 as unknown as ReturnType<typeof setTimeout>, clearTimer: () => {} })
+      routeAttentionEvent(e, { assistantOf: () => codexFacts, push: (_s, v) => { pushes.push(v) }, setTimer: () => 0 as unknown as ReturnType<typeof setTimeout>, clearTimer: () => {} })
     }
   }
 
@@ -1928,43 +1930,68 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
   const callOf = (run: string) => until(() => events.find((e) => e.run === run && e.step === 'call') ?? null, 30_000)
   const eventsOf = (run: string): string => JSON.stringify(events.filter((e) => e.run === run))
 
+  const dirs: Record<string, string> = {}
+  let port = 0
+  let command = ''
+  let env: Record<string, string> = {}
+
   beforeAll(async () => {
     base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-tools-')))
-    const dirs: Record<string, string> = {}
     for (const k of ['home', 'appdata', 'localappdata', 'codex', 'tmp', 'work', 'hooks']) { dirs[k] = path.join(base, k); fs.mkdirSync(dirs[k], { recursive: true }) }
     recordFile = path.join(dirs.hooks, 'records.jsonl')
     fs.writeFileSync(path.join(dirs.hooks, CODEX_HOOK_SCRIPT), RECORDER)
     if (process.platform === 'win32') fs.writeFileSync(path.join(dirs.hooks, CODEX_HOOK_WRAPPER), `@echo off\r\n"${process.execPath}" "%~dp0${CODEX_HOOK_SCRIPT}"\r\n`)
-    const command = codexHookCommand(dirs.hooks, process.platform, false)
-    if (!command) throw new Error('the app gives no hook command for the recorder folder')
+    const made = codexHookCommand(dirs.hooks, process.platform, false)
+    if (!made) throw new Error('the app gives no hook command for the recorder folder')
+    command = made
     standIn = createToolStandIn({
       'ask-question-1': { tool: 'request_user_input', args: { questions: [{ id: 'choice', header: 'Choice', question: 'Which one?', options: [{ label: 'One', description: 'The first.' }, { label: 'Two', description: 'The second.' }] }] }, reply: 'p11 answered' },
       'quote-footer-1': { reply: `p11 quoting\n\n${QUOTED}` },
       'bg-run-1': { tool: 'exec_command', args: { cmd: KEEPS_RUNNING, yield_time_ms: 1_000 }, delayMs: 8_000, reply: 'p11 started one' },
       'bg-run-2': { tool: 'exec_command', args: { cmd: KEEPS_RUNNING, yield_time_ms: 1_000 }, delayMs: 8_000, reply: 'p11 started another' },
+      // #861: a command Codex asks before, of the main agent and of one it spawns.
+      'approve-cmd-1': { tool: 'exec_command', args: ASKS_FIRST, reply: 'p11 approved' },
+      'deny-cmd-1': { tool: 'exec_command', args: ASKS_FIRST, reply: 'p11 denied' },
+      'after-deny-1': { reply: 'p11 carrying on' },
+      'spawn-sub-1': { tool: 'spawn_agent', args: { message: 'p11 probe subask-cmd-1 go' }, reply: 'p11 spawned' },
+      'subask-cmd-1': { tool: 'exec_command', args: ASKS_FIRST, reply: 'p11 sub done' },
     }, (e) => { events.push(e) })
-    const port = await standIn.listen()
+    port = await standIn.listen()
     if (/'/.test(dirs.work)) throw new Error('the work folder holds a quote')
-    fs.writeFileSync(path.join(dirs.codex, 'config.toml'), [
-      'model = "gpt-5.5"', 'model_provider = "p11probe"', 'check_for_update_on_startup = false',
-      'approval_policy = "never"', 'sandbox_mode = "danger-full-access"', '',
-      '[features]', 'default_mode_request_user_input = true', '',
-      '[notice]', 'hide_full_access_warning = true', '',
-      '[model_providers.p11probe]', 'name = "p11 probe"', `base_url = "http://127.0.0.1:${port}/v1"`, 'env_key = "P11_PROBE_KEY"',
-      'wire_api = "responses"', 'request_max_retries = 0', 'stream_max_retries = 0', '',
-      `[projects.'${dirs.work}']`, 'trust_level = "trusted"', '',
-    ].join('\n'))
+    writeConfig(['approval_policy = "never"', 'sandbox_mode = "danger-full-access"'])
     const keep = process.platform === 'win32'
       ? ['PATH', 'PATHEXT', 'SystemRoot', 'windir', 'ComSpec', 'SystemDrive', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'CommonProgramFiles', 'CommonProgramFiles(x86)', 'CommonProgramW6432', 'ProgramData', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'PROCESSOR_IDENTIFIER', 'OS', 'USERNAME', 'USERDOMAIN', 'COMPUTERNAME']
       : ['PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE']
-    const env: Record<string, string> = {}
+    env = {}
     for (const k of keep) { const v = process.env[k]; if (v) env[k] = v }
     Object.assign(env, {
       HOME: dirs.home, USERPROFILE: dirs.home, APPDATA: dirs.appdata, LOCALAPPDATA: dirs.localappdata, CODEX_HOME: dirs.codex,
       TEMP: dirs.tmp, TMP: dirs.tmp, P11_PROBE_KEY: 'p11-probe-placeholder-not-a-key',
     })
     if (process.platform !== 'win32') Object.assign(env, { TMPDIR: dirs.tmp, TERM: 'xterm-256color', XDG_CONFIG_HOME: path.join(dirs.home, '.config') })
-    const args = ['-c', 'features.daemon_auto_start=false', ...codexHookConfigArgs(command)]
+    await startCodex([])
+  }, F6_READY_MS + 30_000)
+
+  /** Codex's settings: the stand-in model, the work folder trusted, and `rights`. */
+  function writeConfig(rights: string[]): void {
+    fs.writeFileSync(path.join(dirs.codex, 'config.toml'), [
+      'model = "gpt-5.5"', 'model_provider = "p11probe"', 'check_for_update_on_startup = false',
+      ...rights, '',
+      '[features]', 'default_mode_request_user_input = true', 'multi_agent = true', '',
+      '[notice]', 'hide_full_access_warning = true', '',
+      '[model_providers.p11probe]', 'name = "p11 probe"', `base_url = "http://127.0.0.1:${port}/v1"`, 'env_key = "P11_PROBE_KEY"',
+      'wire_api = "responses"', 'request_max_retries = 0', 'stream_max_retries = 0', '',
+      `[projects.'${dirs.work}']`, 'trust_level = "trusted"', '',
+    ].join('\n'))
+  }
+
+  /** Codex in the work folder with the recording hooks, at its ready composer
+   *  (the screens before it answered). */
+  async function startCodex(more: string[]): Promise<void> {
+    started = false
+    exited = null
+    title = null
+    const args = [...more, '-c', 'features.daemon_auto_start=false', ...codexHookConfigArgs(command)]
     const file = process.platform === 'win32' ? process.execPath : BIN
     const argv = process.platform === 'win32' ? [path.join(path.dirname(BIN), 'node_modules', '@openai', 'codex', 'bin', 'codex.js'), ...args] : args
     term = new Terminal({ cols: F6_COLS, rows: F6_ROWS, allowProposedApi: true, scrollback: 0 })
@@ -1972,7 +1999,9 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
     term.onData((d) => { child?.write(d) })
     child = spawnPty(file, argv, { name: 'xterm-256color', cols: F6_COLS, rows: F6_ROWS, cwd: dirs.work, env, ...f6PtyOptions().options })
     child.onData((d) => { term?.write(d) })
-    child.onExit(({ exitCode }) => { exited = exitCode })
+    // Only the running one: an ended one that reports late says nothing of it.
+    const own = child
+    child.onExit(({ exitCode }) => { if (child === own) exited = exitCode })
     const end = Date.now() + F6_READY_MS
     const answered = new Map<string, number>()
     const answer = (label: string, keys: string): boolean => {
@@ -1995,7 +2024,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
     }
     note(`tools start: ${started ? 'the composer is ready' : `no ready composer (exit ${exited ?? 'none'})`}; answered ${JSON.stringify(Object.fromEntries(answered))}`)
     if (!started) note(`tools screen: ${JSON.stringify(rowsShown())}`)
-  }, F6_READY_MS + 30_000)
+  }
 
   afterAll(async () => {
     // Codex's own command ends what it keeps running.
@@ -2080,6 +2109,92 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
     for (const [cols, count] of got) expect([0, 2], `${cols} columns: ${count}`).toContain(count)
     expect(got[got.length - 1][1], 'wide again').toBe(PROVE_RED ? 1 : 2)
   }, TOOL_CASE_MS)
+
+  // #861: an approval Codex asks for keeps Needs you until it is answered, read
+  // from its own hooks by the app's rule. Codex started again in the same folder,
+  // asking before a command leaves its read-only sandbox.
+  describe('an approval Codex asks for (#861)', () => {
+    const ASKS = /Would you like to run the following command/i
+    const asking = () => screen().some((l) => ASKS.test(l.text))
+    /** The first record of `event` after the case began, of `agent` where one is named. */
+    const since = (from: number) => (event: string, agent?: unknown) => records().slice(from).find((r) => r.hook_event_name === event && (agent === undefined || r.agent_id === agent)) ?? null
+    const names = (from: number) => records().slice(from).map((r) => [r.hook_event_name, r.tool_name ?? null, r.agent_id ? 'agent' : 'main'])
+    const answerIt = async (done: () => unknown): Promise<boolean> => {
+      for (let i = 0; i < 4; i++) { write('\r'); if (await until(() => done(), 5_000)) return true }
+      return false
+    }
+
+    beforeAll(async () => {
+      try { if (exited === null) { write('/stop'); await sleep(500); write('\r'); await sleep(1_500) } } catch { /* ended */ }
+      try { child?.kill() } catch { /* ended */ }
+      await sleep(1_000)
+      try { term?.dispose() } catch { /* gone */ }
+      writeConfig(['approval_policy = "on-request"', 'approvals_reviewer = "user"', 'sandbox_mode = "read-only"'])
+      await startCodex(codexWindowsSandboxArgs(process.platform === 'win32' ? 'unelevated' : null))
+    }, F6_READY_MS + 60_000)
+
+    it('of the main agent: Needs you from its PermissionRequest, and gone once it is answered', async () => {
+      expect(started, 'Codex reached its ready composer').toBe(true)
+      const from = records().length
+      const after = since(from)
+      await say('approve-cmd-1')
+      expect(await until(() => after('PermissionRequest'), 30_000), JSON.stringify([names(from), rowsShown()])).not.toBeNull()
+      routeNew()
+      expect(pushes.at(-1), PROVE_RED ? WRONG : 'Needs you is raised').toBe(!PROVE_RED)
+      expect(await until(() => asking(), 30_000), JSON.stringify(rowsShown())).toBe(true)
+      const answered = await answerIt(() => after('PostToolUse'))
+      record({ case: 'approval: answered', answered, events: names(from), rows: answered ? undefined : rowsShown() })
+      expect(answered, JSON.stringify(rowsShown())).toBe(true)
+      routeNew()
+      expect(pushes.at(-1), PROVE_RED ? WRONG : 'the answer clears it').toBe(PROVE_RED)
+    }, TOOL_CASE_MS)
+
+    it('Esc at it: what Codex says of it, and the mark gone by the next prompt at the latest', async () => {
+      expect(started, 'Codex reached its ready composer').toBe(true)
+      const from = records().length
+      const after = since(from)
+      await say('deny-cmd-1')
+      expect(await until(() => after('PermissionRequest'), 30_000), JSON.stringify([names(from), rowsShown()])).not.toBeNull()
+      routeNew()
+      expect(pushes.at(-1), PROVE_RED ? WRONG : 'Needs you is raised').toBe(!PROVE_RED)
+      expect(await until(() => asking(), 30_000), JSON.stringify(rowsShown())).toBe(true)
+      write(String.fromCharCode(27))
+      expect(await until(() => !asking(), 15_000), JSON.stringify(rowsShown())).toBe(true)
+      await sleep(3_000)
+      routeNew()
+      record({ case: 'approval: after Esc, before any prompt', markUp: pushes.at(-1), events: names(from) })
+      await say('after-deny-1')
+      expect(await until(() => after('Stop'), 30_000), JSON.stringify([names(from), rowsShown()])).not.toBeNull()
+      routeNew()
+      expect(pushes.at(-1), PROVE_RED ? WRONG : 'gone by the next prompt').toBe(PROVE_RED)
+    }, TOOL_CASE_MS)
+
+    it('of an agent it spawned: Needs you stays through the main agent\'s turn end, and goes once answered', async () => {
+      expect(started, 'Codex reached its ready composer').toBe(true)
+      const from = records().length
+      const after = since(from)
+      await say('spawn-sub-1')
+      const call = await callOf('spawn-sub-1')
+      record({ case: 'agent approval: the spawn', call })
+      // A Codex that offers no tool to spawn one by has no such question here.
+      if (call?.step === 'no-tool') return
+      expect(call?.step, eventsOf('spawn-sub-1')).toBe('call')
+      const asked = await until(() => after('PermissionRequest'), 60_000)
+      record({ case: 'agent approval: asked', namesAnAgent: !!asked?.agent_id, events: names(from), rows: asked ? undefined : rowsShown(), stand: eventsOf('subask-cmd-1') })
+      expect(asked, JSON.stringify([names(from), rowsShown()])).not.toBeNull()
+      routeNew()
+      expect(pushes.at(-1), PROVE_RED ? WRONG : 'Needs you is raised').toBe(!PROVE_RED)
+      await until(() => after('Stop'), 30_000)
+      routeNew()
+      expect(pushes.at(-1), PROVE_RED ? WRONG : 'the main turn over and the agent still asking').toBe(!PROVE_RED)
+      expect(await until(() => asking(), 30_000), JSON.stringify(rowsShown())).toBe(true)
+      const answered = await answerIt(() => after('PostToolUse', asked!.agent_id))
+      record({ case: 'agent approval: answered', answered, events: names(from), rows: answered ? undefined : rowsShown() })
+      expect(answered, JSON.stringify(rowsShown())).toBe(true)
+      routeNew()
+      expect(pushes.at(-1), PROVE_RED ? WRONG : 'the answer clears it').toBe(PROVE_RED)
+    }, TOOL_CASE_MS)
+  })
 })
 
 // Check 11 (2.1.3-beta.42, #852): in its own module.
