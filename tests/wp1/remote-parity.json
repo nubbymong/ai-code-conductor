@@ -2710,6 +2710,13 @@
    "why": "A remote tab through the helper is marked, so the handover knows it is kept by the machine."
   },
   {
+   "file": "src/renderer/providers/codex/index.ts",
+   "in": "codexConversationRights",
+   "asks": "sessionType === 'ssh'",
+   "entry": "K14",
+   "why": "What the tab keeps of a pick given the resume words: on another machine the list is Codex's own and the words go before the pick, so every pick on Default takes them; on this computer the list decides for each conversation and its mark says so."
+  },
+  {
    "file": "src/renderer/session-persistence.ts",
    "in": "buildSessionState",
    "asks": "s.sshConfig",
