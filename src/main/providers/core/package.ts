@@ -592,6 +592,10 @@ export type InsightsRunResult =
 /** The package's report run, under its own deadline. Never rejects. */
 export interface ProviderInsightsOperations {
   run(input: InsightsRunInput): Promise<InsightsRunResult>
+  /** The sandbox one turn of the harness's own session record ran in, from
+   *  that turn's settings; 'read-only' for one that could change nothing;
+   *  null where the record does not say. */
+  turnSandbox(turnContext: Record<string, unknown>): string | null
 }
 
 /** An account's allowance as a package reports it: provider-neutral buckets

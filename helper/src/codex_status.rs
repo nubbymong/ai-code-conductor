@@ -1131,7 +1131,7 @@ fn members_of(found: Found) -> Vec<(&'static str, Value)> {
 // -- what the session may do (2.1.3-beta.42, #847) ----------------------------
 //
 // The app reads the same lines on the user's own computer
-// (src/shared/codex-rights.ts, which says why each rule is as it is); both are
+// (src/main/providers/codex/rights.ts, which says why each rule is as it is); both are
 // held to one table of lines (tests/fixtures/codex/rights-lines.json). Only
 // labels from closed lists leave the file.
 
@@ -1375,7 +1375,7 @@ mod tests {
     use super::*;
 
     /// The one table of lines the app's reading is held to as well
-    /// (tests/unit/shared/codex-rights.test.ts).
+    /// (tests/unit/providers/codex/rights.test.ts).
     #[test]
     fn the_rights_read_as_the_apps_reading_does() {
         let table = json::parse(include_bytes!("../../tests/fixtures/codex/rights-lines.json")).expect("the table");

@@ -2,8 +2,8 @@
 // strip's pill reads and what a pick does.
 //
 // What the session may do is what Codex wrote in the conversation's record
-// (session.rights: shared/codex-rights.ts reads it, on this computer and, by
-// the session helper, on another machine), never what the app asked for. A
+// (session.rights: main's Codex package reads it here, the session helper on
+// another machine), never what the app asked for. A
 // pick on a live run of Codex 0.164.0 or later types Codex's own
 // /permissions line; on an older or unknown version it opens Codex's menu; a
 // mode with no command (Default, Auto) and any pick with no live run are saved
@@ -14,8 +14,7 @@ import { CODEX_PERMISSION_PRESETS, type CodexPermissionsPreset, type CliBarComma
 import type { ModeReading } from '../../../shared/providers/mode-control'
 import type { ModelSent } from '../../../shared/providers/model-control'
 import { NOT_OFFERED } from '../../../shared/providers/model-control'
-import { CODEX_MODE_LINE_MIN_VERSION, codexModeOf, type CodexMode } from '../../../shared/codex-rights'
-import { compareVersions } from '../../../shared/version-order'
+import { codexModeOf, liveRun, takesLine, type CodexMode } from './run'
 import { sendCodexCommand } from '../../lib/codexComposer'
 import { RESTART_TO_APPLY } from '../../components/strip/stripParts'
 
@@ -37,15 +36,8 @@ const REACH: Record<CodexPermissionsPreset, number> = { 'read-only': 0, plan: 0,
 const SANDBOX_WORDS: Record<RunRights['sandbox'], string> = { 'read-only': 'read-only', workspace: 'workspace', none: 'none', other: 'not known' }
 const ASKS_WORDS: Record<RunRights['asks'], string> = { 'on-request': 'on request', never: 'never', other: 'not known' }
 
-const liveRun = (s: Session): boolean => !s.ptyExited && !s.neverStarted
 const savedPreset = (s: Session): CodexPermissionsPreset => s.codexOptions?.permissionsPreset ?? 'standard'
 const keep = (s: Session, preset: CodexPermissionsPreset): Partial<Session> => ({ codexOptions: { ...s.codexOptions, permissionsPreset: preset } })
-
-/** A run that takes the `/permissions :<mode>` line: Codex 0.164.0 or later, the version it runs known. */
-function takesLine(s: Session): boolean {
-  const v = s.launchedCliVersion
-  return typeof v === 'string' && compareVersions(v, CODEX_MODE_LINE_MIN_VERSION) >= 0
-}
 
 /** Default and Auto are set at a start alone: a live run that is not on the kept one gets it at a restart. */
 function waitsForRestart(s: Session, saved: CodexPermissionsPreset): boolean {

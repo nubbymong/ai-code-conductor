@@ -105,7 +105,7 @@ can apply at once, as a Claude Code pick does.
 - **It shows what the session says.** Codex's pill reads the rights of the
   conversation's record (`Session.rights`), never what was asked: a mode's
   name only for exactly its rights, Custom for anything else, the running
-  turn's rights while it runs. `src/shared/codex-rights.ts` is the one
+  turn's rights while it runs. `src/main/providers/codex/rights.ts` is the one
   reading, held with the session helper's to one table of record lines.
 - **A pick** types Codex's own `/permissions` line by main
   (`pty:submitCommand`) from 0.164.0, counting from the next message; on an

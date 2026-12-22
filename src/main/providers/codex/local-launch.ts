@@ -21,7 +21,7 @@ import { emitSessionOutput, type SessionOutputRoute } from '../../session-output
 import { describePathForLog } from '../../../shared/safe-text'
 import { resolveHostColorScheme } from '../host-color-scheme'
 import { codexVersionAtLeast } from './cli-contract'
-import { CODEX_KEEPS_RIGHTS_ON_RESUME_VERSION } from '../../../shared/codex-rights'
+import { CODEX_KEEPS_RIGHTS_ON_RESUME_VERSION } from '../../../shared/codex-screen'
 import type { LocalLaunchCore, LocalLaunchRequest, LocalLaunchStarted, ProviderLocalLaunch, SpawnOptions } from '../types'
 import { CODEX_LIFECYCLE, conversationsOpenElsewhere, dropConversation, forgetHooks, keepConversation, keptConversationOf, markAsk, noteResumedById, unwindFailedLaunch } from './lifecycle'
 import { codexProvenVersionOf, codexWindowsSandboxFactsFor } from './discovery'

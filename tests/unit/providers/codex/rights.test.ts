@@ -5,13 +5,12 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 import { describe, it, expect } from 'vitest'
-import {
-  applyCodexRunRights, codexModeOf, codexRightsEvent, codexRightsOf, codexRightsReport, newCodexRunRights,
-} from '../../../src/shared/codex-rights'
-import type { RunRights } from '../../../src/shared/types'
+import { applyCodexRunRights, codexRightsEvent, codexRightsOf, codexRightsReport, newCodexRunRights } from '../../../../src/main/providers/codex/rights'
+import { codexModeOf } from '../../../../src/renderer/providers/codex/run'
+import type { RunRights } from '../../../../src/shared/types'
 
 interface Case { name: string; source: string; lines: object[]; turn: RunRights | null; conv: RunRights | null; mode: string }
-const TABLE = JSON.parse(readFileSync(resolve(__dirname, '../../fixtures/codex/rights-lines.json'), 'utf8')) as { cases: Case[] }
+const TABLE = JSON.parse(readFileSync(resolve(__dirname, '../../../fixtures/codex/rights-lines.json'), 'utf8')) as { cases: Case[] }
 
 const readAll = (lines: readonly string[], since = 0, o: { keepsFullAccess?: boolean; afterGap?: boolean } = {}) => {
   const state = newCodexRunRights(since, o)
@@ -105,7 +104,7 @@ describe('the reading', () => {
 // this conversation have had full access?). It may say yes where the mode is
 // narrower; it never says no where this reading says full access.
 describe('the resume list\'s reading beside this one', () => {
-  const list = require('../../../scripts/lib/codex-resume-picker-lib.js') as { mayHaveFullAccess(file: string): Promise<boolean> }
+  const list = require('../../../../scripts/lib/codex-resume-picker-lib.js') as { mayHaveFullAccess(file: string): Promise<boolean> }
 
   it('never says no to a conversation this reading says has full access', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'ccc-rights-table-'))

@@ -39,7 +39,9 @@ import { spawn as spawnPty, type IPty } from 'node-pty'
 import { readXtermScreen, readCodexScreen, type ScreenLine } from '../../src/shared/codex-screen'
 import { codexLeadingFlags, codexResumeRights, codexConductorToolFlags, codexDaemonAutoStartOffArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
 import { codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
-import { CODEX_MODE_LINE_MIN_VERSION, applyCodexRunRights, codexModeOf, codexRightsEvent, codexRightsReport, newCodexRunRights, type CodexMode } from '../../src/shared/codex-rights'
+import { applyCodexRunRights, codexRightsEvent, codexRightsReport, newCodexRunRights } from '../../src/main/providers/codex/rights'
+import { codexModeOf, type CodexMode } from '../../src/renderer/providers/codex/run'
+import { CODEX_MODEL_LINE_MIN_VERSION } from '../../src/shared/codex-screen'
 import type { CodexOptions } from '../../src/shared/types'
 import { rightsOf, turnContextsIn, conversationIdOf, menuRows, classifyRequest, type Rights } from './codex-rights-lib'
 
@@ -776,7 +778,7 @@ export function describeCodexRights(suite: RightsSuite): void {
       await session(w, { preset: mode }, async (tui) => judge(`started with ${mode}`, w, mode, await writeTurn(tui, w, outside)))
     }, CASE_MS)
 
-    it.skipIf(!codexVersionAtLeast(VERSION, CODEX_MODE_LINE_MIN_VERSION))('picked in a running session: Unrestricted, then Standard, Read-only, Approve for me, Unrestricted and Plan, each from the next turn', async () => {
+    it.skipIf(!codexVersionAtLeast(VERSION, CODEX_MODEL_LINE_MIN_VERSION))('picked in a running session: Unrestricted, then Standard, Read-only, Approve for me, Unrestricted and Plan, each from the next turn', async () => {
       const w = world()
       w.config()
       const outside = outsideOf(w)
@@ -793,7 +795,7 @@ export function describeCodexRights(suite: RightsSuite): void {
       })
     }, CASE_MS)
 
-    it.skipIf(!codexVersionAtLeast(VERSION, CODEX_MODE_LINE_MIN_VERSION))('a change in the middle of a turn counts from the next turn, wider and narrower, and the record says so while it runs', async () => {
+    it.skipIf(!codexVersionAtLeast(VERSION, CODEX_MODEL_LINE_MIN_VERSION))('a change in the middle of a turn counts from the next turn, wider and narrower, and the record says so while it runs', async () => {
       const w = world()
       w.config()
       const outside = outsideOf(w)

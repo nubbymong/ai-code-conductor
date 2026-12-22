@@ -19,16 +19,21 @@ import {
   codexPreviousFigures,
   codexReplyObject,
   codexReportSubtitle,
-  codexSessionFromLines,
+  codexSessionFromLines as sessionFromLines,
   codexStoredReport,
   codexToolLabel,
   countCodexSessions,
   isCodexInsightsRunFolder,
   listCodexRolloutFiles,
   parseCodexInsightsReply,
-  readCodexSessions,
+  readCodexSessions as readSessions,
 } from '../../../src/main/insights-codex'
+import { codexTurnSandbox } from '../../../src/main/providers/codex/rights'
 import { readCodexStoredReport } from '../../../src/shared/insights-codex-report'
+
+// The reader is given the Codex package's own reading of a turn's sandbox, as the runner gives it.
+const codexSessionFromLines = (lines: Iterable<string>, excluded: (cwd: string) => boolean) => sessionFromLines(lines, excluded, codexTurnSandbox)
+const readCodexSessions = (dir: string, opts: Omit<Parameters<typeof readSessions>[1], 'turnSandbox'>) => readSessions(dir, { turnSandbox: codexTurnSandbox, ...opts })
 
 const FIXTURES = join(__dirname, '../../fixtures/codex/cli')
 const fixtureLines = (version: string, name: string) => readFileSync(join(FIXTURES, version, name), 'utf8').split(/\r?\n/)

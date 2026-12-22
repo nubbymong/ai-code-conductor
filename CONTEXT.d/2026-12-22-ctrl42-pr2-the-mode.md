@@ -12,7 +12,7 @@ a read-only 0.179.0 session.
 
 **How.**
 
-- One reading of a record's rights (`src/shared/codex-rights.ts`), one in the
+- One reading of a record's rights (`src/main/providers/codex/rights.ts`), one in the
   session helper, both held to `tests/fixtures/codex/rights-lines.json`.
 - `modeControl` on the harness's package (ADR-053, the added part); the
   checklist owes `mode` (ADR-045).

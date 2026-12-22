@@ -1757,7 +1757,7 @@ export async function runCodexInsights(
     }
     const { port, parent } = ready
     const launched = await withCodexLaunch(accountId, `insights:${id}`, opts.acknowledgeRealmOnly === true, () => { codexUnleased.delete(accountId) }, async (launch): Promise<{ failed: string } | { stored: CodexStoredReport; kpis: InsightsData }> => {
-      const read = await readCodexSessions(launch.sessionsDir, { runsParent: parent, timeLimitMs: CODEX_INSIGHTS_READ_TIME_LIMIT_MS })
+      const read = await readCodexSessions(launch.sessionsDir, { runsParent: parent, turnSandbox: port.turnSandbox, timeLimitMs: CODEX_INSIGHTS_READ_TIME_LIMIT_MS })
       if (read.timedOut) return { failed: CODEX_SESSIONS_READ_TOO_SLOW }
       if (read.sessions.length === 0) {
         // A link is never followed (a moved sessions folder): say so, rather

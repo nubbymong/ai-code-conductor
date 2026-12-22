@@ -1,5 +1,5 @@
 {
- "note": "One table of record lines for both readings of what a Codex session may do: the app (src/shared/codex-rights.ts) and the session helper (helper/src/codex_status.rs). `turn` and `conv` are the rights of the running turn and of the conversation after all the lines; `mode` is the mode those read as. `source` says where a line came from: recorded from the real program, or written in the shape its protocol types give.",
+ "note": "One table of record lines for both readings of what a Codex session may do: the app (src/main/providers/codex/rights.ts) and the session helper (helper/src/codex_status.rs). `turn` and `conv` are the rights of the running turn and of the conversation after all the lines; `mode` is the mode those read as. `source` says where a line came from: recorded from the real program, or written in the shape its protocol types give.",
  "cases": [
   {
    "name": "read-only, a turn",

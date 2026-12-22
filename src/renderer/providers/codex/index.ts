@@ -10,7 +10,8 @@ import { codexEffortSupported, codexNewConfigModel } from '../../codex-models'
 import { codexExtraArgsProblem } from '../../../shared/extra-args'
 import { CODEX_PERMISSION_PRESETS, type CodexPermissionsPreset } from '../../../shared/types'
 import { buildEffortRows, buildModelPickerRows, codexModelShown, type ModelRegistry } from '../../../shared/model-registry'
-import { codexBackgroundTerminals, codexModelLine, codexTurnOnScreen, CODEX_MODEL_LINE_MIN_VERSION } from '../../../shared/codex-screen'
+import { codexBackgroundTerminals, codexModelLine, codexTurnOnScreen } from '../../../shared/codex-screen'
+import { liveRun, takesLine } from './run'
 import { compareVersions } from '../../../shared/version-order'
 import { DEFAULT_CHOICE, NOT_OFFERED, type LevelChoice, type ModelChoice, type ModelReading, type ModelSent } from '../../../shared/providers/model-control'
 import {
@@ -27,9 +28,6 @@ import {
 // lib/codexComposer.ts sendCodexCommand); on an older or unknown version,
 // or on another machine, either control opens Codex's own picker (a bare
 // /model); with no live run a pick is saved for the next start.
-
-/** A run that is going: the strip's Permissions pill's rule. */
-const liveRun = (s: Session): boolean => !s.ptyExited && !s.neverStarted
 
 /** The number in a model id (6.3 in gpt-6.3-astra), as parts; null when it
  *  has none. */
@@ -112,13 +110,6 @@ function modelNow(registry: ModelRegistry, s: Session): { id: string | null; nam
   }
   const shown = codexModelShown(registry, src, { configuredLevel: true })
   return { id: rowIdOf(registry, shown.name), name: shown.name, level: shown.level }
-}
-
-/** True when the run takes the /model line (Codex 0.164.0 or later, the
- *  version it runs known: launchedCliVersion, here and on a machine). */
-function takesLine(s: Session): boolean {
-  const v = s.launchedCliVersion
-  return typeof v === 'string' && compareVersions(v, CODEX_MODEL_LINE_MIN_VERSION) >= 0
 }
 
 const codexModelControl: SessionModelControl = {

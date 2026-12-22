@@ -371,6 +371,7 @@ vi.mock('../../../src/main/providers/core', async (importOriginal) => ({
   tryGetProviderPackage: (id: string) => (id === 'codex' ? {
     displayName: 'Codex',
     insights: {
+      turnSandbox: () => null,
       run: async (input: { cwd: string; prompt: string; env: Record<string, string> }) => {
         h.execCalls.push({ cwd: input.cwd, env: input.env, prompt: input.prompt })
         h.onRun?.(input.cwd)
@@ -1053,7 +1054,7 @@ describe('each session is read through the file the walk saw [host]', () => {
     R().writeFileSync(other, rollout('C:\\proj\\b', 'ACCOUNT-B-PLAN'))
     const target = nodePath.resolve(join(dayDir(), 'rollout-a.jsonl'))
     h.onLstat = (p) => { if (p === target) { h.links.set(target, other); h.onLstat = null } }
-    const read = await codex.readCodexSessions(h.sessionsDir, { runsParent: null })
+    const read = await codex.readCodexSessions(h.sessionsDir, { turnSandbox: () => null, runsParent: null })
     expect(read.sessions).toEqual([])
     expect(read.linksSkipped).toBe(1)
   })
@@ -1064,7 +1065,7 @@ describe('each session is read through the file the walk saw [host]', () => {
     R().writeFileSync(join(otherDay, 'rollout-a.jsonl'), rollout('C:\\proj\\b', 'ACCOUNT-B-DAY'))
     const target = nodePath.resolve(join(dayDir(), 'rollout-a.jsonl'))
     h.onLstat = (p) => { if (p === target) { h.links.set(nodePath.resolve(dayDir()), otherDay); h.onLstat = null } }
-    const read = await codex.readCodexSessions(h.sessionsDir, { runsParent: null })
+    const read = await codex.readCodexSessions(h.sessionsDir, { turnSandbox: () => null, runsParent: null })
     expect(codex.buildCodexDigest(read.sessions).text).not.toContain('ACCOUNT-B-DAY')
     expect(read.sessions).toEqual([])
   })
@@ -1072,7 +1073,7 @@ describe('each session is read through the file the walk saw [host]', () => {
   it('a file that is not a regular one when opened (a FIFO) is not read; the read goes on to the next [host]', async () => {
     R().writeFileSync(join(dayDir(), 'rollout-b.jsonl'), rollout('C:\\proj\\b', 'SECOND-SESSION'))
     h.fifo.add(fkey(join(dayDir(), 'rollout-a.jsonl')))
-    const read = await codex.readCodexSessions(h.sessionsDir, { runsParent: null, timeLimitMs: 2000 })
+    const read = await codex.readCodexSessions(h.sessionsDir, { turnSandbox: () => null, runsParent: null, timeLimitMs: 2000 })
     expect(read.sessions).toHaveLength(1)
     expect(codex.buildCodexDigest(read.sessions).text).toContain('SECOND-SESSION')
   })
@@ -1089,7 +1090,7 @@ describe('each session is read through the file the walk saw [host]', () => {
     h.hard.set(fkey(second), nodePath.resolve(other))
     const st = await (await import('node:fs')).promises.lstat(second, { bigint: true })
     expect(st.isFile() && !st.isSymbolicLink() && st.nlink === 2n).toBe(true)
-    const read = await codex.readCodexSessions(h.sessionsDir, { runsParent: null, timeLimitMs: 5000 })
+    const read = await codex.readCodexSessions(h.sessionsDir, { turnSandbox: () => null, runsParent: null, timeLimitMs: 5000 })
     expect(codex.buildCodexDigest(read.sessions).text).not.toContain('ACCOUNT-B-PLAN')
     expect(codex.buildCodexDigest(read.sessions).text).toContain('ACCOUNT-A-TEXT')
     expect(read.linksSkipped).toBe(1)
@@ -1107,14 +1108,14 @@ describe('each session is read through the file the walk saw [host]', () => {
     R().writeFileSync(second, 'placeholder')
     h.hard.set(fkey(second), nodePath.resolve(other))
     h.hardGoneOnOpen.add(fkey(second))
-    const read = await codex.readCodexSessions(h.sessionsDir, { runsParent: null, timeLimitMs: 5000 })
+    const read = await codex.readCodexSessions(h.sessionsDir, { turnSandbox: () => null, runsParent: null, timeLimitMs: 5000 })
     expect(codex.buildCodexDigest(read.sessions).text).not.toContain('ACCOUNT-B-PLAN')
     expect(read.linksSkipped).toBe(1)
   })
 
   it('a rollout that has a second name by the time it is opened is not read, and is counted [host]', async () => {
     h.hardOnOpen.add(fkey(join(dayDir(), 'rollout-a.jsonl')))
-    const read = await codex.readCodexSessions(h.sessionsDir, { runsParent: null, timeLimitMs: 5000 })
+    const read = await codex.readCodexSessions(h.sessionsDir, { turnSandbox: () => null, runsParent: null, timeLimitMs: 5000 })
     expect(read.sessions).toEqual([])
     expect(read.linksSkipped).toBe(1)
   })
@@ -1126,7 +1127,7 @@ describe('the sessions read has a time limit [host]', () => {
   it('a session file whose open does not answer: the read stops at the limit and says so [host]', async () => {
     hangOn(join(dayDir(), 'rollout-a.jsonl'))
     const started = Date.now()
-    const read = await codex.readCodexSessions(h.sessionsDir, { runsParent: null, timeLimitMs: 150 })
+    const read = await codex.readCodexSessions(h.sessionsDir, { turnSandbox: () => null, runsParent: null, timeLimitMs: 150 })
     expect(Date.now() - started).toBeLessThan(2000)
     expect(read.timedOut).toBe(true)
     expect(read.sessions).toEqual([])
@@ -1144,7 +1145,7 @@ describe('the sessions read has a time limit [host]', () => {
   // [host] P4.7 fix pass 4: what a read stopped at the limit holds is let go.
   it('a file that opens but whose data never comes: the read stops at the limit; its stream is destroyed and the file closed, once each [host]', async () => {
     h.stall.add(fkey(join(dayDir(), 'rollout-a.jsonl')))
-    const read = await codex.readCodexSessions(h.sessionsDir, { runsParent: null, timeLimitMs: 300 })
+    const read = await codex.readCodexSessions(h.sessionsDir, { turnSandbox: () => null, runsParent: null, timeLimitMs: 300 })
     expect(read.timedOut).toBe(true)
     expect(read.sessions).toEqual([])
     await new Promise((r) => setTimeout(r, 150))
@@ -1159,7 +1160,7 @@ describe('the sessions read has a time limit [host]', () => {
     R().mkdirSync(day2, { recursive: true })
     R().writeFileSync(join(day2, 'rollout-b.jsonl'), rollout('C:\\proj\\b', 'LATE'))
     h.hangReaddir.add(fkey(day2))
-    const read = await codex.readCodexSessions(h.sessionsDir, { runsParent: null, timeLimitMs: 150 })
+    const read = await codex.readCodexSessions(h.sessionsDir, { turnSandbox: () => null, runsParent: null, timeLimitMs: 150 })
     expect(read.timedOut).toBe(true)
     const after: string[] = []
     h.onLstat = (p) => { after.push(p) }

@@ -20,6 +20,7 @@
 import { reviewerEnv, redactFailure as redact, redactHead, clip, WINDOW, MARGIN, MAX_MESSAGE } from '../review-support'
 import { codexCommandLine, codexShellEnv, runCodexCli } from './cli-runner'
 import type { CodexRunDeps } from './cli-runner'
+import { codexTurnSandbox } from './rights'
 import { createCodexExecEventReader, codexWaitingForNetwork, CODEX_EXEC_EXIT_SETTLE_MS } from './review'
 import type { ReviewUsage, ProviderInsightsOperations } from '../core'
 
@@ -113,5 +114,6 @@ export async function runCodexInsightsExec(input: CodexInsightsExecInput, deps: 
 export function createCodexInsightsOperations(deps: { platform?: NodeJS.Platform; runDeps?: () => CodexRunDeps } = {}): ProviderInsightsOperations {
   return {
     run: (input) => runCodexInsightsExec({ executable: input.executable, env: input.env, cwd: input.cwd, prompt: input.prompt, ...(input.signal ? { signal: input.signal } : {}) }, deps),
+    turnSandbox: codexTurnSandbox,
   }
 }

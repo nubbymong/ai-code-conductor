@@ -122,6 +122,7 @@ vi.mock('../../../src/main/providers/core', async (importOriginal) => ({
   tryGetProviderPackage: (id: string) => (id === 'codex' ? {
     displayName: 'Codex',
     ...(h.noInsightsPort ? {} : { insights: {
+      turnSandbox: () => null,
       run: async (input: { prompt: string; cwd: string; env: Record<string, string> }) => {
         const r = await import('../../../src/main/insights-runner')
         const { existsSync: ex, readdirSync: rd } = await import('fs')

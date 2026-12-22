@@ -1,9 +1,10 @@
 // What a Codex conversation's own record says the session may do (2.1.3-beta.42,
-// #847, #858). ONE reading for every reader: the tab's mode pill (the tail of
-// the record here), Insights' count of read-only sessions, and the real-Codex
-// cases. The session helper reads the same lines on another machine
+// #847, #858). ONE reading for every reader on this computer: the tab's mode
+// pill (the record's tail) and Insights' count of read-only sessions. The
+// session helper reads the same lines on another machine
 // (helper/src/codex_status.rs), and both are held to one table of lines
-// (tests/fixtures/codex/rights-lines.json).
+// (tests/fixtures/codex/rights-lines.json). The window's words for what is read
+// here are its own package's (src/renderer/providers/codex/run.ts).
 //
 // The record is Codex's rollout: each turn writes `turn_context`, each change of
 // the settings writes `thread_settings_applied`; both carry the approval policy,
@@ -11,14 +12,7 @@
 // beside it or in its place). Anything this reading does not know is `other`,
 // which is never a named mode.
 
-import type { CodexPermissionsPreset, RunRights, RunRightsReport } from './types'
-
-/** From this version Codex takes `/permissions :<mode>` as a line. */
-export const CODEX_MODE_LINE_MIN_VERSION = '0.164.0'
-
-/** From this version a conversation resumed by a start that names no rights keeps its approval setting, its reviewer and full
- *  access (tui/src/resume_permissions.rs); its sandbox otherwise comes from config.toml again. */
-export const CODEX_KEEPS_RIGHTS_ON_RESUME_VERSION = '0.160.0'
+import type { RunRights, RunRightsReport } from '../../../shared/types'
 
 type Sandbox = RunRights['sandbox']
 
@@ -173,16 +167,13 @@ export function codexRightsReport(state: CodexRunRights): RunRightsReport {
   return { ...(turn ? { turn } : {}), ...(conv ? { conv } : {}), ...(state.unknown && (!state.run.turnRead || (!turn && !conv)) ? { unknown: true as const } : {}) }
 }
 
-/** A mode the app names, or `custom` for anything else. */
-export type CodexMode = Exclude<CodexPermissionsPreset, 'default'> | 'custom'
-
-/** The mode these rights are. A name is given only to exactly its rights: a sandbox that reaches further, a policy not known
- *  or a mix the app has no name for is `custom`, never a safer name. Plan mode is named only over a read-only sandbox. */
-export function codexModeOf(r: RunRights): CodexMode {
-  if (r.sandbox === 'none') return r.asks === 'never' ? 'unrestricted' : 'custom'
-  if (r.sandbox === 'other' || r.wider) return 'custom'
-  if (r.sandbox === 'read-only') return r.asks === 'on-request' && r.reviewer === 'user' ? (r.plan ? 'plan' : 'read-only') : 'custom'
-  if (r.asks === 'never') return 'auto'
-  if (r.asks !== 'on-request') return 'custom'
-  return r.reviewer === 'user' ? 'standard' : r.reviewer === 'assistant' ? 'approve-for-me' : 'custom'
+/** The sandbox a turn ran in, from its turn_context, for Insights' count: a word the record itself spells (the oldest
+ *  records), else this reading's; null when the record does not say. */
+export function codexTurnSandbox(turnContext: Record<string, unknown>): string | null {
+  const sp = turnContext.sandbox_policy
+  if (typeof sp === 'string') return sp
+  const old = object(sp)
+  if (old && typeof old.type !== 'string' && typeof old.mode === 'string') return old.mode
+  if (sp === undefined && turnContext.permission_profile === undefined) return null
+  return codexRightsOf(turnContext)?.sandbox ?? null
 }

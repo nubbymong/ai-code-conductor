@@ -27,8 +27,8 @@ import type { PickFolderIdentity, ResumePick } from '../types'
 import { defaultFileThreads } from '../../file-thread'
 import type { FileAnswer, FileThreads } from '../../file-thread'
 import { mergeRolloutRateLimits, zonedTimeMs, withAllowance } from './rate-limits'
-import { applyCodexRunRights, codexRightsEvent, codexRightsReport, newCodexRunRights } from '../../../shared/codex-rights'
-import type { CodexRightsEvent, CodexRunRights } from '../../../shared/codex-rights'
+import { applyCodexRunRights, codexRightsEvent, codexRightsReport, newCodexRunRights } from './rights'
+import type { CodexRightsEvent, CodexRunRights } from './rights'
 import { conversationRunningTime, noteConversationRunningTime } from '../../conversation-running-time'
 import type { StatuslineData } from '../../../shared/types'
 import type { AllowanceReading } from '../../../shared/usage-types'
@@ -143,7 +143,7 @@ export interface RolloutReadState {
   linesRemoved: number
   turnWindows: TurnWindow[]
   turnMs: number
-  /** #847: what this run's lines say the session may do (shared/codex-rights.ts); absent where nothing asks for it. */
+  /** #847: what this run's lines say the session may do (rights.ts); absent where nothing asks for it. */
   rights?: CodexRunRights
   /** The rights lines read while a count of a passed-over part is out, to apply again after it. */
   rightsLog?: CodexRightsEvent[]
