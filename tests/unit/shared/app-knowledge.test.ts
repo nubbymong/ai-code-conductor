@@ -5284,3 +5284,26 @@ describe('a tab on a machine and its conversation (2.1.3-beta.42, PARI42 PR 4)',
     }
   })
 })
+
+// 2.1.3-beta.42 (#845): the warning Codex 0.179.0 shows for the Effort the app passes, and what Sentinel says.
+describe('the startup warning of Codex 0.179.0 about the effort (#845)', () => {
+  it('Known issues says what it is, who causes it, that nothing is broken, and how to clear it or start without it', () => {
+    const body = (id: string): string => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body
+    const issue = body('known-issues')
+    for (const part of [
+      'From Codex 0.179.0, a Codex session that starts with an Effort set',
+      '-c/--config is deprecated for model_reasoning_effort. Save defaults in config.toml.',
+      'The app causes it',
+      'The Effort still applies, nothing is broken, and there is nothing to change in config.toml (a level there is for every tab)',
+      'F2 and then Esc clears a warning you have read, until the session starts again',
+      'leave Effort on Default in its config, then choose the level with Effort on the status line once it runs',
+    ]) expect(issue, part).toContain(part)
+  })
+
+  it('the Sentinel entry says a handled change raises no warning, and a deprecation that still works is listed as info', () => {
+    const sentinel = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'sentinel')!.body
+    expect(sentinel).toContain('A deprecation of something the app passes or reads that still works is listed as info, and its details say there is nothing to do')
+    expect(sentinel).toContain('raises no warning, and a warning already listed closes at the next start')
+    expect(sentinel).not.toContain('raises no finding, and one already listed closes')
+  })
+})
