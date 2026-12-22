@@ -182,7 +182,8 @@ describe('the wiring in src/main/index.ts hands the attention source the session
 // tools. Needs you comes at once and stays until that question is answered, by
 // each way an event reaches the app, for each assistant.
 const { CLAUDE_HOOK_KEEP } = await import('../../../src/main/providers/claude/remote-launch')
-const { keepFields } = await import('../../../src/main/remote-helper/session-files')
+const { keepFields, KEEP_LIST_MAX } = await import('../../../src/main/remote-helper/session-files')
+const { TASKS_MAY_BE_CUT } = await import('../../../src/main/attention-source')
 
 /** A Claude Code tab on another machine: its launch's kept fields (no Codex shapes). */
 const claudeOtherMachine: Route = {
@@ -237,5 +238,23 @@ describe('a turn that ends with no agent left takes the question of one that is 
     expect(took()).toEqual([])
     by('Stop', { background_tasks: [{ id: 's', type: 'shell', status: 'running' }] })
     expect(took()).toEqual([false])
+  })
+
+  it('a list as long as the cut of another machine\'s event may hide an agent: the question stays', () => {
+    expect(TASKS_MAY_BE_CUT).toBe(KEEP_LIST_MAX)
+    const shells = Array.from({ length: KEEP_LIST_MAX }, (_, i) => ({ id: `s${i}`, type: 'shell', status: 'running' }))
+    for (const route of [gateway, claudeOtherMachine]) {
+      const by = (event: string, more: Record<string, unknown>): void => {
+        const payload = raw(event, 'Bash')
+        delete payload.turn_id
+        route.send(TAB, { ...payload, ...more })
+      }
+      by('PermissionRequest', { agent_id: 'w1' })
+      took()
+      by('Stop', { background_tasks: [...shells, { id: 'w', type: 'subagent', status: 'running' }] })
+      expect(took(), route.name).toEqual([])
+      by('SubagentStop', { agent_id: 'w1' })
+      expect(took(), route.name).toEqual([false])
+    }
   })
 })

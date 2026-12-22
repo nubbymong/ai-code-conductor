@@ -107,12 +107,18 @@ const newerTurn = (q: PendingQuestion, by: Of): boolean => !!q.turn && !!by.turn
 /** The kinds of background work at a turn's end that ask nobody anything. */
 const ASKS_NOTHING: ReadonlySet<string> = new Set(['shell', 'monitor', 'cloud session', 'MCP task'])
 
+/** A list this long may be a cut one (what is kept of another machine's event,
+ *  remote-helper/session-files.ts KEEP_LIST_MAX): it can show an agent at work,
+ *  never that there is none. */
+export const TASKS_MAY_BE_CUT = 16
+
 /** Whether a turn's end says an agent is still at work: true or false by its
- *  background_tasks, undefined where the CLI does not send the list. */
+ *  background_tasks, undefined where the list does not say. */
 function agentsAtWork(e: HookEvent): boolean | undefined {
   const tasks = (e.payload as { background_tasks?: unknown } | undefined)?.background_tasks
   if (!Array.isArray(tasks)) return undefined
-  return tasks.some((t) => !ASKS_NOTHING.has((t as { type?: string } | null)?.type ?? ''))
+  if (tasks.some((t) => !ASKS_NOTHING.has((t as { type?: string } | null)?.type ?? ''))) return true
+  return tasks.length < TASKS_MAY_BE_CUT ? false : undefined
 }
 
 const questionsOf = (sid: string): PendingQuestion[] => pendingQuestions.get(sid) ?? []
