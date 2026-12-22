@@ -1055,3 +1055,22 @@ describe('the question asks for breaks and for deprecations that still work (#84
     }
   })
 })
+
+// 2.1.3-beta.42 (#845): the line of 0.179.0's startup notice about -c is one the app is proven to handle, so
+// an analysis that calls it a break is not raised; as a deprecation that still works it is listed, once.
+describe('the startup notice of Codex 0.179.0 (#845)', () => {
+  const LINE = '- #68347 Warn once per TUI launch about deprecated `-c` overrides @example-dev'
+  const NOTES = `## 0.179.0\n${LINE}`
+  const item = { title: 'Codex warns about -c', evidence: LINE, surface: 1 }
+  const read = (breakingChanges: object[], deprecations: object[]) => parseAnalysisReply(JSON.stringify({ breakingChanges, deprecations }), '0.178.0', '0.179.0', 'codex', NOTES)!
+
+  it('as a break alone it is not raised; as a deprecation alone, or in both lists, it is one info finding', () => {
+    const asBreak = read([{ ...item, whatBreaks: 'Sessions warn at startup.' }], [])
+    expect(asBreak.findings).toEqual([])
+    expect(asBreak.handled).toEqual(['startup-notice-on-config-overrides'])
+    for (const r of [read([], [item]), read([{ ...item, whatBreaks: 'Sessions warn at startup.' }], [item])]) {
+      expect(r.findings.map((f) => f.severity)).toEqual(['info'])
+      expect(r.findings[0].badgeText).toBe(MILD_NOTE)
+    }
+  })
+})
