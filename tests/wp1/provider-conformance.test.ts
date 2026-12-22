@@ -14,11 +14,27 @@
 // app names. An SSH launch of Claude Code depends on the first answer being
 // "yes" for the Claude Code package as it is shipped.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { existsSync, readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 
 // Importing the Codex entry point loads its spawn module, which reads the
 // live MCP port and the resources directory at call time; keep both inert.
+// The settings part's launch case builds an account's home. Nothing in it may make a link or start a program on a
+// computer that runs the tests: both are made inert here, and every other call is the real one.
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>()
+  const inert = { symlinkSync: (): void => {}, linkSync: (): void => {} }
+  return { ...actual, ...inert, default: { ...actual, ...inert } }
+})
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>()
+  const inert = {
+    execFileSync: (): string => '',
+    execFile: (...args: unknown[]): void => { const done = args[args.length - 1]; if (typeof done === 'function') done(null, '', '') },
+  }
+  return { ...actual, ...inert, default: { ...actual, ...inert } }
+})
 vi.mock('../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => '' }))
 vi.mock('../../src/main/conductor-mcp-server', () => ({ getConductorMcpPort: () => 0, mcpSessionToken: () => 'tok', issueMcpSessionToken: () => 'tok' }))
 
@@ -29,6 +45,7 @@ import { createCodexPackage, codexWiredCapabilities } from '../../src/main/provi
 import { claudeDescriptor } from '../../src/renderer/providers/claude'
 import { codexDescriptor } from '../../src/renderer/providers/codex'
 import { composeProviders, composedProviderIds } from '../../src/main/providers/compose'
+import { _setRootsForTest, getProfileConfigDir, setupProfileLinks } from '../../src/main/account-profiles'
 import { listProviderPackages, packageRegistrationProblem, tryGetProviderPackage, _resetProviderRegistryForTest, AccountsService, ConsumerLeaseRegistry, SecretHandleStore } from '../../src/main/providers/core'
 import type { ProviderPackage } from '../../src/main/providers/core'
 import type { RendererProviderDescriptor } from '../../src/renderer/providers/core'
@@ -392,7 +409,7 @@ describe('where a provider\'s sessions run, as the accounts service answers from
 
 // S2.7.3, the harness contract (owner change 1 of the one-session-record plan):
 // each registered package claims one of three levels against the one checklist
-// (src/shared/providers/harness.ts: 19 items), and this block holds it to the
+// (src/shared/providers/harness.ts: 20 items), and this block holds it to the
 // claim. Both shipped harnesses claim Full; a Full item one of them does not do
 // today is a known gap listed by name below, an unlisted gap fails, and that
 // list is where S2.11 starts. An item a harness does today through the app's own
@@ -476,6 +493,11 @@ describe('the harness contract: each registered package claims a level, and is h
    *  how the gap was first named. */
   const KNOWN_GAPS: ReadonlyArray<readonly [string, string, Place, string]> = [
     ['claude', 'sentinel', 'helperThere', 'versionOnMachine'],
+    // The user's own settings of the program (ADR-068, #846): Codex takes none into an account the app added, at any
+    // place. The lane's later parts close the three.
+    ['codex', 'settings', 'local', 'userSettings'],
+    ['codex', 'settings', 'helperHere', 'userSettings'],
+    ['codex', 'settings', 'helperThere', 'userSettings'],
     ['codex', 'status', 'local', 'activeStatusInEveryState'],
     ['codex', 'status', 'helperHere', 'activeStatusInEveryState'],
     ['codex', 'status', 'helperThere', 'activeStatusInEveryState'],
@@ -663,8 +685,8 @@ describe('the harness contract: each registered package claims a level, and is h
     expect(SEAM_GAPS.length).toBe(SEAM_GAP_CEILING)
   })
 
-  it('the checklist holds 19 items, and every harness has a cell for every item at every place the item is owed', () => {
-    expect(HARNESS_ITEMS.length).toBe(19)
+  it('the checklist holds 20 items, and every harness has a cell for every item at every place the item is owed', () => {
+    expect(HARNESS_ITEMS.length).toBe(20)
     for (const pkg of registered()) {
       const cells = cellsOf(pkg)
       for (const item of HARNESS_ITEMS) expect(cells.filter((c) => c.item === item.id).length, `${pkg.id} ${item.id}`).toBe(item.places ? HARNESS_PLACES.length : 1)
@@ -690,5 +712,107 @@ describe('the harness contract: each registered package claims a level, and is h
     }
     process.stdout.write(`HARNESS TABLE\n${lines.join('\n')}\n`)
     expect(lines.length).toBe(packages.length * (1 + HARNESS_ITEMS.reduce((n, i) => n + (i.places ? HARNESS_PLACES.length : 1), 0)))
+  })
+
+  // The settings part (ADR-068, #846). A package that has it says how the user's own settings of the program reach an
+  // account the app added. The rules hold every package that has the part, and the last one starts an account.
+  describe('the settings part: the user\'s own settings reach an account the app added', () => {
+    interface SettingsCase {
+      /** A stand-in of the user's own file, with one harmless key; the key; and a broken file. */
+      readonly user: string
+      readonly key: string
+      readonly broken: string
+      /** A start of an added account over a temporary copy of the user's file: what the account's file then holds. */
+      readonly start: (part: { file: string; accountFolder: string }, userText: string) => Promise<string | null>
+    }
+    /** One row for each package that has the part. A package without one fails: a new assistant cannot be added
+     *  without saying how its settings are handled. */
+    const CASES: Readonly<Record<string, SettingsCase>> = {
+      // Claude Code's sessions keep their own start: the account's home is built by setupProfileLinks.
+      claude: {
+        user: '{"model":"opus"}',
+        key: 'model',
+        broken: '{ "standInKey": "standInValue",\n  oops',
+        start: async (part, userText) => {
+          const tmp = mkdtempSync(join(tmpdir(), 'settings-part-'))
+          try {
+            _setRootsForTest({ resourcesDir: join(tmp, 'resources'), sharedRoot: join(tmp, 'shared') })
+            mkdirSync(join(tmp, 'shared'), { recursive: true })
+            writeFileSync(join(tmp, 'shared', part.file), userText)
+            composeProviders()
+            const home = getProfileConfigDir('p1')
+            mkdirSync(home, { recursive: true })
+            setupProfileLinks('p1')
+            // The links the build makes are inert here: one in the account would mean a real one was made.
+            expect(existsSync(join(home, '.claude', 'projects'))).toBe(false)
+            const account = join(home, part.accountFolder, part.file)
+            return existsSync(account) ? readFileSync(account, 'utf8') : null
+          } finally {
+            _resetProviderRegistryForTest()
+            _setRootsForTest(null)
+            rmSync(tmp, { recursive: true, force: true })
+          }
+        },
+      },
+    }
+    const withPart = (): ProviderPackage[] => registered().filter((p) => p.settings !== undefined)
+
+    it('every package that has the part has its case here', () => {
+      expect(withPart().map((p) => p.id).sort()).toEqual(Object.keys(CASES).sort())
+    })
+
+    it('a package that claims the item here has the part, and one that has the part claims it', () => {
+      for (const pkg of registered()) {
+        const here = cellsOf(pkg).filter((c) => c.item === 'settings' && c.place !== 'helperThere' && 'members' in c.cell)
+        expect(here.length > 0, pkg.id).toBe(pkg.settings !== undefined)
+      }
+    })
+
+    it('where a package claims it on a machine its remote launch holds the same part, and none where it names a gap', () => {
+      for (const pkg of registered()) {
+        const there = cellsOf(pkg).find((c) => c.item === 'settings' && c.place === 'helperThere')
+        expect(there, `${pkg.id} has no settings cell at the machine`).toBeDefined()
+        const accounts = pkg.session.remoteLaunch?.accounts?.()
+        if ('members' in there!.cell) {
+          expect(pkg.settings, pkg.id).toBeDefined()
+          expect(accounts?.settings, pkg.id).toBe(pkg.settings)
+        } else {
+          expect(accounts?.settings, pkg.id).toBeUndefined()
+        }
+      }
+    })
+
+    it('composes the same answer twice, and the same text when the account already holds what it gave', () => {
+      expect(withPart().length).toBeGreaterThan(0)
+      for (const pkg of withPart()) {
+        const part = pkg.settings!
+        const { user, broken } = CASES[pkg.id]
+        for (const input of [null, user, broken]) {
+          const first = part.compose(input, null)
+          expect(part.compose(input, null), pkg.id).toEqual(first)
+          expect(part.compose(input, first.text).text, pkg.id).toBe(first.text)
+        }
+      }
+    })
+
+    it('a refusal takes nothing and repeats nothing of the file', () => {
+      expect(withPart().length).toBeGreaterThan(0)
+      for (const pkg of withPart()) {
+        const r = pkg.settings!.compose(CASES[pkg.id].broken, null)
+        expect(r.text, pkg.id).toBeNull()
+        expect(r.refused, pkg.id).toBeTruthy()
+        expect(r.refused, pkg.id).not.toContain('standIn')
+      }
+    })
+
+    it('a key set once in the user\'s own file is in the account\'s file after a start', async () => {
+      expect(withPart().length).toBeGreaterThan(0)
+      for (const pkg of withPart()) {
+        const c = CASES[pkg.id]
+        const written = await c.start(pkg.settings!, c.user)
+        expect(written, `${pkg.id}: no settings file in the account`).not.toBeNull()
+        expect(written, pkg.id).toContain(c.key)
+      }
+    })
   })
 })
