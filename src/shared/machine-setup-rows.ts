@@ -6,7 +6,8 @@
  * SETUP_TABLE is the 33 rows of the lane's setup table (setup-table.json), one
  * for each ability of each system, by the `page` field that says how the page
  * treats it:
- *   reading         a row when the Check read it as missing; a name in Works when it read it as met
+ *   reading         a row when the Check read it as missing; a name in Works when it read it as met (a name that is
+ *                   an ability, Image paste or Connect, only while the machine answers; No idle sleep either way)
  *   already         a name in Works, where the machine's own record says it works (no row, ever)
  *   failure-words   a name in Works while the machine answers; its failure's words are the built ones
  *   wait, never, none   never drawn
@@ -60,7 +61,8 @@ export interface SetupTableRow {
   readonly need?: SetupNeedId
   /** The reading a `reading` row is read from. */
   readonly reading?: SetupReading
-  /** Where the machine's own record says it works, for a need that is not read from a reading. */
+  /** Where the machine's own record says it works, for a need that is not read from a reading. On a reading row: what must also hold
+   *  for its met reading to be named (the name is an ability, and the reading of the last Check outlives the machine's answer). */
   readonly works?: SetupWorksRule
   /** A state that stops the ability outright (the table's `without: breaks`): the warning tone. A state that only narrows it is plain. */
   readonly breaks?: true
@@ -74,8 +76,8 @@ export const SETUP_TABLE: readonly SetupTableRow[] = Object.freeze([
   row('mac', 'Keep the session after a disconnect', 'none'),
   row('mac', 'Stay awake', 'reading', { need: 'mac.stay-awake', reading: 'sleep' }),
   row('mac', 'Read and write project folders', 'never'),
-  row('mac', 'Image paste', 'reading', { need: 'mac.image-paste', reading: 'desktop', breaks: true }),
-  row('mac', 'Snap', 'reading', { need: 'mac.image-paste', reading: 'desktop', breaks: true }),
+  row('mac', 'Image paste', 'reading', { need: 'mac.image-paste', reading: 'desktop', works: 'answers', breaks: true }),
+  row('mac', 'Snap', 'reading', { need: 'mac.image-paste', reading: 'desktop', works: 'answers', breaks: true }),
   row('mac', 'Image paste: macOS asking first', 'never'),
   row('mac', 'Status line and hooks', 'already', { need: 'mac.hooks', works: 'assistant' }),
   row('mac', 'Sign in: Claude Code', 'none'),
@@ -83,7 +85,7 @@ export const SETUP_TABLE: readonly SetupTableRow[] = Object.freeze([
   row('mac', 'Browser tools', 'none'),
   row('mac', 'Containers', 'already', { need: 'mac.containers', works: 'engine', breaks: true }),
   // A Windows PC (11)
-  row('windows', 'Connect', 'reading', { need: 'windows.connect', reading: 'sshStart', breaks: true }),
+  row('windows', 'Connect', 'reading', { need: 'windows.connect', reading: 'sshStart', works: 'answers', breaks: true }),
   row('windows', 'Connect with a key', 'failure-words', { need: 'windows.connect-key', works: 'key', breaks: true }),
   row('windows', 'Keep the session after a disconnect', 'already', { need: 'windows.keep', works: 'kept' }),
   row('windows', 'Stay awake', 'reading', { need: 'windows.stay-awake', reading: 'sleep' }),
@@ -188,7 +190,8 @@ function placesOf(words: SetupWords): SetupPlace[] {
  * reading is missing (warning tone first, then plain, each in the table's
  * order; one row for a need two abilities share); Works names, in the table's
  * order, what works: a reading that was read as met, and the needs the
- * machine's own record says work. Works is drawn only inside Setup.
+ * machine's own record says work; a machine that does not answer is named for
+ * no ability. Works is drawn only inside Setup.
  */
 export function setupModelOf(m: SetupInput, table: readonly SetupTableRow[] = SETUP_TABLE, words: Readonly<Record<SetupNeedId, SetupWords>> = MACHINE_SETUP_WORDS): SetupModel | null {
   const setup = m.setup
@@ -208,7 +211,7 @@ export function setupModelOf(m: SetupInput, table: readonly SetupTableRow[] = SE
       seen.add(r.need)
       if (state === 'missing') {
         missing.push({ id: r.need, name: w.name, ...(w.hover !== undefined ? { hover: w.hover } : {}), state: stateOf(w, r.reading, setup), tone: r.breaks ? 'warn' : 'plain', places: placesOf(w) })
-      } else {
+      } else if (r.works === undefined || worksNow(r.works, m, system)) {
         met.push(workOf(w))
       }
     } else if ((r.page === 'already' || r.page === 'failure-words') && worksNow(r.works, m, system)) {

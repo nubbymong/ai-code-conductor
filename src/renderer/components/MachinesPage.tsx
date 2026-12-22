@@ -34,7 +34,7 @@ import { ONE_COLUMN_BELOW, ThisComputerCard, useListWidth } from './machines/Car
 import { DotsButton, ItemMenu } from './ui/ItemMenu'
 import { machineBarMenu } from './machines/machineMenus'
 import {
-  HELPER_STATE_TONES, REMOTE_STATE_TONES, helperStateWord, REMOTE_STATE_WORDS, addedAt, addressText, fillItems, localAccountRows, notToday, remoteAccountRows, remoteState, weeklyRows,
+  HELPER_STATE_TONES, REMOTE_STATE_TONES, helperStateWord, REMOTE_STATE_WORDS, addedAt, addressText, fillItems, inContext, localAccountRows, notToday, remoteAccountRows, remoteState, weeklyRows,
   type AccountRow, type DotTone, type MachineContext,
 } from './machines/model'
 import { Dot, PageToast, type Toast } from './machines/parts'
@@ -337,7 +337,10 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
     const rows = rowsOn(m)
     const accountRows = accountsOn(m, rows)
     const owner = machineIn(reachView, m.did)
-    return { m, state: remoteState(m, remote.checking.has(m.did), owner), owner, rows, accounts: accountRows.length, accountRows, setup: setupModelOf(m) }
+    // Setup's Works says what works now: a machine the owner holds as out or at Needs Check has no answer, whatever its record's last Check
+    // said (the owner's reading never changes the record). The rows and their count come from the readings, and stay.
+    const answering = inContext(m, 'reachable', owner) ? m : { ...m, reachable: false }
+    return { m, state: remoteState(m, remote.checking.has(m.did), owner), owner, rows, accounts: accountRows.length, accountRows, setup: setupModelOf(answering) }
   })
   const running = thisRows.length + others.reduce((n, o) => n + o.rows.length, 0)
 

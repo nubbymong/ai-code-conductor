@@ -82,6 +82,9 @@ and the Copied word are in the existing tables); the page's own words (Setup, Wo
   Mac's does (review of stage 8, NIT 4).
 - A machine that does not answer keeps the rows of its last Check (a sleeping machine is the likeliest reason it is out), and Works
   names nothing that needs it to answer.
+  Since the merge with REACH41 PR 7 (22 Dec) this holds where only the owner of the tries says so (the machine is out, or stopped at
+  Needs Check, while its record still says checked and reachable), and for the names that come from a reading (Image paste, Connect);
+  a setting that read fine (No idle sleep) is named either way.
 
 ### This computer, and remote against local
 
