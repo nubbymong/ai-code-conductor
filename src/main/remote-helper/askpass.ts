@@ -139,6 +139,7 @@ import * as os from 'os'
 import * as path from 'path'
 import type { SshTarget } from './ssh-exec'
 import { REMOTE_SIGN_IN_WAIT_MS, signInAnswerProblem, type RemoteSignInQuestion, type RemoteSignInReply } from '../../shared/remote-sign-in'
+import type { SignInMissed } from '../../shared/machine-reach'
 
 /** The variable that carries one ssh's token (askpass.rs TOKEN_ENV). */
 export const ASKPASS_TOKEN_ENV = 'AICC_ASKPASS_TOKEN'
@@ -228,12 +229,14 @@ export interface SignInLease {
   /** That ssh ended: what it ended with. Answers the words its failure
    *  should say when the sign-in was the cause (null: ssh's own). */
   end(r: { code: number | null; stderr: string }): string | null
+  /** After `end`: what the sign-in that failed was not given, or sent (SignInMissed); undefined where neither. */
+  missed?(): SignInMissed | undefined
 }
 
 /** A lease; key sign-in exactly as before, with the note a Permission denied
  *  shows (`keyOnly`: why a saved password was not given to that ssh); or
  *  null (key sign-in as before). */
-export type SignInAnswer = SignInLease | { keyOnly: string } | null
+export type SignInAnswer = SignInLease | { keyOnly: string; missed?: SignInMissed } | null
 
 /** What one ssh is for (ssh-exec.ts runScript's options). */
 export interface LeaseOptions {
@@ -683,7 +686,7 @@ export class AskpassBroker implements SshSignIn {
     // user's press (Add, Check, Remove, a tab) still gets the user's own
     // dialogs, a key's passphrase included (the second recheck, F1); what it
     // keeps is only the note a Permission denied shows.
-    if (heldBack) return keyOnly(keyNote)
+    if (heldBack) return { keyOnly: ASKPASS_TEXT.notSent(ASKPASS_TEXT.refusedBefore), missed: 'password' }
     // The app's own problem (no askpass program, one in a folder it cannot
     // start, an ssh older than 8.4) asks nothing of the user either, a press
     // of Check or Add included: a machine whose configs keep no password
@@ -739,7 +742,9 @@ export class AskpassBroker implements SshSignIn {
     const older = this.version !== null && this.belowMinSsh(this.version) && this.olderRule()
     const l: Lease = { target, password, ask: user.ask, firstConnection: first, released: false, typed: null, passphrases: new Set(), prompts: 0, refusedPrompts: 0, ended: false, print, names: null, waiting: 0, needed: false, cancelled: false, abort: null, aborted: false, keyNote }
     this.leases.set(token, l)
+    let missed: SignInMissed | undefined
     return {
+      missed: () => missed,
       env: { SSH_ASKPASS: program, SSH_ASKPASS_REQUIRE: 'force', [ASKPASS_ENDPOINT_ENV]: endpoint, [ASKPASS_TOKEN_ENV]: token, ...(older ? { DISPLAY: ASKPASS_DISPLAY } : {}) },
       ...(older ? { noTerminal: true as const } : {}),
       ...(first && password === '' ? { acceptNew: true } : {}),
@@ -775,6 +780,8 @@ export class AskpassBroker implements SshSignIn {
         // 2.1.3-beta.32 (step L5.5): one the machine let in, and whether a password went to it (signedInBy).
         if (!l.aborted && !denied && r.code !== null && r.code !== 255) this.lastSignIn.set(key, l.released ? 'password' : 'key')
         try { this.d.observe?.({ target, released: l.released, refusedPrompts: l.refusedPrompts, failed }) } catch { /* a test's */ }
+        // In the order of the words below. A passphrase the machine refused is a refused key: neither.
+        missed = l.aborted ? 'not-given' : !denied ? undefined : failed || l.typed !== null ? 'password' : l.passphrases.size > 0 ? undefined : l.cancelled || l.needed || l.refusedPrompts > 0 ? 'not-given' : undefined
         if (l.aborted) return ASKPASS_TEXT.cancelled
         if (!denied) return null
         if (failed) return ASKPASS_TEXT.passwordRefused

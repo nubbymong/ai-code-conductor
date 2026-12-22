@@ -44,8 +44,8 @@ and the Copied word are in the existing tables); the page's own words (Setup, Wo
   "System Settings > Battery > Options" (the switch's own name, "Prevent automatic sleeping on power adapter when the display is off",
   is 67 characters, over the page's 60-character line rule, so it is that place's hover; the Energy pane is a desktop Mac's, and the
   record cannot tell a laptop from a desktop, so both places are drawn). Windows Connect (ssh start;
-  warning): "Does not start itself", "Services > OpenSSH SSH Server > Startup type > Automatic". Windows Stay awake (sleep; plain): the
-  same two states, "Settings > System > Power & battery > Screen, sleep, & hibernate timeouts > Make my device sleep after". Linux Stay
+  warning): "Does not start itself", "Services > OpenSSH SSH Server > Startup type > Automatic". Windows Stay awake (sleep; plain):
+  "Sleeps when idle" or "Sleeps after 10 min", "Settings > System > Power & battery > Screen, sleep, & hibernate timeouts > Make my device sleep after". Linux Stay
   awake (sleep; plain): "Idle action on" or "Idle action: 30 min" (logind's own term, no verb: see "What is NOT shown"),
   "/etc/systemd/logind.conf > IdleAction=ignore", then, after "On a GNOME desktop", "Power > Power Saving Options > Automatic Suspend".
 - `reading`, read as met: no row, a name in Works: Mac and Windows Stay awake as "No idle sleep" (what was read: the Check read the sleep

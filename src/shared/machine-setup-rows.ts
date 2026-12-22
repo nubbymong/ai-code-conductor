@@ -19,7 +19,9 @@
  * MACHINE_SETUP_WORDS). PURE: no screen, no machine, no clock.
  */
 import type { RemoteMachineView } from './remote-machines'
-import { MACHINE_SETUP_WORDS, sleepTimeText, type SetupNeedId, type SetupPlaceWords, type SetupWords } from './machine-reason-words'
+import { MACHINE_REFUSAL_PLACES, MACHINE_SETUP_WORDS, sleepTimeText, type SetupNeedId, type SetupPlaceWords, type SetupWords } from './machine-reason-words'
+import type { PasteNotPastedReason } from './clipboard-paste'
+import type { ReachState, SignInMissed } from './machine-reach'
 import { SLEEP_SECONDS_MAX, readSetup, setupReadingsOf, setupStateOf, type MachineSetup, type SetupReading } from './machine-setup'
 
 export type SetupSystem = 'mac' | 'windows' | 'linux'
@@ -223,4 +225,35 @@ export function setupModelOf(m: SetupInput, table: readonly SetupTableRow[] = SE
   if (missing.length === 0) return null
   const rows = [...missing.filter((x) => x.tone === 'warn'), ...missing.filter((x) => x.tone === 'plain')]
   return { rows, works: met, count: rows.length }
+}
+
+/**
+ * 2.1.3-beta.42 (stage 9): the outcomes of a picture into a tab that a row on the machine's page can mend, and that row's need.
+ * A tab notice with one of these offers Open Machines at that row; every other outcome is for the user to act on in the tab.
+ * Nobody signed in is the only one: a Mac's clipboard is its signed-in user's.
+ */
+export const PICTURE_MENDED_BY: Readonly<Partial<Record<PasteNotPastedReason, SetupNeedId>>> = Object.freeze({
+  'signed-out': 'mac.image-paste',
+})
+
+/** What a record says of a machine that bears on the words of a refused connection. */
+export interface RefusedMachine {
+  os?: string
+  flavour?: string
+  signIn?: 'key' | 'password'
+}
+
+/**
+ * What a refused connection to `m` says beside the built words: the setting of a failure-words need and its place, as something
+ * to check, or '' where nothing is known. A Mac's refusal, silence or refused sign-in names Remote Login (a silence its
+ * firewall too); a Windows PC's refused sign-in, unless it signs in by password, the administrator's key file. A machine whose
+ * system the record does not know, a Linux machine and every other way a try ends say the built words alone.
+ */
+export function refusalPlaceOf(m: RefusedMachine, how: ReachState | undefined, missed?: SignInMissed): string {
+  // Nothing was given, so the machine refused nothing: no setting of its own is in question.
+  if (how === 'sign-in' && missed === 'not-given') return ''
+  const places = m.os === 'Darwin'
+    ? how === 'refused' || how === 'sign-in' ? MACHINE_REFUSAL_PLACES['mac.connect'].slice(0, 1) : how === 'silent' ? MACHINE_REFUSAL_PLACES['mac.connect'] : []
+    : m.flavour === 'windows' && how === 'sign-in' && m.signIn !== 'password' && missed === undefined ? MACHINE_REFUSAL_PLACES['windows.connect-key'] : []
+  return places.map((p) => `${p.lead}: ${(p.path ?? []).join(', ')}`).join('. ')
 }

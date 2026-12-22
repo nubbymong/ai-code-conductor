@@ -24,6 +24,7 @@ import { partnerPtyIdOf, type PartnerPlace } from '../../shared/multi-spawn-rule
 import { PASTE_SENTENCE, type PasteKeyResult, type PasteNotPastedReason, type SnapItem } from '../../shared/clipboard-paste'
 import { pictureRow } from '../../shared/picture-words'
 import { TOAST_MS } from '../lib/tab-toast-words'
+import { PICTURE_NOTE_ORIGIN, pictureNoteAction } from '../lib/pictureToast'
 import type { Session } from '../stores/sessionStore'
 
 /** Alt+V as a terminal sends it: what a plain terminal or a partner shell gets. */
@@ -115,7 +116,10 @@ export function applyPasteResult(sessionId: string, result: PasteKeyResult, how:
         // Lane MACP41: the rows a picture into a tab on another machine adds are read by their code, in the
         // toast's own words, with the sentence as the hover; every other reason is shown by its sentence.
         const row = pictureRow(result.reason)
-        if (row) usePasteHintStore.getState().notify(sessionId, { text: row.text, hint: [row.hint], title: result.note, tone: 'info', ms: TOAST_MS.paste })
+        // Stage 9: a cause the machine's page can mend has Open Machines in place of a hint that says what to do in the tab.
+        const action = pictureNoteAction(sessionId, result.reason)
+        const offer = action ? { action, origin: PICTURE_NOTE_ORIGIN } : undefined
+        if (row) usePasteHintStore.getState().notify(sessionId, { text: row.text, ...(offer ?? { hint: [row.hint] }), title: result.note, tone: 'info', ms: TOAST_MS.paste })
         else usePasteHintStore.getState().show(sessionId, result.note)
       }
       if (PROMPT_PICTURE_HINTS.has(result.reason)) clearHintWhenPromptSent(sessionId, result.note)

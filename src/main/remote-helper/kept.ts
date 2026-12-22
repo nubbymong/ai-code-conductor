@@ -32,7 +32,7 @@ import { launchFailure, launchHash, scriptHostOf, type RemoteMachineRecord } fro
 import { hostHelperOs } from './host-flavour'
 import { LABEL_RE } from './scripts'
 import { afterHashLine, newNonce, notStartedLogLine, reachOf, runScript, sshFailure, type SshRunner } from './ssh-exec'
-import type { ReachState } from '../../shared/machine-reach'
+import type { ReachState, SignInMissed } from '../../shared/machine-reach'
 import { keptSessionAccount, noteMachineListing } from '../session-accounts'
 
 /** 2.1.3-beta.30 (plan lane L6; L5's hand-off 1): the script host machine
@@ -58,7 +58,7 @@ export interface KeptDeps {
  * says how far it got (`how`, src/shared/machine-reach.ts); one the launcher or
  * the helper failed on does not, the machine having been reached.
  */
-export type KeptListing = { ok: true; sessions: HolderRecord[] } | { ok: false; why: string; how?: ReachState }
+export type KeptListing = { ok: true; sessions: HolderRecord[] } | { ok: false; why: string; how?: ReachState; missed?: SignInMissed }
 
 /** List mode on machine `m` (scripts.ts `list`, the same exec Remove and a
  *  tab's start run), through the launcher's checks (machines.ts
@@ -81,7 +81,7 @@ export async function listKept(d: KeptDeps, m: RemoteMachineRecord, signal?: Abo
   const failed = sshFailure(r)
   if (failed) {
     const how = reachOf(r)
-    return { ok: false, why: `${m.host} could not be reached: ${failed}`, ...(how ? { how } : {}) }
+    return { ok: false, why: `${m.host} could not be reached: ${failed}`, ...(how ? { how } : {}), ...(r.signInMissed ? { missed: r.signInMissed } : {}) }
   }
   const launch = launchFailure(r.stdout, nonce, {
     hash: (state) => `the session helper file on ${m.host} did not pass its hash check (${state}); press Check`,
@@ -110,11 +110,11 @@ export async function listKept(d: KeptDeps, m: RemoteMachineRecord, signal?: Abo
 export type MachineHolds =
   | { state: 'held'; record: HolderRecord }
   | { state: 'not-held' }
-  | { state: 'not-reached'; why: string; how?: ReachState; answered?: true }
+  | { state: 'not-reached'; why: string; how?: ReachState; missed?: SignInMissed; answered?: true }
 
 export async function machineHolds(d: KeptDeps, m: RemoteMachineRecord, sid: string, signal?: AbortSignal): Promise<MachineHolds> {
   const l = await listKept(d, m, signal)
-  if (!l.ok) return { state: 'not-reached', why: l.why, ...(l.how !== undefined ? { how: l.how } : { answered: true as const }) }
+  if (!l.ok) return { state: 'not-reached', why: l.why, ...(l.how !== undefined ? { how: l.how, ...(l.missed ? { missed: l.missed } : {}) } : { answered: true as const }) }
   const found = l.sessions.find((x) => x.session === sid)
   return found && untilEnded(found) && found.child !== 'waiting' ? { state: 'held', record: found } : { state: 'not-held' }
 }

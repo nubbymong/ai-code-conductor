@@ -48,7 +48,7 @@ import { canonicaliseEmail } from '../../shared/account-chip-color'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { ACCOUNT_PROFILE_RE, HOST_READ_MAX } from './scripts'
 import { afterHashLine, markedLines, newNonce, notStartedLogLine, reachOf, readHashLine, readScriptResult, runScript, sshFailure, type SshRunner, type SshTarget } from './ssh-exec'
-import type { ReachState } from '../../shared/machine-reach'
+import type { ReachState, SignInMissed } from '../../shared/machine-reach'
 import { launchHash, refusalText, type RemoteMachineRecord } from './machines'
 import { scriptHostOf } from './kept'
 import { hostFlavour } from './host-flavour'
@@ -331,7 +331,7 @@ export async function readMachineAccounts(ctx: HostAccountsContext, m: RemoteMac
  * (`reach`, reachOf: no route, no answer, a refused sign-in; never set for an answer of the machine's own, however unwelcome).
  * A tab's start reads it, to wait for a machine it did not reach instead of ending as if its accounts were refused.
  */
-export async function readMachineAccountsReach(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts): Promise<{ accounts: HostMachineAccounts; reach?: ReachState }> {
+export async function readMachineAccountsReach(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts): Promise<{ accounts: HostMachineAccounts; reach?: ReachState; missed?: SignInMissed }> {
   const at = ctx.now?.() ?? Date.now()
   const answered = await runAccountsRead(ctx, m, via)
   const provider = via.provider
@@ -352,10 +352,10 @@ export async function readMachineAccountsReach(ctx: HostAccountsContext, m: Remo
   }
   const out = machineAccounts(m.did, profiles, provider)
   try { listener?.(out) } catch { /* the listener's own */ }
-  return { accounts: out, ...(!answered.ok && answered.reach !== undefined ? { reach: answered.reach } : {}) }
+  return { accounts: out, ...(!answered.ok && answered.reach !== undefined ? { reach: answered.reach, ...(answered.missed ? { missed: answered.missed } : {}) } : {}) }
 }
 
-async function runAccountsRead(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts): Promise<{ ok: true; read: SignInsRead } | { ok: false; why: string; reach?: ReachState }> {
+async function runAccountsRead(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts): Promise<{ ok: true; read: SignInsRead } | { ok: false; why: string; reach?: ReachState; missed?: SignInMissed }> {
   try {
     const nonce = newNonce()
     // 2.1.3-beta.30 (lane L6's fix round): the machine's own table (kept.ts
@@ -365,7 +365,7 @@ async function runAccountsRead(ctx: HostAccountsContext, m: RemoteMachineRecord,
     const r = await runScript(ctx.runner, targetOf(m), 'accounts', values, { ...windowsLoaded(m, 'accounts', values), host: scriptHostOf(m) })
     if (r.notStarted) ctx.log(notStartedLogLine(m.host, r.stderr))
     const failed = sshFailure(r)
-    if (failed) return { ok: false, why: `${m.host} could not be reached: ${failed}`, ...(reachOf(r) !== null ? { reach: reachOf(r)! } : {}) }
+    if (failed) return { ok: false, why: `${m.host} could not be reached: ${failed}`, ...(reachOf(r) !== null ? { reach: reachOf(r)! } : {}), ...(r.signInMissed ? { missed: r.signInMissed } : {}) }
     const result = readScriptResult(r.stdout, nonce)
     if (result && !result.ok) return { ok: false, why: `${m.host} did not read its accounts: ${refusalText(result.refused)}; press Check on the Machines page` }
     const hash = readHashLine(r.stdout, nonce)
@@ -460,9 +460,12 @@ export function stoppedAccountText(profiles: readonly HostProfile[] | null, prof
  * (2.1.3-beta.20 fix round, NIT-11), never as an account gone. `aliases`:
  * the app's account aliases (accountAliasesOf), so the account is named as
  * the renderer names it (final review round 2, F2-1). `press`: the control
- * a refusal that a new start may mend names (NotePress).
+ * a refusal that a new start may mend names (NotePress). `place`: the
+ * setting a refused connection names, where the accounts read did not reach
+ * the machine (shared/machine-setup-rows.ts refusalPlaceOf), said before the
+ * next step; '' where none is known.
  */
-export function accountBinding(accounts: HostMachineAccounts, profileId: string, m: Pick<RemoteMachineRecord, 'home' | 'did' | 'flavour'>, name: string, profiles: readonly HostProfile[] | null, aliases?: Readonly<Record<string, string>>, press: NotePress = 'Restart'): AccountBinding {
+export function accountBinding(accounts: HostMachineAccounts, profileId: string, m: Pick<RemoteMachineRecord, 'home' | 'did' | 'flavour'>, name: string, profiles: readonly HostProfile[] | null, aliases?: Readonly<Record<string, string>>, press: NotePress = 'Restart', place = ''): AccountBinding {
   const a = accounts.accounts.find((x) => x.profileId === profileId)
   if (a?.state === 'signed-in-here') return { via: 'folder', configDir: accountFolder(m, profileId) }
   if (a?.state === 'machine-own') return { via: 'own' }
@@ -477,7 +480,7 @@ export function accountBinding(accounts: HostMachineAccounts, profileId: string,
     return { refused: { ...base, state: 'not-read', text: `This computer's accounts could not be read, so this tab started nothing. ${press} it to try again.` } }
   }
   if (!accounts.ok) {
-    return { refused: { ...base, state: 'not-read', text: `The accounts on ${name} could not be read (${accounts.why ?? 'no answer'}), so this tab started nothing. Press Check on the Machines page, then ${press}.` } }
+    return { refused: { ...base, state: 'not-read', text: `The accounts on ${name} could not be read (${accounts.why ?? 'no answer'}), so this tab started nothing.${place ? ` ${place}.` : ''} Press Check on the Machines page, then ${press}.` } }
   }
   // Final review round 3 (F3-1): named as every surface names an account this
   // computer does not hold, never by its profile id; nothing here signs it in.
@@ -520,7 +523,7 @@ export function settingsInput(settings: string | null | 'keep'): { value: string
  * the CLI's own folder (the provider's links) and its settings copy. Never
  * throws.
  */
-export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts, profileId: string, mode: 'make' | 'refresh' | 'adopt', settings: string | null | 'keep'): Promise<{ ok: true; own: string[]; adopted?: 'old' | 'elsewhere' } | { ok: false; why: string; gone?: true; refused?: string; reach?: ReachState }> {
+export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts, profileId: string, mode: 'make' | 'refresh' | 'adopt', settings: string | null | 'keep'): Promise<{ ok: true; own: string[]; adopted?: 'old' | 'elsewhere' } | { ok: false; why: string; gone?: true; refused?: string; reach?: ReachState; missed?: SignInMissed }> {
   try {
     // 2.1.3-beta.25 phase 4: a provider with no settings copy keeps its CLI's own file there.
     const { value, stdin } = settingsInput(via.settingsCopy ? settings : 'keep')
@@ -536,7 +539,7 @@ export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMa
     if (r.notStarted) ctx.log(notStartedLogLine(m.host, r.stderr))
     const failed = sshFailure(r)
     // 2.1.3-beta.42 (REACH41 PR 3, review round): how far ssh got, so a start that did not reach its machine here waits for it (never set for an answer of the machine's own).
-    if (failed) return { ok: false, why: `${m.host} could not be reached: ${failed}`, ...(reachOf(r) !== null ? { reach: reachOf(r)! } : {}) }
+    if (failed) return { ok: false, why: `${m.host} could not be reached: ${failed}`, ...(reachOf(r) !== null ? { reach: reachOf(r)! } : {}), ...(r.signInMissed ? { missed: r.signInMissed } : {}) }
     const result = readScriptResult(r.stdout, nonce)
     if (!result) return { ok: false, why: `${m.host} did not answer the session helper's write of the account's folder` }
     if (!result.ok) return { ok: false, why: `the account's folder on ${m.host} was not ${mode === 'make' ? 'made' : mode === 'adopt' ? 'adopted' : 'brought up to date'}: ${refusalText(result.refused)}`, ...(result.refused ? { refused: result.refused } : {}) }

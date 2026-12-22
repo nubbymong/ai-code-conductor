@@ -58,6 +58,8 @@ export interface RightBarProps {
   label?: string
   /** The close button's accessible name; the mode's words when left out. */
   closeLabel?: string
+  /** The close button, for a caller that puts the focus on it. */
+  closeRef?: React.Ref<HTMLButtonElement>
   testId?: string
   children?: React.ReactNode
 }
@@ -78,7 +80,7 @@ function ViewMark() {
  *  and not as a hint. */
 export const STATE_WORD_COLOUR = 'color-mix(in srgb, var(--color-lavender) 70%, var(--text-muted))'
 
-export function RightBar({ mode, title, accent, actions, lead, stateWord, onClose, label, closeLabel, testId = 'right-bar', children }: RightBarProps) {
+export function RightBar({ mode, title, accent, actions, lead, stateWord, onClose, label, closeLabel, closeRef, testId = 'right-bar', children }: RightBarProps) {
   const words = MODE_WORDS[mode]
   const rail = mode === 'view' || !accent ? 'transparent' : accent
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -126,7 +128,7 @@ export function RightBar({ mode, title, accent, actions, lead, stateWord, onClos
         )}
         <span className="flex-1" />
         {actions}
-        <DismissButton onClick={onClose} label={closeLabel ?? words.close} data-testid={`${testId}-close`} />
+        <DismissButton ref={closeRef} onClick={onClose} label={closeLabel ?? words.close} data-testid={`${testId}-close`} />
       </header>
       <div className="flex-1 min-h-0 overflow-y-auto" data-testid={`${testId}-body`}>
         {children}

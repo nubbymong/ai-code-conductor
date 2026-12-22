@@ -40,6 +40,10 @@ export const REACH_STATES = ['name', 'silent', 'refused', 'ping', 'lost', 'sign-
 
 export type ReachState = (typeof REACH_STATES)[number]
 
+/** What a refused sign-in was, where the machine's key was not the thing it refused: a password it was sent and refused, or a
+ *  question of ssh's nobody answered (cancelled, timed out, or never asked). Read from the exec's own sign-in, never from words. */
+export type SignInMissed = 'password' | 'not-given'
+
 /** The states that are final as soon as they are read. 'helper' is not one: it is final only at the third in a row. */
 export const REACH_FINAL: readonly ReachState[] = ['sign-in', 'host-key', 'this-pc']
 

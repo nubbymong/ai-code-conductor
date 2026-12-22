@@ -48,6 +48,8 @@ export interface RemoteMachines {
   busy: boolean
   now: number
   refresh: () => Promise<void>
+  /** Settles once the list of the newest read now on its way is in (or has failed); null where no read is on its way. */
+  listRead: () => Promise<void> | null
   check: (did: string) => Promise<RemoteResult>
   remove: (did: string, forget: boolean) => Promise<RemoteResult>
   rename: (did: string, name: string) => Promise<RemoteResult>
@@ -68,6 +70,8 @@ export function useRemoteMachines(active: boolean): RemoteMachines {
   const [now, setNow] = useState(() => Date.now())
   const mounted = useRef(true)
   const seq = useRef(0)
+  const reading = useRef(false)
+  const onList = useRef<Array<() => void>>([])
   const removeEntry = useDetachedRemotesStore((s) => s.remove)
   const launch = useLaunchSessionAction()
 
@@ -80,6 +84,7 @@ export function useRemoteMachines(active: boolean): RemoteMachines {
   const refresh = useCallback(async () => {
     if (!remote) return
     const n = ++seq.current
+    reading.current = true
     try {
       const next = await remote.state()
       if (mounted.current && n === seq.current) { setState(next); setReadFailed(false); setNow(Date.now()) }
@@ -87,6 +92,11 @@ export function useRemoteMachines(active: boolean): RemoteMachines {
       useHostAccountsStore.getState().setMachines(next)
     } catch {
       if (mounted.current && n === seq.current) setReadFailed(true)
+    }
+    // A read a newer one overtook says nothing: its waiters are the newer one's.
+    if (n === seq.current) {
+      reading.current = false
+      for (const done of onList.current.splice(0)) done()
     }
     try {
       const listed = typeof remote.sessions === 'function' ? await remote.sessions() : { machines: [] }
@@ -98,6 +108,8 @@ export function useRemoteMachines(active: boolean): RemoteMachines {
       if (typeof remote.accounts === 'function') useHostAccountsStore.getState().setAccounts(await remote.accounts())
     } catch { /* the rows keep what they had */ }
   }, [remote])
+
+  const listRead = useCallback(() => (reading.current ? new Promise<void>((done) => { onList.current.push(done) }) : null), [])
 
   useEffect(() => { if (active) void refresh() }, [active, refresh])
   // A password saved beside the page changes what its Add list can fill.
@@ -185,5 +197,5 @@ export function useRemoteMachines(active: boolean): RemoteMachines {
 
   const install = useCallback((token: string) => (remote ? act(() => remote.add(token)) : Promise.resolve(NO_ANSWER)), [remote, act])
 
-  return { door: !!remote, state, readFailed, sessions, checking, busy, now, refresh, check, remove, rename, endKept, reattachKept, signOut, connect, install }
+  return { door: !!remote, state, readFailed, sessions, checking, busy, now, refresh, listRead, check, remove, rename, endKept, reattachKept, signOut, connect, install }
 }

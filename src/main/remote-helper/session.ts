@@ -122,7 +122,8 @@ import { HelperPty, LOST_EXIT_CODE, NO_EXIT_CODE, NothingStartedError, sayRetryG
 import { CLIPBOARD_CAP, HOOK_KINDS_OFFERED_WITH, SUDO_TOKEN_RE, WAYLAND_CAP, checkLaunch, holdReasonLine, readListing, readRecord, type HolderRecord, type LaunchSpec, type ScreenRows, type SudoAskFrame } from '../session-helper/protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { noteLinkGivenUp } from '../helper-health'
-import { isFinalReach, startedNothingAs, type ReachState } from '../../shared/machine-reach'
+import { isFinalReach, startedNothingAs, type ReachState, type SignInMissed } from '../../shared/machine-reach'
+import { refusalPlaceOf } from '../../shared/machine-setup-rows'
 import type { TabStanding } from '../../shared/reach-view'
 
 /** Where a tab stands for main: the window's standings, and `exited` (its program's own exit, shown while linked), which is main's alone. */
@@ -1945,7 +1946,7 @@ export const OWED_WRITE_WAIT_MS = 3_000
  *  default; a refusal built from a read that never reached the machine (refuseForAccount) is not, and says so. */
 class FinalError extends Error {
   /** `reach` (2.1.3-beta.42): how far ssh got, when ssh itself stopped (a refused sign-in, a host key, its own configuration). */
-  constructor(why: string, readonly answered: boolean = true, readonly reach?: ReachState) {
+  constructor(why: string, readonly answered: boolean = true, readonly reach?: ReachState, readonly missed?: SignInMissed) {
     super(why)
   }
 }
@@ -1956,7 +1957,7 @@ class FinalError extends Error {
  *  nor for one decided here before the machine was asked. */
 class StartFailure extends Error {
   /** `reach` (2.1.3-beta.42): how far ssh got, when the start failed because ssh did not reach the machine or lost it (reachOf); never set for an answer of the machine's own. */
-  constructor(why: string, readonly answered: boolean, readonly reach?: ReachState) {
+  constructor(why: string, readonly answered: boolean, readonly reach?: ReachState, readonly missed?: SignInMissed) {
     super(why)
   }
 }
@@ -2353,6 +2354,7 @@ export class RemoteDriver implements HelperPtyDriver {
   private accountsAnswered = false
   /** How far ssh got when the accounts read did not reach the machine (bindAccount); undefined when it reached it or was not made. */
   private accountsUnreached: ReachState | undefined
+  private accountsMissed: SignInMissed | undefined
   /** The launch this start runs (section 3.1.7): its spec is what the CLI starts with. */
   get spec(): LaunchSpec { return this.current.spec }
   /** 2.1.3-beta.42 (PARI42 PR 5, D8): the options of the launch this start made, as its own account read was handed them: the account
@@ -2443,7 +2445,8 @@ export class RemoteDriver implements HelperPtyDriver {
       }
       if (!l || l.ok || l.how === undefined) return null
       this.why = l.why
-      return new StartFailure(l.why, false, l.how)
+      this.reached(l.why, l.how, l.missed)
+      return new StartFailure(l.why, false, l.how, l.missed)
     } finally {
       const at = this.whenClosed.indexOf(stop)
       if (at >= 0) this.whenClosed.splice(at, 1)
@@ -2554,13 +2557,20 @@ export class RemoteDriver implements HelperPtyDriver {
     return scriptHostOf(this.o.machine)
   }
 
-  private failWith(why: string, ownSteps = false, answered = false, reach?: ReachState): never {
+  /** MACP41 stage 9: how far ssh got for the words `why` (absent: no ssh failure behind them), for the setting a refusal names. */
+  private whyReach: { why: string; reach: ReachState; missed?: SignInMissed } | null = null
+  private reached(why: string, reach: ReachState | undefined, missed?: SignInMissed): void {
+    this.whyReach = reach ? { why, reach, ...(missed ? { missed } : {}) } : null
+  }
+
+  private failWith(why: string, ownSteps = false, answered = false, reach?: ReachState, missed?: SignInMissed): never {
     this.why = why
+    this.reached(why, reach, missed)
     this.whySteps = ownSteps ? why : undefined
     // A start that fails lets go of its anchored hold's exec
     // (every caller is a step of the start; a holder it made was ended first).
     this.closeAnchor()
-    throw new StartFailure(why, answered, reach)
+    throw new StartFailure(why, answered, reach, missed)
   }
 
   /**
@@ -2679,7 +2689,7 @@ export class RemoteDriver implements HelperPtyDriver {
         const kept = this.attachOnly ? (await this.attachKept(sid)).record : this.untilEnded && this.o.replaceKept !== true && !abandoned() ? await this.keptFor(sid) : null
         // An accounts read that never reached the machine says nothing of its accounts: a tab its machine keeps waits for it
         // (prepareOrWait), as a tab tied to no account does, and starts nothing. Any other tab ends as it did.
-        if (!kept && this.accountsUnreached !== undefined && this.waitsOnOwner) this.failWith(refused.text, false, false, this.accountsUnreached)
+        if (!kept && this.accountsUnreached !== undefined && this.waitsOnOwner) this.failWith(refused.text, false, false, this.accountsUnreached, this.accountsMissed)
         if (!kept) this.refuseForAccount(this.o.account, refused)
         this.o.log(`[remote-helper] ${sid}: a session kept for this tab runs on ${this.o.machine.host}; attaching to it, nothing is launched (its account ${refusedState(refused)})`)
         const first = this.current.plan?.first
@@ -2871,7 +2881,7 @@ export class RemoteDriver implements HelperPtyDriver {
       files = (await readHostForStart({ runner: this.o.runner, machine: this.o.machine, installId: this.o.installId, log: this.o.log, ...(this.signals ? { signals: this.signals } : {}) }, plan, sid)).files
     } catch (err) {
       // readHostFiles flags a refusal of the machine's own script `answered`; no route and no answer are not.
-      this.failWith((err as Error).message, false, (err as { answered?: unknown }).answered === true, (err as { reach?: ReachState }).reach)
+      this.failWith((err as Error).message, false, (err as { answered?: unknown }).answered === true, (err as { reach?: ReachState }).reach, (err as { missed?: SignInMissed }).missed)
     }
     let launch: RemoteLaunch
     try {
@@ -2925,6 +2935,7 @@ export class RemoteDriver implements HelperPtyDriver {
     const ctx = { runner: this.o.runner, installId: this.o.installId, log: this.o.log }
     this.accountsAnswered = false
     this.accountsUnreached = undefined
+    this.accountsMissed = undefined
     if (a.signIn) {
       // Final review round 4 (F4-1): a sign-in tab for an account this
       // computer no longer holds makes no folder and signs nothing in there:
@@ -2952,7 +2963,7 @@ export class RemoteDriver implements HelperPtyDriver {
         if (named) this.failWith(`the account's folder on ${m.host} is used by the app on another computer, and nothing of it was changed. Sign it in there from that computer, or start a tab on an account signed in there`, true, true)
         this.failWith(`the account's folder on ${m.host} carries another install's mark, and nothing of it was changed. Press Check on the Machines page: if the machine's card then says it may be this computer's own from an earlier install, choose Adopt on the machine's card, then Sign in on this machine again; if it is the app's on another computer, sign it in there from that computer`, true, true)
       }
-      if (!made.ok) this.failWith(`the account's folder could not be made on ${m.host}: ${made.why}`, false, made.refused !== undefined, made.reach)
+      if (!made.ok) this.failWith(`the account's folder could not be made on ${m.host}: ${made.why}`, false, made.refused !== undefined, made.reach, made.missed)
       this.boundTo = 'folder'
       return null
     }
@@ -2969,8 +2980,10 @@ export class RemoteDriver implements HelperPtyDriver {
     const accounts = read.accounts
     // This computer's own accounts not reading is the refusal's reason then (accountBinding), not the machine's silence: that ends as it did.
     this.accountsUnreached = profiles !== null ? read.reach : undefined
+    this.accountsMissed = profiles !== null ? read.missed : undefined
     this.accountsAnswered = accounts.ok
-    const bound = accountBinding(accounts, a.profileId, m, machineName(m), profiles, a.aliases, this.press(this.accountsAnswered))
+    // MACP41 stage 9: a read that never reached the machine names the setting to check there, as a start's note does.
+    const bound = accountBinding(accounts, a.profileId, m, machineName(m), profiles, a.aliases, this.press(this.accountsAnswered), refusalPlaceOf(m, this.accountsUnreached, this.accountsMissed))
     if ('refused' in bound) return bound.refused
     if (bound.via === 'own') {
       // After the accounts read answered: the machine is there, this is the app's own decision.
@@ -3036,7 +3049,7 @@ export class RemoteDriver implements HelperPtyDriver {
     }
     const done = await prepareAccountFolder({ runner: this.o.runner, installId: this.o.installId, log: this.o.log }, m, a.via, a.profileId, 'refresh', content)
     // The folder is gone, or the machine's script refused: the machine answered. No route and no answer did not.
-    if (!done.ok) this.failWith(done.gone ? `its account's folder on ${m.host} is not there any more; sign it in there again from the Machines page` : done.why, false, done.gone === true || done.refused !== undefined, done.reach)
+    if (!done.ok) this.failWith(done.gone ? `its account's folder on ${m.host} is not there any more; sign it in there again from the Machines page` : done.why, false, done.gone === true || done.refused !== undefined, done.reach, done.missed)
   }
 
   /** The session's own files into its folder on the host (the `files` exec).
@@ -3050,6 +3063,7 @@ export class RemoteDriver implements HelperPtyDriver {
     let answered = false
     // How far ssh got, when it did not reach the machine or lost it while the files were written.
     let reach: ReachState | undefined
+    let missed: SignInMissed | undefined
     try {
       const nonce = newNonce()
       const { values, stdin } = sessionFilesExec(this.o.machine, [nonce, this.o.machine.did, this.o.installId, sid], launch.files)
@@ -3058,7 +3072,7 @@ export class RemoteDriver implements HelperPtyDriver {
       if (r.notStarted) this.o.log(notStartedLogLine(host, r.stderr))
       const failed = sshFailure(r)
       const result = failed ? null : readScriptResult(r.stdout, nonce)
-      if (failed) { why = `${host} could not be reached: ${failed}`; reach = reachOf(r) ?? undefined }
+      if (failed) { why = `${host} could not be reached: ${failed}`; reach = reachOf(r) ?? undefined; missed = r.signInMissed }
       else if (!result) why = `${host} did not answer the session helper's write of the session's files`
       else if (!result.ok) { why = `the session's files could not be written on ${host}: ${refusalText(result.refused)}`; answered = true }
       // 2.1.3-beta.42 (PARI42 PR 6, D45): the plugin's files, written flat above, go into the session folder's own plugin/ tree.
@@ -3068,7 +3082,7 @@ export class RemoteDriver implements HelperPtyDriver {
         if (moved.notStarted) this.o.log(notStartedLogLine(host, moved.stderr))
         const movedFailed = sshFailure(moved)
         const movedResult = movedFailed ? null : readScriptResult(moved.stdout, pluginNonce)
-        if (movedFailed) { why = `${host} could not be reached: ${movedFailed}`; reach = reachOf(moved) ?? undefined }
+        if (movedFailed) { why = `${host} could not be reached: ${movedFailed}`; reach = reachOf(moved) ?? undefined; missed = moved.signInMissed }
         else if (!movedResult) why = `${host} did not answer the session helper's placing of the session's plugin`
         else if (!movedResult.ok) { why = `the session's plugin could not be placed on ${host}: ${refusalText(movedResult.refused)}`; answered = true }
       }
@@ -3077,7 +3091,7 @@ export class RemoteDriver implements HelperPtyDriver {
     }
     if (why === null) return
     await this.endHolder(record)
-    this.failWith(why, false, answered, reach)
+    this.failWith(why, false, answered, reach, missed)
   }
 
   /** A holder this start made and cannot use: ended over a link of its own. */
@@ -3153,7 +3167,7 @@ export class RemoteDriver implements HelperPtyDriver {
       const r = await this.holdExec(nonce, sid, label)
       const failed = sshFailure(r)
       if (r.notStarted) this.o.log(notStartedLogLine(host, r.stderr))
-      if (failed) this.failWith(`${host} could not be reached: ${failed}`, false, false, reachOf(r) ?? undefined)
+      if (failed) this.failWith(`${host} could not be reached: ${failed}`, false, false, reachOf(r) ?? undefined, r.signInMissed)
       launcherSpoke = false
       const launch = launchFailure(r.stdout, nonce, words)
       if (launch) this.failWith(launch, false, launcherSpoke)
@@ -3238,7 +3252,7 @@ export class RemoteDriver implements HelperPtyDriver {
     const host = this.o.machine.host
     const found = await machineHolds({ runner: this.o.runner, installId: this.o.installId, log: this.o.log }, this.o.machine, sid)
     // ssh did not reach the machine, or lost it (`how`): not an answer. Any other failure is an answer of the machine's own that is not a list.
-    if (found.state === 'not-reached') this.failWith(found.why, false, found.answered === true, found.how)
+    if (found.state === 'not-reached') this.failWith(found.why, false, found.answered === true, found.how, found.missed)
     if (found.state === 'held') {
       this.o.log(`[remote-helper] ${sid}: its machine ${host} is back and keeps its session; attaching to it, nothing is launched`)
       return { record: found.record, attach: true }
@@ -3345,6 +3359,7 @@ export class RemoteDriver implements HelperPtyDriver {
       if ((this.attachOnly || this.adopted) && !this.closed && this.waitsOnOwner && classifyAttach(err, true).kind !== 'gone') return this.waitOnOwner(record, hooks)
       if (err instanceof GoneError) this.keptGone = true
       this.why = (err as Error).message
+      this.reached(this.why, (err as { reach?: ReachState }).reach, (err as { missed?: SignInMissed }).missed)
       // 2.1.3-beta.42 (PR 3): a start that attached to the session its machine kept for this tab (a restored tab's look record, which can be
       // a few seconds old; the machine listed it, so it ran there, whatever the app remembers) and finds no holder at its FIRST attach says
       // what a start that found no session says for a tab that ran: Ended, with Restart the user's own, not the note of a failed start.
@@ -3407,6 +3422,7 @@ export class RemoteDriver implements HelperPtyDriver {
       // (a final answer) leaves the machine's own state to say what it needs.
       if (kept) this.stand(err instanceof GoneError ? 'ended' : null)
       this.why = (err as Error).message
+      this.reached(this.why, (err as { reach?: ReachState }).reach, (err as { missed?: SignInMissed }).missed)
       throw err
     }
   }
@@ -3509,7 +3525,7 @@ export class RemoteDriver implements HelperPtyDriver {
       if (typeof e.refused === 'string') throw new FinalError(launcherRefusedText(this.o.machine.host, refusalText(e.refused)))
       // What ssh itself ends on this computer (a bad line in its configuration, a sign-in refused or cancelled, a host key
       // that does not match) is final and is no answer of the machine's: a reconnect it stops reads gaveup, as a launch does.
-      throw e.final ? new FinalError(e.message, e.sshStop !== true, (e as { reach?: ReachState }).reach) : e
+      throw e.final ? new FinalError(e.message, e.sshStop !== true, (e as { reach?: ReachState }).reach, (e as { missed?: SignInMissed }).missed) : e
     }
     this.linkPid = opened.pid
     const asks = tabs ? this.signals?.asks : undefined
@@ -3613,7 +3629,11 @@ export class RemoteDriver implements HelperPtyDriver {
         // none; 2.1.3-beta.38 (the remote cutover): no tab names one, as
         // the remote sessions switch that chose it is gone.
         : `Press Check on the Machines page, then ${this.press(answered)}${this.untilEnded ? '; a session it keeps there is listed on that page, with End.' : '.'}`
-    return new NoticePty(`This tab could not start through the session helper on ${m.host}: ${this.why || 'it did not answer'}.${next ? ` ${next}` : ''}`, this.o.spec.cols, this.o.spec.rows)
+    // MACP41 stage 9: a refusal of a connection to a machine whose record knows its system names the setting no Check can read.
+    // Named once: an account's refusal that a kept tab waits on already says it (accountBinding).
+    const place = this.whyReach?.why === this.why ? refusalPlaceOf(m, this.whyReach.reach, this.whyReach.missed) : ''
+    const add = place && !this.why.includes(place) ? ` ${place}.` : ''
+    return new NoticePty(`This tab could not start through the session helper on ${m.host}: ${this.why || 'it did not answer'}.${add}${next ? ` ${next}` : ''}`, this.o.spec.cols, this.o.spec.rows)
   }
 
   ending(sid: string, done: Promise<void>): void {
