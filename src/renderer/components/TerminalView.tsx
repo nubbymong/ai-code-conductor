@@ -1778,7 +1778,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 // closed or swept meanwhile) ends the start here instead.
                 if (!nothingStarted) markLive()
                 // P3.8 round 3 (PB1): the preset this run launched with, as
-                // main reports it, for the command bar's permissions pill.
+                // main reports it, for the strip's mode pill.
                 const launchedPreset = !nothingStarted && result && typeof result === 'object' && 'launched' in result
                   ? result.launched?.codexPreset : undefined
                 // A launch that started nothing (refused, cancelled) has none.

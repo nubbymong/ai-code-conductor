@@ -581,10 +581,10 @@ export interface ProviderRemoteLaunch {
    *  record says: no update is advertised for a tab there (the renderer is
    *  told through program-update:reading). Absent: none. */
   readonly updateNotOn?: readonly ('posix' | 'windows')[]
-  /** The launch. `reads`: what hostReads named, in its order, as read. */
   /** 2.1.3-beta.42 (#847): what a tab is told of its run when its holder starts. A launch: the version of the CLI the
    *  machine's last Check read. A kept session joined: nothing of its mode is known until it says. Absent: nothing is told. */
   runFacts?(machine: RemoteLaunchMachine, start: 'launch' | 'attach'): RemoteRunFacts
+  /** The launch. `reads`: what hostReads named, in its order, as read. */
   launch(options: RemoteLaunchOptions, machine: RemoteLaunchMachine, helper: RemoteHelperCommands, reads: readonly RemoteHostFile[]): RemoteLaunch
   /** 2.1.3-beta.25 phase 2 (plan question Q1, decided):
    *  true when the provider's tabs on another machine have only ever run

@@ -25,9 +25,9 @@ import {
 // versions (codexOlderModels below); the levels are those the model
 // runs. On a live run of Codex 0.164.0 or later a pick types a /model line
 // that applies at once (shared/codex-screen.ts codexModelLine, typed by main:
-// lib/codexComposer.ts sendCodexCommand); on an older or unknown version,
-// or on another machine, either control opens Codex's own picker (a bare
-// /model); with no live run a pick is saved for the next start.
+// lib/codexComposer.ts sendCodexCommand); on an older or unknown version
+// either control opens Codex's own picker (a bare /model); with no live run a
+// pick is saved for the next start.
 
 /** The number in a model id (6.3 in gpt-6.3-astra), as parts; null when it
  *  has none. */

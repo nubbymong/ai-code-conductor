@@ -1,7 +1,7 @@
 // The parts of the status strip's pills that more than one control uses
 // (2.1.3-beta.38, lane PICKM38; review fix): the pill's look, the note after a
 // choice saved for the next start, and the note itself. They lived in
-// ModelEffortControls.tsx, which the Permissions pill (SessionStatusStrip.tsx)
+// ModelEffortControls.tsx, which the permissions control of the strip
 // then imported from, and the look was written twice.
 import React from 'react'
 import { STRIP_PILL_NOTE_CLASS, STRIP_PILL_NOTE_WRAP_CLASS } from '../session-strip-layout'

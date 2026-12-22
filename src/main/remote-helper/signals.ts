@@ -231,8 +231,7 @@ export class RemoteSignals {
     }
   }
 
-  /** This start launched the tab's session (`launch`) or attached to one
-   *  kept for it (`attach`), as its holder answered; told once per start. */
+  /** What the tab is told of its run at this start, where there is any. */
   runFacts(facts: RemoteRunFacts | undefined): void {
     if (!facts) return
     try {
@@ -242,6 +241,8 @@ export class RemoteSignals {
     }
   }
 
+  /** This start launched the tab's session (`launch`) or attached to one
+   *  kept for it (`attach`), as its holder answered; told once per start. */
   started(kind: 'launch' | 'attach'): void {
     this.kind = kind
     this.awaitStatus()

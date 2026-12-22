@@ -38,10 +38,10 @@ export function useStatuslineSubscription(sessionId: string) {
       if (data.costUsd != null) updates.costUsd = data.costUsd
       // #852: the resume list's word that the conversation picked may have had full access. Taken only as true, and kept.
       if (data.fullAccessGiven === true) updates.fullAccessGiven = true
-      // 2.1.3-beta.42 (#847): what the session's record says it may do, main's own (the sanitiser drops an object a payload
-      // names). One that says nothing ({}) clears the last.
-      // #847: the version of the CLI a run on another machine was started with, main's own.
+      // 2.1.3-beta.42 (#847): the version of the CLI a run on another machine was started with, main's own; null clears it.
       if (data.cliVersion !== undefined) updates.launchedCliVersion = data.cliVersion ?? undefined
+      // And what the session's record says it may do, main's own too (the sanitiser drops an object a payload names). One
+      // that says nothing ({}) clears the last.
       if (data.rights !== undefined) updates.rights = data.rights.turn || data.rights.conv || data.rights.unknown ? data.rights : undefined
       if (data.model) updates.modelName = data.model
       if (data.reasoningEffort) updates.reasoningEffort = data.reasoningEffort

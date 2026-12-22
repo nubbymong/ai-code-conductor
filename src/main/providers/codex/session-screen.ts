@@ -332,13 +332,13 @@ function decideAtFirstByte(sessionId: string, run: RunScreen, held: () => HeldSc
   logInfo(`[codex-screen] ${sessionId}: not on a holder that reads its screen (started the usual way, or its holder reads none), so main's own pane is opened before its first byte`)
 }
 
-/** The session's output, as its terminal receives it. */
 /** #847: the run's record says what its turn may do (noteRights): its Plan mode is kept for the composer rule. */
 export function noteCodexRecordRights(sessionId: string, rights: RunRightsReport): void {
   const pane = runs.get(sessionId)
   if (pane) pane.planTurn = rights.turn?.plan === true
 }
 
+/** The session's output, as its terminal receives it. */
 export function feedCodexScreen(sessionId: string, data: string): void {
   const run = runs.get(sessionId)
   if (!run) return
