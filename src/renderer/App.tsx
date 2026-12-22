@@ -103,7 +103,7 @@ import { setupActiveListeners } from './stores/activeStore'
 import { setupSessionsAtWorkPush } from './lib/sessionsAtWork'
 import LoggingConsentPrompt from './components/LoggingConsentPrompt'
 import LogsWipeModal from './components/LogsWipeModal'
-import { bootChain, appReadyWord, SAVED_SESSIONS_HOLD_MAX_MS, type BootGate } from './utils/bootGates'
+import { bootChain, appReadyWord, pageDueNotDrawn, SAVED_SESSIONS_HOLD_MAX_MS, type BootGate } from './utils/bootGates'
 import { useSplashUp, shownGate, launchDialogsHeld } from './lib/splash-hold'
 import { AppReady } from './components/AppReady'
 import ResumeSessionsPrompt from './components/ResumeSessionsPrompt'
@@ -1637,8 +1637,9 @@ export default function App() {
         {bootGate === 'restoring' && restoreView !== null && <RestoringCover view={restoreView} />}
         <RestoreCoverHold restoreRunOn={restoreRunOn} restoreView={restoreView} splashUp={splashUp} setRestoreRunOn={setRestoreRunOn} />
         <RestoreStarter turnGate={turnGate} pendingRestore={pendingRestore} restoreAtOnce={restoreAtOnce} liveAtOnce={liveAtOnce} restoreStartedRef={restoreStartedRef} resumeSaved={resumeSaved} resumeLive={resumeLive} />
-        {/* What stands over the front tab: the run's cover, then whatever holds the launch dialogs. The tab says it is shown when neither does. */}
-        <FrontCover restoreRunOn={restoreRunOn} dialogsHeld={launchDialogsHeld(turnGate, splashUp)} />
+        {/* What stands over the front tab: the run's cover, then whatever holds the launch dialogs, or a page due and not yet drawn. The tab says
+            it is shown when none of these does. */}
+        <FrontCover restoreRunOn={restoreRunOn} dialogsHeld={launchDialogsHeld(turnGate, splashUp)} pageDue={pageDueNotDrawn(turnGate, bootGateState)} />
         {bootGate === 'logsWipe' && logsWipeBytes !== null && (
           <LogsWipeModal totalBytes={logsWipeBytes} onComplete={() => setLogsWipeBytes(0)} />
         )}
@@ -1999,8 +2000,8 @@ export default function App() {
  * returns is called on the render that gets past them and not on the loading render before it, so React stops the window with "Rendered more hooks than
  * during the previous render" (the first Restoring build did exactly that; every start of the built app stayed on its loading screen).
  */
-function FrontCover({ restoreRunOn, dialogsHeld }: { restoreRunOn: boolean; dialogsHeld: boolean }) {
-  useFrontCovered(restoreRunOn, dialogsHeld)
+function FrontCover({ restoreRunOn, dialogsHeld, pageDue }: { restoreRunOn: boolean; dialogsHeld: boolean; pageDue: boolean }) {
+  useFrontCovered(restoreRunOn, dialogsHeld, pageDue)
   return null
 }
 

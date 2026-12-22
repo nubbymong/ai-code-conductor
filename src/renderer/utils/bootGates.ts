@@ -236,6 +236,15 @@ export function launchDialogsSuppressed(gate: BootGate | null): boolean {
 }
 
 /**
+ * A page that is due and not yet drawn (2.1.3-beta.42, #825): the chain gives no turn for it (the flash guard in pickBootGate: the release notes
+ * before they are armed, the GitHub page for the 120 ms before its own timer opens it), so nothing holds the launch dialogs, and it is about to
+ * cover the app all the same. The tab in front is not told it is shown meanwhile (hooks/useTellFrontShown.ts).
+ */
+export function pageDueNotDrawn(turnGate: BootGate | null, s: Pick<BootGateState, 'whatsNewDue' | 'githubOnboardingDue'>): boolean {
+  return turnGate === null && (s.whatsNewDue || s.githubOnboardingDue)
+}
+
+/**
  * What App knows when it says app:ready (2.1.3-beta.42, WAIT42 PR 6, #825): the two answers it holds before any boot gate is read, the
  * boot gates' own state, and whether the restoring turn's run is under way (PR 7: true from the run's start to its end, not for the hold).
  */
