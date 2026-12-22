@@ -1,7 +1,8 @@
 /**
  * Typing a Codex command into Codex's composer (P3.8 rounds 1 and 2): the
- * strip's Compact (/compact), the command bar's model pill (/model: Codex's
- * own model-and-effort picker), and Plan mode at launch (/plan). (The P3.15
+ * strip's Compact (/compact) on this computer and Plan mode at launch
+ * (/plan). Since 2.1.3-beta.42 (#847, #853) the Model and Effort controls
+ * have main type their line (sendCodexCommand, at the end of this module). (The P3.15
  * line naming a saved image's path, sendImagePathToCodex, went with the path
  * route in 2.1.3-beta.22: ADR-032.)
  *
@@ -488,61 +489,84 @@ export function typeWhenCodexComposerReady(
  * on another machine. A Codex session reaches another machine only through
  * the session helper there (its SSH configs run nowhere else), so an SSH
  * Codex session is one. Its terminal's screen here is one that machine drew:
- * Compact and the model pill then have main type their command by the run
- * screen's rule, reading the holder's screen there with the stricter check
- * for a screen a remote machine drew (typeCodexCommandOnMachine), never this
- * computer's copy of it.
+ * Compact then has main type its command by the run screen's rule, reading
+ * the holder's screen there with the stricter check for a screen a remote
+ * machine drew (sendCodexCommand), never this computer's copy of it.
  */
 export function codexOnAnotherMachine(session: { sessionType?: string; sshConfig?: unknown } | null | undefined): boolean {
   return !!session && session.sessionType === 'ssh' && !!session.sshConfig
 }
 
-/** What main's answer for a command on another machine says to the user:
- *  null when it was sent; otherwise why not. */
-export function codexMachineCommandNote(result: SubmitTextResult): string | null {
+/** 2.1.3-beta.42 (#847, #853): what the strip says of a command main types,
+ *  on this computer and on another machine alike: a state, in a few words. */
+export const CODEX_COMMAND_WORDS = Object.freeze({
+  waiting: 'Waiting for Codex',
+  working: 'Codex is working',
+  question: 'Question on screen',
+  textAtPrompt: 'Text at the prompt',
+  starting: 'Starting',
+  unreadable: 'Prompt not readable',
+  notShown: 'Not shown',
+  notSent: 'Not sent',
+  ended: 'Session ended',
+})
+
+/** What main's answer for a command says to the user: null when it was sent;
+ *  otherwise what was in the way. */
+export function codexCommandNote(result: SubmitTextResult): string | null {
   if (result.delivered) return null
   switch (result.reason) {
+    case 'prompt-on-screen': return CODEX_COMMAND_WORDS.question
     case 'not-drawn':
-    case 'too-tall':
-    case 'refused-text':
-      return NOT_SHOWN_ON_MACHINE
+    case 'too-tall': return CODEX_COMMAND_WORDS.notShown
+    case 'refused-text': return CODEX_COMMAND_WORDS.notSent
+    case 'session-gone': return CODEX_COMMAND_WORDS.ended
     default:
-      // busy-timeout, prompt-on-screen, session-gone: the prompt was not ready and empty.
-      return NOT_AT_PROMPT
+      switch (result.why) {
+        case 'text-at-prompt': return CODEX_COMMAND_WORDS.textAtPrompt
+        case 'starting': return CODEX_COMMAND_WORDS.starting
+        case 'unreadable': return CODEX_COMMAND_WORDS.unreadable
+        default: return CODEX_COMMAND_WORDS.working
+      }
   }
 }
 
-/** Main typed the command, and the screen that machine drew never showed it. */
-export const NOT_SHOWN_ON_MACHINE = "Codex's prompt on that machine did not show the command, so it was not sent."
-
-export interface CodexMachineCommandDeps {
+export interface CodexCommandDeps {
   /** Main's door (pty:submitCommand). */
-  submit: (args: { sessionId: string; command: CliBarCommand }) => Promise<SubmitTextResult>
+  submit: (args: { sessionId: string; command: CliBarCommand }, onWaiting?: () => void) => Promise<SubmitTextResult>
   /** Sessions with a command on its way; the app's one set (shared with the
    *  local typing) when not given. */
   pending?: Set<string>
 }
 
-const defaultMachineDeps: CodexMachineCommandDeps = {
-  submit: (args) => window.electronAPI.pty.submitCommand(args),
+const defaultCommandDeps: CodexCommandDeps = {
+  submit: (args, onWaiting) => (onWaiting ? window.electronAPI.pty.submitCommand(args, onWaiting) : window.electronAPI.pty.submitCommand(args)),
 }
 
 /**
- * 2.1.3-beta.25 plan phase 3: Compact (`/compact`) or the model pill
- * (`/model`) on a Codex session on another machine: main types it
- * (pty:submitCommand). Resolves to what to tell the user: null when it was
- * sent; SENDING_ALREADY at once while another command is on its way to the
- * session; otherwise main's reason in words (codexMachineCommandNote). Never
- * rejects: a door that fails says the prompt was not ready.
+ * 2.1.3-beta.25 plan phase 3, 2.1.3-beta.42: one of Codex's own control lines
+ * typed by main (pty:submitCommand): the Model and Effort picks and the
+ * picker, on this computer and on another machine, and Compact on another
+ * machine. Resolves to what to tell the user: null when it was sent;
+ * otherwise main's reason in words (codexCommandNote). `onWaiting` is told the
+ * words when the line waits for the turn to end. The same line pressed again
+ * while it is on its way is SENDING_ALREADY, and so is any while Compact is
+ * typed; another pick goes to main, where a later one takes the place of one
+ * still waiting. Never rejects: a door that fails says it was not sent.
  */
-export function typeCodexCommandOnMachine(sessionId: string, command: CliBarCommand, deps: CodexMachineCommandDeps = defaultMachineDeps): Promise<string | null> {
+export function sendCodexCommand(sessionId: string, command: CliBarCommand, deps: CodexCommandDeps = defaultCommandDeps, onWaiting?: (note: string) => void): Promise<string | null> {
   const pending = deps.pending ?? pendingSessions
-  if (pending.has(sessionId)) return Promise.resolve(SENDING_ALREADY)
-  pending.add(sessionId)
+  const held = command === '/compact' ? sessionId : `${sessionId}\n${command}`
+  if (pending.has(sessionId) || pending.has(held)) return Promise.resolve(SENDING_ALREADY)
+  pending.add(held)
   let asked: Promise<SubmitTextResult>
-  try { asked = deps.submit({ sessionId, command }) } catch (err) { asked = Promise.reject(err) }
+  try {
+    asked = onWaiting
+      ? deps.submit({ sessionId, command }, () => onWaiting(CODEX_COMMAND_WORDS.waiting))
+      : deps.submit({ sessionId, command })
+  } catch (err) { asked = Promise.reject(err) }
   return asked.then(
-    (result) => codexMachineCommandNote(result),
-    () => NOT_AT_PROMPT,
-  ).finally(() => { pending.delete(sessionId) })
+    (result) => codexCommandNote(result),
+    () => CODEX_COMMAND_WORDS.notSent,
+  ).finally(() => { pending.delete(held) })
 }

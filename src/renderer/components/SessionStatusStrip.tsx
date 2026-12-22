@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react'
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react'
 import { useSessionStore, type Session } from '../stores/sessionStore'
 import { useSettingsStore, DEFAULT_STATUS_LINE } from '../stores/settingsStore'
 import { usesCodex } from '../onboarding/provider-choice'
@@ -28,7 +28,7 @@ import AiUsageChip from './github/AiUsageChip'
 import { allowanceCreditsOf, codexCreditsText, creditsCount } from './accounts/usage-parts'
 import { RestartControl } from './RestartControl'
 import { useTabLinkStore } from '../stores/tabLinkStore'
-import { typeIntoCodexComposer, codexOnAnotherMachine, typeCodexCommandOnMachine, codexFooterShown, type CodexFooterReading, type CodexTyping } from '../lib/codexComposer'
+import { typeIntoCodexComposer, codexOnAnotherMachine, sendCodexCommand, codexFooterShown, type CodexFooterReading, type CodexTyping } from '../lib/codexComposer'
 import { sessionViewKey } from '../utils/tabViewKeys'
 import { typeAtClaudePrompt } from '../lib/claudePrompt'
 import type { ProviderId, RemoteUsageNotShown } from '../../shared/types'
@@ -354,8 +354,14 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
     shownSession.current = null
     setCommandNote(null)
   }, [sessionId])
+  // #853: a note that says a pick waits stays until the pick's answer.
+  const stayingNote = useRef<string | null>(null)
+  const noteFromModel = useCallback((note: string | null, stays?: boolean) => {
+    stayingNote.current = stays ? note : null
+    setCommandNote(note)
+  }, [])
   useEffect(() => {
-    if (!commandNote) return
+    if (!commandNote || commandNote === stayingNote.current) return
     const t = setTimeout(() => setCommandNote(null), CODEX_NOTE_MS)
     return () => clearTimeout(t)
   }, [commandNote])
@@ -371,12 +377,12 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
     if (isClaude) { typeForClaude('/compact\n'); return }
     // 2.1.3-beta.25 plan phase 3: on another machine
     // main types it, reading the holder's screen there with the stricter
-    // check (lib/codexComposer.ts typeCodexCommandOnMachine); its answer is
+    // check (lib/codexComposer.ts sendCodexCommand); its answer is
     // said only while the strip still shows the tab it was pressed on.
     if (codexOnAnotherMachine(session)) {
       const pressedOn = sessionId
       setCommandNote(null)
-      void typeCodexCommandOnMachine(sessionId, '/compact').then((note) => {
+      void sendCodexCommand(sessionId, '/compact').then((note) => {
         if (shownSession.current === pressedOn) setCommandNote(note)
       })
       return
@@ -848,7 +854,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
               one menu part, from the harness's model control; keyed by the
               session's view, so nothing they hold crosses tabs. Their notes
               are the strip's one note (below), and Restart session to apply. */}
-          <ModelEffortControls key={'models-' + sessionViewKey(session)} session={session} onNote={setCommandNote} />
+          <ModelEffortControls key={'models-' + sessionViewKey(session)} session={session} onNote={noteFromModel} />
           {/* Why a command was not sent, Codex's or Claude Code's (not at its
               prompt, busy, or text already typed there): said here for a
               moment, never typed. Cut short when long, so the whole note is

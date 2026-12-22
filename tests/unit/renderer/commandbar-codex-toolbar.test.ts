@@ -434,75 +434,63 @@ describe('the Codex Model and Effort controls on a live session (P3.8 round 1)',
   const liveCodex = (over: Record<string, unknown> = {}) => ({ ...mkCodex(), createdAt: 1000, modelName: 'gpt-6-astra', reasoningEffort: 'low', ...over })
   const show = () => act(() => { root.render(React.createElement(SessionStatusStrip, { sessionId: 's-1' })) })
 
-  it("shows the running model, and a press opens Codex's own picker: /model, then Enter", async () => {
-    vi.useFakeTimers()
-    const S = await import('./codex-composer-screens')
-    screen = S.READY
-    off = registerScreenReader('s-1', () => screen as never)
-    markSpawned('s-1')
-    const write = vi.fn((_id: string, d: string) => { if (d === '/model') screen = [...S.READY.slice(0, 10), { text: '\u203a /model', typed: '\u203a /model' }, { text: '', typed: '' }, { text: '  /model  choose', typed: '  /model  choose' }] })
-    ;(globalThis as any).window.electronAPI = { pty: { write } }
+  /** Main's door (pty:submitCommand), answering as `answers` says (sent by
+   *  default). Since 2.1.3-beta.42 (#847, #853) every line is main's to type,
+   *  on this computer as on another machine. */
+  const mainDoor = (answers: () => Promise<unknown> = async () => ({ delivered: true })) => {
+    const write = vi.fn()
+    const submitCommand = vi.fn((..._args: unknown[]) => answers())
+    ;(globalThis as any).window.electronAPI = { pty: { write, submitCommand } }
+    return { write, submitCommand, lines: () => submitCommand.mock.calls.map((c) => (c[0] as { command: string }).command) }
+  }
+  const flush = () => act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve() })
+
+  it("shows the running model, and a press opens Codex's own picker: main is asked for /model", async () => {
+    const door = mainDoor()
     mockSessions = [liveCodex()]
     show()
     expect(pill()!.textContent).toContain('GPT-6-Astra')
     expect(container.querySelectorAll('select option[value="gpt-5.2"]')).toHaveLength(0)
     act(() => { pill()!.click() })
     expect(document.querySelector('[data-testid="model-menu"]'), 'no menu of ours: Codex\'s own picker').toBeNull()
-    expect(write.mock.calls.map((c) => c[1])).toEqual(['/model'])
-    act(() => { vi.advanceTimersByTime(300) })
-    expect(write.mock.calls.map((c) => c[1])).toEqual(['/model', '\r'])
+    expect(door.submitCommand.mock.calls.map((c) => c[0])).toEqual([{ sessionId: 's-1', command: '/model' }])
+    await flush()
+    expect(door.write).not.toHaveBeenCalled()
+    expect(stripNote()).toBeNull()
   })
 
   it("Effort opens Codex's own picker too, on a version older than 0.164.0 or one not known", async () => {
-    vi.useFakeTimers()
-    const S = await import('./codex-composer-screens')
     for (const launchedCliVersion of [undefined, '0.163.9', 'not-a-version']) {
-      screen = S.READY
-      off?.()
-      off = registerScreenReader('s-1', () => screen as never)
-      markSpawned('s-1')
-      const write = vi.fn((_id: string, d: string) => { if (d === '/model') screen = [...S.READY.slice(0, 10), { text: '\u203a /model', typed: '\u203a /model' }, { text: '', typed: '' }, { text: '  /model  choose', typed: '  /model  choose' }] })
-      ;(globalThis as any).window.electronAPI = { pty: { write } }
+      const door = mainDoor()
       mockSessions = [liveCodex({ launchedCliVersion })]
       show()
       act(() => { control('effort')!.click() })
       expect(document.querySelector('[data-testid="effort-menu"]'), String(launchedCliVersion)).toBeNull()
-      act(() => { vi.advanceTimersByTime(300) })
-      expect(write.mock.calls.map((c) => c[1]), String(launchedCliVersion)).toEqual(['/model', '\r'])
+      expect(door.lines(), String(launchedCliVersion)).toEqual(['/model'])
+      await flush()
       act(() => { root.unmount() })
       root = createRoot(container)
     }
   })
 
   // 2.1.3-beta.38 (lane PICKM38, test B for Codex): from 0.164.0 the menus
-  // draw, and a pick types the /model line (shared/codex-screen.ts
-  // codexModelLine) through the composer door, its gates unchanged: typed at
-  // the ready, empty composer, Enter once it shows exactly the line.
-  const typedScreen = (S: any, line: string) => [...S.READY.slice(0, 10), { text: `\u203a ${line}`, typed: `\u203a ${line}` }, ...S.READY.slice(11)]
-  it('on Codex 0.164.0 or later, a model pick types /model <slug> --reasoning=<level> while the record reads a level the model runs, then Enter', async () => {
-    vi.useFakeTimers()
-    const S = await import('./codex-composer-screens')
+  // draw, and a pick is a /model line (shared/codex-screen.ts
+  // codexModelLine), typed by main at its own reading of the screen.
+  it('on Codex 0.164.0 or later, a model pick is /model <slug> --reasoning=<level> while the record reads a level the model runs', async () => {
     for (const launchedCliVersion of ['0.164.0', '0.177.4']) {
-      screen = S.READY
-      off?.()
-      off = registerScreenReader('s-1', () => screen as never)
-      markSpawned('s-1')
-      const write = vi.fn((_id: string, d: string) => { if (d.startsWith('/model')) screen = typedScreen(S, d) })
-      ;(globalThis as any).window.electronAPI = { pty: { write } }
+      const door = mainDoor()
       mockSessions = [liveCodex({ launchedCliVersion, modelName: 'gpt-6.2-sol', reasoningEffort: 'ultra' })]
       show()
       act(() => { control('model')!.click() })
       expect(ticked('model'), launchedCliVersion).toBe('gpt-6.2-sol')
       expect(menuValues('model')).toEqual(['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna', 'gpt-5.5'])
       act(() => { (document.querySelector('[data-testid="model-menu"] [data-value="gpt-6.3-astra"]') as HTMLElement).click() })
-      act(() => { vi.advanceTimersByTime(300) })
-      expect(write.mock.calls.map((c) => c[1]), launchedCliVersion).toEqual(['/model gpt-6.3-astra --reasoning=ultra', '\r'])
+      await flush()
       // A model that does not run the record's level: the model alone.
-      screen = S.READY
-      write.mockClear()
       pickIn('model', 'gpt-5.5')
-      act(() => { vi.advanceTimersByTime(300) })
-      expect(write.mock.calls.map((c) => c[1]), launchedCliVersion).toEqual(['/model gpt-5.5', '\r'])
+      await flush()
+      expect(door.lines(), launchedCliVersion).toEqual(['/model gpt-6.3-astra --reasoning=ultra', '/model gpt-5.5'])
+      expect(door.write).not.toHaveBeenCalled()
       // The control shows what Codex next reports, never the pick.
       expect(control('model')!.textContent).toBe('GPT-6.2-Sol')
       act(() => { root.unmount() })
@@ -510,14 +498,8 @@ describe('the Codex Model and Effort controls on a live session (P3.8 round 1)',
     }
   })
 
-  it('on Codex 0.164.0 or later, the Effort menu lists the levels the running model runs, its level ticked; a pick types /model --reasoning=<level>', async () => {
-    vi.useFakeTimers()
-    const S = await import('./codex-composer-screens')
-    screen = S.TRUST
-    off = registerScreenReader('s-1', () => screen as never)
-    markSpawned('s-1')
-    const write = vi.fn((_id: string, d: string) => { if (d.startsWith('/model')) screen = typedScreen(S, d) })
-    ;(globalThis as any).window.electronAPI = { pty: { write } }
+  it('on Codex 0.164.0 or later, the Effort menu lists the levels the running model runs, its level ticked; a pick is /model --reasoning=<level>', async () => {
+    const door = mainDoor(async () => ({ delivered: false, reason: 'prompt-on-screen' }))
     mockSessions = [liveCodex({ launchedCliVersion: '0.170.0', modelName: 'gpt-5.5', reasoningEffort: 'high' })]
     show()
     expect(control('effort')!.textContent).toBe('High')
@@ -525,76 +507,63 @@ describe('the Codex Model and Effort controls on a live session (P3.8 round 1)',
     expect(menuValues('effort')).toEqual(['low', 'medium', 'high', 'xhigh'])
     expect(ticked('effort')).toBe('high')
     act(() => { control('effort')!.click() })
-    // Not at its prompt: nothing typed, the door's own reason.
     pickIn('effort', 'xhigh')
-    expect(write).not.toHaveBeenCalled()
-    expect(stripNote()).toMatch(/not at its prompt/)
-    screen = S.READY
-    pickIn('effort', 'xhigh')
-    act(() => { vi.advanceTimersByTime(300) })
-    expect(write.mock.calls.map((c) => c[1])).toEqual(['/model --reasoning=xhigh', '\r'])
+    await flush()
+    expect(door.lines()).toEqual(['/model --reasoning=xhigh'])
+    expect(stripNote()).toBe('Question on screen')
     expect(mockUpdate.mock.calls.filter((c) => 'reasoningEffort' in c[1] || 'codexOptions' in c[1])).toEqual([])
   })
 
-  it('types nothing when Codex is not at its prompt, and says why', async () => {
+  // #853: each thing in the way is said once, in the strip's one note, on this
+  // computer and on another machine.
+  it.each([
+    [{ delivered: false, reason: 'busy-timeout', why: 'working' }, 'Codex is working'],
+    [{ delivered: false, reason: 'busy-timeout', why: 'text-at-prompt' }, 'Text at the prompt'],
+    [{ delivered: false, reason: 'busy-timeout', why: 'starting' }, 'Starting'],
+    [{ delivered: false, reason: 'busy-timeout', why: 'unreadable' }, 'Prompt not readable'],
+    [{ delivered: false, reason: 'prompt-on-screen' }, 'Question on screen'],
+    [{ delivered: false, reason: 'not-drawn' }, 'Not shown'],
+    [{ delivered: false, reason: 'session-gone' }, 'Session ended'],
+  ])('a line not sent (%o) is said in the strip for a moment, here and on a machine', async (answer, words) => {
     vi.useFakeTimers()
-    const S = await import('./codex-composer-screens')
-    screen = S.TRUST
-    off = registerScreenReader('s-1', () => screen as never)
-    markSpawned('s-1')
-    const write = vi.fn()
-    ;(globalThis as any).window.electronAPI = { pty: { write } }
-    mockSessions = [liveCodex()]
-    show()
-    act(() => { pill()!.click() })
-    expect(write).not.toHaveBeenCalled()
-    expect(stripNote()).toMatch(/not at its prompt/)
-    act(() => { vi.advanceTimersByTime(6000) })
-    expect(stripNote()).toBeNull()
-  })
-
-  it("a press's pending Enter is dropped when the bar is re-pointed at another tab or goes away", async () => {
-    vi.useFakeTimers()
-    const S = await import('./codex-composer-screens')
-    for (const leave of ['re-point', 'unmount'] as const) {
-      screen = S.READY
-      off?.()
-      off = registerScreenReader('s-1', () => screen as never)
-      markSpawned('s-1')
-      const write = vi.fn((_id: string, d: string) => { if (d === '/model') screen = [...S.READY.slice(0, 10), { text: '\u203a /model', typed: '\u203a /model' }, { text: '', typed: '' }, { text: '  /model  choose', typed: '  /model  choose' }] })
-      ;(globalThis as any).window.electronAPI = { pty: { write } }
-      mockSessions = [liveCodex(), liveCodex({ id: 's-2' })]
+    for (const over of [{}, { sessionType: 'ssh', sshConfig: { host: 'example.test', username: 'dev' } }]) {
+      mainDoor(async () => answer)
+      mockSessions = [liveCodex(over)]
       show()
       act(() => { pill()!.click() })
-      if (leave === 're-point') act(() => { root.render(React.createElement(SessionStatusStrip, { sessionId: 's-2' })) })
-      else { act(() => { root.unmount() }); root = createRoot(container) }
-      act(() => { vi.advanceTimersByTime(300) })
-      expect(write.mock.calls.map((c) => [c[0], c[1]])).toEqual([['s-1', '/model']])
+      await flush()
+      expect(stripNote()).toBe(words)
+      act(() => { vi.advanceTimersByTime(6000) })
+      expect(stripNote()).toBeNull()
+      act(() => { root.unmount() })
+      root = createRoot(container)
     }
   })
 
-  // 2.1.3-beta.25 plan phase 3: on a Codex session on
-  // another machine through the session helper, the pill has main type
-  // /model by the run screen's rule, reading the holder's screen there with
-  // the stricter check (pty:submitCommand); nothing is written from this
-  // computer's copy of the screen, and a not sent answer is said.
-  it('on a session on another machine, a press asks main for /model and writes nothing itself', async () => {
-    const S = await import('./codex-composer-screens')
-    screen = S.TRUST
-    off = registerScreenReader('s-1', () => screen as never)
-    markSpawned('s-1')
-    const write = vi.fn()
-    let answer: (r: unknown) => void = () => {}
-    const submitCommand = vi.fn(() => new Promise((resolve) => { answer = resolve }))
-    ;(globalThis as any).window.electronAPI = { pty: { write, submitCommand } }
-    mockSessions = [liveCodex({ sessionType: 'ssh', sshConfig: { host: 'example.test', username: 'dev' }, launchedCliVersion: '0.177.4' })]
+  // #853: a pick made while a turn runs that must wait says so; a later pick
+  // takes the note over.
+  it('a line that waits for the turn says Waiting for Codex until it has gone', async () => {
+    vi.useFakeTimers()
+    const answers: Array<(r: unknown) => void> = []
+    const submitCommand = vi.fn((_args: unknown, onWaiting?: () => void) => {
+      onWaiting?.()
+      return new Promise((resolve) => { answers.push(resolve) })
+    })
+    ;(globalThis as any).window.electronAPI = { pty: { write: vi.fn(), submitCommand } }
+    mockSessions = [liveCodex({ launchedCliVersion: '0.170.0', modelName: 'gpt-5.5', reasoningEffort: 'high' })]
     show()
-    act(() => { pill()!.click() })
-    expect(document.querySelector('[data-testid="model-menu"]')).toBeNull()
-    expect(submitCommand.mock.calls).toEqual([[{ sessionId: 's-1', command: '/model' }]])
-    await act(async () => { answer({ delivered: false, reason: 'prompt-on-screen' }); for (let i = 0; i < 6; i++) await Promise.resolve() })
-    expect(stripNote()).toMatch(/not at its prompt/)
-    expect(write).not.toHaveBeenCalled()
+    pickIn('effort', 'low')
+    expect(stripNote()).toBe('Waiting for Codex')
+    // It does not go after a note's usual moment.
+    act(() => { vi.advanceTimersByTime(60_000) })
+    expect(stripNote()).toBe('Waiting for Codex')
+    pickIn('effort', 'xhigh')
+    expect(stripNote()).toBe('Waiting for Codex')
+    // The replaced one's answer says nothing.
+    await act(async () => { answers[0]!({ delivered: false, reason: 'session-gone' }); for (let i = 0; i < 8; i++) await Promise.resolve() })
+    expect(stripNote()).toBe('Waiting for Codex')
+    await act(async () => { answers[1]!({ delivered: true }); for (let i = 0; i < 8; i++) await Promise.resolve() })
+    expect(stripNote()).toBeNull()
   })
 
   it('a stopped session\'s pick is saved for the next start; its note goes with the Restart (J4)', () => {
