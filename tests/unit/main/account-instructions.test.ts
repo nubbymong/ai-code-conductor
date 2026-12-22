@@ -502,6 +502,20 @@ describe('at a start: the account\'s line', () => {
     }])
     expect(logged.join('\n')).not.toContain('could not be written')
     expect(logged.join('\n')).not.toContain('secret-path')
+    // The same one step earlier: the copy cannot be read just then, so it cannot be taken out.
+    const open = fs.openSync
+    const unread = vi.spyOn(fs, 'openSync').mockImplementation(((file: fs.PathLike, ...rest: unknown[]) => {
+      if (String(file) === copy()) throw Object.assign(new Error('EBUSY: secret-path'), { code: 'EBUSY' })
+      return (open as (...a: unknown[]) => number)(file, ...rest)
+    }) as typeof fs.openSync)
+    try {
+      expect(run()).toEqual({ file: 'account', why: 'not-removed' })
+      at()
+    } finally {
+      unread.mockRestore()
+    }
+    expect(ids()).toEqual(['instructions-copy-left'])
+    expect(logged.join('\n')).not.toContain('secret-path')
     // The next start takes it out, and the line with it.
     at()
     expect(held()).toBeNull()
