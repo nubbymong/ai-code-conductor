@@ -249,6 +249,36 @@ describe('a table the app brought as one inline value', () => {
     expect(merged(`${after}\n`, out.text)).toBe(out.text)
   })
 
+  it.each([
+    ['a switch, inline', 'features = { sleep_tool = true }', 'features = { sleep_tool = true, apps = false }', 'features.apps'],
+    ['a switch, under a header', 'features = { sleep_tool = true }', '[features]\nsleep_tool = true\napps = false', 'features.apps'],
+    ['a tool\'s variable, inline', '[mcp_servers.mine]\ncommand = "run"\nenv = { A = "1" }', '[mcp_servers.mine]\ncommand = "run"\nenv = { A = "1", B = "2" }', 'mcp_servers.mine.env.B'],
+    ['a tool\'s variable, under a header', '[mcp_servers.mine]\ncommand = "run"\nenv = { A = "1" }', '[mcp_servers.mine]\ncommand = "run"\n[mcp_servers.mine.env]\nA = "1"\nB = "2"', 'mcp_servers.mine.env.B'],
+  ])('takes a key the user adds to it: %s', (_what, before, after, added) => {
+    const first = merged(`${before}\n`, null)
+    const out = merged(`${after}\n`, first)
+    expect(values(out)).toEqual(values(`${after}\n`))
+    expect(mine(out)).toHaveProperty([added])
+    expect(merged(`${after}\n`, out)).toBe(out)
+  })
+
+  it('takes a new key and leaves out the one the account took out of it', () => {
+    const first = merged(lines('features = { sleep_tool = true, apps = true }'), null)
+    const without = changed(first, 'features = { sleep_tool = true, apps = true }', 'features = { sleep_tool = true }')
+    const user = lines('features = { sleep_tool = true, apps = true, unified_exec = true }')
+    const out = merged(user, without)
+    expect(values(out)).toEqual({ 'features.sleep_tool': true, 'features.unified_exec': true })
+    expect(merged(user, out)).toBe(out)
+  })
+
+  it('leaves it alone when the new key belongs to keys the account sets itself', () => {
+    const first = merged(lines('features = { sleep_tool = true }'), null)
+    const own = `web_search = "cached"\n${first}`
+    const out = compose(lines('features = { sleep_tool = true, web_search_request = true }'), own)
+    expect(out.text ?? own).toBe(own)
+    expect(out.own).toContain('features.web_search_request')
+  })
+
   it('a merged file that does not read back is said of the result, not of a file the user could mend', () => {
     broken.readBack = true
     let out: ReturnType<typeof compose>
