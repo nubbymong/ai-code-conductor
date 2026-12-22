@@ -126,7 +126,6 @@ vi.mock('../../../src/renderer/components/terminal/staleGlyphRepaint', () => ({
   WHEEL_ACTIVE_MS: 100,
 }))
 vi.mock('../../../src/renderer/components/terminal/terminalTheme', () => ({ getTerminalTheme: () => ({ background: '#000000' }) }))
-vi.mock('../../../src/renderer/components/terminal/terminalKeybindings', () => ({ installTerminalKeybindings: () => () => {} }))
 vi.mock('../../../src/renderer/components/terminal/repaintRegistry', () => ({
   registerRepainter: () => () => {},
   requestResync: () => {},
@@ -658,6 +657,13 @@ describe('a copy a program sends to the terminal', () => {
   ])('%s is not', async (_what, tab, key, over) => {
     const term = await mount(tab)
     await keyDown(term, key, over)
+    await copies(term, 'x')
+    expect(written()).not.toHaveBeenCalled()
+  })
+
+  it('a copy key pressed outside the tab is not a gesture', async () => {
+    const term = await mount({ ssh: true })
+    act(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'c', ctrlKey: true })) })
     await copies(term, 'x')
     expect(written()).not.toHaveBeenCalled()
   })

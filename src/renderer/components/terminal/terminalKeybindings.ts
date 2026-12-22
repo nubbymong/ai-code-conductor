@@ -59,6 +59,10 @@ export interface TerminalKeybindingOptions {
    *  changes, as in a plain terminal, a partner pane or a tab on the old SSH
    *  path, where Alt+V stays xterm's. */
   imagePaste?: ImagePasteBinding
+  /** Each key press while this terminal is the active one, before anything is
+   *  made of it: the caller reads it and consumes nothing. #854 (ADR-069): the
+   *  user's own copy key is what lets a program's copy through. */
+  onKey?: (e: KeyboardEvent) => void
   /** Seams, defaulted to the real DOM. */
   doc?: Document
   hasModalOpen?: () => boolean
@@ -80,6 +84,7 @@ export function installTerminalKeybindings(opts: TerminalKeybindingOptions): () 
 
   const onKeyDown = (ev: Event) => {
     const e = ev as KeyboardEvent
+    if (opts.onKey && opts.isActive()) opts.onKey(e)
     // ADR-032: Alt+V with this terminal focused, in a session whose CLI takes
     // the image paste, is reported to main as one press (never typed as ESC v
     // by xterm, and no path): claimed before xterm's own listener sees it.

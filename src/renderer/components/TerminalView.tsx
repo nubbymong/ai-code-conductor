@@ -804,7 +804,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     let gestureAt: number | null = null
     const noteGesture = (): void => { gestureAt = performance.now() }
     let handleGestureDown: ((e: MouseEvent) => void) | null = null
-    let handleGestureKey: ((e: KeyboardEvent) => void) | null = null
     /** A write was dropped: the tab says so, once. */
     const sayCopyNotTaken = (): void => {
       const tabId = parentOfPartnerPtyId(sessionId) ?? sessionId
@@ -2495,6 +2494,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // delayed-render, with the renderer API as a fallback if IPC is unavailable.
         readText: readClipboardText,
         writeText: (text) => navigator.clipboard.writeText(text),
+        // #854 (ADR-069): a copy key pressed in this terminal is the user's
+        // own gesture for a program's copy.
+        onKey: (e) => { if (e.target instanceof Node && container.contains(e.target) && isProgramCopyKey(e, copyKeys)) noteGesture() },
         // Never fail silently — a silent no-op is what let #145 go unnoticed.
         onNothingToPaste: () => {
           usePasteHintStore.getState().show(sessionId, 'Nothing to paste — clipboard has no text')
@@ -2632,15 +2634,14 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       container.addEventListener('mousedown', handleMenuMouseDown, true)
 
       // #854: the user's own gestures in this tab, for a program's copy
-      // (programCopyAllowed): a right press, the release of a press begun here
-      // (wherever it lands: a drag may end outside), and a copy key.
+      // (programCopyAllowed): a right press and the release of a press begun
+      // here (wherever it lands: a drag may end outside). A copy key is read
+      // with the terminal's keybindings, below.
       handleGestureDown = (e: MouseEvent) => {
         if (e.button === 2) noteGesture()
         window.addEventListener('mouseup', noteGesture, { capture: true, once: true })
       }
       container.addEventListener('mousedown', handleGestureDown, true)
-      handleGestureKey = (e: KeyboardEvent) => { if (isProgramCopyKey(e, copyKeys)) noteGesture() }
-      container.addEventListener('keydown', handleGestureKey, true)
 
       // SANITIZE EVERY NATIVE PASTE ROUTE — sanitizeClipboardForPaste is only a
       // true chokepoint if nothing can paste around it. readClipboardText() covers
@@ -2706,7 +2707,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       if (handleContextMenu) container.removeEventListener('contextmenu', handleContextMenu, true)
       if (handleMenuMouseDown) container.removeEventListener('mousedown', handleMenuMouseDown, true)
       if (handleGestureDown) container.removeEventListener('mousedown', handleGestureDown, true)
-      if (handleGestureKey) container.removeEventListener('keydown', handleGestureKey, true)
       window.removeEventListener('mouseup', noteGesture, true)
       if (handlePaste) container.removeEventListener('paste', handlePaste, true)
       if (handleWheel) container.removeEventListener('wheel', handleWheel)
