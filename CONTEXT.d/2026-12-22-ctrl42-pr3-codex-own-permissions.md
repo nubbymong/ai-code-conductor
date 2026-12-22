@@ -25,12 +25,14 @@
   it is saved on Unrestricted. The rule is one function of the Codex renderer
   package (conversationRights), called once before the start.
 - The yes follows the conversation. A card of a tab left on a machine is
-  written with it, and the tab made from the card starts with it. A pick that
-  is given the resume words leaves a yes: on this computer the list's mark of
-  the pick says so, on another machine every pick on Default does. Resume on
-  the Transcripts page is a pick too: main reads the conversation at the press
-  with the list's own reading (that page offers no resume for a conversation of
-  another machine).
+  written with it, and the tab made from the card starts with it; a tab made
+  from a card or by Re-attach with no saved yes or no starts with a yes. A pick
+  of a conversation that may have had full access leaves a yes, whatever the
+  tab starts on: on this computer the list's mark of the pick says so, on
+  another machine every pick on Default does. Resume on the Transcripts page is
+  a pick too: main reads the conversation at the press with the list's own
+  reading, and the tab keeps what was read (that page offers no resume for a
+  conversation of another machine).
 - The resume list of this computer adds the words only where the picked
   conversation's last turn (or a settings change after it) does not plainly
   show a sandbox. Known limit: on another machine the list is Codex's own and
