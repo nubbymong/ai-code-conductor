@@ -1378,6 +1378,12 @@ mod tests {
     }
 
     #[test]
+    fn the_status_carries_the_holders_clock_so_the_app_can_date_each_report() {
+        let status = status_from_file(&file_of(&measured()), true, Some(BEGAN), BEGAN + 90_000).expect("a status");
+        assert_eq!(status.get("now").and_then(Value::as_u64), Some(BEGAN + 90_000));
+    }
+
+    #[test]
     fn a_report_of_no_credits_clears_them_and_keeps_the_windows_said_before() {
         let mut lines = measured();
         lines.push(r#"{"timestamp":"2026-12-02T00:03:00.000Z","type":"event_msg","payload":{"type":"token_count","info":null,"rate_limits":{"limit_id":"codex","credits":null}}}"#.to_string());
