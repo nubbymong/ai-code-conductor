@@ -280,7 +280,7 @@ mod tests {
     #[test]
     fn only_the_closed_shape_leaves_and_no_made_up_secret() {
         let text = format!(
-            r#"{{"primaryApiKey":"MADE-UP-SECRET","oauthAccount":{{"accountUuid":"{UUID}","emailAddress":"a@example.com","organizationUuid":"MADE-UP-SECRET","accessToken":"MADE-UP-SECRET"}},"cachedUsageUtilization":{{"fetchedAtMs":1766368200000,"accountUuid":"{UUID}","token":"MADE-UP-SECRET","utilization":{{"extra_usage":{{"is_enabled":true,"utilization":1,"used_credits":2,"monthly_limit":3,"currency":"MADE-UP-SECRET"}},"limits":[{{"group":"weekly","percent":40.5,"secret":"MADE-UP-SECRET","scope":{{"model":{{"display_name":"Model Name","id":"MADE-UP-SECRET"}}}}}}]}}}}}}"#
+            r#"{{"primaryApiKey":"MADE-UP-SECRET","oauthAccount":{{"accountUuid":"{UUID}","emailAddress":"a@example.com","organizationUuid":"MADE-UP-SECRET","accessToken":"MADE-UP-SECRET"}},"cachedUsageUtilization":{{"fetchedAtMs":1766368200000,"accountUuid":"{UUID}","token":"MADE-UP-SECRET","utilization":{{"extra_usage":{{"is_enabled":true,"utilization":1,"used_credits":2,"monthly_limit":3,"decimal_places":2,"currency":"GBP","disabled_reason":"MADE-UP-SECRET"}},"limits":[{{"group":"weekly","percent":40.5,"secret":"MADE-UP-SECRET","scope":{{"model":{{"display_name":"Model Name","id":"MADE-UP-SECRET"}}}}}}]}}}}}}"#
         );
         let got = report_message(2, 5, &answer(&text)).to_json();
         assert!(!got.contains("MADE-UP-SECRET"), "{got}");
@@ -290,7 +290,7 @@ mod tests {
                 concat!(
                     r#"{{"t":"limits.report","re":2,"now":5,"copy":{{"at":1766368200000,"accountUuid":"{u}","#,
                     r#""limits":[{{"group":"weekly","kind":null,"percent":40.5,"resetsAt":null,"severity":null,"model":"Model Name"}}],"#,
-                    r#""extra":{{"is_enabled":true,"utilization":1,"used_credits":2,"monthly_limit":3}}}},"#,
+                    r#""extra":{{"is_enabled":true,"utilization":1,"used_credits":2,"monthly_limit":3,"decimal_places":2,"currency":"GBP"}}}},"#,
                     r#""account":{{"uuid":"{u}","email":"a@example.com"}}}}"#
                 ),
                 u = UUID
