@@ -55,6 +55,8 @@ import {
   codexPastedContentShown, readXtermScreen, codexFooterModels, codexFooterReading, type CodexFooterModels, type ScreenLine, type XtermLike,
 } from '../../../src/shared/codex-screen'
 import { codexComposerState, codexPlanModeOnScreen } from '../renderer/codex-screen-readings'
+import { codexPromptBoxText, codexQuestionReading, codexTurnRowShown } from '../../../src/shared/codex-screen'
+import { submitToCodexComposer } from '../../../src/main/providers/codex/composer-submit'
 
 const P = String.fromCharCode(0x203a)
 const DOT = String.fromCharCode(0xb7)
@@ -1442,5 +1444,53 @@ describe('a row of Codex\'s own under a wrapped footer is never more title (#845
     for (const words of alike) {
       expect(readCodexScreen(at(words)), words).toEqual({ screen: 'ready', text: '' })
     }
+  })
+})
+
+// The other readers of a screen take the same wrapped footer (#845 with #853 and #861): the one door's look at the prompt
+// box and its turn row, and the Needs you reading.
+describe('the door and the question reader in a narrow pane with a wrapped footer', () => {
+  const narrow = Object.entries({ ...TWO_ROWS, ...THREE_ROWS })
+
+  it('each recorded screen: no question, the box read and empty, no turn row', () => {
+    expect(narrow.length).toBeGreaterThanOrEqual(7)
+    for (const [name, s] of narrow) {
+      const screen = narrowScreen(s)
+      expect(codexQuestionReading(screen), name).toEqual({ shows: 'none', composer: true })
+      expect(codexPromptBoxText(screen), name).toBe('')
+      expect(codexTurnRowShown(screen), name).toBe(false)
+    }
+  })
+
+  it('each in a turn: the empty box stands on the footer, so a text may go into the turn', () => {
+    const BULLET = String.fromCharCode(0x2022)
+    for (const [name, s] of narrow) {
+      const working = sized(s.width)(`${BULLET} Working (2s ${BULLET} esc to interrupt)`)
+      const screen = [working, ...s.composer, ...s.footer, sized(s.width)('  tab to queue message')]
+      expect(readCodexScreen(screen, null, { working: true }), name).toEqual({ screen: 'busy', text: '', composer: true })
+      expect(codexTurnRowShown(screen), name).toBe(true)
+      expect(codexQuestionReading(screen), name).toEqual({ shows: 'none', composer: true })
+    }
+  })
+
+  it('the door types a text over three footer rows, sees it there, sends it and reads the box empty', async () => {
+    let box = ''
+    let at = 0
+    const writes: string[] = []
+    // Beside a draft the row under the footer holds the warning count alone, the agents label gone.
+    const screen = (): ScreenLine[] => box === ''
+      ? narrowScreen(MAC_50)
+      : [ruleAt(50), sized(50)(`${P} ${box}`), ruleAt(50), ...MAC_50.footer, underRow(50, '', COUNT_1)]
+    const answer = await submitToCodexComposer('p11 note', {
+      readScreen: screen,
+      size: () => ({ cols: 50, rows: 30 }),
+      write: (data) => { writes.push(data); box = data === '\r' ? '' : box + data },
+      live: () => true,
+      now: () => at,
+      sleep: async (ms) => { at += Math.max(1, ms) },
+      log: () => {},
+    }, { readyWaitMs: 5_000 })
+    expect(answer).toMatchObject({ delivered: true })
+    expect(writes).toEqual(['p11 note', '\r'])
   })
 })
