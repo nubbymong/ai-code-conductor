@@ -98,8 +98,10 @@ Rows are numbered so that "does not own" can name the owner.
   resume. The holder keeps the PTY, the output and the screen; status and hook
   events queue in it; a held permission question falls back to the CLI's own
   prompt; a tool call waits about 30 seconds for the app, then is answered
-  "AI Code Conductor is updating, try again shortly". The window restarts and
-  re-attaches with scrollback.
+  "The app is not connected, try again shortly" (amended 2.1.3-beta.42: it
+  read "AI Code Conductor is updating, try again shortly", which is not true
+  for a link that dropped). The window restarts and re-attaches with
+  scrollback.
 - **D2 Schedule.** An ordered list of slices, judged on progress. Each beta
   takes as many as fit, and the next is re-cut from the measured pace. Order
   is fixed only where it matters: dormant before cutover, cutover before
@@ -1546,6 +1548,20 @@ Recorded here, not built in 2.1.3 (D12).
 compressing or archiving old transcripts and logs, retention, disk use. The
 per-session paste folder (D5) and the counted walks (D11) are the only
 file-hygiene items taken into 2.1.3.
+
+## Limits and Codex figures as built (2.1.3-beta.42, PARI42 PR 8)
+
+A session on a machine shows the limits its CLI keeps there, so an account
+this computer does not hold has figures for the first time. The holder gives
+them by one closed read (capability `limits`), and for an older holder the
+installed helper's field mode gives the same object. The copy is never trusted
+by itself: it is drawn and filed only when the file's two account names agree
+with each other and with the tab's account, and it never moves the tab's
+account. For a session on a session helper the holder also reads Codex's
+session file every 15 seconds while a turn runs, on Windows too, and sends
+the newest report of each limit, the account's credits and the lines and time.
+Protocol: helper-protocol.md section 15, "The limits read" and "The Codex
+status, from the session file".
 
 ## Consequences
 

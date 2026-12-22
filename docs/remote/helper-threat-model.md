@@ -482,7 +482,29 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   app checks again before showing it. The app reads one host field at each
   helper tab start, named by the provider package; the value is display text
   only, bounded to one line of 1 KiB with no control character, and shown only
-  after the account label's display gate.
+  after the account label's display gate. From helper 0.5.0 two more names are
+  on its list: `signIn.method`, which answers only `apiKey` or `account` for
+  Codex's `auth.json` and gives back nothing of a key or a token, and
+  `usageLimits`, the object of the limits read below.
+- **The limits read** (helper 0.5.0, 2.1.3-beta.42, capability `limits`). The
+  app sends the path under the home folder that its provider package names, and
+  the holder answers one closed object made from that `.claude.json`: the
+  limits the CLI last read, their time and account id, and the folder's
+  account id and address. The walk is the field mode's (at most 5 MiB, a
+  regular file of the user's own, checked again once open), and a link that
+  leads out of the home folder gives nothing. Bounds: 16 limits, every text at
+  most 128 bytes with no control character, percentages from 0 to 100, the
+  report at most 8 KiB; anything of another shape gives no copy at all. Nothing
+  else of the file leaves, and nothing is written or run. A hostile machine
+  can send figures of another account: the app draws and files a copy only
+  when the copy's account id is the folder's and the folder's address is the
+  tab's account, never moves the tab's account by it, and checks every field
+  again (`src/shared/helper-limits.ts`).
+- **The Codex session file** (from 2.1.3-beta.25; on Windows and every 15
+  seconds of a turn from helper 0.5.0). The holder reads the one session file a
+  hook event named, under the Codex home folder, with no link below
+  `sessions`, and posts numbers and labels only; a file the event names
+  outside that folder is never read.
 - **Remote kept sessions** (from 2.1.3-beta.19, section 1.2). Three doors for
   the app's window only (`machines:remote:sessions`; `endSession` with a device
   id and an `rm` plus 30 hex helper session id; `endTab` with an app session id
