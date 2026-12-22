@@ -3789,7 +3789,7 @@ describe('right-click paste only on the input line', () => {
   const shortcuts = () => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'shortcuts')!.body
   it('the shortcuts section says where a right-click pastes and that anywhere else opens the menu', () => {
     expect(shortcuts()).toContain('With nothing selected, a right-click on the input line pastes the clipboard\'s text straight in: the row the cursor is on, or any row of the box an assistant draws around its prompt, borders included.')
-    expect(shortcuts()).toContain('A right-click anywhere else in the terminal (the output above, a blank row, the pane\'s edge or its scrollbar) never pastes; it opens the terminal menu, with Copy, Paste and Repaint terminal, so Paste there is one more click.')
+    expect(shortcuts()).toContain('A right-click anywhere else in the terminal (the output above, a blank row, the pane\'s edge or its scrollbar) never pastes, except in a Codex session (see below); it opens the terminal menu, with Copy, Paste and Repaint terminal, so Paste there is one more click.')
   })
   // Several lines open the menu only when the program has NOT turned on
   // bracketed paste (blindPasteNeedsMenu); bash, zsh and fish turn it on at their
