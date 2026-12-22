@@ -89,6 +89,22 @@ describe('reading a session (the rollout line reader the Logs page uses)', () =>
     expect(codexSessionFromLines(noCtx, never)!.readOnly).toBeNull()
   })
 
+  // #858: from 0.179.0 a turn's settings name a permission profile and no sandbox_policy.
+  it('a turn that names a permission profile alone reads by it [host]', () => {
+    const root = { path: { type: 'special', value: { kind: 'root' } }, access: 'read' }
+    const project = { path: { type: 'special', value: { kind: 'project_roots' } }, access: 'write' }
+    const profile = (entries: object[]) => ({ type: 'managed', file_system: { type: 'restricted', entries }, network: 'restricted' })
+    const of = (permission_profile: object) => codexSessionFromLines(rollout().map((l) => {
+      const o = JSON.parse(l) as { type: string; payload: Record<string, unknown> }
+      if (o.type !== 'turn_context') return l
+      delete o.payload.sandbox_policy
+      return JSON.stringify({ ...o, payload: { ...o.payload, approval_policy: 'on-request', permission_profile } })
+    }), never)!.readOnly
+    expect(of(profile([root]))).toBe(true)
+    expect(of(profile([root, project]))).toBe(false)
+    expect(of({ type: 'disabled' })).toBe(false)
+  })
+
   it("P3.1's refused edit (0.155.1) counts as a sandbox refusal, not a failed command [host]", () => {
     const s = codexSessionFromLines(fixtureLines('0.155.1', 'rollout-edit-sandbox-refused.jsonl'), never)!
     expect(s.sandboxRefusals).toBe(1)

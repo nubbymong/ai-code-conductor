@@ -33,6 +33,7 @@ import path from 'node:path'
 import { readCodexRolloutLine } from './logging/codex-rollout-normalizer'
 import { stripSpoofableText } from '../shared/safe-text'
 import { redactSecrets } from './hooks/hook-payload-redactor'
+import { codexRightsOf } from '../shared/codex-rights'
 import type { FileHandle } from 'node:fs/promises'
 import { promptDataBlock, promptDataMark, promptDataText } from './insights-cross-account'
 import type { InsightsData, KpiMetric } from '../shared/types'
@@ -147,15 +148,15 @@ export function isCodexInsightsRunFolder(cwd: string, runsParent: string | null,
 }
 
 /** The sandbox a turn ran in, from its turn_context: 'read-only', another
- *  mode, or null when the record does not say. */
+ *  mode, or null when the record does not say. Read by the app's one reading
+ *  of a record's rights (#858: from 0.179.0 a turn names a permission
+ *  profile and no sandbox_policy); older records may spell it as a word. */
 function sandboxOf(payload: Record<string, unknown>): string | null {
   const sp = payload.sandbox_policy
   if (typeof sp === 'string') return sp
-  if (isObject(sp)) {
-    const t = typeof sp.type === 'string' ? sp.type : typeof sp.mode === 'string' ? sp.mode : null
-    return t
-  }
-  return null
+  if (isObject(sp) && typeof sp.type !== 'string' && typeof sp.mode === 'string') return sp.mode
+  if (sp === undefined && payload.permission_profile === undefined) return null
+  return codexRightsOf(payload)?.sandbox ?? null
 }
 
 /** A tool output's text, and its own success flag when it carries one. */
