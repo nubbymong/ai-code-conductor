@@ -65,11 +65,9 @@ const onItsWay = (p: ModePick): boolean => p.goes === 'typing' || p.goes === 'tu
 const standing = (p: ModePick | undefined): ModePick | undefined => (p && p.goes !== 'nextStart' && p.goes !== 'refused' ? p : undefined)
 /** What a kept choice may give a next start: Default may give back a conversation's full access. */
 const givenBy = (p: CodexPermissionsPreset): Named => (p === 'default' ? 'unrestricted' : p)
-/** The run's record already says `mode`. */
-function says(s: Session, mode: string): boolean {
-  const shown = s.rights?.unknown ? undefined : s.rights?.turn ?? s.rights?.conv
-  return shown !== undefined && codexModeOf(shown) === mode
-}
+/** The conversation's setting already says `mode`: nothing more is written to say it. A running turn's rights are the
+ *  ones it began with and say nothing of that. */
+const says = (s: Session, mode: string): boolean => s.rights?.conv !== undefined && codexModeOf(s.rights.conv) === mode
 
 /** A choice for the next start gets to a live run at a restart. So do Default and Auto kept by a run not started on them:
  *  they are set at a start alone. */
