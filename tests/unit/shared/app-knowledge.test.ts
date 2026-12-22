@@ -1990,6 +1990,10 @@ describe('surfaces for the Codex review fix and the last 2.1.1-beta.3 text', () 
     const codex = body('codex')
     expect(codex).toContain("Before every Codex run on such an account (a session, an agent, a code review, Sentinel's analysis or an Insights report), the app copies your AGENTS.md")
     expect(codex).toContain("So each of these runs follows your instructions, as it does on your own sign-in. It follows your file at the account's next run and goes when you remove yours.")
+    // A copy put there by hand is followed from then on: the guide and the changelog line both say so.
+    const clause = 'says the same as yours follows yours from then on, and goes when yours goes.'
+    expect(codex).toContain(`A copy there that ${clause}`)
+    expect(changelog.find((e) => e.version === '2.1.3-beta.42')!.changes.find((c) => c.description.includes('(AGENTS.md)'))!.description).toContain(`a copy there that ${clause}`)
   })
 
   // 2.1.3-beta.8: a Codex review passes no model, so the card names none.
