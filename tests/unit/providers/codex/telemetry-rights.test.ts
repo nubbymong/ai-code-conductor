@@ -258,6 +258,35 @@ describe('the part of a large record that was passed over', () => {
     expect(w.updates.some(saidLess)).toBe(false)
   })
 
+  // While two sessions read one rollout, then one leaves, only lines written from then on count. A count of the part
+  // passed over that was still out at that moment holds lines from before, the other session's among them.
+  it('a count that ends after the other session on the rollout left puts nothing of those lines back', async () => {
+    const sessions = realm()
+    const file = rolloutFile(sessions)
+    write(file, meta(now()), event('task_started'), turn('full'), event('task_complete'))
+    appendFileSync(file, filler(2 * 1024 * 1024))
+    append(file, event('task_started'), turn('read-only'), event('task_complete'))
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => { release = r })
+    const real = fsPromises.open
+    const open = vi.spyOn(fsPromises, 'open').mockImplementation((async (...args: Parameters<typeof real>) => { await gate; return real(...args) }) as typeof real)
+    const other = watch(sessions, { resumeId: ID }, Date.now() - 1000, 'sess-other')
+    const w = watch(sessions)
+    await vi.waitFor(() => expect(w.said()).toEqual({ unknown: true }), { timeout: 5_000, interval: 20 })
+    await vi.waitFor(() => expect(open).toHaveBeenCalled(), { timeout: 5_000, interval: 20 })
+    other.src.stop()
+    append(file, tokens())
+    const before = w.updates.length
+    await vi.waitFor(() => expect(w.updates.length).toBeGreaterThan(before), { timeout: 5_000, interval: 20 })
+    const left = w.updates.length
+    release()
+    await __codexCountsSettledForTests()
+    append(file, tokens())
+    await vi.waitFor(() => expect(w.updates.length).toBeGreaterThan(left + 1), { timeout: 5_000, interval: 20 })
+    expect(w.said()).toEqual({ unknown: true })
+    expect(w.updates.slice(before).some((u) => sandboxOf(u.rights) !== undefined)).toBe(false)
+  })
+
   it('lines after the passed-over part are applied again over it', async () => {
     const sessions = realm()
     const file = rolloutFile(sessions)

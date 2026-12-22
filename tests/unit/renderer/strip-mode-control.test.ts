@@ -114,7 +114,10 @@ describe("Codex's mode control: what the pill says (#847)", () => {
   })
 
   it('with nothing written yet it is the mode the run was started with', () => {
-    expect(control().current(codex({ launchedCodexPreset: 'unrestricted' }))).toMatchObject({ label: 'Unrestricted', tone: 'danger', from: 'launch', title: 'As started' })
+    const full = { codexOptions: { permissionsPreset: 'unrestricted' as const }, launchedCodexPreset: 'unrestricted' as const }
+    expect(control().current(codex(full))).toMatchObject({ label: 'Unrestricted', tone: 'danger', from: 'launch', title: 'As started' })
+    // A pick made since says what a restart gives, before anything is written too.
+    expect(control().current(codex({ launchedCodexPreset: 'unrestricted' })).title).toBe('As started. A restart goes back to Standard')
     expect(control().current(codex({ rights: { unknown: true } }))).toMatchObject({ id: null, label: 'Not known' })
     // The conversation's setting is read and the running turn is not: the pill does not name the setting as what runs.
     expect(control().current(codex({ rights: { conv: rights({ sandbox: 'read-only' }), unknown: true } }))).toMatchObject({ id: null, label: 'Not known' })
@@ -146,6 +149,9 @@ describe("Codex's mode control: what the pill says (#847)", () => {
     expect(onDefault.title).toContain("A restart takes config.toml's sandbox")
     const given = control().current(codex({ codexOptions: { permissionsPreset: 'default' }, launchedCodexPreset: 'default', fullAccessGiven: true }))
     expect(given.title).toContain('This conversation restarts as Standard')
+    // A Custom reading says it too, also where the kept mode has the same sandbox; Default keeps its own words.
+    expect(control().current(codex({ rights: { conv: rights({ wider: true }) } })).title).toContain('A restart goes back to Standard')
+    expect(control().current(codex({ codexOptions: { permissionsPreset: 'default' }, launchedCodexPreset: 'default', rights: { conv: rights({ wider: true }) } })).title).not.toContain('goes back')
   })
 })
 
@@ -182,6 +188,17 @@ describe("Codex's mode control: what the tab keeps once the record says it (#847
     expect(observed({ ...pick, rights: { conv: rights({ sandbox: 'none', asks: 'never' }) } }, { ...pick, ...standard })).toEqual({ ...kept('unrestricted'), modePick: undefined })
     // Codex's No writes nothing: the next turn begins without full access, and the pick is over. Nothing is kept.
     expect(observed({ ...pick, rights: { conv: rights(), turn: rights() } }, { ...pick, ...standard })).toEqual({ modePick: undefined })
+  })
+
+  // Codex asks before Unrestricted and the app cannot see the answer, so the pick's answer keeps nothing. Where the
+  // conversation has it already, the record's next report says so, changed or not.
+  it('Unrestricted picked while the conversation has it already: kept from the next report, not from the answer', () => {
+    const full = { rights: { conv: rights({ sandbox: 'none', asks: 'never' }) } }
+    const typing = { modePick: { n: 3, mode: 'unrestricted', goes: 'typing' as const }, ...full }
+    expect(control().answered(codex(typing), 3, true)).toEqual({ modePick: { n: 3, mode: 'unrestricted', goes: 'typed' } })
+    expect(observed(typing, typing)).toBeNull()
+    const pick = { modePick: typed('unrestricted'), ...full }
+    expect(observed(pick, pick)).toEqual({ ...kept('unrestricted'), modePick: undefined })
   })
 
   it('Approve for me is kept as itself', () => {
@@ -221,11 +238,23 @@ describe("Codex's mode control: what the tab keeps once the record says it (#847
   })
 
   it('the record says nothing over the kept choice when it was not read before, or its mode did not change', () => {
-    // The first settings a run writes are what it started with, not a change.
+    // The first settings a run writes are what it started with: nothing to keep.
     expect(observed({ codexOptions: { permissionsPreset: 'plan' }, rights: { conv: rights({ sandbox: 'read-only' }) } })).toBeNull()
-    expect(observed({ codexOptions: { permissionsPreset: 'auto' }, ...standard })).toBeNull()
+    expect(observed({ codexOptions: { permissionsPreset: 'auto' }, rights: { conv: rights({ asks: 'never' }) } })).toBeNull()
+    // Less than the kept choice is kept, whatever the run was started with.
+    expect(observed({ codexOptions: { permissionsPreset: 'auto' }, ...standard })).toMatchObject({ codexOptions: { permissionsPreset: 'standard' } })
     // Plan mode switched over a sandbox the app has one name for is no change of mode.
     expect(observed({ codexOptions: { permissionsPreset: 'read-only' }, rights: { conv: rights({ plan: true }) } }, standard)).toBeNull()
+  })
+
+  // Plan mode types the read-only rights first and /plan after. Read-only may not do less than Plan mode, so the
+  // first line's record keeps nothing over it, and needs no rule of its own.
+  it("Plan mode's first line is not a change of the mode", () => {
+    const readOnly = { rights: { conv: rights({ sandbox: 'read-only' }) } }
+    for (const goes of ['typing', 'turnEnd', 'typed'] as const) {
+      const pick = { ...kept('plan'), modePick: { n: 1, mode: 'plan', goes } }
+      expect(observed({ ...pick, ...readOnly }, { ...pick, ...standard }), goes).toBeNull()
+    }
   })
 
   it('a choice that waits for a restart is not undone by the record', () => {
@@ -238,7 +267,8 @@ describe("Codex's mode control: what the tab keeps once the record says it (#847
     for (const typedLine of [true, false]) expect(control().answered(now, 6, typedLine)).toBeNull()
     expect(control().waiting(now, 6)).toBeNull()
     expect(control().waiting(now, 7)).toEqual({ modePick: { n: 7, mode: 'read-only', goes: 'turnEnd' } })
-    expect(control().answered(now, 7, false)).toEqual({ modePick: undefined })
+    // A refused pick stays on the record.
+    expect(control().answered(now, 7, false)).toEqual({ modePick: { n: 7, mode: 'read-only', goes: 'refused' } })
   })
 })
 
@@ -302,7 +332,7 @@ describe("the strip's mode pill (#847)", () => {
     await mount()
     await pick('standard')
     expect(record.codexOptions.permissionsPreset).toBe('read-only')
-    expect(record.modePick).toBeUndefined()
+    expect(record.modePick).toMatchObject({ mode: 'standard', goes: 'refused' })
     expect(notes.at(-1)).toBeTruthy()
   })
 
@@ -312,7 +342,9 @@ describe("the strip's mode pill (#847)", () => {
     await mount()
     await pick('read-only')
     expect(record.codexOptions.permissionsPreset).toBe('read-only')
-    expect(record.modePick).toBeUndefined()
+    expect(record.modePick).toMatchObject({ mode: 'read-only', goes: 'refused' })
+    // The pill said it at the time: nothing is left beside it.
+    expect(host.querySelector('[data-testid="strip-mode-why"]')).toBeNull()
     expect(notes.at(-1)).toBeTruthy()
   })
 

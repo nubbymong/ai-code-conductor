@@ -318,8 +318,7 @@ export function sameFolderByRealPath(a: string, b: string, real: (p: string) => 
  *  Windows sandbox takes the two for two folders and refuses every command).
  *  Anything else stays as given: a link, a mapped or substituted drive, a short
  *  name, a network path (never looked at), and a folder whose real path cannot
- *  be read. The run's TMPDIR is read by the same rule: the sandbox takes it
- *  for a folder the run may write in. */
+ *  be read. */
 export function codexStartFolder(folder: string, platform: NodeJS.Platform = process.platform, real: (p: string) => string = nativeRealPath): string {
   if (platform !== 'win32' || !isLocalAbsolutePath(folder)) return folder
   try {
@@ -328,6 +327,16 @@ export function codexStartFolder(folder: string, platform: NodeJS.Platform = pro
   } catch {
     return folder
   }
+}
+
+/** A Codex run's TMPDIR on Windows, by the start folder's rule and under whatever letter case its name has: the
+ *  sandbox takes it for a folder the run may write in. Nothing else changes, and elsewhere, where names are
+ *  case-sensitive, nothing is touched. */
+export function spellCodexTmpdir(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform, real: (p: string) => string = nativeRealPath): void {
+  if (platform !== 'win32') return
+  const name = Object.keys(env).find((k) => k.toUpperCase() === 'TMPDIR') ?? 'TMPDIR'
+  const value = env[name]
+  if (value !== undefined) env[name] = codexStartFolder(value, platform, real)
 }
 
 /** How long a folder lookup waits for ONE folder's real path before it goes

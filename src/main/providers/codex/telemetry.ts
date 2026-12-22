@@ -1383,6 +1383,9 @@ export function watchAndClaimRollout(
   function countBetween(file: string, identity: string, start: number, end: number, past: CodexRunRights): void {
     const state = readState
     const live = (): boolean => !stopped && readState === state
+    // The rights the count carries on: it takes their place only while they are still these (rightsNow starts them
+    // afresh when another session on the rollout has left, and lines from before that are not to come back).
+    const beside = state.rights
     turnsIncomplete.add(state)
     // Its last question to stale() comes after it closed the file, so the
     // answer still holds here.
@@ -1392,7 +1395,7 @@ export function watchAndClaimRollout(
       // No count: the rights stay as the tail alone says them.
       if (!n) return
       for (const event of after) applyCodexRunRights(past, event)
-      state.rights = past
+      if (state.rights === beside) state.rights = past
       state.linesAdded += n.added
       state.linesRemoved += n.removed
       state.turnMs += n.turnMs

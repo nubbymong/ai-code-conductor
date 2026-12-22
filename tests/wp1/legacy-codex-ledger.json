@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "266e5cfd55b387a01a0b2d0bc5ce5a6e7c5a5d8ea872c8646fa0c206040f754e",
-  "manifestHead": "0957f53c400a861de68af58a819227db9cc36677",
+  "manifestPathDigest": "77b59c5e572e0d7ad17121234711d6f502a811ed72976007ce0186f67a69c04e",
+  "manifestHead": "830478f5d000772b6a17479134489310caf601df",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -13336,6 +13336,19 @@
       "category": "TEST",
       "disposition": "retain",
       "evidence": "existing test retained unchanged; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/codex-mode-walk.test.ts",
+      "predicates": [
+        "P01",
+        "P05",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 2 (issue 847): every short sequence of picks and changes of a running Codex tab's mode, over every start, against a small model of Codex (WP1.68); tests/unit/renderer/codex-mode-walk.test.ts",
       "note": ""
     },
     {

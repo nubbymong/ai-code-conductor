@@ -55,7 +55,7 @@ import { cliCommandLine, codexShellEnv, runCodexCli } from './cli-runner'
 import type { CodexCommand, CodexRunDeps } from './cli-runner'
 import { createCodexExecEventReader, CODEX_EXEC_EXIT_SETTLE_MS } from './review'
 import { codexWindowsSandboxFactsFor } from './discovery'
-import { codexStartFolder } from './rollout-lookup'
+import { codexStartFolder, spellCodexTmpdir } from './rollout-lookup'
 import { computeCodexCostUsd } from './pricing'
 import { isCodexModelId } from '../../../shared/model-registry'
 import { codexWindowsSandboxArgs, codexWindowsSandboxChoice, type CodexWindowsSandbox, type CodexWindowsSandboxFacts } from './session-flags'
@@ -295,7 +295,7 @@ export function createCodexBackgroundOperations(deps: { platform?: NodeJS.Platfo
       }
       if (typeof input.prompt !== 'string') return { ok: false, code: 'not-started', message: 'Codex could not be started: no task was given.' }
       const env = codexAgentEnv(input.env, platform)
-      for (const k of Object.keys(env)) if (k.toUpperCase() === 'TMPDIR') env[k] = codexStartFolder(env[k], platform)
+      spellCodexTmpdir(env, platform)
       const sandbox = codexAgentSandbox(input.skipPermissions === true)
       // CXSB (Part 5.2): on Windows the run's sandbox by the launch's rule,
       // from what main reads of this program and the run's account folder

@@ -44,6 +44,12 @@ const REACH: Record<Named, number> = { 'read-only': 0, plan: 0, standard: 10, au
 const mayDoLess = (a: Named, b: Named): boolean => REACH[a] < REACH[b]
 /** A wider sandbox, whoever may let a step out of it. */
 const widerSandbox = (a: Named, b: Named): boolean => Math.floor(REACH[a] / 10) > Math.floor(REACH[b] / 10)
+/** The mode a reading that may do less than `kept` gives. A Custom one says so by its sandbox alone, where that is known. */
+const narrower = (r: RunRights, mode: CodexMode, kept: Named): Named | undefined => {
+  if (mode !== 'custom') return mayDoLess(mode, kept) ? mode : undefined
+  const by = r.sandbox === 'read-only' ? 'read-only' : r.sandbox === 'workspace' ? 'standard' : undefined
+  return by && widerSandbox(kept, by) ? by : undefined
+}
 
 const SANDBOX_WORDS: Record<RunRights['sandbox'], string> = { 'read-only': 'read-only', workspace: 'workspace', none: 'none', other: 'not known' }
 const ASKS_WORDS: Record<RunRights['asks'], string> = { 'on-request': 'on request', never: 'never', other: 'not known' }
@@ -59,11 +65,9 @@ const onItsWay = (p: ModePick): boolean => p.goes === 'typing' || p.goes === 'tu
 const standing = (p: ModePick | undefined): ModePick | undefined => (p && p.goes !== 'nextStart' && p.goes !== 'refused' ? p : undefined)
 /** What a kept choice may give a next start: Default may give back a conversation's full access. */
 const givenBy = (p: CodexPermissionsPreset): Named => (p === 'default' ? 'unrestricted' : p)
-/** The run's record already says `mode`. */
-function says(s: Session, mode: string): boolean {
-  const shown = s.rights?.unknown ? undefined : s.rights?.turn ?? s.rights?.conv
-  return shown !== undefined && codexModeOf(shown) === mode
-}
+/** The conversation's setting already says `mode`: nothing more is written to say it. A running turn's rights are the
+ *  ones it began with and say nothing of that. */
+const says = (s: Session, mode: string): boolean => s.rights?.conv !== undefined && codexModeOf(s.rights.conv) === mode
 
 /** A choice for the next start gets to a live run at a restart. So do Default and Auto kept by a run not started on them:
  *  they are set at a start alone. */
@@ -117,7 +121,6 @@ export function codexModeControl(rows: Rows): SessionModeControl {
       // On Default a resume takes its sandbox from config.toml, except full access, which it keeps (M1).
       const keepsFull = (rights?.conv ?? shown).sandbox === 'none' && resumeKeepsFullAccess(s)
       if (saved === 'default') { if (s.fullAccessGiven !== true) more.push(keepsFull ? 'A restart keeps full access' : "A restart takes config.toml's sandbox") }
-      else if (as.mode !== 'custom' && mayDoLess(saved, as.mode)) more.push(`A restart goes back to ${label(saved)}`)
     } else if (rights?.unknown) {
       read = { id: null, label: 'Not known', from: 'session' }
       more.unshift('Not known until Codex writes it')
@@ -128,6 +131,8 @@ export function codexModeControl(rows: Rows): SessionModeControl {
       read = { id: planOff ? 'read-only' : id, label: planOff ? label('read-only') : label(id), from: 'launch', ...(rows[id].tone ? { tone: rows[id].tone } : {}) }
       more.unshift(planOff ? 'As started. Codex is not in Plan mode: type /plan' : 'As started')
     }
+    // What a restart gives, wherever it is not what the pill shows (on Default the words above say it).
+    if (saved !== 'default' && saved !== read.id) more.push(`A restart goes back to ${label(saved)}`)
     // Asked for and not yet in the record: the pill keeps what the record says.
     if (asked !== undefined && label(asked) !== read.label) more.unshift(`Asked for ${label(asked)}${pick?.goes === 'turnEnd' ? '. Waiting for Codex' : ''}`)
     // Refused while no pill was there to say so: said until the pill reads what was picked, or another pick.
@@ -171,39 +176,40 @@ export function codexModeControl(rows: Rows): SessionModeControl {
     answered: (s, n, typed, more, unseen) => {
       const p = s.modePick
       if (p?.n !== n) return null
-      if (!typed) return { modePick: unseen ? { ...p, goes: 'refused', why: unseen } : undefined }
+      // A refused pick stays on the record: nothing of its sandbox then stands over the kept choice (observed).
+      if (!typed) return { modePick: { ...p, goes: 'refused', ...(unseen ? { why: unseen } : {}) } }
       const preset = CODEX_PERMISSION_PRESETS.find((m) => m === p.mode)
-      const kept = preset && preset !== 'unrestricted' ? keep(s, preset) : {}
-      return { ...kept, modePick: more ? { ...p, goes: 'typing' } : says(s, p.mode) ? undefined : { ...p, goes: 'typed' } }
+      // Codex asks before Unrestricted and writes nothing on a No: the answer here never keeps it, and its pick stands
+      // until a report says it or a turn begins (observed).
+      const asks = preset === 'unrestricted'
+      const kept = preset && !asks ? keep(s, preset) : {}
+      return { ...kept, modePick: more ? { ...p, goes: 'typing' } : !asks && says(s, p.mode) ? undefined : { ...p, goes: 'typed' } }
     },
     send: (s, what, waiting) => sendCodexCommand(s.id, what.kind === 'picker' ? '/permissions' : what.line as CliBarCommand, undefined, waiting)
       .then((n): ModelSent => (n === null ? { typed: true } : { typed: false, reason: n })),
+    // The rule (#847). The next start gets a wider sandbox from the standing pick alone: its own answer, or a report
+    // that says it. Any other report that may do less is kept; one with the same sandbox only where it is new, an earlier
+    // one was read and no pick is on record. A kept Default stays, and so does a pick that waits for the next start. Known
+    // limit: a turn's report that comes late, from a turn begun just before the pick, can end it early; the next start
+    // then gets the narrower of the two, and the title says so.
     observed: (s, before) => {
       const pick = standing(s.modePick)
-      // Codex's No writes nothing: a turn that begins without full access, after the line was typed, ends the pick.
-      if (pick?.mode === 'unrestricted' && pick.goes === 'typed' && !before.rights?.turn && s.rights?.turn && s.rights.turn.sandbox !== 'none') return { modePick: undefined }
       const conv = s.rights?.conv
-      const was = before.rights?.conv
-      if (!conv || JSON.stringify(conv) === JSON.stringify(was)) return null
-      const mode = codexModeOf(conv)
-      // Plan mode sets the read-only rights first and /plan after: still on the way.
-      if (pick?.mode === 'plan' && mode === 'read-only' && pick.goes !== 'typed') return null
-      const preset = CODEX_PERMISSION_PRESETS.find((m) => m === pick?.mode)
-      if (pick && preset && mode === preset) return { ...keep(s, preset), ...(pick.goes === 'typed' ? { modePick: undefined } : {}) }
-      // A change of the mode in Codex: told from the last reading or, with none, from the mode the run was started with
-      // (a start on Default has none of its own).
-      const started = s.launchedCodexPreset !== 'default' ? s.launchedCodexPreset : undefined
-      const from = was ? codexModeOf(was) : started
-      if (from === undefined || from === mode) return null
-      const done = pick?.goes === 'typed' ? { modePick: undefined } : {}
+      const mode = conv && codexModeOf(conv)
+      // A setting that is new in this report.
+      const read = conv && JSON.stringify(conv) !== JSON.stringify(before.rights?.conv) ? mode : undefined
       const saved = savedPreset(s)
-      // It stands over the kept choice when its sandbox is no wider than that one's; with no reading before it, only when
-      // it may do less than both that one and the start's. On Default, Default stays, and so does a choice that waits.
-      const stands = s.modePick?.goes !== 'nextStart' && mode !== 'custom' && saved !== 'default' && mode !== saved
-        && (was ? !widerSandbox(mode, saved) : mayDoLess(mode, saved) && started !== undefined && mayDoLess(mode, started))
-      const kept = stands ? keep(s, mode) : {}
-      const patch = { ...kept, ...done }
-      return Object.keys(patch).length > 0 ? patch : null
+      // A new setting that says the standing pick; a typed Unrestricted pick from any report, as its answer keeps nothing.
+      const said = !!mode && mode === pick?.mode && (read !== undefined || (mode === 'unrestricted' && pick.goes === 'typed'))
+      let kept: CodexPermissionsPreset | undefined
+      if (said) kept = mode as Named
+      else if (conv && mode && saved !== 'default' && s.modePick?.goes !== 'nextStart') {
+        // Less is kept from any report: one that reads two changes as one can say the setting it said before.
+        kept = narrower(conv, mode, saved) ?? (read && read !== 'custom' && !s.modePick && before.rights?.conv && !widerSandbox(read, saved) ? read : undefined)
+      }
+      // A typed pick is over once a reading says it, or a turn begins (Codex's No to Unrestricted writes nothing).
+      const over = pick?.goes === 'typed' && (said || (!before.rights?.turn && !!s.rights?.turn))
+      return kept === undefined && !over ? null : { ...(kept ? keep(s, kept) : {}), ...(over ? { modePick: undefined } : {}) }
     },
   }
 }
