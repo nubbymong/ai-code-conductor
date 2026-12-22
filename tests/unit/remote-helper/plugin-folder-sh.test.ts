@@ -129,6 +129,45 @@ describe.skipIf(!POSIX || !BASE)('the session\'s plugin tree on a real sh', () =
     expect(h.plugin(ALL, 'bad session!').out).toContain('end refused bad-session')
   })
 
+  it('a link to a folder where a file goes is refused as a folder there, and nothing is written through it', () => {
+    const h = home('linked-folder')
+    expect(h.files().out).toBe(ok)
+    const meta = path.join(h.session, 'plugin', '.claude-plugin')
+    fs.mkdirSync(meta, { recursive: true, mode: 0o700 })
+    fs.chmodSync(path.join(h.session, 'plugin'), 0o700)
+    fs.chmodSync(meta, 0o700)
+    const elsewhere = path.join(h.session, '..', 'elsewhere-folder')
+    fs.mkdirSync(elsewhere, { mode: 0o700 })
+    fs.symlinkSync(elsewhere, path.join(meta, 'plugin.json'))
+    const r = h.plugin('plugin.json')
+    expect(r.out, r.err).toBe(refused('file-is-a-folder'))
+    expect(fs.readdirSync(elsewhere)).toEqual([])
+  })
+
+  it('a link or a dangling link where a file goes is replaced by the move, and nothing outside is written', () => {
+    const h = home('linked-file')
+    expect(h.files().out).toBe(ok)
+    const plugin = path.join(h.session, 'plugin')
+    const folders = ['.claude-plugin', 'skills', path.join('skills', 'agent-canvas')]
+    for (const d of folders) fs.mkdirSync(path.join(plugin, d), { recursive: true, mode: 0o700 })
+    for (const d of ['', ...folders]) fs.chmodSync(path.join(plugin, d), 0o700)
+    const outside = path.join(h.session, '..', 'outside.txt')
+    fs.writeFileSync(outside, 'kept\n')
+    const gone = path.join(h.session, '..', 'gone.txt')
+    const linked = path.join(plugin, '.claude-plugin', 'plugin.json')
+    const dangling = path.join(plugin, 'skills', 'agent-canvas', 'SKILL.md')
+    fs.symlinkSync(outside, linked)
+    fs.symlinkSync(gone, dangling)
+    const r = h.plugin(ALL)
+    expect(r.out, r.err).toBe(ok)
+    for (const file of [linked, dangling]) {
+      expect(fs.lstatSync(file).isFile(), file).toBe(true)
+      expect(mode(file), file).toBe(0o600)
+    }
+    expect(fs.readFileSync(outside, 'utf8')).toBe('kept\n')
+    expect(fs.existsSync(gone)).toBe(false)
+  })
+
   it('run again, the files there are replaced; the folder goes with the session at its end', () => {
     const h = home('again')
     expect(h.files().out).toBe(ok)
