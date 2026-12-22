@@ -29,9 +29,10 @@
 //    screen-corpus.test.ts case 6 reads with and without the model's id;
 //  - each row's width, end and inverse cells (the record does not hold them).
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { codexComposerState, codexPlanModeOnScreen } from '../renderer/codex-screen-readings'
 import {
-  readCodexScreen, codexComposerState, codexComposerDraft, codexComposerRows, codexCommandTyped,
-  codexTextTyped, codexPastedContentShown, codexPlanModeOnScreen, codexFooterModels, codexFooterName,
+  readCodexScreen, codexComposerDraft, codexComposerRows, codexCommandTyped,
+  codexTextTyped, codexPastedContentShown, codexFooterModels, codexFooterName,
   codexFooterReading, CODEX_FOOTER_NAME_MAX, type CodexFooterModels, type ScreenLine,
 } from '../../../src/shared/codex-screen'
 import { codexFooterShown, defaultCodexFooterDeps, type CodexFooterDeps } from '../../../src/renderer/lib/codexComposer'

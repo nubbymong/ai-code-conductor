@@ -329,8 +329,7 @@ export function submitRetry(sessionId: string, text: string, stillWanted?: () =>
   }, typingFor(sessionId, port().run(sessionId)))
 }
 
-/** #333: how long a prompt button's Enter follows the last slice of its text
- *  (the delay the renderer's Codex rule uses, codexComposer.ts). Set in
+/** #333: how long a prompt button's Enter follows the last slice of its text. Set in
  *  ./enter-delay.ts, which the Claude Code and Codex packages' run screens
  *  read too (the wait their held terminals' queued lone Enter keeps). */
 export { PROMPT_ENTER_DELAY_MS }

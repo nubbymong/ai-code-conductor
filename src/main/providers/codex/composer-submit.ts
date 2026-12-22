@@ -802,7 +802,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
         // keys do nothing in an empty composer. Never with a line above that
         // shows something: the composer would not read empty then.
         if (lines.slice(0, rounds - 1 - round).every(blank)) {
-          for (let left = rounds - 1 - round; left > 0; left--) {
+          for (let above = rounds - 1 - round; above > 0; above--) {
             deps.write(TAKE_BACK_JOIN_KEY)
             await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
             if (!deps.live()) return answer(notDelivered('session-gone'))

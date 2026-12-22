@@ -7,8 +7,9 @@
 // one module the window, the Watchdog and main's primitive all use
 // (src/shared/codex-screen.ts).
 import { describe, it, expect } from 'vitest'
+import { codexComposerState } from './codex-screen-readings'
 import {
-  readCodexScreen, codexComposerState, codexPastedContentShown, codexComposerRows, codexTextTyped, codexCommandTyped,
+  readCodexScreen, codexPastedContentShown, codexComposerRows, codexTextTyped, codexCommandTyped,
   type ScreenLine,
 } from '../../../src/shared/codex-screen'
 

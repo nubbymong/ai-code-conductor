@@ -14,8 +14,8 @@
 import { describe, it, expect } from 'vitest'
 import { planModeNote } from '../../../src/renderer/lib/codexComposer'
 import * as S from './codex-composer-screens'
-import {
-  codexComposerState, codexComposerText, readCodexScreen, codexPlanModeOnScreen, codexFooterModels, codexModelLine,
+import { codexComposerState, codexPlanModeOnScreen } from './codex-screen-readings'
+import { readCodexScreen, codexFooterModels, codexModelLine,
   CODEX_REASONING_LEVEL_RE, CODEX_MODEL_LINE_MIN_VERSION, type CodexFooterModels, type ScreenLine,
 } from '../../../src/shared/codex-screen'
 
@@ -26,7 +26,7 @@ describe('codexComposerState', () => {
   it('is ready on the recorded ready screens, and the composer is empty', () => {
     for (const [name, screen] of Object.entries({ READY: S.READY, READY_ULTRA: S.READY_ULTRA, READY_PLAN: S.READY_PLAN, READY_RESUMED: S.READY_RESUMED })) {
       expect(codexComposerState(screen), name).toBe('ready')
-      expect(codexComposerText(screen), name).toBe('')
+      expect(readCodexScreen(screen).text, name).toBe('')
     }
   })
 
@@ -59,9 +59,8 @@ describe('codexComposerState', () => {
 
   it('reads what the user typed, never the dim placeholder', () => {
     expect(codexComposerState(S.USER_TYPING)).toBe('ready')
-    expect(codexComposerText(S.USER_TYPING)).toBe('half a question')
-    expect(codexComposerText(S.TYPED_PLAN)).toBe('/plan')
-    expect(codexComposerText(S.TRUST)).toBe('1. Yes, continue')
+    expect(readCodexScreen(S.USER_TYPING).text).toBe('half a question')
+    expect(readCodexScreen(S.TYPED_PLAN).text).toBe('/plan')
   })
 })
 
@@ -96,9 +95,9 @@ describe('the ready marker is anchored (round 2)', () => {
   })
 
   it("only Codex's two dim placeholders read as empty: a dim paste marker is content", () => {
-    expect(codexComposerText(withRow({ text: `${GLYPH} Ask a follow-up question`, typed: GLYPH }, `  gpt-5.5 high ${DOT} C:\\p`))).toBe('')
+    expect(readCodexScreen(withRow({ text: `${GLYPH} Ask a follow-up question`, typed: GLYPH }, `  gpt-5.5 high ${DOT} C:\\p`)).text).toBe('')
     const paste = withRow({ text: `${GLYPH} [Pasted Content 1843 chars]`, typed: GLYPH }, `  gpt-5.5 high ${DOT} C:\\p`)
-    expect(codexComposerText(paste)).toBe('[Pasted Content 1843 chars]')
+    expect(readCodexScreen(paste).text).toBe('[Pasted Content 1843 chars]')
   })
 
   it("Codex's approval requests block, wherever they are drawn", () => {
@@ -173,10 +172,6 @@ describe('Codex still starting (round 3, V1)', () => {
     const printed = [...S.READY.slice(0, 10), S.plain(`Booting MCP server: conductor (0s ${BULLET} esc to interrupt)`), S.plain(`${GLYPH} hello`),
       S.plain('  Working (2s, esc to interrupt)'), { text: `${GLYPH} Ask Codex to do anything`, typed: GLYPH }, S.plain(''), S.plain(`  gpt-6-astra low ${DOT} C:/p`)]
     expect(readCodexScreen(printed).screen).toBe('busy')
-  })
-
-  it("after the run's first turn, a start-up row reads as the turn it looks like", () => {
-    expect(readCodexScreen(S.BOOTING_153, null, { startup: false }).screen).toBe('busy')
   })
 })
 

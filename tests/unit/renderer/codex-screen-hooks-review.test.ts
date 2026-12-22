@@ -7,7 +7,8 @@
 // with the paths anonymised. The reading is src/shared/codex-screen.ts, which
 // main's typing reads by.
 import { describe, it, expect } from 'vitest'
-import { readCodexScreen, codexComposerState, type ScreenLine } from '../../../src/shared/codex-screen'
+import { codexComposerState } from './codex-screen-readings'
+import { readCodexScreen, type ScreenLine } from '../../../src/shared/codex-screen'
 
 const P = '\u203a'
 const plain = (text: string): ScreenLine => ({ text, typed: text })
