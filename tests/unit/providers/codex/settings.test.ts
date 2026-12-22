@@ -704,6 +704,40 @@ describe('the two names of a tool\'s start timeout are one setting', () => {
   })
 })
 
+describe('a tool\'s two timeouts in seconds, which Codex writes back as decimals', () => {
+  const tool = (start: string, call: string): string => lines('[mcp_servers.m]', 'command = "run"', `startup_timeout_sec = ${start}`, `tool_timeout_sec = ${call}`)
+  /** The account's file as Codex leaves it once it has written the tool again. */
+  const rewritten = (text: string): string => changed(changed(text, 'startup_timeout_sec = 5', 'startup_timeout_sec = 5.0'), 'tool_timeout_sec = 60', 'tool_timeout_sec = 60.0')
+
+  it('still follow the user\'s file after that, and the tool is not said to be the account\'s own', () => {
+    const out = compose(tool('9', '90'), rewritten(merged(tool('5', '60'), null)))
+    expect(values(out.text!)).toMatchObject({ 'mcp_servers.m.startup_timeout_sec': '9', 'mcp_servers.m.tool_timeout_sec': '90' })
+    expect(out.own).toEqual([])
+  })
+
+  it('are left as Codex wrote them while the user\'s say the same', () => {
+    const account = rewritten(merged(tool('5', '60'), null))
+    const out = compose(tool('5', '60'), account)
+    expect(out.text).toBe(account)
+    expect(out.own).toEqual([])
+  })
+
+  it('are the account\'s own with another value, a decimal too', () => {
+    const account = changed(merged(tool('5', '60'), null), 'startup_timeout_sec = 5', 'startup_timeout_sec = 5.5')
+    const out = compose(tool('9', '60'), account)
+    expect(values(out.text!)['mcp_servers.m.startup_timeout_sec']).toBe('5.5')
+    expect(out.own).toEqual(['mcp_servers.m'])
+  })
+
+  it('a start timeout given in milliseconds is written again under the seconds name, and is the account\'s own from then on', () => {
+    const inMs = (ms: string): string => lines('[mcp_servers.m]', 'command = "run"', `startup_timeout_ms = ${ms}`)
+    const account = changed(merged(inMs('5000'), null), 'startup_timeout_ms = 5000', 'startup_timeout_sec = 5.0')
+    const got = values(merged(inMs('9000'), account))
+    expect(got['mcp_servers.m.startup_timeout_sec']).toBe('5')
+    expect(got['mcp_servers.m.startup_timeout_ms']).toBeUndefined()
+  })
+})
+
 describe('one tool\'s settings of the account\'s own do not reach another tool', () => {
   it('a start timeout the account wrote for one tool leaves the other tool\'s following the user\'s file', () => {
     const user = (second: string): string => lines('[mcp_servers.m]', 'command = "run"', 'startup_timeout_sec = 5', '[mcp_servers.n]', 'command = "other"', `startup_timeout_sec = ${second}`)
