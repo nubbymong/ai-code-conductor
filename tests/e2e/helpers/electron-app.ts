@@ -384,6 +384,16 @@ export async function launchIsolatedApp(opts?: {
     // (a no-op key through main's native path, then a fresh DevTools
     // session) and thrown as a LaunchStallError naming the step.
     const calls = stallCalls(app, page, dataDir, reach)
+    // #840, temporary: what stands over the shell at this start, before any
+    // press (read on the runners, then taken out again).
+    try {
+      const look = (): Promise<string[]> => page.evaluate(() => Array.from(document.querySelectorAll('[role="dialog"], [role="alertdialog"], [data-dialog-overlay], .ob-root'))
+        .map((e) => [e.tagName.toLowerCase(), e.getAttribute('role'), e.getAttribute('data-testid'), e.getAttribute('aria-label') ?? e.getAttribute('aria-labelledby'), String(e.getAttribute('class')).slice(0, 40)].filter(Boolean).join(' ')))
+      const spec = /([\w-]+\.spec\.ts)/.exec(new Error().stack ?? '')?.[1] ?? 'unknown spec'
+      const atShell = await look()
+      await page.waitForTimeout(1500)
+      console.log(`[flake42 840] ${spec} standing at the shell: ${atShell.join(' | ') || 'none'}; 1.5 s later: ${(await look()).join(' | ') || 'none'}`)
+    } catch (err) { console.log(`[flake42 840] the look failed: ${(err as Error).message}`) }
     for (let i = 0; i < 3; i++) {
       const label = `Escape ${i + 1} of 3`
       const pressed = await pressOrRead(calls, label)
