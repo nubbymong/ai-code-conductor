@@ -61,8 +61,16 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// Everything, from the start to the holder's reply, within this.
+/// Everything, to the holder's reply, within this: the hook mode counts it
+/// from the start of its process (`budget`), the status mode from its own run.
 pub const DEADLINE: Duration = Duration::from_secs(2);
+/// The least the hook mode still has once it runs, however late its process
+/// started: time to reach a holder and, past `PRINT_MARGIN`, to print an
+/// offer. A hook run ends by `DEADLINE` after its process was born, or by this
+/// after it ran, whichever is later.
+const LEAST_BUDGET: Duration = Duration::from_millis(500);
+/// A birth longer ago than this is a clock that moved, not a slow start.
+const BIRTH_TOO_OLD: Duration = Duration::from_secs(60);
 /// The most of standard input kept: an event that is larger is lost.
 pub const MAX_STDIN: usize = 4 * 1024 * 1024;
 /// A payload over this, as compact JSON, is cut.
@@ -120,7 +128,7 @@ pub(crate) const RECHECK: Duration = Duration::from_millis(100);
 /// cannot watch (POLLNVAL; the poll(2) manual of macOS says so of devices, a
 /// terminal among them), which is read as before.
 pub fn run(args: &[String]) {
-    let deadline = Instant::now() + budget(None, 0);
+    let deadline = Instant::now() + budget(born(), store::now_ms());
     let args = args.to_vec();
     let (done_tx, done) = mpsc::channel::<()>();
     let worker = thread::Builder::new().spawn(move || {
@@ -132,9 +140,27 @@ pub fn run(args: &[String]) {
     }
 }
 
-/// How long from now the hook mode may run.
-fn budget(_born_ms: Option<u64>, _now_ms: u64) -> Duration {
-    DEADLINE
+/// How long from now the hook mode may run: `DEADLINE` less the time since its
+/// process was born (`born_ms` and `now_ms`, milliseconds since 1970), so the
+/// time the process took to start comes out of the wait Claude Code sees
+/// (2.1.3-beta.42). Never less than `LEAST_BUDGET`. With no birth known, one
+/// after now, or one over `BIRTH_TOO_OLD` ago (the clock moved), all of
+/// `DEADLINE`.
+fn budget(born_ms: Option<u64>, now_ms: u64) -> Duration {
+    match born_ms.and_then(|born| now_ms.checked_sub(born)).map(Duration::from_millis) {
+        Some(age) if age <= BIRTH_TOO_OLD => DEADLINE.saturating_sub(age).max(LEAST_BUDGET),
+        _ => DEADLINE,
+    }
+}
+
+/// When this process was born, where the system says (`pids::started_ms`:
+/// Windows and macOS; not Linux or another Unix). Windows stamps a process
+/// with its coarse clock, which may be up to 15.6 ms behind the precise one
+/// it is compared with, so a tick is added: a run never ends before
+/// `DEADLINE` after its start.
+fn born() -> Option<u64> {
+    let tick = if cfg!(windows) { 16 } else { 0 };
+    crate::pids::started_ms(std::process::id()).map(|ms| ms.saturating_add(tick))
 }
 
 /// The hook and status modes' main thread: wait for the work (`done`) until
@@ -1072,6 +1098,31 @@ mod tests {
         let now = 1_700_000_000_000;
         // A process that took 600 ms to start has 1.4 s of its 2 s left.
         assert_eq!(budget(Some(now - 600), now), Duration::from_millis(1400));
+        assert_eq!(budget(Some(now), now), DEADLINE);
+        // A start later than 1.5 s leaves the least a run is given, never none.
+        assert_eq!(LEAST_BUDGET, Duration::from_millis(500));
+        assert_eq!(budget(Some(now - 1500), now), LEAST_BUDGET);
+        assert_eq!(budget(Some(now - 1900), now), LEAST_BUDGET);
+        assert_eq!(budget(Some(now - 45_000), now), LEAST_BUDGET);
+        assert!(LEAST_BUDGET >= PRINT_MARGIN * 2);
+        // No birth read, a birth after now, and one long ago: all of it.
+        assert_eq!(budget(None, now), DEADLINE);
+        assert_eq!(budget(Some(now + 1), now), DEADLINE);
+        assert_eq!(budget(Some(now + 3_600_000), now), DEADLINE);
+        assert_eq!(budget(Some(now - 60_001), now), DEADLINE);
+        assert_eq!(budget(Some(now - 3 * 3_600_000), now), DEADLINE);
+        assert_eq!(budget(Some(0), now), DEADLINE);
+    }
+
+    #[test]
+    fn this_process_s_birth_is_read_where_the_system_says_and_is_not_after_now() {
+        let now = store::now_ms();
+        if cfg!(any(windows, target_vendor = "apple")) {
+            let born = born().expect("this process's birth");
+            assert!(born <= now + 16, "born {born}, now {now}");
+        } else {
+            assert_eq!(born(), None);
+        }
     }
 
     #[test]
