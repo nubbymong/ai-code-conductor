@@ -27,6 +27,8 @@ describe('what one OSC 52 asks for', () => {
     expect(textOf(write('two\nlines\tand a tab, caf\u00e9 \u5b57 \u{1F600}'))).toBe('two\nlines\tand a tab, caf\u00e9 \u5b57 \u{1F600}')
     // Unpadded base64 is what some programs send.
     expect(textOf('c;aGVsbG8')).toBe('hello')
+    // A byte order mark at the start is part of the text, not a mark to drop.
+    expect(textOf(write('\ufeffhello'))).toBe('\ufeffhello')
   })
 
   it('a query asks to read the clipboard: it is no write, and nothing answers it', () => {
