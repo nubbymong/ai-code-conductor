@@ -615,11 +615,40 @@ export function recordHelperTabUsage(tabId: string, profileId: string, buckets: 
   else fileLiveReading(tabId, profileId, clean.map(({ readingAt: _at, ...b }) => b), Math.min(now, ...made))
 }
 
+/** A window's own time in the figure it is part of: its own (`readingAt`), else the figure's; a window of a time not known is older
+ *  than any. */
+function windowTimeIn(b: UsageBucket, figure: number): number {
+  if (b.timeUnknown === true) return Number.NEGATIVE_INFINITY
+  return typeof b.readingAt === 'number' ? b.readingAt : figure
+}
+
+/** A machine's saved copy over the figure held, window by window (PARI42 PR 8, scope 5.4): each by its own time, the newer wins and
+ *  the older only fills what the other lacks, and the credits by theirs. By the figure's time as a whole, a working tab's frames,
+ *  a few seconds apart, would freeze the copy's windows and credits at the first one filed. */
+function mergeCopy(held: UsageSnapshot | undefined, copy: UsageSnapshot): UsageSnapshot {
+  if (!held) return copy
+  const fetchedAt = Math.max(held.fetchedAt, copy.fetchedAt)
+  const byKey = new Map<string, { b: UsageBucket; at: number }>(held.buckets.map((b) => [b.key, { b, at: windowTimeIn(b, held.fetchedAt) }]))
+  for (const b of copy.buckets) {
+    const had = byKey.get(b.key)
+    if (!had || copy.fetchedAt > had.at) byKey.set(b.key, { b, at: copy.fetchedAt })
+  }
+  const out: UsageSnapshot = { buckets: [...byKey.values()].map(({ b, at }) => (at < fetchedAt ? withWindowTime(b, at) : b)), fetchedAt }
+  const mine = held.credits ? { credits: held.credits, at: creditsAt(held) } : undefined
+  const theirs = copy.credits ? { credits: copy.credits, at: copy.fetchedAt } : undefined
+  const kept = theirs && (!mine || theirs.at > mine.at) ? theirs : mine
+  if (kept) {
+    out.credits = kept.credits
+    if (kept.at !== fetchedAt) out.creditsFetchedAt = kept.at
+  }
+  return out
+}
+
 /**
  * 2.1.3-beta.42 (PARI42 PR 8, scope 5.4): the saved copy of the limits the tab's machine keeps (both of its account names agreed),
- * filed under the account the tab is open on by a frame's own checks, with the copy's own time, `at`: an older copy never replaces
- * a newer window, it only fills the windows the held figure lacks. It is no status of the tab's (PARI42 D18) and no live reading of
- * the session's.
+ * filed under the account the tab is open on by a frame's own checks, with the copy's own time, `at`, window by window (mergeCopy):
+ * an older copy never replaces a newer window, and a newer one renews its windows and credits however often the tab's frames file
+ * theirs. It is no status of the tab's (PARI42 D18) and no live reading of the session's.
  */
 export function recordHelperTabCopy(tabId: string, profileId: string, reading: { buckets: unknown; credits?: CreditsInfo; at: number }, now: number = Date.now()): void {
   if (typeof tabId !== 'string' || !tabId || typeof profileId !== 'string' || !profileId) return
@@ -630,7 +659,8 @@ export function recordHelperTabCopy(tabId: string, profileId: string, reading: {
   hydrateSnapshots()
   if (!helperFrameMayBeFiled(tabId, clean, lastGoodUsage.get(profileId)?.buckets, now, (why) => noteHelperFrameRefused(tabId, why))) return
   const buckets = clean.map(({ readingAt: _at, ...b }) => b)
-  rememberReading(profileId, { buckets, fetchedAt: Math.min(reading.at, now), ...(reading.credits ? { credits: reading.credits } : {}) }, false)
+  const copy: UsageSnapshot = { buckets, fetchedAt: Math.min(reading.at, now), ...(reading.credits ? { credits: reading.credits } : {}) }
+  lastGoodUsage.set(profileId, mergeCopy(lastGoodUsage.get(profileId), copy))
   saveSnapshotsSoon()
 }
 
