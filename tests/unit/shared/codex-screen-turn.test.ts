@@ -193,3 +193,24 @@ describe('Plan mode, as the rows under the composer say it', () => {
     expect(codexPlanModeUnderComposer([plain(`  ${label}`), footer])).toBe(false)
   })
 })
+
+describe('a draft typed on Codex 0.179.0, the rows under its footer', () => {
+  const footer = plain(`  GPT-5.5 default ${DOT} /tmp/work ${DOT} p11 probe stream-reply-1 go`)
+  const draft = plain(`${P} carry on please`)
+  const under = (row: ScreenLine): ScreenLine[] => [plain(RULE), draft, plain(RULE), footer, row]
+
+  it('the queue hint with the way to interrupt beside it, in a turn', () => {
+    const screen = under(plain(`  tab to queue message ${DOT} esc to interrupt`))
+    expect(codexTextTyped(screen, 'carry on please', null, null, { working: true })).toBe(true)
+    expect(readCodexScreen(screen, null, { title: 'work', working: true })).toMatchObject({ screen: 'busy', composer: true })
+  })
+
+  it('in Plan mode, the mode alone at the right: the text is confirmed, in a turn and at rest', () => {
+    const label = 'Plan mode (shift+tab to cycle)'
+    const screen = under(plain(`${' '.repeat(118 - label.length)}${label}`))
+    expect(codexTextTyped(screen, 'carry on please')).toBe(true)
+    expect(codexComposerDraft(screen)).toBe('carryonplease')
+    expect(readCodexScreen(screen, null, { title: 'work' })).toEqual({ screen: 'ready', text: 'carry on please' })
+    expect(codexPlanModeUnderComposer(screen)).toBe(true)
+  })
+})

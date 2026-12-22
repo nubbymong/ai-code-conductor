@@ -542,6 +542,7 @@ const HINT_ROWS: readonly HintRow[] = [
   { text: `${AGENTS}f6 for shortcuts` },
   { text: 'tab to queue message', busy: true },
   { text: `${AGENTS}esc to interrupt`, busy: true },
+  { text: `tab to queue message ${MIDDLE_DOT} esc to interrupt`, busy: true },
 ]
 /** 2.1.3-beta.42, as the conformance job recorded it (Codex 0.153.4 and
  *  0.155.1): with a draft typed while a turn runs, the queue hint stands IN
@@ -604,7 +605,11 @@ function underFooterRowOf(row: ScreenLine, footerRow: ScreenLine): UnderFooterRo
   const indent = /^ */.exec(footerRow.text)?.[0] ?? ''
   if (!row.text.startsWith(indent)) return null
   const body = row.text.slice(indent.length)
-  const hint = HINT_ROWS.find((h) => body.replace(HINT_PLAN_MODE_RE, '') === h.text)
+  const beside = body.replace(HINT_PLAN_MODE_RE, '')
+  // The mode's name and its key alone, as recorded once a text is typed: the
+  // hidden hint rows leave it, as they leave the warning count.
+  if (beside !== body && beside.trim() === '' && body.endsWith('(shift+tab to cycle)')) return { busy: false, countAlone: true }
+  const hint = HINT_ROWS.find((h) => beside === h.text)
   if (hint) return { busy: hint.busy === true, countAlone: false }
   return warningRowOf(row, body)
 }
