@@ -1,0 +1,130 @@
+/**
+ * 2.1.3-beta.42 (lane MACP41, stage 9, #814): where a machine whose record already knows its system refuses a connection, the
+ * words of the refusal (a tab's note that started nothing, and a Check's answer) name the setting no Check can read and its
+ * place, as something to check. A machine whose system is not known yet, a Linux machine and a refusal of another kind say the
+ * built words alone. The record's own last Check detail is not changed. PURE: the real RemoteMachines and the real tab start
+ * over a fake ssh; nothing reaches a machine.
+ */
+import { describe, it, expect } from 'vitest'
+import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import { RemoteHelperPty, remoteLaunchSpec } from '../../../src/main/remote-helper/session'
+import type { BundledHostHelper } from '../../../src/main/remote-helper/manifest'
+import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
+import { FakeWindowsSsh } from './fake-ssh-windows'
+import { testReach } from './reach-fixtures'
+
+const SHA = 'a'.repeat(64)
+const HELPER: BundledHostHelper = { id: 'linux-x64', path: 'linux-x64/aicc-helper', file: '/x/linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, size: 4096, folder: `0.1.0-${SHA.slice(0, 12)}` }
+const MAC_HELPER: BundledHostHelper = { ...HELPER, id: 'darwin-arm64', path: 'darwin-arm64/aicc-helper', file: '/x/darwin-arm64/aicc-helper' }
+const LOGIN = 'Check Remote Login: System Settings, General, Sharing, Remote Login'
+const KEY = 'For an administrator, check the key file: C:\\ProgramData\\ssh\\administrators_authorized_keys'
+const REFUSED = 'ssh: connect to host mac.lan port 22: Connection refused\r\n'
+const DENIED = 'dev@win.lan: Permission denied (publickey,password,keyboard-interactive).\r\n'
+
+const BASE: RemoteMachineRecord = {
+  did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'dev', label: 'Rocky', addedAt: 1,
+  os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true,
+  claudePath: '/usr/bin/claude', path: '/usr/bin:/bin', lang: 'C.UTF-8',
+  helper: { version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+}
+const MAC: RemoteMachineRecord = { ...BASE, host: 'mac.lan', os: 'Darwin', arch: 'arm64', home: '/Users/dev', shell: '/bin/zsh', claudePath: '/opt/homebrew/bin/claude' }
+const WIN_SHA = 'b'.repeat(64)
+const WIN: RemoteMachineRecord = {
+  ...BASE, host: 'win.lan', os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\dev', shell: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', shellIsSh: false,
+  claudePath: 'C:\\Users\\dev\\claude.exe', path: '', helper: { path: 'windows-x64/aicc-helper.exe', version: '0.1.0', sha256: WIN_SHA, folder: `0.1.0-${WIN_SHA.slice(0, 12)}`, hashes: [WIN_SHA, 'c'.repeat(64), 'd'.repeat(64)] },
+  flavour: 'windows', outerShell: 'cmd', systemRoot: 'C:\\Windows', jobReading: 'left',
+}
+
+/** What the tab of `machine` prints when its first exec ends as ssh's own failure `stderr` says. */
+async function noteOf(machine: RemoteMachineRecord, stderr: string): Promise<string> {
+  const ssh = machine.flavour === 'windows' ? new FakeWindowsSsh({ answer: () => ({ code: 255, stderr }) }) : new FakeSsh({ answer: () => ({ code: 255, stderr }) })
+  const spec = remoteLaunchSpec(machine, { program: machine.claudePath!, args: [], env: {} }, {}, '~', 100, 30)
+  const pty = new RemoteHelperPty({ appPtyId: 'tab-refused', machine, installId: 'f'.repeat(32), runner: ssh, spec, log: () => {}, reach: testReach({ runner: ssh, machine, installId: 'f'.repeat(32), quickMs: [10, 10] }), sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
+  let out = ''
+  pty.onData((d) => { out += d })
+  let exit: number | null = null
+  pty.onExit((e) => { exit = e.exitCode })
+  const start = Date.now()
+  while (exit === null) {
+    if (Date.now() - start > 4000) throw new Error(`no exit: ${out}`)
+    await new Promise((r) => setTimeout(r, 10))
+  }
+  return out.replace(/\r\n/g, ' ')
+}
+
+function memoryStore(): MachineStore & { value: unknown } {
+  const s = { value: null as unknown, read: () => s.value, write: (v: unknown) => { s.value = JSON.parse(JSON.stringify(v)) } }
+  return s as MachineStore & { value: unknown }
+}
+
+/** A Mac that answers every script of an Add, then (`down`) refuses the connection. */
+function macHost(down: () => boolean) {
+  return {
+    answer: (c: ExecCall): FakeAnswer => {
+      if (down()) return { code: 255, stderr: REFUSED }
+      const n = c.values[0]
+      switch (c.script) {
+        case 'probe': return { stdout: result(n, { os: 'Darwin', arch: 'arm64', home: '/Users/dev', user: 'dev', shell: '/bin/zsh', path: '/usr/bin:/bin', claude: '/opt/homebrew/bin/claude' }) }
+        case 'install': return { stdout: result(n, { hash: SHA }) }
+        case 'commit': case 'discard': case 'remove': return { stdout: result(n, {}) }
+        case 'version': return { stdout: `AICC-HASH ${n} ok ${SHA}\naicc-helper 0.1.0\n` }
+        case 'selftest': return { stdout: `AICC-HASH ${n} ok ${SHA}\nAICC-RESULT ${n} {"ok":true,"helper":"0.1.0","checks":[{"name":"frames","ok":true}]}\n` }
+        case 'sweep': return { stdout: `AICC-HASH ${n} ok ${SHA}\n${result(n, {})}` }
+        default: return { code: 1 }
+      }
+    },
+  }
+}
+
+const CONFIGS = [{ id: 'cfg-mac', label: 'Mac', sessionType: 'ssh', sshConfig: { host: 'mac.lan', port: 22, username: 'dev' } }]
+
+describe('a tab that started nothing on a machine that refused the connection', () => {
+  it('a Mac: the setting and its place, then the next step', async () => {
+    const note = await noteOf(MAC, REFUSED)
+    expect(note).toContain(`could not start through the session helper on mac.lan: mac.lan could not be reached: it refused the connection. ${LOGIN}. Press Check on the Machines page, then Restart.`)
+  })
+
+  it('a Windows PC that refused the sign-in: the key file', async () => {
+    const note = await noteOf(WIN, DENIED)
+    expect(note).toContain(`. ${KEY}. Press Check on the Machines page`)
+  })
+
+  it('a Windows PC that refused the connection, and a Linux machine, say the built words alone', async () => {
+    const win = await noteOf(WIN, 'ssh: connect to host win.lan port 22: Connection refused\r\n')
+    expect(win).toContain('it refused the connection. Press Check on the Machines page')
+    expect(win).not.toContain('Check the key')
+    const lin = await noteOf(BASE, 'ssh: connect to host rocky.lan port 22: Connection refused\r\n')
+    expect(lin).toContain('it refused the connection. Press Check on the Machines page')
+    expect(lin).not.toContain('Check Remote Login')
+    expect(lin).not.toContain('administrator')
+  })
+})
+
+describe('a Check of a machine that refused the connection', () => {
+  it('a Mac: the answer names Remote Login; the record keeps the built words', async () => {
+    let down = false
+    const ssh = new FakeSsh(macHost(() => down))
+    const m = new RemoteMachines({ runner: ssh, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [MAC_HELPER] }), readFile: async () => Buffer.alloc(4096, 7), inUse: () => 0, log: () => {} })
+    const q = await m.prepare(CONFIGS, 'cfg-mac')
+    if (!q.ok) throw new Error(q.message)
+    expect((await m.add(q.token)).ok).toBe(true)
+    const did = m.list()[0].did
+    down = true
+    const r = await m.check(did)
+    expect(r.ok).toBe(false)
+    expect(r.message).toContain(` did not pass its check: mac.lan could not be reached: it refused the connection. ${LOGIN}.`)
+    expect(r.message?.endsWith(`${LOGIN}.`)).toBe(true)
+    expect(m.list()[0].check.detail).toBe('mac.lan could not be reached: it refused the connection.')
+  })
+
+  it('at Add, with no record yet, nothing is added to the words', async () => {
+    const ssh = new FakeSsh(macHost(() => true))
+    const m = new RemoteMachines({ runner: ssh, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [MAC_HELPER] }), readFile: async () => Buffer.alloc(4096, 7), inUse: () => 0, log: () => {} })
+    const q = await m.prepare(CONFIGS, 'cfg-mac')
+    if (!q.ok) throw new Error(q.message)
+    const r = await m.add(q.token)
+    expect(r.ok).toBe(false)
+    expect(r.message).toContain('it refused the connection.')
+    expect(r.message).not.toContain('Remote Login')
+  })
+})
