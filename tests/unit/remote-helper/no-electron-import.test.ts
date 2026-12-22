@@ -97,6 +97,8 @@ describe('the modules the remote helper device check imports', () => {
       // 2.1.3-beta.42 (lane MACP41, stage 3): the Codex composer's picture
       // placeholder reader, which the paste check reads each tab's claim with.
       import('../../../src/shared/codex-image-screen'),
+      // 2.1.3-beta.42 (PARI42 PR 8): the limits read's answer reader, which the live file checks a machine's copy with.
+      import('../../../src/shared/helper-limits'),
     ])
     expect(typeof modules[0].remoteLaunchOf).toBe('function')
     // The account each helper tab was launched on (owner, 12 Dec 2026):
@@ -126,6 +128,7 @@ describe('the modules the remote helper device check imports', () => {
     expect(typeof modules[26].HelperHealthCollector).toBe('function')
     expect(typeof modules[27].createMachineUsageReader).toBe('function')
     expect(typeof modules[28].codexImagePlaceholderShown).toBe('function')
+    expect(typeof modules[29].readLimitsObject).toBe('function')
   })
 
   it('the paste check\'s live file imports no other module of the app', async () => {
@@ -202,6 +205,8 @@ describe('the modules the remote helper device check imports', () => {
       '../../src/main/session-helper/connection',
       // 2.1.3-beta.19 section 1.2: the holder records' two shapes, read by section 1.1's reader.
       '../../src/main/session-helper/protocol',
+      // 2.1.3-beta.42 (PARI42 PR 8): the limits read's answer, read by the app's own reader (it imports nothing of Electron).
+      '../../src/shared/helper-limits',
     ])
   })
 })
