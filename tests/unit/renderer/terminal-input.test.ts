@@ -169,12 +169,21 @@ describe('programPress: what the assistant\'s own right press does, from what it
     expect(here('0.179.0', 'darwin')).toBe('copies')
   })
 
-  it('does nothing for an older version, an unread one and one that cannot be parsed', () => {
+  it('does nothing for an older version', () => {
     expect(here('0.155.1', 'win32')).toBe('nothing')
     expect(here('0.153.4', 'linux')).toBe('nothing')
-    expect(here(undefined, 'win32')).toBe('nothing')
-    expect(here('', 'win32')).toBe('nothing')
-    expect(here('unknown', 'win32')).toBe('nothing')
+  })
+
+  // A tab a start brought back has no version read: the run may well copy on
+  // this press, so the app watches for it, as on another machine. It does not
+  // take it to paste: an empty press may then do both until a restart.
+  it('only copies, as far as the app knows, on a version it has not read', () => {
+    for (const platform of ['win32', 'linux', 'darwin']) {
+      expect(here(undefined, platform)).toBe('copies')
+      expect(here('', platform)).toBe('copies')
+      expect(here('unknown', platform)).toBe('copies')
+    }
+    expect(here(undefined, 'win32', { modified: true })).toBe('copies')
   })
 
   it('only copies on a press with Ctrl, Alt or Meta held, which pastes nothing', () => {

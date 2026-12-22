@@ -471,9 +471,35 @@ describe('a session on another machine', () => {
   })
 })
 
+describe('a version the app has not read (a tab brought back when the app opened)', () => {
+  it('no menu when the press copied', async () => {
+    const term = await mount({ lit: SELECTED })
+    const { reachedProgram } = await rightClick(term, { after: () => { setTimeout(() => { H.state.lit = [] }, 60) } })
+    expect(reachedProgram).toBe(true)
+    await pass(2000)
+    expect(menuOpen()).toBe(false)
+  })
+
+  it('the menu opens once the wait is over when the highlight stays', async () => {
+    const term = await mount({ lit: SELECTED })
+    await rightClick(term)
+    await pass(300)
+    expect(menuOpen()).toBe(false)
+    await pass(200)
+    expect(menuOpen()).toBe(true)
+  })
+
+  it('the menu opens at once with nothing drawn selected', async () => {
+    const term = await mount()
+    const { reachedProgram } = await rightClick(term)
+    expect(reachedProgram).toBe(true)
+    expect(menuOpen()).toBe(true)
+  })
+})
+
 describe('everything else is as before', () => {
-  it.each([['0.155.1'], [undefined]])('a version without it, or unread (%s), opens the menu and presses the program', async (version) => {
-    const term = await mount({ version, lit: SELECTED })
+  it('a version before the copy opens the menu at once and presses the program', async () => {
+    const term = await mount({ version: '0.155.1', lit: SELECTED })
     const { reachedProgram } = await rightClick(term)
     expect(reachedProgram).toBe(true)
     expect(menuOpen()).toBe(true)
