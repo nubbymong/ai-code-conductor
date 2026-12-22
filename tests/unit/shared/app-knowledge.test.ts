@@ -534,10 +534,18 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     expect(body('known-issues')).toMatch(/that prompt must also name it, the model the config names, or a model the app's model list names/)
     expect(c).toMatch(/only the effort levels it runs/)
     // 2.1.3-beta.42 (#852): the seven choices, what Default leaves to Codex,
-    // and the one start that leaves Unrestricted.
+    // the tab that leaves Unrestricted, and the folder with no project.
     expect(c).toMatch(/Default, Read-only, Standard, Plan mode, Approve for me, Auto and Unrestricted, and a new config starts on Default/)
-    expect(c).toMatch(/On Default, what a conversation that is already there may do is Codex's own rule: Codex 0\.179\.0 keeps its approval setting, and Full access if it had that, but can take its sandbox from config\.toml again/)
-    expect(c).toMatch(/a tab moved from Unrestricted to Default resumes its conversation as Standard on that start, so the app's full access is not carried over; later starts follow Codex's rule above/)
+    expect(c).toMatch(/On Default, a conversation that is already there keeps how it asks, and full access if it was given that in Codex, and takes its sandbox from config\.toml at each restart/)
+    expect(c).toMatch(/a settings file with full access therefore gives full access\. Pick a named choice to fix it whatever the file says/)
+    expect(c).toMatch(/A tab you move from Unrestricted to Default restarts as Standard, every time/)
+    expect(c).toMatch(/on another machine the list is Codex's own, so every conversation picked there on Default starts as Standard/)
+    expect(c).toMatch(/In a folder that is not a project, a newer Codex on Default does not ask before it refuses a command its sandbox blocks; pick Standard if you want to be asked/)
+    expect(c).not.toMatch(/For new conversations/)
+    const change = changelog.find((e) => e.version === '2.1.3-beta.42')!.changes.find((x) => x.description.startsWith('New Codex sessions start on Default'))!.description
+    expect(change.split(/(?<=\.)\s+/).length, change).toBeLessThanOrEqual(3)
+    expect(change).not.toMatch(/\d+\.\d+\.\d+/)
+    expect(change).toMatch(/restarts as Standard\.$/)
     expect(c).toMatch(/Compact on the status line types Codex's own \/compact/)
     expect(c).toMatch(/On Codex 0\.164\.0 or later a pick in Model or Effort types Codex's \/model line with the model and its reasoning level, so it applies at once; on an older Codex, one whose version the app did not read when the session started \(a session it restored, until its next Restart\), or a session on another machine, either opens Codex's own model and effort picker \(see Known issues\)/)
     expect(c).toMatch(/On a session that is not running, both list Default first, and a pick is saved on the session for its next start; a saved level the new model cannot run goes back to Default\./)
