@@ -14,19 +14,25 @@ import { SENTINEL_PROVIDERS, SENTINEL_FAIL_CODES, emptyHarnessRecord } from '../
 const ANALYSIS_ID = /^(cc|codex-update):/
 
 /** 2.1.3-beta.34 (TK, B1): an open analysis finding the Sentinel panel does
- *  not list, of a shape only the analysis before the July 2026 rebuild made:
- *  severity info, or a page tag (affectedFeature) with no surface. Today's
- *  analysis raises warnings with a surface and no page tag (before beta.39,
- *  breaking changes: severity high, the same two), so no current finding has
- *  either shape; nothing ever closed the old ones, and they lit the page
- *  badges the panel had stopped listing. The gate is the panel's and the
- *  title-bar dot's own (findingReachesUser, with no context, as they call
- *  it): a finding the panel lists is never one of these. */
+ *  not count, of a shape only the analysis before the July 2026 rebuild made:
+ *  no surface, and either severity info or a page tag (affectedFeature).
+ *  Today's analysis gives every finding a surface and no page tag (a warning,
+ *  before beta.39 a breaking one of severity high, or from 2.1.3-beta.42 a
+ *  mild note of a deprecation, info), so no current finding is one of these;
+ *  nothing ever closed the old ones, and they lit the page badges the panel
+ *  had stopped listing. The gate is the panel's and the title-bar dot's own
+ *  (findingReachesUser, with no context, as they call it): a finding they
+ *  count is never one of these. */
 export function isUnlistedLeftover(f: SentinelFinding): boolean {
   if (!f || f.status !== 'open' || typeof f.id !== 'string' || !ANALYSIS_ID.test(f.id)) return false
   if (findingReachesUser(f)) return false
-  return f.severity === 'info' || (typeof f.affectedFeature === 'string' && f.affectedFeature.length > 0 && f.surface == null)
+  return f.surface == null && (f.severity === 'info' || (typeof f.affectedFeature === 'string' && f.affectedFeature.length > 0))
 }
+
+/** 2.1.3-beta.42 (#845): the analysis's mild note of a deprecation that still
+ *  works: info, with the surface it names. It gives way to a warning of the
+ *  same passage (upsertFinding). */
+const isMildNote = (f: SentinelFinding): boolean => f.severity === 'info' && f.surface != null
 
 /** Fixer 10: the most versions of one provider whose counts of unmatched
  *  analyses the file keeps (countUnverified). */
@@ -131,9 +137,12 @@ export class SentinelState {
    *  2.1.3-beta.34 (TK, B1): the leftover findings the panel does not list
    *  (isUnlistedLeftover) are dismissed, never dropped: a finding kept stands
    *  for any later one with the same quote (analysisFindingKey), so none
-   *  comes back. 2.1.3-beta.39 (SENT39): an OPEN analysis finding of a change
-   *  the app is proven to handle (handledBy) is dismissed the same way, with
-   *  the entry's id as closedBy; a muted one is the user's choice and stays.
+   *  comes back (a warning still takes the place of a mild note, upsertFinding).
+   *  2.1.3-beta.39 (SENT39): an OPEN analysis finding of a change the app is
+   *  proven to handle (handledBy) is dismissed the same way, with the entry's
+   *  id as closedBy; a muted one is the user's choice and stays. So does a
+   *  mild one (2.1.3-beta.42, #845): the list silences the claim that a change
+   *  breaks, not the note that something the app uses is deprecated.
    *  One repair for a beta's file and a stable upgrader's alike (the same
    *  file). Only their status (and closedBy and, a closed analysis finding
    *  being a warning, its severity) changes (the file is written as
@@ -150,7 +159,7 @@ export class SentinelState {
           closed++
           return { ...f, status: 'dismissed' as const }
         }
-        const entry = f && f.status === 'open' ? handledBy(f) : null
+        const entry = f && f.status === 'open' && f.severity !== 'info' ? handledBy(f) : null
         if (entry) {
           handled.push(entry.id)
           // A closed analysis finding is a warning too (a beta stored it as breaking): none is left in the file as breaking.
@@ -194,6 +203,22 @@ export class SentinelState {
 
   upsertFinding(f: SentinelFinding): void {
     const existing = this.state.findings.find((x) => x.id === f.id)
+    // P3.9 round 2: an analysis finding of the same version with the same
+    // quote is the same finding, whatever its id (one kept under an older id,
+    // or one worded differently): it keeps that one's status.
+    const key = analysisFindingKey(f)
+    const sameQuote = existing || key === null ? [] : this.state.findings.filter((x) => analysisFindingKey(x) === key)
+    const met = existing ?? sameQuote.find((x) => !isMildNote(x)) ?? sameQuote[0]
+    // 2.1.3-beta.42 (#845): a warning takes the place of a mild note of its
+    // passage. What the user dismissed or muted was a note that nothing is
+    // broken, so a dismissed one opens again; a mute stays. The other way
+    // about (a note meeting a warning) changes nothing.
+    if (met && isMildNote(met) && f.severity !== 'info') {
+      const taken: SentinelFinding = { ...f, id: met.id, status: met.status === 'muted' ? 'muted' : 'open' }
+      this.state = { ...this.state, findings: this.state.findings.map((x) => (x === met ? taken : x)) }
+      this.persist()
+      return
+    }
     if (existing) {
       // Dedup; never resurrect dismissed/applied/muted. A check's own finding
       // (not an analysis finding, which keeps the quote it was matched by)
@@ -207,11 +232,7 @@ export class SentinelState {
       }
       return
     }
-    // P3.9 round 2: an analysis finding of the same version with the same
-    // quote is the same finding, whatever its id (one kept under an older id,
-    // or one worded differently): it keeps that one's status.
-    const key = analysisFindingKey(f)
-    if (key !== null && this.state.findings.some((x) => analysisFindingKey(x) === key)) return
+    if (met) return
     this.state = { ...this.state, findings: [...this.state.findings, f] }
     this.persist()
   }

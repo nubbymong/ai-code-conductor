@@ -479,6 +479,11 @@ describe('SentinelState: leftover findings closed at load (TK, B1)', () => {
     s.upsertFinding(again)
     expect(s.snapshot().findings.some((f) => f.id === again.id)).toBe(false)
     expect(s.snapshot().findings.find((f) => f.id === 'cc:2.1.177:4')?.status).toBe('dismissed')
+    // 2.1.3-beta.42 (#845): nor does a warning, of its quote or of its id: only a mild note gives way to one.
+    s.upsertFinding({ ...again, severity: 'warn' as const })
+    s.upsertFinding({ ...again, id: 'cc:2.1.177:4', severity: 'warn' as const })
+    expect(s.snapshot().findings.some((f) => f.id === again.id)).toBe(false)
+    expect(s.snapshot().findings.find((f) => f.id === 'cc:2.1.177:4')).toMatchObject({ status: 'dismissed', severity: 'info' })
   })
 
   it('an open info finding of a later update is closed too, and so is one in a stable install\'s file (no Codex fields, no highest version checked)', () => {
@@ -505,13 +510,18 @@ describe('SentinelState: leftover findings closed at load (TK, B1)', () => {
       { title: 'The footer moved', evidence: '- The footer now draws on two lines', surface: 2, whatBreaks: 'The status reading stops.' },
       { title: 'Managed settings limit the picker', evidence: '- enforceAvailableModels in managed settings now also limits the picker', surface: 3, whatBreaks: 'The picker lists fewer models.' },
       { title: 'A model variable takes a full id', evidence: '- ANTHROPIC_DEFAULT_OPUS_MODEL now accepts a full model id', surface: 4, whatBreaks: 'The model variable changes.' },
+    ], deprecations: [
+      // 2.1.3-beta.42 (#845): a mild one is info with a surface, so it is not a leftover either.
+      { title: 'A flag is deprecated', evidence: '- The --ask-for-approval flag is deprecated and still works', surface: 1 },
+      { title: 'A managed setting is deprecated', evidence: '- A managed setting is deprecated and still works', surface: 4 },
     ] })
     const all = (['claude', 'codex'] as const).flatMap((subject) => parseAnalysisReply(reply, '2.1.250', '2.1.251', subject)!.findings)
-    expect(all).toHaveLength(8)
-    // The premise: the text of two of each is one the panel's own gate hides.
-    expect(all.filter((f) => !findingReachesUser(f))).toHaveLength(4)
+    expect(all).toHaveLength(12)
+    expect(all.map((f) => f.severity).filter((s) => s === 'info')).toHaveLength(4)
+    // The premise: the text of two warnings of each assistant is one the panel's own gate hides (a mild one raises no alarm at all).
+    expect(all.filter((f) => f.severity === 'warn' && !findingReachesUser(f))).toHaveLength(4)
     for (const f of all) {
-      expect(f.severity, f.id).toBe('warn')
+      expect(['warn', 'info'], f.id).toContain(f.severity)
       expect(f.surface, f.id).toBeGreaterThanOrEqual(1)
       expect(f.affectedFeature, f.id).toBeUndefined()
       expect(isUnlistedLeftover(f), f.id).toBe(false)
@@ -743,5 +753,101 @@ describe('SentinelState: the stored analysis findings of severity high load as w
     const s = new SentinelState(dir)
     expect(s.snapshot().findings).toEqual([warn, model])
     expect(vi.mocked(atomicWriteFileSync)).not.toHaveBeenCalled()
+  })
+})
+
+// 2.1.3-beta.42 (#845): the analysis also lists a deprecation that still works, as a mild finding (info, with a
+// surface). It stays open across a load, is not silenced by the list of handled changes, and gives way to a warning
+// of the same passage: the user dismissed or muted a note, not a break. A mild one never lowers a stored warning.
+describe('SentinelState: a mild note of a deprecation and the warning that takes its place (#845)', () => {
+  const stateFile = () => path.join(dir, 'sentinel', 'sentinel-state.json')
+  const HANDLED_LINE = 'Deprecated `-c` and `--config` and restricted them to legacy configuration keys. Use dedicated flags or `config.toml` for other settings. (#65357)'
+  const EVIDENCE = '- The key is deprecated and still works in this release'
+  const mild = (over: Record<string, unknown> = {}) => ({
+    id: 'codex-update:0.179.0:aaaaaaaaaaaa', kind: 'compat' as const, severity: 'info' as const, title: 'Deprecated, still works: a launch key',
+    evidence: EVIDENCE, badgeText: 'Nothing is broken.', surface: 1, provider: 'codex' as const, status: 'open' as const, createdAt: 1, ...over,
+  })
+  const warning = (over: Record<string, unknown> = {}) => ({
+    ...mild(), severity: 'warn' as const, title: 'The key was dropped', badgeText: 'Sessions will not start.', createdAt: 2, ...over,
+  })
+  const write = (findings: unknown[]) => {
+    fs.mkdirSync(path.dirname(stateFile()), { recursive: true })
+    fs.writeFileSync(stateFile(), JSON.stringify({ lastSeenCcVersion: null, analyzing: false, lastAnalysisAt: null, lastAnalysisError: null, findings }, null, 2))
+  }
+
+  it('an open mild finding is still open after a load, quoting a handled line or not, and nothing is written', () => {
+    write([mild(), mild({ id: 'codex-update:0.179.0:bbbbbbbbbbbb', evidence: `- ${HANDLED_LINE}` })])
+    const before = fs.readFileSync(stateFile(), 'utf-8')
+    const s = new SentinelState(dir)
+    expect(s.closedAtLoad).toBe(0)
+    expect(s.handledAtLoad).toBe(0)
+    expect(s.snapshot().findings.map((f) => [f.status, f.severity])).toEqual([['open', 'info'], ['open', 'info']])
+    expect(fs.readFileSync(stateFile(), 'utf-8')).toBe(before)
+  })
+
+  it('the surface is what makes it a mild one: an info finding with no surface is a leftover and closes, as before', () => {
+    write([mild({ surface: undefined }), mild({ id: 'codex-update:0.179.0:bbbbbbbbbbbb', evidence: '- another line of the notes entirely' })])
+    const s = new SentinelState(dir)
+    expect(s.closedAtLoad).toBe(1)
+    expect(s.snapshot().findings.map((f) => f.status)).toEqual(['dismissed', 'open'])
+    expect(isUnlistedLeftover(mild())).toBe(false)
+    expect(isUnlistedLeftover(mild({ surface: undefined }))).toBe(true)
+  })
+
+  it('a dismissed mild finding stays dismissed when it is raised again as mild', () => {
+    const s = new SentinelState(dir)
+    s.upsertFinding(mild())
+    s.setStatus(mild().id, 'dismissed')
+    vi.mocked(atomicWriteFileSync).mockClear()
+    s.upsertFinding(mild({ createdAt: 9 }))
+    expect(s.snapshot().findings).toEqual([mild({ status: 'dismissed' })])
+    expect(atomicWriteFileSync).not.toHaveBeenCalled()
+  })
+
+  for (const [was, becomes] of [['open', 'open'], ['dismissed', 'open'], ['muted', 'muted']] as const) {
+    it(`a warning takes the place of a ${was} mild finding of its id: title, note and severity are the warning's, the status is ${becomes}, written once`, () => {
+      const s = new SentinelState(dir)
+      s.upsertFinding(mild({ status: was }))
+      vi.mocked(atomicWriteFileSync).mockClear()
+      let pushes = 0; s.subscribe(() => pushes++)
+      s.upsertFinding(warning())
+      expect(s.snapshot().findings).toEqual([{ ...warning(), status: becomes }])
+      expect(atomicWriteFileSync).toHaveBeenCalledTimes(1)
+      expect(pushes).toBe(1)
+      expect(new SentinelState(dir).snapshot().findings).toEqual([{ ...warning(), status: becomes }])
+    })
+  }
+
+  it('a warning takes the place of a dismissed mild finding of its quote under another id, keeping that id and the list order', () => {
+    const s = new SentinelState(dir)
+    const other = mild({ id: 'codex-update:0.179.0:other', evidence: '- an unrelated line of the notes' })
+    s.upsertFinding(other)
+    s.upsertFinding(mild({ id: 'codex-update:0.179.0:older-id', status: 'dismissed' }))
+    s.upsertFinding(warning())
+    expect(s.snapshot().findings).toEqual([other, { ...warning(), id: 'codex-update:0.179.0:older-id', status: 'open' }])
+  })
+
+  for (const status of ['open', 'dismissed'] as const) {
+    it(`a mild finding meets a ${status} warning of its id or of its quote: nothing changes and nothing is written`, () => {
+      const s = new SentinelState(dir)
+      s.upsertFinding(warning({ status }))
+      vi.mocked(atomicWriteFileSync).mockClear()
+      s.upsertFinding(mild())
+      s.upsertFinding(mild({ id: 'codex-update:0.179.0:another-id' }))
+      expect(s.snapshot().findings).toEqual([warning({ status })])
+      expect(atomicWriteFileSync).not.toHaveBeenCalled()
+    })
+  }
+
+  it('a warning on a warning returns as before, even with a mild one of the same quote kept beside it', () => {
+    const s = new SentinelState(dir)
+    s.upsertFinding(warning({ status: 'dismissed' }))
+    // (A file holding both of one passage: the warning stands for it, so the mild one is not turned into a second warning.)
+    write([warning({ id: 'codex-update:0.179.0:older-id', status: 'dismissed' }), mild({ id: 'codex-update:0.179.0:mild-id' })])
+    const t = new SentinelState(dir)
+    vi.mocked(atomicWriteFileSync).mockClear()
+    t.upsertFinding(warning())
+    expect(t.snapshot().findings.map((f) => [f.id, f.status, f.severity])).toEqual([['codex-update:0.179.0:older-id', 'dismissed', 'warn'], ['codex-update:0.179.0:mild-id', 'open', 'info']])
+    expect(atomicWriteFileSync).not.toHaveBeenCalled()
   })
 })
