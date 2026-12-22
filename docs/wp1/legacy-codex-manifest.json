@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-22T08:54:16.378Z",
-  "head": "7d627d8f125eada030fd78fc3575d4c8eb494950",
-  "tree": "3c2c08b637eee44106b45f22b0b6ac139042d40c",
+  "generatedAt": "2026-12-22T09:04:07.337Z",
+  "head": "e16b55d04459c0bb95a132c225d659606ff682a5",
+  "tree": "36118e55e359110160adf2ba9b73838c9aaeefad",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6126,
-  "excludedFileCount": 1122,
-  "scannedFileCount": 5004,
+  "trackedFileCount": 6128,
+  "excludedFileCount": 1123,
+  "scannedFileCount": 5005,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -2977,7 +2977,7 @@
         "P07",
         "P11"
       ],
-      "lineCount": 94
+      "lineCount": 97
     },
     {
       "path": "src/renderer/codex-models.ts",
@@ -3670,7 +3670,7 @@
         "P10",
         "P11"
       ],
-      "lineCount": 61
+      "lineCount": 63
     },
     {
       "path": "src/renderer/onboarding/OnboardingHarness.tsx",
@@ -4005,7 +4005,7 @@
       "predicates": [
         "P11"
       ],
-      "lineCount": 34
+      "lineCount": 36
     },
     {
       "path": "src/renderer/utils/cliSignIn.ts",
@@ -8630,7 +8630,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 42
+      "lineCount": 45
     },
     {
       "path": "tests/unit/renderer/canvas-pane-inbound-wiring.test.tsx",
@@ -9466,7 +9466,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 1
+      "lineCount": 3
     },
     {
       "path": "tests/unit/renderer/resume-sessions-prompt.test.tsx",
