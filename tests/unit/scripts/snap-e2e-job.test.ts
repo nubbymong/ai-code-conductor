@@ -364,12 +364,17 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect([pw2, pw1, gate]).toEqual([210_000, 870_000, 2_810_000])
 
     const build = 45 * MIN
-    const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + logs.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms + statuses.ms + agentTools.ms + strip.ms + splash.ms
-    expect(checks / MIN).toBe(176)
+    // 2.1.3-beta.42 (#854): the Codex right press check, its start hook and two tests with bounds of their own, its close hook too.
+    const rightPress = slots('tests/e2e/codex-right-press.spec.ts')
+    expect({ hooks: rightPress.hooks, tests: rightPress.tests, own: rightPress.own }, 'the Codex right press spec: both hooks and its two tests, each with a bound of its own').toEqual({ hooks: 2, tests: 2, own: [150_000, 60_000, 90_000, 90_000] })
+    expect(rightPress.ms / MIN).toBe(6.5)
+
+    const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + logs.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms + statuses.ms + agentTools.ms + strip.ms + splash.ms + rightPress.ms
+    expect(checks / MIN).toBe(182.5)
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([221, 254, 268])
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([228, 260, 275])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
