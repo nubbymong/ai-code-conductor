@@ -400,6 +400,7 @@ export type Held =
 export const KEYS_HELD: Readonly<Record<string, Held>> = {
   'profileHomeLaunchBase:pathKey': { name: 'PATH', boundTo: "Object.keys(next).find((k) => k.toLowerCase() === 'path') ?? 'PATH'", why: 'the spelling the environment already has for PATH (Path or PATH), under which the account\'s launch adds the redirected home\'s bin folder; both sides have PATH' },
   'buildClaudeLocalSpawn:name': { family: BUTTON_SECRET_FAMILY, madeBy: 'commandSecretEnvName', from: 'src/shared/command-secret.ts', why: 'one variable for each Button secret of a terminal tab, named from the button\'s id by commandSecretEnvName' },
+  'spellCodexTmpdir:name': { name: 'TMPDIR', boundTo: "Object.keys(env).find((k) => k.toUpperCase() === 'TMPDIR') ?? 'TMPDIR'", why: 'the spelling the environment already has for TMPDIR, under which the local start gives the temp folder in the disk\'s spelling on Windows' },
   'withFullyQualifiedProgramLookup:key': { copies: 'out', from: { fn: 'withoutCurrentFolderLookup', file: WINDOWS_PROGRAMS }, why: 'it rewrites the folders of the one name among its own whose upper case is PATH, in the spelling that name has' },
   'withoutCurrentFolderLookup:k': { copies: 'env', from: 'parameter', why: 'it copies the environment it is handed, but for the lookup setting in another spelling, and then sets that setting in one' },
   'askGitEnvironment:k': { copies: 'env', from: 'parameter', why: 'it copies the environment it is handed, but for the variables that name a repository, and then sets the git ceiling' },
@@ -1382,6 +1383,7 @@ const CODEX_SPAWN = 'src/main/providers/codex/spawn.ts'
  *  the account's realm environment, has the package build the launch, and spawns. */
 export const CODEX_LOCAL_START: readonly CallRow[] = [
   { file: 'src/main/providers/codex/local-launch.ts', fn: 'startCodexLocalLaunch', read: 'all' },
+  { file: 'src/main/providers/codex/rollout-lookup.ts', fn: 'spellCodexTmpdir', read: 'all' },
   { file: 'src/main/providers/core/accounts-service.ts', fn: 'prepareLaunch', read: 'no', why: 'it builds the account\'s realm environment with realmEnvForProvider, whose patch sets the account folder (CODEX_HOME, the driver\'s inherited name: its remote launch sets it too)' },
   { file: 'src/main/canvas/codex-canvas-launch.ts', fn: 'prepareCodexCanvasLaunch', read: 'no', why: 'it gives the worktree the session designates and the skills folder; the launch sets the worktree\'s variable itself (read there); it writes no environment' },
   { file: 'src/main/providers/codex/index.ts', fn: 'buildSpawnCommand', read: 'no', why: 'the package\'s method: it hands the options to buildCodexSpawn, which is read; it writes nothing' },

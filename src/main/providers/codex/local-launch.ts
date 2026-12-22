@@ -25,7 +25,7 @@ import { CODEX_KEEPS_RIGHTS_ON_RESUME_VERSION } from '../../../shared/codex-scre
 import type { LocalLaunchCore, LocalLaunchRequest, LocalLaunchStarted, ProviderLocalLaunch, SpawnOptions } from '../types'
 import { CODEX_LIFECYCLE, conversationsOpenElsewhere, dropConversation, forgetHooks, keepConversation, keptConversationOf, markAsk, noteResumedById, unwindFailedLaunch } from './lifecycle'
 import { codexProvenVersionOf, codexWindowsSandboxFactsFor } from './discovery'
-import { codexStartFolder } from './rollout-lookup'
+import { codexStartFolder, spellCodexTmpdir } from './rollout-lookup'
 import type { CodexSpawnPart } from './spawn'
 import { resumeUnlessFresh } from '../../fresh-conversation'
 
@@ -171,9 +171,7 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
     // Where the CLI runs: the resumed conversation's own directory, else the configured one.
     // In its real spelling where only the letter case differs (#867).
     const codexCwd = codexStartFolder(built.cwd || resolvedCwd)
-    // Its TMPDIR too, its name read in any letter case as Windows reads it.
-    const tmpdir = Object.entries(spawnEnv).find(([k]) => k.toUpperCase() === 'TMPDIR')
-    if (tmpdir) { delete (spawnEnv as Record<string, string>)[tmpdir[0]]; (spawnEnv as Record<string, string>).TMPDIR = codexStartFolder(tmpdir[1] as string) }
+    spellCodexTmpdir(spawnEnv)
     // The tab is on the conversation it resumes; a launch that resumes
     // nothing (the picker, a fresh start) lets the kept one go until the
     // status line claims the next.
