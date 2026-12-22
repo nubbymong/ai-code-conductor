@@ -47,16 +47,24 @@ function session(facts: AttentionFacts) {
   let reading: ScreenQuestionReading | null = null
   let reads = 0
   let mark = false
+  let slow = 0
   const opts = {
     assistantOf: () => facts,
     push: (_s: string, on: boolean) => { mark = on },
-    readScreen: async () => { reads++; return reading },
+    readScreen: async () => {
+      reads++
+      const seen = reading
+      if (slow) await new Promise((r) => setTimeout(r, slow))
+      return seen
+    },
     setTimer: () => 0 as unknown as ReturnType<typeof setTimeout>,
     clearTimer: () => {},
   }
   return {
     send: (...events: HookEvent[]) => { for (const e of events) routeAttentionEvent(e, opts) },
     shows: (r: ScreenQuestionReading | null) => { reading = r },
+    /** Each read from now on takes this long (a far machine). */
+    takes: (ms: number) => { slow = ms },
     reads: () => reads,
     marked: () => mark,
     key: (data = '1') => questionScreenKey(SID, data),
@@ -242,6 +250,100 @@ describe.each(ASSISTANTS)('a question ends once the screen no longer shows it: %
     s.key()
     await drawn()
     expect(s.reads()).toBe(1)
+  })
+})
+
+// #861: a question answered before any read showed it (Esc in its first half
+// second) is read for on its own after that key, so it does not stand until the
+// approved command ends, or for ever.
+describe.each(ASSISTANTS)('a key while a question has not been seen on the screen: %s', (_name, facts, turn) => {
+  const asks = (call: string, agent?: string): HookEvent[] => [
+    ev('PreToolUse', { agent, tool: 'Bash', call, turn }),
+    ev('PermissionRequest', { agent, tool: 'Bash', turn }),
+  ]
+
+  it('Esc 300 ms after the question: the screen is read on its own, and the mark goes within about 3.5 s', async () => {
+    const s = session(facts)
+    s.shows(GONE)
+    s.send(...asks('c1'))
+    await later(300)
+    s.key('\x1b')
+    await later(3_200)
+    expect(s.marked()).toBe(false)
+    expect(s.reads()).toBeLessThanOrEqual(6)
+    const reads = s.reads()
+    await later(10_000)
+    expect(s.reads()).toBe(reads)
+  })
+
+  it('a key typed just as the question comes, the question drawn a second later: the mark stays, and the usual rule holds', async () => {
+    const s = session(facts)
+    s.shows(GONE)
+    s.send(...asks('c1'))
+    s.key('y')
+    await later(1_000)
+    s.shows(Q)
+    await later(1_000)
+    const reads = s.reads()
+    await later(5_000)
+    expect(s.marked()).toBe(true)
+    expect(s.reads(), 'seen: no more reads on their own').toBe(reads)
+    s.shows(GONE)
+    s.key('\r')
+    await drawn()
+    expect(s.marked()).toBe(false)
+  })
+
+  it('a reading that says nothing (a hidden tab with no helper) or neither keeps the mark, after six reads and no more', async () => {
+    for (const says of [null, NEITHER]) {
+      _resetAttentionSourceForTest()
+      const s = session(facts)
+      s.shows(says)
+      s.send(...asks('c1'))
+      await later(400)
+      s.key('y')
+      await later(60_000)
+      expect(s.marked(), JSON.stringify(says)).toBe(true)
+      expect(s.reads(), JSON.stringify(says)).toBe(6)
+    }
+  })
+
+  it('a later key starts those reads again', async () => {
+    const s = session(facts)
+    s.shows(GONE)
+    s.send(...asks('c1'))
+    s.key('y')
+    await later(2_500)
+    s.key('y')
+    await later(2_000)
+    expect(s.marked()).toBe(true)
+    s.shows(Q)
+    await later(1_500)
+    expect(s.marked()).toBe(true)
+  })
+
+  it('a question asked after the key is not ended by that key\'s reads', async () => {
+    const s = session(facts)
+    s.shows(GONE)
+    s.send(...asks('c1', 'a1'))
+    s.key('\r')
+    await later(1_000)
+    s.send(...asks('c2', 'a2'))
+    await later(3_000)
+    expect(s.marked()).toBe(true)
+    s.send(ev('PostToolUse', { agent: 'a2', tool: 'Bash', call: 'c2', turn }))
+    expect(s.marked(), 'only the first one had ended').toBe(false)
+  })
+
+  it('on a slow link the reads after a key stop once three seconds have passed', async () => {
+    const s = session(facts)
+    s.takes(2_000)
+    s.shows(GONE)
+    s.send(...asks('c1'))
+    s.key('\x1b')
+    await later(12_000)
+    expect(s.marked()).toBe(false)
+    expect(s.reads()).toBe(2)
   })
 })
 
