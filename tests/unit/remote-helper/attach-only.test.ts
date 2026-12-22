@@ -170,7 +170,8 @@ describe('proof (d): a start that only attaches never holds, launches or ends an
           await until('attached', () => w.holder().attached !== null && w.holder().attached !== before.attached)
         } else {
           await until('stands', () => last(t) === (session === 'ended' ? 'ended' : 'notMade'))
-          expect(t.seen.exit).not.toBeNull()
+          // The tab stands first and its terminal ends a timer turn later (the note that says why, then its exit): both are waited for.
+          await until('the start ends', () => t.seen.exit !== null)
         }
         expect(count(w, 'hold') - before.holds, 'hold execs').toBe(0)
         expect(launches(w.holder()) - before.launches, 'term.launch').toBe(0)
