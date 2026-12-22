@@ -236,20 +236,33 @@ describe('toml statements', () => {
   // statements and the statements themselves are the file, and what lies
   // between them is only space, line ends and comments.
   it('the pieces between and of the statements, put together, are the file', () => {
+    // A 32-bit generator read from its high bits, so every choice below comes up.
     let seed = 7
-    const next = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n
-    const pick = <T,>(list: T[]) => list[next(list.length)]
-    const values = ['1', '"a # not a comment"', "'[x]'", '"""\n[y]\n# z\n"""', '[1,\n # c\n 2,\n]', '{ a = 1, b = "}" }', '{\n c = 1,\n}', '1979-05-27 07:32:00', 'true', '-inf']
+    const next = (n: number) => {
+      seed = (Math.imul(seed, 1103515245) + 12345) >>> 0
+      return (seed >>> 16) % n
+    }
+    const seen = new Set<string>()
+    const pick = <T extends string>(list: readonly T[]): T => {
+      const got = list[next(list.length)]
+      seen.add(got)
+      return got
+    }
+    const kinds = ['key', 'dotted key', 'table', 'array of tables', 'comment', 'blank'] as const
+    // The last two hold a line like a header that is not the string's first.
+    const values = ['1', '"a # not a comment"', "'[x]'", '"""\n[y]\n# z\n"""', '[1,\n # c\n 2,\n]', '{ a = 1, b = "}" }', '{\n c = 1,\n}', '1979-05-27 07:32:00', 'true', '-inf', '"""\nq\n[y]\n"""', "'''\nq\n[[s]]\n'''"]
     for (let file = 0; file < 200; file++) {
       const eol = pick(['\n', '\r\n'])
-      let src = pick(['', '\ufeff'])
+      let src: string = pick(['', '\ufeff'])
       let id = 0
+      const some = () => pick(values).replace(/\n/g, eol)
       for (let line = 0; line < 12; line++) {
-        const body = pick([
-          `k${id++} = ${pick(values).replace(/\n/g, eol)}`,
-          `k${id++} . "d" = ${pick(values).replace(/\n/g, eol)}`,
-          `[t${id++}]`, `[[s]]`, `# only ${line}`, '',
-        ])
+        const kind = pick(kinds)
+        const body = kind === 'key' ? `k${id++} = ${some()}`
+          : kind === 'dotted key' ? `k${id++} . "d" = ${some()}`
+            : kind === 'table' ? `[t${id++}]`
+              : kind === 'array of tables' ? '[[s]]'
+                : kind === 'comment' ? `# only ${line}` : ''
         src += `${pick(['', ' ', '\t'])}${body}${pick(['', ' ', ' # tail [x] = 1'])}${eol}`
       }
       const got = read(src)
@@ -273,5 +286,8 @@ describe('toml statements', () => {
         expect(alone.kind === 'key' && alone.value).toEqual(s.value)
       }
     }
+    // What the property was held against: every kind of line, every value, CRLF
+    // and the byte-order mark.
+    expect([...kinds, ...values, '\r\n', '\ufeff'].filter((want) => !seen.has(want))).toEqual([])
   })
 })
