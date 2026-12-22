@@ -398,6 +398,17 @@ describe('what a start could not bring from the user\'s own settings (ADR-068)',
     }
   })
 
+  it('says that old instructions were not removed where that is all there is to say', async () => {
+    const left = warning('instructions-copy-left')
+    const lead = () => container.querySelector('[data-testid="account-isolation-lead"]')?.textContent
+    for (const [findings, words] of [[[left], 'Old instructions were not removed'], [[refused, left], ISOLATION_SETTINGS_NOT_ADDED]] as const) {
+      mockApi([report(P1, 1, [...findings])])
+      await mount()
+      expect(lead()).toBe(words)
+      act(() => root.unmount()); container.remove()
+    }
+  })
+
   it('keeps one line for each place: two of one kind with other words are both drawn, in their order, and two alike once', async () => {
     const at = (where: string) => ({ ...refused, detail: `D ${where}` })
     mockApi([report(P1, 1, [at('on studio'), at('on this computer'), at('on studio')])])

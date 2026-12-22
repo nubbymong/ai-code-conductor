@@ -356,6 +356,36 @@ describe('at a start: the account\'s line', () => {
     expect(accountSettingsFindingsFor('acct-1')!.findings[0].action).toBe('Check the file, then restart the session.')
   })
 
+  it('says a copy it could not take out as that, not as a write that failed', () => {
+    give('one')
+    at()
+    fs.unlinkSync(mine())
+    const rm = fs.rmSync
+    const failing = vi.spyOn(fs, 'rmSync').mockImplementation(((file: fs.PathLike, opts?: fs.RmOptions) => {
+      if (String(file) === copy()) throw Object.assign(new Error('EPERM: secret-path'), { code: 'EPERM' })
+      rm(file, opts)
+    }) as typeof fs.rmSync)
+    try {
+      expect(run()).toEqual({ file: 'account', why: 'not-removed' })
+      logged.length = 0
+      at()
+    } finally {
+      failing.mockRestore()
+    }
+    expect(held()).toBe('one')
+    expect(accountSettingsFindingsFor('acct-1')!.findings).toEqual([{
+      id: 'instructions-copy-left', severity: 'warning', title: 'Old instructions were not removed',
+      detail: 'Your own Prog instructions are gone. The app could not take its copy out of this account on this computer. Prog still follows it there.',
+      action: 'Restart the session to try again.',
+    }])
+    expect(logged.join('\n')).not.toContain('could not be written')
+    expect(logged.join('\n')).not.toContain('secret-path')
+    // The next start takes it out, and the line with it.
+    at()
+    expect(held()).toBeNull()
+    expect(accountSettingsFindingsFor('acct-1')).toBeNull()
+  })
+
   it('names the account\'s file when that is the one the app cannot read, and only where there was something to bring', () => {
     give('one')
     fs.writeFileSync(copy(), 'the account\'s')
