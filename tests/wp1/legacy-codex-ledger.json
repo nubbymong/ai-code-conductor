@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "e0fee216f956ae09ca9299bfcf807ee4eaefd3ae8ee554483a4deb7de1a3c5ae",
-  "manifestHead": "afa536af745ed499f569458d641f41e8d7dc1d43",
+  "manifestPathDigest": "aca909f9b3581f99cab7cd7f3c1ecfc4ca174d64b28bae3d398cc0a9587caa26",
+  "manifestHead": "3fa7694f72570f34bb6f6c5032815c1f7f9bb4b1",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -15699,6 +15699,16 @@
       "disposition": "replace",
       "evidence": "WP2 PR 3 P3.9 (rows 39, 42): new cases pin the Codex version last seen (persisted, absent in an earlier file) and whose update is being analysed (cleared when it stops and on reload); the existing cases are unchanged (WP1.68); tests/unit/sentinel-state.test.ts; WP2 PR 3 fixer 9 (gate 3, quality item 3, row 42): two versions taken in turn, the newer one keeps its count and reaches three (WP1.68); tests/unit/sentinel-state.test.ts; WP2 PR 3 fixer 10 (gate 3 F9, ADR-009 C1 and D1, row 42): each of two versions taken in turn keeps its count and reaches three; recording a version drops the provider's counts at or below it and keeps a higher one's; the file keeps the count made now and a provider's 7 highest others (WP1.68); tests/unit/sentinel-state.test.ts; WP2 PR 3 fixer 11 (ADR-009 R2-1, gate 3 F10 and F13, row 42): a stored version of another type (a number, an object) loads as none; the highest version checked rises and goes down for no start-up analysis while the version shown follows each check; an earlier file takes its recorded version as the highest checked (WP1.68); tests/unit/sentinel-state.test.ts; WP2 PR 3 fixer 12 (ADR-009 R3-1, row 42): a Re-run's record sets the highest version checked to its version, down as well as up, for both providers (WP1.68); tests/unit/sentinel-state.test.ts; WP2 PR 3 fixer 13 (gate 3 F17, row 42): the watermark case's name says it goes down for no start or start-up analysis (WP1.68); tests/unit/sentinel-state.test.ts; WP2 PR 4 owner answers review round 2 (2cb791d4): the failed-analysis flag is kept with the snapshot and cleared when an analysis starts (WP1.68); tests/unit/sentinel-state.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/sessions/run-input.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "existing test, matched since 2.1.3-beta.42: its new case holds that a write into a tab reaches the question read and is no key of the user's by itself, and that a Codex run's writer goes straight into the process (WP1.33); tests/unit/sessions/run-input.test.ts",
+      "note": "added where the beta.42 lanes meet (#853, #861)"
     },
     {
       "path": "tests/unit/setup.ts",
