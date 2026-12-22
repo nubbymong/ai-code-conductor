@@ -30,6 +30,8 @@
  *     decides what a feed does: one that reads no screen does nothing, one
  *     that reads its holder's screen parses nothing);
  *  7. the send.
+ * With step 6, one look at whether the session's screen is watched for a
+ * question (question-watch.ts, #861): the read itself happens later, never here.
  *
  * A feed's throw (step 5 or 6) is the feed's own: the chunk still reaches the
  * window. The bytes sent, their order and their timing are each caller's as
@@ -51,6 +53,7 @@
 import { ptyDataChannel } from '../shared/ipc-channels'
 import { getPtyIntegrityMonitor } from './services/pty-integrity-monitor'
 import type { Run } from './sessions/session-directory'
+import { questionScreenOutput } from './question-watch'
 
 /** The Watchdog's feed (WatchdogManager.feedData for the session). */
 export type SessionOutputWatchdogFeed = (sessionId: string, data: string) => void
@@ -154,6 +157,7 @@ export function emitSessionOutput(
     if (route.screen) {
       try { route.screen.feed(sessionId, data) } catch { /* the package's own; the chunk still goes */ }
     }
+    questionScreenOutput(sessionId)
   }
   win.webContents.send(ptyDataChannel(sessionId), data)
   return data

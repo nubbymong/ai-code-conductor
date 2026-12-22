@@ -1452,6 +1452,17 @@ export interface HeldScreenRows {
   lines: ReadonlyArray<{ text: string; typed: string; inverse?: string; width?: number; end?: number }>
 }
 
+/** #861: what a run's screen says of a question, by the reading of the CLI
+ *  that runs it. */
+export interface ScreenQuestionReading {
+  /** A question is up, none is, or (null) the screen does not say. */
+  shows: 'question' | 'none' | null
+  /** The question shown is one no hook of the CLI tells of. */
+  unhooked?: true
+  /** The CLI's composer is on the screen. */
+  composer?: true
+}
+
 /** WP2 PR 4, P4.1: main's own pane of a session's run (bounded, headless, fed
  *  the run's output from its first byte) and the submit primitive, the one
  *  door through which main types a text into the session's composer. Every
@@ -1495,11 +1506,18 @@ export interface SessionRunScreen {
   /** The run ended or the session went: a submission still waiting reports
    *  the session gone and types nothing more. */
   close(sessionId: string): void
-  /** #861: ask to be told when a run of this CLI shows a question that no hook
-   *  of it tells of (`showing` true, then false once it is answered or the run
-   *  is over). One sink for every run; absent: the CLI has no such question the
-   *  app reads. */
-  onQuestion?(sink: (sessionId: string, showing: boolean) => void): void
+  /** #861: whether the run's screen shows a question of this CLI now, by the
+   *  package's own reading of it; null when there is no reading. `held`: the
+   *  read of the holder's screen where a session helper holds the run (a
+   *  package that reads its own run screen takes none). Never rejects. Absent:
+   *  the package reads no screen for this, and a question ends by its events
+   *  alone. */
+  readQuestion?(sessionId: string, held?: () => Promise<HeldScreenRows>): Promise<ScreenQuestionReading | null>
+  /** #861: for a CLI that can ask before its first hook: told of each run
+   *  opened (`open` true) and ended (false), so its screen is read from the
+   *  start. One sink for every run; absent: its questions all come after a
+   *  hook. */
+  onRun?(sink: (sessionId: string, open: boolean) => void): void
   /** Whether main reads this session's screen now: through its pane, through
    *  its holder, or (a held run before its first byte) through whichever its
    *  first byte decides. */

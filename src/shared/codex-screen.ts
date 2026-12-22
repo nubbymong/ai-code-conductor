@@ -994,6 +994,17 @@ export function codexFolderQuestion(lines: ScreenLine[] | null | undefined): boo
   return rows.some((t) => FOLDER_QUESTION_RE.test(t)) && rows.some((t) => FOLDER_CHOICE_RE.test(t)) && FOLDER_KEYS_RE.test(rows.slice(-2).map((t) => t.trim()).join(' '))
 }
 
+/** #861: what the live screen says of a question, for a tab's Needs you mark.
+ *  A question of its folder is one no hook of Codex tells of. 'composer': the
+ *  composer is on screen, so the questions of a start are behind the run. */
+export function codexQuestionReading(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null): { shows: 'question' | 'none' | null; unhooked?: true; composer?: true } {
+  if (codexFolderQuestion(lines)) return { shows: 'question', unhooked: true }
+  const { screen } = readCodexScreen(lines, models)
+  if (screen === 'ready' || screen === 'busy') return { shows: 'none', composer: true }
+  if (screen === 'unrecognised') return { shows: null, composer: true }
+  return { shows: screen === 'blocked' ? 'question' : null }
+}
+
 /** The index of the composer row: the last row with the prompt glyph. */
 function composerIndex(lines: ScreenLine[]): number {
   for (let i = lines.length - 1; i >= 0; i--) if (COMPOSER_RE.test(lines[i].text)) return i

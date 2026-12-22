@@ -15,7 +15,7 @@ import { warnAboutOrphanedSharedPartitions } from './account-web/orphan-partitio
 import { killAllPty, gracefulExitAllPty, isSessionWritable, routeHookTranscriptPath, noteCodexHookEvent, isCodexPtySession, codexRolloutForSessionContext, applyLoggingSwitches } from './pty-manager'
 import { gatewayTokenProvider } from './sessions/launch-bindings'
 import { carryTranscriptReported } from './sessions/carry-doors'
-import { submitRetry, submitMarker, providerOfSession } from './session-input'
+import { submitRetry, submitMarker, providerOfSession, heldScreenFor } from './session-input'
 import { isRemoteHelperTab, resumeMachineReach, suspendMachineReach } from './remote-helper'
 import { atomicWriteFileSync } from './atomic-write'
 import { readsHookReply, startDecisionInbox, type DecisionInboxRecordItem, type RouteReading } from './canvas/decision-inbox'
@@ -1450,8 +1450,10 @@ if (!gotTheLock) {
     // not shown) is its assistant's too.
     startAttentionSource({
       assistantOf: (id) => { const p = providerOfSession(id) ?? gatewayTokenProvider(id); return p ? tryGetProvider(p) ?? undefined : undefined },
-      // #861: the questions a CLI shows on its screen before it has a hook to tell of one.
-      screenQuestions: (sink) => { for (const id of PROVIDER_IDS) tryGetProvider(id)?.runScreen?.onQuestion?.(sink) },
+      // #861: what a running session's screen says of a question (a permission given sends no event), by its CLI's own reading.
+      readScreen: async (id) => { const p = providerOfSession(id); return (p ? await tryGetProvider(p)?.runScreen?.readQuestion?.(id, heldScreenFor(id)) : null) ?? null },
+      // and the runs of a CLI that can ask before it has a hook to tell of it.
+      screenRuns: (sink) => { for (const id of PROVIDER_IDS) tryGetProvider(id)?.runScreen?.onRun?.(sink) },
     })
     // P3.10 round 1 (B4): a conversation a Codex session's own Codex started
     // (its SessionStart hook) proves another session's inferred claim of it

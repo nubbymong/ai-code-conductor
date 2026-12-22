@@ -38,6 +38,11 @@ export interface PendingQuestion {
   /** An approval's, for a CLI that does not wait for its hooks: the request came
    *  before its own call's PreToolUse, which is then taken as its own, once. */
   awaitingOwnPre?: boolean
+  /** The order in which the questions were raised, for a reading of the screen:
+   *  one asked before a question came says nothing of it. */
+  seq?: number
+  /** Its screen has been read showing a question since it was raised. */
+  shown?: boolean
 }
 export const pendingQuestions = new Map<string, PendingQuestion[]>()
 

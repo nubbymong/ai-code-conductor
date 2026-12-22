@@ -202,17 +202,7 @@ function notTaken(sessionId: string, what: string): void {
 function typingFor(sessionId: string, run: IPty | undefined): RunScreenTyping {
   const p = port()
   const helperTab = isRemoteHelperTab(sessionId)
-  // 2.1.3-beta.31: a run the session helper holds on this
-  // computer hands its holder's screen read (HelperPty.screenRead, read off
-  // the run itself, as owedWritesOf reads its run); a run node-pty started, a
-  // held run on the usual way, or one whose connection reads no screen now
-  // hands none.
-  const localRead = helperTab ? undefined : (run as { readonly screenRead?: unknown } | undefined)?.screenRead
-  const heldScreen = helperTab
-    ? remoteTabScreen(sessionId)
-    : typeof localRead === 'function'
-      ? (localRead as () => Promise<HeldScreenRows>)
-      : undefined
+  const heldScreen = heldScreenOf(sessionId, run)
   // 2.1.3-beta.25: a write owed to such a tab's session
   // goes through the write port while `run` is still the session's, and into
   // the holder while a kept tab, closed, restarted or quit, waits for it.
@@ -235,6 +225,23 @@ function typingFor(sessionId: string, run: IPty | undefined): RunScreenTyping {
         }
       : {}),
   }
+}
+
+/** The read of a run's holder's screen, where a session helper holds it: a tab
+ *  through the helper on another machine, or a run held on this one.
+ *  2.1.3-beta.31: a run the session helper holds on this computer hands its
+ *  holder's screen read (HelperPty.screenRead, read off the run itself, as
+ *  owedWritesOf reads its run); a run node-pty started, a held run on the
+ *  usual way, or one whose connection reads no screen now hands none. */
+function heldScreenOf(sessionId: string, run: IPty | undefined): (() => Promise<HeldScreenRows>) | undefined {
+  if (isRemoteHelperTab(sessionId)) return remoteTabScreen(sessionId)
+  const localRead = (run as { readonly screenRead?: unknown } | undefined)?.screenRead
+  return typeof localRead === 'function' ? (localRead as () => Promise<HeldScreenRows>) : undefined
+}
+
+/** #861: that read for a session's run now; undefined where none holds it. */
+export function heldScreenFor(sessionId: string): (() => Promise<HeldScreenRows>) | undefined {
+  return heldScreenOf(sessionId, port().run(sessionId))
 }
 
 /** 2.1.3-beta.25: the run, when it takes writes owed to

@@ -269,14 +269,17 @@ describe.each(ASSISTANTS)('one rule for a question: %s', (_name, facts, turn) =>
 
   it('a question on the screen that no hook tells of raises it, and goes when the screen no longer shows it', () => {
     const s = session(facts)
-    noteScreenQuestion(SID, true, s.opts)
-    noteScreenQuestion(SID, true, s.opts)
+    const state = { start: true, noneOnce: false, many: false, fresh: false }
+    const shows = (): unknown => noteScreenQuestion(SID, { shows: 'question', unhooked: true }, 0, state, s.opts)
+    const composer = (): unknown => noteScreenQuestion(SID, { shows: 'none', composer: true }, 0, state, s.opts)
+    shows()
+    shows()
     expect(s.said()).toEqual(['question'])
     s.send(ev('PreToolUse', { tool: 'Read', call: 'r1', turn }), ev('Stop', { turn }))
     expect(s.said()).not.toContain('off')
-    noteScreenQuestion(SID, false, s.opts)
+    composer()
     expect(s.said()).toEqual(['off'])
-    noteScreenQuestion(SID, false, s.opts)
+    composer()
     expect(s.said()).toEqual([])
   })
 

@@ -64,12 +64,12 @@
 // imports no shared module that reaches the other provider's package. It is
 // required: a pane is never fed unclamped output.
 import { Terminal } from '@xterm/headless'
-import { readXtermScreen, readCodexScreen, codexComposerDraft, codexSandboxScreen, codexMxcFailureRow, codexFolderQuestion, createCodexTitleWatch, type CodexTitleWatch, type CodexFooterModels, type ScreenLine } from '../../../shared/codex-screen'
+import { readXtermScreen, readCodexScreen, codexComposerDraft, codexSandboxScreen, codexMxcFailureRow, codexQuestionReading, createCodexTitleWatch, type CodexTitleWatch, type CodexFooterModels, type ScreenLine } from '../../../shared/codex-screen'
 import type { SessionSandboxState } from '../../../shared/types'
 import { PASTE_MAY_BE_SENT_WHY } from '../../../shared/picture-words'
 import { codexImagePlaceholderShown, codexScreenPastPlaceholder } from '../../../shared/codex-image-screen'
 import type { SubmitTextResult } from '../../../shared/types'
-import type { HeldScreenRows, PressKey, RunScreenClipboardResult } from '../types'
+import type { HeldScreenRows, PressKey, RunScreenClipboardResult, ScreenQuestionReading } from '../types'
 import {
   submitToCodexComposer,
   SUBMIT_READY_POLL_MS, SUBMIT_READY_SECOND_READ_MS, SUBMIT_CONFIRM_POLL_MS,
@@ -135,8 +135,7 @@ interface RunScreen {
   /** Review round 2: the launch was given MXC (onCodexSandboxScreen), so
    *  Codex's MXC refusal is read on its screen; no other run reads it. */
   sandboxMxc?: boolean
-  /** #861: the run's folder-question watch (watchQuestion). */
-  question?: QuestionWatch
+
   /** When the run last SET a window title (its opening until the first one): a title that is a spinner
    *  frame counts as a turn running only while the session keeps setting its title (createCodexTitleWatch).
    *  The run's output does not count as such: the screen Codex draws after the app's key is output too. */
@@ -255,64 +254,18 @@ function endSandbox(sessionId: string, run: RunScreen): void {
 }
 
 // #861: Codex's question about the folder it was started in comes before its
-// first hook, so only the screen tells of it. Read from a run's open until its
-// composer is first seen, and while the question is up.
-export type CodexQuestionSink = (sessionId: string, showing: boolean) => void
-interface QuestionWatch { showing: boolean; over: boolean; timer: ReturnType<typeof setTimeout> | null }
-/** How long after a chunk the screen is read for the question. */
-export const QUESTION_READ_DELAY_MS = 500
-let questionSink: CodexQuestionSink | null = null
+// first hook, so only the screen tells of it: a run's open and end are told, and
+// its screen is read by the app's attention rule (readCodexQuestion).
+export type CodexRunSink = (sessionId: string, open: boolean) => void
+let runSink: CodexRunSink | null = null
 
-/** Where every run's folder question is told of (null: nowhere, and no watch). */
-export function onCodexQuestion(sink: CodexQuestionSink | null): void {
-  questionSink = sink
+/** Where every run's open and end are told (null: nowhere). */
+export function onCodexRun(sink: CodexRunSink | null): void {
+  runSink = sink
 }
 
-function tellQuestion(sessionId: string, showing: boolean): void {
-  try { questionSink?.(sessionId, showing) } catch { /* the sink's own */ }
-}
-
-function watchQuestion(sessionId: string, run: RunScreen): void {
-  if (!questionSink) return
-  const w = run.question ?? (run.question = { showing: false, over: false, timer: null })
-  if (w.over || w.timer !== null) return
-  w.timer = setTimeout(() => {
-    w.timer = null
-    void readQuestion(sessionId, run, w)
-  }, QUESTION_READ_DELAY_MS)
-}
-
-async function readQuestion(sessionId: string, run: RunScreen, w: QuestionWatch): Promise<void> {
-  if (runs.get(sessionId) !== run) return
-  let showing: boolean
-  try {
-    const shot = await readCodexScreenOnce(sessionId)
-    if (runs.get(sessionId) !== run) return
-    // No reading: the question stands as it was until one. While it is up
-    // the next read is set here: after its answer nothing more may be drawn.
-    if (!shot) { if (w.showing) watchQuestion(sessionId, run); return }
-    showing = codexFolderQuestion(shot.lines)
-    // The composer: a start's questions are behind it, and nothing more is read.
-    const { screen } = readCodexScreen(shot.lines, footerModelsOf(run))
-    if (!showing && (screen === 'ready' || screen === 'busy' || screen === 'unrecognised')) w.over = true
-  } catch { return }
-  if (showing === w.showing) return
-  w.showing = showing
-  logInfo(`[codex-screen] ${sessionId}: Codex ${showing ? 'asks about its folder' : 'no longer asks about its folder'}`)
-  tellQuestion(sessionId, showing)
-}
-
-/** A run's watch ends with it, and a question it showed is over. */
-function endQuestion(sessionId: string, run: RunScreen): void {
-  const w = run.question
-  if (!w) return
-  if (w.timer !== null) clearTimeout(w.timer)
-  w.timer = null
-  w.over = true
-  if (w.showing) {
-    w.showing = false
-    tellQuestion(sessionId, false)
-  }
+function tellRun(sessionId: string, open: boolean): void {
+  try { runSink?.(sessionId, open) } catch { /* the sink's own */ }
 }
 
 const runs = new Map<string, RunScreen>()
@@ -342,6 +295,7 @@ export function openCodexScreen(sessionId: string, opts: { cols: number; rows: n
   if (remote) logInfo(`[codex-screen] ${sessionId}: on another machine through the session helper, so its composer rule reads the holder's screen there, by the stricter check`)
   const sink = remote && typeof remote.sandbox === 'function' ? remote.sandbox : undefined
   runs.set(sessionId, { clamp: opts.clamp, write: opts.write, current: opts.current, keys: line(), afterTurn: line(), turn: turnFacts(remote), latest: new Map(), cols, rows, source, title: createCodexTitleWatch(), ...(remote ? { models: remote.models } : {}), ...(sink ? { sandboxSink: (_id: string, state: CodexSandboxState | null) => sink(state ? { kind: state.kind, since: state.since } : null) } : {}) })
+  tellRun(sessionId, true)
 }
 
 /** 2.1.3-beta.25 plan phase 3: a run on another machine through the session
@@ -404,7 +358,6 @@ export function feedCodexScreen(sessionId: string, data: string): void {
     try { source.term.write(run.clamp(data, source.clampState)) } catch { /* a pane never breaks the data path */ }
   }
   try { watchSandbox(sessionId, run, data) } catch { /* the watch never breaks the data path */ }
-  try { watchQuestion(sessionId, run) } catch { /* the watch never breaks the data path */ }
 }
 
 /** Keep the pane at the real pane's size, so wrapping and the composer's
@@ -425,7 +378,7 @@ export function closeCodexScreen(sessionId: string): void {
   if (!run) return
   runs.delete(sessionId)
   endSandbox(sessionId, run)
-  endQuestion(sessionId, run)
+  tellRun(sessionId, false)
   if (run.source.kind === 'pane') {
     try { run.source.term.dispose() } catch { /* already gone */ }
   }
@@ -589,6 +542,17 @@ export async function readCodexScreenOnce(sessionId: string): Promise<{ lines: S
   if (!(await reader.settle())) return null
   const lines = reader.lines()
   return lines ? { lines, title: reader.title() } : null
+}
+
+/** #861: what the run's screen says of a question; null when there is no
+ *  reading of it. */
+export async function readCodexQuestion(sessionId: string): Promise<ScreenQuestionReading | null> {
+  const run = runs.get(sessionId)
+  if (!run) return null
+  try {
+    const shot = await readCodexScreenOnce(sessionId)
+    return shot && runs.get(sessionId) === run ? codexQuestionReading(shot.lines, footerModelsOf(run)) : null
+  } catch { return null }
 }
 
 /**

@@ -8,10 +8,12 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 vi.mock('../../../src/main/config-manager', () => ({ readConfig: () => null }))
 vi.mock('../../../src/main/pty-manager', () => ({ getActivePtySessionIds: () => [] }))
 vi.mock('../../../src/main/ipc/channel-handlers', () => ({ pushAttention: vi.fn() }))
+vi.mock('../../../src/main/session-signals/hooks', () => ({ onHookEvent: () => () => {} }))
 
 const { codexFolderQuestion, readCodexScreen } = await import('../../../src/shared/codex-screen')
 const { CodexProvider } = await import('../../../src/main/providers/codex')
-const { noteScreenQuestion, _resetAttentionSourceForTest } = await import('../../../src/main/attention-source')
+const { startAttentionSource, _resetAttentionSourceForTest } = await import('../../../src/main/attention-source')
+const { emitSessionOutput } = await import('../../../src/main/session-output')
 
 const G = String.fromCharCode(0x203a)
 const D = String.fromCharCode(0xb7)
@@ -61,25 +63,28 @@ describe('codexFolderQuestion', () => {
   })
 })
 
-describe('the run screen tells of it', () => {
+describe('the app reads it on the run\'s screen', () => {
   const SID = 'tab-folder'
   const provider = new CodexProvider()
-  let told: Array<[string, boolean]>
+  const win = { webContents: { send: () => {} }, isDestroyed: () => false }
   let marks: Array<[boolean, boolean | undefined]>
+  /** The run\'s output, through the app\'s one output pipeline. */
+  const feed = (data: string): void => { emitSessionOutput(win, SID, data, { screen: provider.runScreen }) }
   const draw = async (texts: string[]): Promise<void> => {
     // Clear and draw as a full-screen app does, then let the delayed read run.
-    provider.runScreen.feed(SID, '\x1b[2J\x1b[H' + texts.join('\r\n'))
+    feed('\x1b[2J\x1b[H' + texts.join('\r\n'))
     await vi.advanceTimersByTimeAsync(2_000)
   }
   const open = (): void => provider.runScreen.open(SID, { cols: 130, rows: 30, write: () => {}, current: () => true, clamp: (d) => d })
 
   beforeEach(() => {
     vi.useFakeTimers()
-    told = []
     marks = []
-    provider.runScreen.onQuestion!((sid, showing) => {
-      told.push([sid, showing])
-      noteScreenQuestion(sid, showing, { push: (_s, needs, question) => marks.push([needs, question]) })
+    startAttentionSource({
+      assistantOf: () => provider,
+      push: (_s, needs, question) => marks.push([needs, question]),
+      readScreen: (id) => provider.runScreen.readQuestion!(id),
+      screenRuns: (sink) => provider.runScreen.onRun!(sink),
     })
     open()
   })
@@ -92,10 +97,8 @@ describe('the run screen tells of it', () => {
   it.each([['a new folder', NEW_FOLDER], ['folder access (0.179.0)', FOLDER_ACCESS]])('raises Needs you while %s shows, once, and takes it down when answered', async (_name, screen) => {
     await draw(screen)
     await draw(screen.map((t) => t.replace(`${G} 1.`, '  1.')))
-    expect(told).toEqual([[SID, true]])
     expect(marks).toEqual([[true, true]])
     await draw(COMPOSER)
-    expect(told).toEqual([[SID, true], [SID, false]])
     expect(marks).toEqual([[true, true], [false, undefined]])
   })
 
@@ -113,21 +116,21 @@ describe('the run screen tells of it', () => {
       return { cols: 130, rows: screen.length, cut: false, title: null, lines: rows(screen) }
     }
     provider.runScreen.open(SID, { cols: 130, rows: 30, write: () => {}, current: () => true, clamp: (d) => d, remote: { read, models: () => null } })
-    provider.runScreen.feed(SID, 'x')
+    feed('x')
     await vi.advanceTimersByTimeAsync(2_000)
-    expect(told).toEqual([[SID, true]])
+    expect(marks).toEqual([[true, true]])
     // Answered: the composer is drawn once, and the read of it fails.
     screen = COMPOSER
     fail = 1
-    provider.runScreen.feed(SID, 'y')
+    feed('y')
     await vi.advanceTimersByTimeAsync(3_000)
-    expect(told).toEqual([[SID, true], [SID, false]])
+    expect(marks).toEqual([[true, true], [false, undefined]])
   })
 
   it('once the composer has been seen nothing more is read for it', async () => {
     await draw(COMPOSER)
     await draw(FOLDER_ACCESS)
-    expect(told).toEqual([])
+    expect(marks).toEqual([])
   })
 
   it('a composer over a footer it cannot read is a composer too: nothing more is read', async () => {
@@ -135,13 +138,13 @@ describe('the run screen tells of it', () => {
     expect(readCodexScreen(rows(unread)).screen).toBe('unrecognised')
     await draw(unread)
     await draw(FOLDER_ACCESS)
-    expect(told).toEqual([])
+    expect(marks).toEqual([])
   })
 
   it('a new run of the tab is read again', async () => {
     await draw(COMPOSER)
     open()
     await draw(FOLDER_ACCESS)
-    expect(told).toEqual([[SID, true]])
+    expect(marks).toEqual([[true, true]])
   })
 })
