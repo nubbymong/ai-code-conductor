@@ -1983,8 +1983,18 @@ describe('surfaces for the Codex review fix and the last 2.1.1-beta.3 text', () 
   it('the Feature Guide says what each reviewer is sent and that the Codex reviewer runs no commands', () => {
     const cr = body('code-review')
     expect(cr).toContain('The app sends the reviewer the change itself: the git diff of the uncommitted changes to tracked files, or of a range you name. For files you name, the Codex reviewer is sent their content, and the Claude reviewer reads them in the project. A change larger than 512 KB is refused, never cut.')
-    expect(cr).toContain("The Codex reviewer runs no commands and cannot read or change files: it reviews what it is sent, plus the project's AGENTS.md if there is one, which Codex loads by itself. The Claude reviewer can also read other files in the project.")
+    expect(cr).toContain("The Codex reviewer runs no commands and cannot read or change files: it reviews what it is sent, plus the AGENTS.md files Codex loads by itself, where there are any: the reviewer account's, which holds your own instructions unless that account has its own, and the project's. The Claude reviewer can also read other files in the project.")
     expect(cr).not.toMatch(/Codex reviewer (reads|runs git)/)
+  })
+
+  it('the Feature Guide says your own Codex instructions go before every run on an added account (#866)', () => {
+    const codex = body('codex')
+    expect(codex).toContain("Before every Codex run on such an account (a session, an agent, a code review, Sentinel's analysis or an Insights report), the app copies your AGENTS.md")
+    expect(codex).toContain("So each of these runs follows your instructions, as it does on your own sign-in. It follows your file at the account's next run and goes when you remove yours.")
+    // A copy put there by hand is followed from then on: the guide and the changelog line both say so.
+    const clause = 'says the same as yours follows yours from then on, and goes when yours goes.'
+    expect(codex).toContain(`A copy there that ${clause}`)
+    expect(changelog.find((e) => e.version === '2.1.3-beta.42')!.changes.find((c) => c.description.includes('(AGENTS.md)'))!.description).toContain(`a copy there that ${clause}`)
   })
 
   // 2.1.3-beta.8: a Codex review passes no model, so the card names none.

@@ -89,6 +89,7 @@ import { CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_STATUS_KEEP, codexRemoteHookFields
 import { CODEX_NO_CLAIM_DEADLINE_MS } from './no-reading-deadline'
 import { HELPER_SIGN_IN_METHOD_KEY } from '../../../shared/helper-limits'
 import { isOpaqueId } from '../../../shared/providers/ids'
+import { CODEX_INSTRUCTIONS } from './settings'
 import { underHostHome } from '../../../shared/account-folder'
 import type { AccountUsage, UsageBucket } from '../../../shared/usage-types'
 import { helperFrameMayBeFiled } from '../../usage/helper-frame-check'
@@ -290,7 +291,7 @@ export const CODEX_SIGN_IN_KEYS = Object.freeze({
  *  saved prompts and skills, and the user's own AGENTS.md. Its sign-in and
  *  config.toml stay its own (the settings part composes into the latter). */
 export const CODEX_SHARED_FOLDERS: readonly string[] = Object.freeze(['sessions', 'prompts', 'skills'])
-export const CODEX_SHARED_FILES: readonly string[] = Object.freeze(['AGENTS.md'])
+export const CODEX_SHARED_FILES: readonly string[] = Object.freeze([CODEX_INSTRUCTIONS.file])
 
 /** This computer's Codex accounts, as a machine's accounts list them: every
  *  registry account of Codex that is not archived and is not this

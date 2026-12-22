@@ -114,6 +114,12 @@ export function packageRegistrationProblem(pkg: ProviderPackage): string | null 
     if (typeof st.file !== 'string' || !PLAIN_PART_NAME.test(st.file)) return 'settings.file must be a plain file name'
     if (st.accountFolder !== '' && (typeof st.accountFolder !== 'string' || !PLAIN_PART_NAME.test(st.accountFolder))) return 'settings.accountFolder must be empty or a plain folder name'
     if (typeof st.whole !== 'boolean') return 'settings.whole must be true or false'
+    const ins: unknown = st.instructions
+    if (ins !== undefined && ins !== null) {
+      const { file, readFirst } = (typeof ins === 'object' ? ins : {}) as { file?: unknown; readFirst?: unknown }
+      if (typeof file !== 'string' || !PLAIN_PART_NAME.test(file)) return 'settings.instructions must be null or name a plain file'
+      if (readFirst !== undefined && (!Array.isArray(readFirst) || !readFirst.every((n) => typeof n === 'string' && PLAIN_PART_NAME.test(n)))) return 'settings.instructions.readFirst must be plain file names'
+    }
     if (typeof st.compose !== 'function') return 'settings.compose() must be a function'
   }
   const rf = pkg.realmFolders
