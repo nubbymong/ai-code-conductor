@@ -6,12 +6,13 @@
  * setting named there reaches nobody. PURE: the real RemoteMachines and the real tab start over a fake ssh; nothing reaches a
  * machine.
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, afterEach } from 'vitest'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { CLAUDE_REMOTE_ACCOUNTS } from '../../../src/main/providers/claude/remote-launch'
 import { RemoteHelperPty, remoteLaunchSpec, type RemoteSessionOptions } from '../../../src/main/remote-helper/session'
+import { ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, type AskpassDeps } from '../../../src/main/remote-helper/askpass'
 import type { BundledHostHelper } from '../../../src/main/remote-helper/manifest'
-import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
+import { FakeSsh, result, type ExecCall, type FakeAnswer, type FakeHost } from './fake-ssh'
 import { FakeWindowsSsh } from './fake-ssh-windows'
 import { testReach } from './reach-fixtures'
 
@@ -135,6 +136,114 @@ describe('a tab on an account that started nothing because the machine refused t
   it('a tab its machine keeps, refused the sign-in: the setting is named once', async () => {
     const note = await noteOf(MAC, 'dev@mac.lan: Permission denied (publickey,password,keyboard-interactive).\r\n', { ...ON_AN_ACCOUNT, kind: 'until-ended' })
     expect(note.split(LOGIN)).toHaveLength(2)
+  })
+})
+
+const brokers: AskpassBroker[] = []
+afterEach(async () => { for (const b of brokers.splice(0)) await b.close() })
+const ASKPASS_PROGRAM = process.platform === 'win32' ? 'C:\\aicc\\aicc-helper.exe' : '/opt/aicc/aicc-helper'
+
+/** The app's own askpass (the real broker). `saved`: the password its configs keep; `typed`: what the user answers a dialog with
+ *  (null cancels it). `asked`: the user is at that machine (a press there), so a dialog may be shown. */
+function askpass(o: { saved?: string; typed?: string | null; asked?: boolean; host: string }): AskpassBroker {
+  const b = new AskpassBroker({
+    platform: process.platform, program: () => ASKPASS_PROGRAM, exists: () => true,
+    password: () => (o.saved === undefined ? { none: true } : { password: o.saved }),
+    log: () => {}, ask: async () => (o.typed === null || o.typed === undefined ? null : { answer: o.typed, keep: false }),
+  } as unknown as AskpassDeps)
+  brokers.push(b)
+  if (o.asked !== false) b.retry({ host: o.host, port: 22, user: 'dev' })
+  return b
+}
+
+/** A tab of `machine` whose every ssh puts `prompt` to the askpass and is then refused the sign-in. */
+async function noteAsked(machine: RemoteMachineRecord, broker: AskpassBroker, prompt: string, extra: Partial<RemoteSessionOptions> = {}): Promise<string> {
+  const refusal = { code: 255, stderr: `dev@${machine.host}: Permission denied (publickey,password).\r\n` }
+  const host: FakeHost = { answer: () => refusal }
+  const ssh: FakeSsh = machine.flavour === 'windows' ? new FakeWindowsSsh(host) : new FakeSsh(host)
+  host.signIn = async (c: ExecCall) => {
+    const token = c.env?.[ASKPASS_TOKEN_ENV]
+    if (token) await broker.answer(`AICC-ASKPASS 1 ${token} ${Buffer.from(prompt, 'utf8').toString('hex')}`)
+    // A cancelled password question ends that ssh on this computer (the broker's abort): it says nothing more.
+    return ssh.children[ssh.calls.indexOf(c)].killed ? { code: 255 } : refusal
+  }
+  ssh.signIn = broker
+  const spec = remoteLaunchSpec(machine, { program: machine.claudePath!, args: [], env: {} }, {}, '~', 100, 30)
+  const pty = new RemoteHelperPty({ appPtyId: 'tab-asked', machine, installId: 'f'.repeat(32), runner: ssh, spec, log: () => {}, reach: testReach({ runner: ssh, machine, installId: 'f'.repeat(32), quickMs: [10, 10] }), sleep: (ms) => new Promise((r) => setTimeout(r, ms)), ...extra })
+  let out = ''
+  pty.onData((d) => { out += d })
+  let exit: number | null = null
+  pty.onExit((e) => { exit = e.exitCode })
+  const start = Date.now()
+  while (exit === null) {
+    if (Date.now() - start > 4000) throw new Error(`no exit: ${out}`)
+    await new Promise((r) => setTimeout(r, 10))
+  }
+  return out.replace(/\r\n/g, ' ')
+}
+
+describe('a setting is named only where the machine refused something', () => {
+  const password = (host: string) => `dev@${host}'s password: `
+  const PASSPHRASE = "Enter passphrase for key '/home/u/.ssh/id_ed25519': "
+  const noSetting = (note: string) => {
+    expect(note).not.toContain('Check Remote Login')
+    expect(note).not.toContain('administrator, check')
+  }
+
+  it('a password question the user cancels, on a Mac and on a Windows PC', async () => {
+    for (const m of [MAC, WIN]) {
+      const note = await noteAsked(m, askpass({ host: m.host, typed: null }), password(m.host))
+      expect(note, m.host).toContain(ASKPASS_TEXT.cancelled)
+      noSetting(note)
+    }
+  })
+
+  it('a passphrase question the user cancels, on a Mac and on a Windows PC', async () => {
+    for (const m of [MAC, WIN]) {
+      const note = await noteAsked(m, askpass({ host: m.host, typed: null }), PASSPHRASE)
+      expect(note, m.host).toContain(ASKPASS_TEXT.cancelled)
+      noSetting(note)
+    }
+  })
+
+  it('a question nobody was asked: the step was not the user\'s', async () => {
+    const note = await noteAsked(WIN, askpass({ host: WIN.host, saved: 'pw', asked: false }), PASSPHRASE)
+    expect(note).toContain('sign-in needed')
+    noSetting(note)
+  })
+
+  it('a saved password a Windows PC refused, and the next start that holds it back', async () => {
+    const broker = askpass({ host: WIN.host, saved: 'not it' })
+    const first = await noteAsked(WIN, broker, password(WIN.host))
+    expect(first).toContain(ASKPASS_TEXT.passwordRefused)
+    noSetting(first)
+    const next = await noteAsked(WIN, broker, password(WIN.host))
+    expect(next).toContain(ASKPASS_TEXT.refusedBefore)
+    noSetting(next)
+  })
+
+  it('a typed password a Windows PC refused', async () => {
+    const note = await noteAsked(WIN, askpass({ host: WIN.host, typed: 'not it' }), password(WIN.host))
+    expect(note).toContain(ASKPASS_TEXT.typedRefused)
+    noSetting(note)
+  })
+
+  it('the same on a tab on an account, and on a restored tab its machine keeps', async () => {
+    noSetting(await noteAsked(WIN, askpass({ host: WIN.host, typed: null }), password(WIN.host), ON_AN_ACCOUNT))
+    noSetting(await noteAsked(WIN, askpass({ host: WIN.host, typed: null }), password(WIN.host), { kind: 'until-ended', restored: true }))
+    noSetting(await noteAsked(WIN, askpass({ host: WIN.host, saved: 'not it' }), password(WIN.host), ON_AN_ACCOUNT))
+  })
+
+  it('a refused key sign-in still names it: a wrong passphrase on a Windows PC', async () => {
+    const note = await noteAsked(WIN, askpass({ host: WIN.host, typed: 'wrong' }), PASSPHRASE)
+    expect(note).toContain(ASKPASS_TEXT.passphraseRefused)
+    expect(note).toContain(KEY)
+  })
+
+  it('a saved password a Mac refused still names Remote Login, which also says who may sign in', async () => {
+    const note = await noteAsked(MAC, askpass({ host: MAC.host, saved: 'not it' }), password(MAC.host))
+    expect(note).toContain(ASKPASS_TEXT.passwordRefused)
+    expect(note).toContain(LOGIN)
   })
 })
 

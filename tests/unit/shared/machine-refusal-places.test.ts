@@ -57,6 +57,16 @@ describe('what a refused connection says beside the built words', () => {
     expect(refusalPlaceOf(record, how)).toBe(want)
   })
 
+  it('a sign-in nothing was given to names nothing: the machine refused nothing', () => {
+    for (const m of [MAC, WIN, { ...WIN, signIn: 'key' as const }]) expect(refusalPlaceOf(m, 'sign-in', 'not-given'), m.os).toBe('')
+  })
+
+  it('a password refused names no key file, and on a Mac still Remote Login', () => {
+    expect(refusalPlaceOf(WIN, 'sign-in', 'password')).toBe('')
+    expect(refusalPlaceOf({ ...WIN, signIn: 'key' }, 'sign-in', 'password')).toBe('')
+    expect(refusalPlaceOf(MAC, 'sign-in', 'password')).toBe(LOGIN)
+  })
+
   it('says nothing for any other way a try can end, or for none', () => {
     for (const how of REACH_STATES) {
       if (how === 'refused' || how === 'silent' || how === 'sign-in') continue
