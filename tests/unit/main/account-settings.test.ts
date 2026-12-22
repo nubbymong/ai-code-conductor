@@ -152,10 +152,12 @@ describe('a part the app does not write here', () => {
     expect(compose).not.toHaveBeenCalled()
   })
 
-  it('writes nothing for a program with no registered part, and says so in the record', () => {
+  it('writes and removes nothing for a program with no registered part, and says so in the record', () => {
+    // With no part the file's name is not known, so a copy from an earlier start stays as it is.
     fs.writeFileSync(source(), 'model opus')
+    fs.writeFileSync(copy(), 'model sonnet')
     bringAccountSettings(undefined, userDir, home)
-    expect(fs.existsSync(copy())).toBe(false)
+    expect(fs.readFileSync(copy(), 'utf8')).toBe('model sonnet')
     expect(record()).toEqual({ removed: [], refused: 'this account\'s program is not registered, so no settings copy was written' })
   })
 })
