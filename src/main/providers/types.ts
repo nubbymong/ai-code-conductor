@@ -400,7 +400,10 @@ export interface RemoteAccounts {
    *  the email it is signed in as, when this computer knows it. Plan phase 4
    *  fix round 2: `stopped`, an account this computer starts no session on
    *  now (Codex: made inactive, or blocked until its sign-in here is
-   *  confirmed); it is still listed, and a tab on it starts nothing there. */
+   *  confirmed); it is still listed, and a tab on it starts nothing there.
+   *  A package whose settings part has `choices` lists here, as
+   *  `settingsLeftOut`, the ones the account has turned off: with none listed,
+   *  they all come along on a machine. */
   profiles(): Promise<ReadonlyArray<{ id: string; accountEmail?: string; name?: string; stopped?: true; settingsLeftOut?: readonly string[] }>>
   /** 2.1.3-beta.25 plan phase 5: the provider's archived accounts on this
    *  computer, each with its name. They are on no machine list (profiles
