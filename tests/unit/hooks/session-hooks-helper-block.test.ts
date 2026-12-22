@@ -210,7 +210,9 @@ describe('buildHelperHooksBlock', () => {
   it('the app\'s command entries, PreToolUse one of them (2.1.3-beta.14), and nothing of the gateway\'s', () => {
     const block = buildHelperHooksBlock(win)!
     expect(Object.keys(block)).toEqual(ASKED)
-    expect([MVP_EVENTS.length, ASKED.length]).toEqual([14, 13])
+    expect([MVP_EVENTS.length, ASKED.length]).toEqual([15, 14])
+    // PermissionDenied is older than the app's minimum (2.1.89), so no version of Claude Code the app takes is spared it.
+    expect(claudeHookKinds(MVP_EVENTS, CLAUDE_MIN_MANAGED_CLI_VERSION)).toContain('PermissionDenied')
     expect(MVP_EVENTS).toContain('PreToolUse')
     const command = helperHookCommand(win)
     for (const kind of ASKED) {

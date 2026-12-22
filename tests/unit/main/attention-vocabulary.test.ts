@@ -24,7 +24,7 @@ describe('the attention indicator: what raises it and what clears it', () => {
 
   it('over every hook event the gateway knows: a question\'s own events raise, the events of someone acting clear, and nothing else says either (a Notification by its type)', () => {
     expect([...ATTENTION_RAISE_EVENTS].sort()).toEqual(['Elicitation', 'PermissionRequest'])
-    expect([...ATTENTION_CLEAR_EVENTS].sort()).toEqual(['ElicitationResult', 'Interrupt', 'PostToolUse', 'PostToolUseFailure', 'PreToolUse', 'UserPromptSubmit'])
+    expect([...ATTENTION_CLEAR_EVENTS].sort()).toEqual(['ElicitationResult', 'Interrupt', 'PermissionDenied', 'PostToolUse', 'PostToolUseFailure', 'PreToolUse', 'UserPromptSubmit'])
     for (const ev of HOOK_EVENT_KINDS) {
       const v = attentionForEvent({ sessionId: SID, event: ev, payload: {}, ts: 0 })
       if (ATTENTION_RAISE_EVENTS.has(ev)) expect(v, ev).toBe(true)

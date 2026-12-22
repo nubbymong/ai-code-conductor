@@ -110,13 +110,13 @@ describe('HooksGateway: a Codex session\'s events', () => {
   })
 })
 
-// #861: these three events' answers decide something in the CLI (allow or deny
-// a tool, answer an MCP server's question). The app decides nothing: an empty
-// 200, at once, whatever it is doing.
+// #861: these four events' answers decide something in the CLI (allow or deny
+// a tool, try a denied one again, answer an MCP server's question). The app
+// decides nothing: an empty 200, at once, whatever it is doing.
 describe('HooksGateway: an event whose answer could decide gets an empty one', () => {
   let gw: HooksGateway
   afterEach(async () => { await gw?.stop() })
-  const EVENTS = ['PermissionRequest', 'Elicitation', 'ElicitationResult']
+  const EVENTS = ['PermissionRequest', 'PermissionDenied', 'Elicitation', 'ElicitationResult']
 
   it('a 200 with no body, for each, and the event is passed on', async () => {
     gw = new HooksGateway({ emit: () => {}, defaultPort: 0 })

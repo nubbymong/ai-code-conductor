@@ -166,6 +166,30 @@ describe.each(ASSISTANTS)('one rule for a question: %s', (_name, facts, turn) =>
     }
   })
 
+  it('a call auto mode denies ends its own question, and no other, and is open no more', () => {
+    const s = session(facts)
+    const denied = (call: string, agent?: string) => ev('PermissionDenied', { agent, tool: 'Bash', call, turn })
+    s.send(...asks('c1', 'a1'))
+    s.said()
+    s.send(denied('c9', 'a1'), denied('c1', 'a2'))
+    expect(s.said(), 'another call, and another agent').toEqual([])
+    s.send(denied('c1', 'a1'))
+    expect(s.said()).toEqual(['off'])
+    // The call is over: a later request of that agent is not paired with it.
+    s.send(...asks('c2', 'a1'))
+    s.said()
+    s.send(ran('c2', 'a1'))
+    expect(s.said()).toEqual(['off'])
+  })
+
+  it('a call auto mode denies says nothing of an MCP server\'s question: a denied call never reached one', () => {
+    const s = session(facts)
+    s.send(ev('Elicitation', { turn }))
+    s.said()
+    s.send(ev('PermissionDenied', { tool: 'Bash', call: 'c3', turn }))
+    expect(s.said()).not.toContain('off')
+  })
+
   it('two questions: the mark goes with the last one', () => {
     const s = session(facts)
     s.send(...asks('c1', 'a1'), ...asks('c2', 'a2'))
