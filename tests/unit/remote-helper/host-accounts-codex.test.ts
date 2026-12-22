@@ -38,6 +38,7 @@ import { adoptRun } from '../../../src/main/sessions/session-directory'
 import { CODEX_SETTINGS } from '../../../src/main/providers/codex/settings'
 import { _resetManagedLaunchStateForTest, accountSettingsFindingsFor, recordAccountSettingsFindings } from '../../../src/main/managed-launch-state'
 import { accountMachineState, accountStateIn } from '../../../src/shared/account-state-words'
+import { listManagedLaunchReports } from '../../../src/main/managed-launch-diagnostics'
 /** pty-manager.ts's door: the terminal remoteHelperPty returns is adopted at once as its session's run, as the spawn
  *  does (S2.6 H4: a helper tab's output reaches its tab while that run is current, the one answer every output site gives). */
 const remoteHelperPty = (...a: Parameters<typeof remoteHelperDoor>): ReturnType<typeof remoteHelperDoor> => {
@@ -572,8 +573,8 @@ describe('a Codex account\'s config.toml on a machine: that machine\'s own setti
   const written = (): string | null => { const f = there.get(MINE); return Buffer.isBuffer(f) ? f.toString('utf8') : null }
   const account = (): ExecCall => ssh.calls.find((c) => c.script === 'account') as ExecCall
   /** A tab on the Work account, started to its launch; what was sent of the settings file: its size word and what it must still be. */
-  async function run(id: string): Promise<string[]> {
-    const pty = start(id, { providerAccountId: WORK })
+  async function run(id: string, host = SSH_TAB.host): Promise<string[]> {
+    const pty = start(id, { providerAccountId: WORK, ssh: { ...SSH_TAB, host } })
     await until(() => launchOf() !== null)
     pty.kill()
     forgetRemoteHelperTab(id)
@@ -642,6 +643,32 @@ describe('a Codex account\'s config.toml on a machine: that machine\'s own setti
     there.set(THEIRS, file('model = "o3"\n'))
     await run('codex-here-kept')
     expect(accountSettingsFindingsFor(WORK)?.findings[0].title).toBe('here')
+  })
+
+  it('each place keeps its own line: bad on two machines and good on the second leaves the first one\'s; this computer beside them; the newest first', async () => {
+    const studio = { ...MACHINE, did: 'fedcba98765432100123456789abcdef', host: 'studio.lan', label: 'Studio' } as RemoteMachineRecord
+    const both = [MACHINE, studio]
+    plugIn({ findByTarget: (t: { host: string }) => both.find((m) => m.host === t.host), get: (did: string) => both.find((m) => m.did === did), list: () => both, installId: () => INSTALL } as unknown as RemoteMachines)
+    const details = (): string[] => (accountSettingsFindingsFor(WORK)?.findings ?? []).map((f) => f.detail)
+    const on = (place: string): string => `Line 2 of your own Codex settings on ${place} could not be read, so nothing from them was added at this start.`
+    const rocky = on('Rocky (dev@rocky.lan:22)')
+    const second = on('Studio (dev@studio.lan:22)')
+    const broken = file('a = 1\noops\n')
+    there.set(THEIRS, broken)
+    await run('codex-first-machine')
+    await run('codex-second-machine', studio.host)
+    expect(details()).toEqual([second, rocky])
+    there.set(THEIRS, file('model = "o3"\n'))
+    await run('codex-second-mended', studio.host)
+    expect(details()).toEqual([rocky])
+    // A line a start on this computer left stands beside a machine's, and each goes only by a start in its own place.
+    recordAccountSettingsFindings(WORK, [{ id: 'settings-copy-refused', severity: 'warning', title: 'here', detail: 'here', action: 'here' }])
+    expect(details()).toEqual(['here', rocky])
+    there.set(THEIRS, broken)
+    await run('codex-second-again', studio.host)
+    expect(listManagedLaunchReports(WORK)[0].preflight.findings.map((f) => f.detail)).toEqual([second, 'here', rocky])
+    recordAccountSettingsFindings(WORK, [])
+    expect(details()).toEqual([second, rocky])
   })
 
   it('a part that throws while composing is a refusal with fixed words, never its own message', async () => {

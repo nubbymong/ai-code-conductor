@@ -164,7 +164,7 @@ describe('what a start could not bring is said on the account', () => {
     expect(listManagedLaunchReports(id)).toMatchObject([{ profileId: id, kind: 'launch' }])
     expect(findings(id)).toEqual([{
       id: 'settings-copy-refused', severity: 'warning', title: 'Your own settings were not added',
-      detail: 'Line 2 of your own Codex settings could not be read, so nothing from them was added at this start.',
+      detail: 'Line 2 of your own Codex settings on this computer could not be read, so nothing from them was added at this start.',
       action: 'Check that line, then restart the session.',
     }])
     expect(JSON.stringify(listManagedLaunchReports(id)) + h.logs.join('\n')).not.toContain('SECRETVALUE')
@@ -178,12 +178,12 @@ describe('what a start could not bring is said on the account', () => {
     const { h } = await app(`# ${'x'.repeat(128 * 1024)}\n`)
     const id = await addCodexAccount(h)
     const r = await launch(h, id, 'session')
-    expect(findings(id)).toMatchObject([{ detail: 'Your own Codex settings are larger than 128 KB, so nothing from them was added at this start.', action: 'Make the file smaller, then restart the session.' }])
+    expect(findings(id)).toMatchObject([{ detail: 'Your own Codex settings on this computer are larger than 128 KB, so nothing from them was added at this start.', action: 'Make the file smaller, then restart the session.' }])
     userFile('approval_policy = "never"\n')
     mkdirSync(onDisk(r.env.CODEX_HOME), { recursive: true })
     writeFileSync(join(onDisk(r.env.CODEX_HOME), 'config.toml'), 'mine = SECRETVALUE\n')
     await launch(h, id, 'session')
-    expect(findings(id)).toMatchObject([{ detail: 'Line 1 of this account\'s Codex settings could not be read, so your own settings were not added.' }])
+    expect(findings(id)).toMatchObject([{ detail: 'Line 1 of this account\'s Codex settings on this computer could not be read, so your own settings were not added.' }])
     expect(accountFile(r.env.CODEX_HOME)).toBe('mine = SECRETVALUE\n')
     expect(JSON.stringify(listManagedLaunchReports(id)) + h.logs.join('\n')).not.toContain('SECRETVALUE')
   })
@@ -194,7 +194,7 @@ describe('what a start could not bring is said on the account', () => {
     const r = await launch(h, id, 'session')
     expect(findings(id)).toEqual([{
       id: 'settings-entry-left-out', severity: 'warning', title: 'A tool in your own settings was left out',
-      detail: 'Codex cannot load the tool entry "old" in your own settings: a tool needs a command or an address, and not both.',
+      detail: 'Codex cannot load the tool entry "old" in your own settings on this computer: a tool needs a command or an address, and not both.',
       action: 'Give it one of the two, or take the entry out, then restart the session.',
     }])
     expect(accountFile(r.env.CODEX_HOME)).not.toContain('mcp_servers')
