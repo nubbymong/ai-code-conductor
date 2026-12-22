@@ -235,7 +235,7 @@ describe('host-accounts.ts on a Windows machine', () => {
     expect(ssh.calls.map((c) => c.script)).toEqual(['accounts', 'account', 'signout', 'signout', 'signout'])
     // The sh table's values, read back from each loaded text; the settings copy's bytes as its input.
     expect(ssh.calls[0].values.slice(3)).toEqual(accountsValues(WINDOWS, VIA))
-    expect(ssh.calls[1].values.slice(3)).toEqual(['p1', 'make', '.claude', VIA.links.folders.join(','), VIA.links.files.join(','), 'settings.json', '8'])
+    expect(ssh.calls[1].values.slice(3)).toEqual(['p1', 'make', '.claude', VIA.links.folders.join(','), VIA.links.files.join(','), 'settings.json', '8', 'any'])
     expect(ssh.calls[1].stdin.toString('utf8')).toBe('{"a":1}\n')
     expect(ssh.calls[2].values.slice(3)).toEqual(['own', '-', VIA.configVar, VIA.signOut.program, VIA.signOut.args.join(',')])
   })
@@ -245,7 +245,21 @@ describe('host-accounts.ts on a Windows machine', () => {
     const ctx = { runner: ssh, installId: INSTALL, log: () => {} }
     expect(await prepareAccountFolder(ctx, WINDOWS, VIA, 'p1', 'refresh', 'keep')).toMatchObject({ ok: true })
     expect(await prepareAccountFolder(ctx, WINDOWS, VIA, 'p1', 'refresh', null)).toMatchObject({ ok: true })
-    expect(ssh.calls.map((c) => [c.values[c.values.length - 1], c.stdin.length])).toEqual([['keep', 0], ['0', 0]])
+    expect(ssh.calls.map((c) => [...c.values.slice(-2), c.stdin.length])).toEqual([['keep', 'any', 0], ['0', 'any', 0]])
+  })
+
+  it('a Windows account folder\'s settings file is written or removed only when it is still what was read: compared after the staging, right before the move (ADR-068)', () => {
+    const text = windowsLoadedText('account', windowsScriptSpec('account'), ['a'.repeat(32), WINDOWS.did, INSTALL, 'p1', 'refresh', '.codex', 'sessions', 'AGENTS.md', 'config.toml', '8', '-', '-'])
+    const line = text.split('\n').find((l) => l.startsWith("if($Z -cne 'keep')"))!
+    const staged = line.indexOf('[IO.File]::WriteAllBytes($sw,$bt)')
+    const compared = line.indexOf('if(AiccWas $sf){')
+    expect(staged).toBeGreaterThan(-1)
+    expect(compared).toBeGreaterThan(staged)
+    // The link's delete, the replace and the move all come after the compare.
+    for (const after of ['[IO.File]::Delete($sf)', '[IO.File]::Replace($sw,$sf', '[IO.File]::Move($sw,$sf)']) expect(line.indexOf(after), after).toBeGreaterThan(compared)
+    expect(line).toContain('}else{[IO.File]::Delete($sw);AiccOut settings changed}')
+    expect(line).toContain('}elseif(AiccWas $sf){')
+    expect(text).toContain("function AiccWas($p){if($YH -ceq 'any'){return $true};$pa=[int]([IO.FileInfo]$p).Attributes;if($pa -eq -1){return $YH -ceq '-'};if($pa -band 1040){return $false};try{return (AiccHb ([IO.File]::ReadAllBytes($p))) -ceq $YH}catch{return $false}}")
   })
 
   // Lane L8 part 2's NIT round: the account script's copy path has its own refusal word. A shared file that cannot
@@ -253,7 +267,7 @@ describe('host-accounts.ts on a Windows machine', () => {
   // copy's sentence; only a junction that cannot be made reads as the link's. The words are read out of the
   // script's own text, so a change of a word there reaches this row.
   it('a Windows account folder\'s copy that fails (its shared file read, the copy, its record) reaches the user as the copy sentence, a link that cannot be made as the link sentence', async () => {
-    const text = windowsLoadedText('account', windowsScriptSpec('account'), ['a'.repeat(32), WINDOWS.did, INSTALL, 'p1', 'make', '.claude', VIA.links.folders.join(','), VIA.links.files.join(','), 'settings.json', 'keep', '-'])
+    const text = windowsLoadedText('account', windowsScriptSpec('account'), ['a'.repeat(32), WINDOWS.did, INSTALL, 'p1', 'make', '.claude', VIA.links.folders.join(','), VIA.links.files.join(','), 'settings.json', 'keep', 'any', '-'])
     const lines = text.split('\n')
     const copyLoop = lines.filter((l) => l.startsWith("foreach($nm in $E.Split(','))"))
     const linkLoop = lines.filter((l) => l.startsWith("foreach($nm in $L.Split(','))"))
