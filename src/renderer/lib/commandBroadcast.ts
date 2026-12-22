@@ -371,6 +371,13 @@ export interface BroadcastTally {
 /** What a session has answered so far: its answer, or that it waits. */
 export type BroadcastAnswer = PromptButtonResult | 'waiting'
 
+/** #853: one broadcast, session by session. Send again writes its answers into
+ *  the same record; its toast is its own (`origin`), and `told` is what that
+ *  last said. */
+export interface Broadcast { origin: string; answers: Map<string, BroadcastAnswer>; told: string }
+let broadcasts = 0
+export const newBroadcast = (): Broadcast => ({ origin: `broadcast:${++broadcasts}`, answers: new Map(), told: '' })
+
 /** One session that got nothing, and why. */
 export interface BroadcastMiss {
   id: string
@@ -604,7 +611,8 @@ const GONE: PromptButtonResult = { outcome: 'not-sent', reason: 'session-gone' }
  * Answers with the count of what each session's own path did. #853: with
  * `later`, a session whose text waits for its turn to end is counted as
  * waiting at once, and `later` gets the whole count when every one has
- * answered; without it the answer waits for them all.
+ * answered; without it the answer waits for them all. Both counts are read
+ * from `answers`, the broadcast's record, as it is then.
  */
 export async function broadcastPrompt(
   text: string,
@@ -612,9 +620,12 @@ export async function broadcastPrompt(
   submit: SubmitPrompt,
   before?: (sessionId: string) => void,
   later?: (tally: BroadcastTally) => void,
+  answers: Map<string, BroadcastAnswer> = new Map(),
 ): Promise<BroadcastTally> {
   const ids = Array.from(new Set(sessionIds))
+  const tally = (): BroadcastTally => tallyBroadcast([...answers.values()], [...answers.keys()])
   const sends = ids.map((sessionId) => {
+    answers.set(sessionId, 'waiting')
     let waits = (): void => {}
     const waiting = new Promise<'waiting'>((resolve) => { waits = () => resolve('waiting') })
     let answer: Promise<PromptButtonResult>
@@ -624,9 +635,11 @@ export async function broadcastPrompt(
     } catch {
       answer = Promise.resolve(GONE)
     }
+    void answer.then((a) => answers.set(sessionId, a))
     return { answer, first: Promise.race<BroadcastAnswer>([answer, waiting]) }
   })
-  const first = await Promise.all(sends.map((s) => s.first))
-  if (later && first.includes('waiting')) void Promise.all(sends.map((s) => s.answer)).then((all) => later(tallyBroadcast(all, ids)))
-  return tallyBroadcast(first, ids)
+  await Promise.all(sends.map((s) => s.first))
+  const now = tally()
+  if (later && now.waits.length) void Promise.all(sends.map((s) => s.answer)).then(() => later(tally()))
+  return now
 }
