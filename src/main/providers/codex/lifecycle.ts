@@ -22,6 +22,7 @@ import { getGateway } from '../../hooks'
 import { logError, logInfo, logWarn } from '../../debug-logger'
 import { isHomeOrAncestor } from '../../path-utils'
 import { decorateStatuslineWithColour } from '../../account-color'
+import { deliverStatus } from '../../session-signals/status'
 import { emitSessionOutput, type SessionOutputRoute } from '../../session-output'
 import { openNotIndexedWindow } from '../../logging/indexing-gaps'
 import { getCodexLogBinder } from '../../logging/codex-log-binder'
@@ -334,6 +335,12 @@ function codexTakeOver(b: LifecycleTakeOver, launch: { lease: AccountLease; sess
   }
   proc.onData((rawData) => { emitSessionOutput(win, sessionId, rawData, output) })
   if (part) part.ask = b.isAsk === true
+  // #871: a record with no run start (an earlier version wrote it) says nothing of the mode until Codex writes a line, so the tab
+  // is told it is not known before any line is read, by the delivery a run's facts from another machine take.
+  if (!kept.run) {
+    deliverStatus({ sessionId, rights: { unknown: true } }, () => win, { usageIsThisComputers: true })
+    runScreen?.noteRights?.(sessionId, { unknown: true })
+  }
   bindCodexLaunch({
     win, sessionId, provider, launch, codexCwd: launchCwd, codexSpawnTimestamp: Date.now(),
     // A launch through the resume list: its kept pick file
