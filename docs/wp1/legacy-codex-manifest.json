@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-22T20:22:55.850Z",
-  "head": "b8799cd055e254a6adba2fcf0cc083d48c9aff3f",
-  "tree": "d32af7460e0e4f97ead4d32ef73690dd86e0b53d",
+  "generatedAt": "2026-12-22T21:00:22.954Z",
+  "head": "75a78e75e000c5b8a88cccee624750f574a05657",
+  "tree": "dae9f4203a0d5c50c2b2e89bd4390f428794da5a",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -5806,7 +5806,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 27
+      "lineCount": 29
     },
     {
       "path": "tests/unit/main/attention-screen.test.ts",
