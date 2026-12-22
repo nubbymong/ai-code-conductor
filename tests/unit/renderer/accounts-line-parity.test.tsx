@@ -273,6 +273,16 @@ describe("a Claude Code account's isolation notice", () => {
   })
 })
 
+describe('every other account\'s notice (ADR-068)', () => {
+  it('an account of the list the app keeps asks by its own id, and draws the line under Running', async () => {
+    const id = rid(1)
+    managedLaunchReports.mockImplementation(async (asked: string) => (asked === id ? [{ kind: 'launch', at: NOW, preflight: { findings: [{ id: 'settings-copy-refused', severity: 'warning', title: 'Your own settings were not added', detail: 'Line 3 could not be read.', action: 'Check that line, then restart the session.' }] } }] : []))
+    await draw({ ...ownerSeed(), initialOpen: registryKey(1) })
+    expect(managedLaunchReports).toHaveBeenCalledWith(id)
+    expect(one(`account-isolation-notice-${id}`, one('accounts-bar-running')!)).not.toBeNull()
+  })
+})
+
 describe('Linked with', () => {
   it('a Codex account and a Claude Code account on one identity each name the other', async () => {
     const s = ownerSeed()

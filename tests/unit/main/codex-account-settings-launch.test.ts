@@ -9,7 +9,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { harness, addCodexAccount, EXT_HOME, type Harness, type HarnessOpts } from '../../wp1/accounts-harness'
-import { bringAccountSettings } from '../../../src/main/account-settings'
+import { bringSettingsAtStart } from '../../../src/main/account-settings'
+import { listManagedLaunchReports } from '../../../src/main/managed-launch-diagnostics'
 
 let tmp = ''
 beforeEach(() => { tmp = mkdtempSync(join(tmpdir(), 'codex-settings-launch-')) })
@@ -28,7 +29,7 @@ async function app(userText: string, fail = false): Promise<{ h: Harness; calls:
       calls.push(o)
       if (fail) throw new Error('could not: SECRETVALUE')
       mkdirSync(onDisk(o.home), { recursive: true })
-      bringAccountSettings(o.part, onDisk(o.userHome), onDisk(o.home), o.leftOut)
+      bringSettingsAtStart({ ...o, userHome: onDisk(o.userHome), home: onDisk(o.home) })
     },
   })
   return { h, calls }
@@ -149,5 +150,53 @@ describe('the switch of one account: the tools from your own settings', () => {
     expect(choiceOf(h, adopted.accountId)).toBeUndefined()
     expect(await h.service.setSettingsChoice({ accountId: adopted.accountId, choice: 'tools', on: false })).toMatchObject({ ok: false, code: 'unsupported' })
     expect(h.doc().accounts.find((a) => a.id === id)!.settingsLeftOut).toBeUndefined()
+  })
+})
+
+describe('what a start could not bring is said on the account', () => {
+  const findings = (id: string) => listManagedLaunchReports(id).flatMap((r) => r.preflight.findings)
+  const userFile = (text: string) => writeFileSync(join(onDisk(EXT_HOME), 'config.toml'), text)
+
+  it('a line of the user\'s own file that does not read: its number, never its text; a later good start takes it away', async () => {
+    const { h } = await app('approval_policy = "never"\nbad = SECRETVALUE\n')
+    const id = await addCodexAccount(h)
+    const r = await launch(h, id, 'session')
+    expect(listManagedLaunchReports(id)).toMatchObject([{ profileId: id, kind: 'launch' }])
+    expect(findings(id)).toEqual([{
+      id: 'settings-copy-refused', severity: 'warning', title: 'Your own settings were not added',
+      detail: 'Line 2 of your own Codex settings could not be read, so nothing from them was added at this start.',
+      action: 'Check that line, then restart the session.',
+    }])
+    expect(JSON.stringify(listManagedLaunchReports(id)) + h.logs.join('\n')).not.toContain('SECRETVALUE')
+    expect(accountFile(r.env.CODEX_HOME)).toBeNull()
+    userFile('approval_policy = "never"\n')
+    await launch(h, id, 'session')
+    expect(listManagedLaunchReports(id)).toEqual([])
+  })
+
+  it('a file over the bound, and the account\'s own file that does not read', async () => {
+    const { h } = await app(`# ${'x'.repeat(128 * 1024)}\n`)
+    const id = await addCodexAccount(h)
+    const r = await launch(h, id, 'session')
+    expect(findings(id)).toMatchObject([{ detail: 'Your own Codex settings are larger than 128 KB, so nothing from them was added at this start.', action: 'Make the file smaller, then restart the session.' }])
+    userFile('approval_policy = "never"\n')
+    mkdirSync(onDisk(r.env.CODEX_HOME), { recursive: true })
+    writeFileSync(join(onDisk(r.env.CODEX_HOME), 'config.toml'), 'mine = SECRETVALUE\n')
+    await launch(h, id, 'session')
+    expect(findings(id)).toMatchObject([{ detail: 'Line 1 of this account\'s Codex settings could not be read, so your own settings were not added.' }])
+    expect(accountFile(r.env.CODEX_HOME)).toBe('mine = SECRETVALUE\n')
+    expect(JSON.stringify(listManagedLaunchReports(id)) + h.logs.join('\n')).not.toContain('SECRETVALUE')
+  })
+
+  it('a tool entry the program cannot load is named and left out, and nothing of it is shown', async () => {
+    const { h } = await app('approval_policy = "never"\n[mcp_servers.old.tools.x]\napproval_mode = "approve"\n')
+    const id = await addCodexAccount(h)
+    const r = await launch(h, id, 'session')
+    expect(findings(id)).toEqual([{
+      id: 'settings-entry-left-out', severity: 'warning', title: 'A tool in your own settings was left out',
+      detail: 'Codex cannot load the tool entry "old" in your own settings, which has no command and no address.',
+      action: 'Add its command or address, or take the entry out, then restart the session.',
+    }])
+    expect(accountFile(r.env.CODEX_HOME)).not.toContain('mcp_servers')
   })
 })
