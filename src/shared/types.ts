@@ -452,9 +452,11 @@ export interface RateLimitExtra {
 
 /** Why a tab through the session helper names no account (2.1.3-beta.19
  *  section 3): Claude Code on its machine names none in the field the app
- *  reads (`no-account`), or that read did not answer (`not-read`). */
-export type RemoteAccountNotShown = 'no-account' | 'not-read'
-export const REMOTE_ACCOUNT_NOT_SHOWN: readonly RemoteAccountNotShown[] = ['no-account', 'not-read']
+ *  reads (`no-account`), or that read did not answer (`not-read`), or at an
+ *  attach it names another account than the kept session was launched on
+ *  (`other-account`, 2.1.3-beta.42). */
+export type RemoteAccountNotShown = 'no-account' | 'not-read' | 'other-account'
+export const REMOTE_ACCOUNT_NOT_SHOWN: readonly RemoteAccountNotShown[] = ['no-account', 'not-read', 'other-account']
 
 /** Why such a tab shows no per-model weekly bars or extra usage: its machine
  *  uses its own sign-in, which this computer does not hold, or its provider

@@ -256,6 +256,9 @@ interface HelperAccount {
   gen: number
   email?: string
   accountNotShown?: RemoteAccountNotShown
+  /** The address a start read, where its attach found that it is not the session's account and took the label (applyHelperStart):
+   *  the next start of the tab is still judged against it (sameHelperAccount). */
+  unshownEmail?: string
   /** The provider package's usage source the start handed, when it gave one
    *  and the start named an account: nothing is looked up without it. */
   usage?: RemoteAccountUsage
@@ -690,6 +693,10 @@ async function applyHelperStart(appPtyId: string): Promise<void> {
   // so the tab is on an account not held here. A source that names its account itself has named it, whatever its address.
   const another = !named && listed !== undefined && kept.addressDigest !== undefined && mine !== kept.addressDigest
   const want = another ? undefined : listed
+  // With no account here for this session, an address that is not the one it was launched with names another account than the
+  // session's: the tab takes no label of it, and the header says why.
+  const strange = want === undefined && kept.addressDigest !== undefined && st.email !== undefined && launchAddressDigest(st.email) !== kept.addressDigest
+  if (strange) { st.unshownEmail = st.email; st.email = undefined; st.accountNotShown = 'other-account' }
   const moved = source !== undefined && want !== st.profileId
   if (moved || want === undefined || (kept.addressDigest !== undefined && judged !== st.copyFor)) {
     const before = st.copy
@@ -698,6 +705,7 @@ async function applyHelperStart(appPtyId: string): Promise<void> {
     applyHelperCopy(st)
     if (!moved && (before || st.copy)) deliverHelperAccount(appPtyId)
   }
+  if (strange && !moved) deliverHelperAccount(appPtyId)
   if (!source || !moved) return
   endHelperTabSession(appPtyId, st)
   const gen = st.gen
@@ -738,6 +746,7 @@ export function moveHelperAccount(appPtyId: string, read: { account: string }, u
   const st = helperAccounts.get(appPtyId)
   if (!email || !st) return 'unusable'
   if (st.email !== undefined && canonicaliseEmail(st.email) === canonicaliseEmail(email)) return 'same'
+  st.unshownEmail = undefined // a sign-in inside the session is a change of account, whatever an attach read before it
   setHelperAccount(appPtyId, { account: email }, usage)
   const moved = helperAccounts.get(appPtyId)
   if (moved) moved.movedSinceStart = true
@@ -751,7 +760,7 @@ export function moveHelperAccount(appPtyId: string, read: { account: string }, u
 function sameHelperAccount(earlier: HelperAccount | undefined, email: string | undefined, usage: RemoteAccountUsage | undefined): boolean {
   if (!earlier) return false
   const named = (u: RemoteAccountUsage | undefined): string | undefined => (typeof u?.account === 'string' && u.account !== '' ? u.account : undefined)
-  return earlier.email === email && named(earlier.usage) === named(usage)
+  return (earlier.email ?? earlier.unshownEmail) === email && named(earlier.usage) === named(usage)
 }
 
 /** The tab's run is over: its account and usage source go, and its session

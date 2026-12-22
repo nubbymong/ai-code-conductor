@@ -14,6 +14,7 @@ export const REMOTE_ACCOUNT_NOT_SHOWN_LABEL = 'Account not available'
 export const REMOTE_ACCOUNT_NOT_SHOWN_TITLE: Readonly<Record<RemoteAccountNotShown, string>> = {
   'no-account': 'This tab runs through the session helper on its machine. Claude Code there names no account in its ~/.claude.json (for example, it is not signed in, or it signed in with a token), so none is shown.',
   'not-read': 'This tab runs through the session helper on its machine. The helper there did not answer the account read, so no account is shown. Press Check on the Machines page.',
+  'other-account': 'This tab runs through the session helper on its machine. The session it attached to was started on another account than the one named there now, so none is shown.',
 }
 
 /** The strip's note in place of the per-model weekly bars and extra usage:

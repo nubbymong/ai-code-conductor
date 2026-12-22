@@ -2,7 +2,7 @@
 //
 // Small pure helpers for the session-launch path in TerminalView, extracted so
 // the launch decisions are unit-testable (TerminalView itself is xterm-bound).
-import type { ProviderId } from '../../shared/types'
+import type { ProviderId, RemoteAccountNotShown } from '../../shared/types'
 
 /** How the partner terminal's strip names the assistant of the session it
  *  sits beside: beside a Codex session it reads "not Codex", with the way
@@ -137,6 +137,7 @@ export function sshMappedProfileId(
     accountEmail?: string
     sshRemoteAccount?: string
     profileId?: string
+    remoteAccountNotShown?: RemoteAccountNotShown
   },
   profiles: ReadonlyArray<{ id: string; accountEmail?: string }>,
 ): string | undefined {
@@ -155,6 +156,8 @@ export function sshMappedProfileId(
   // takes over (and corrects it if not).
   const email = session.accountEmail || session.sshRemoteAccount
   if (email) return profiles.find((p) => p.accountEmail === email)?.id
+  // Once the tab has been told why no account is named, nothing stands in: the launch profile may be the very account it is not.
+  if (session.remoteAccountNotShown) return undefined
   return session.profileId && profiles.some((p) => p.id === session.profileId) ? session.profileId : undefined
 }
 
