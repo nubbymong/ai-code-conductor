@@ -874,6 +874,23 @@ describe('activeStore — where the user\'s own keys are sent', () => {
     expect(isWorking('a')).toBe(true)
   })
 
+  // Pasting a picture and typing on at once is the usual way to use it; to another machine the picture can take seconds.
+  it.each(asks)('a key typed while a picture from %s is on its way does not cut its hold; main\'s answer still does', async (_name, ask) => {
+    let answer: (r: unknown) => void = () => {}
+    ;(window as any).electronAPI.paste = { imageKey: () => new Promise((r) => { answer = r }) }
+    const done = ask()
+    vi.advanceTimersByTime(1_000)
+    noteUserInput('a')                   // typing on
+    vi.advanceTimersByTime(3_000)
+    emit('a')                            // the picture's echo
+    expect(isWorking('a')).toBe(false)
+    answer({ outcome: 'pasted' })
+    await done
+    vi.advanceTimersByTime(ACTIVITY_GRACE_MS)
+    emit('a')
+    expect(isWorking('a')).toBe(true)
+  })
+
   it.each(asks)('a picture pasted with %s that main could not be asked for holds nothing past a moment', async (_name, ask) => {
     ;(window as any).electronAPI.paste = { imageKey: () => Promise.reject(new Error('gone')) }
     await ask()
