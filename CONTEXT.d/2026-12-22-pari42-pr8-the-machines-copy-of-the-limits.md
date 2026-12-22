@@ -33,6 +33,12 @@ carries the extra usage's currency and decimal places. The Windows host now has 
 follow the report to the strip's fields. No live case holds an older holder: CI builds only this source, so that run waits for a
 released helper of 0.5.0 to upgrade from; the path is covered by unit tests.
 
+**A further review round.** A held profile that has signed in as another account since the launch gives no copy; a start's late
+answer of how the sign-in pays is dropped once a sign-in in the session has moved the tab; with the helper's clock a Codex pair is
+dated by `limits.at` alone, else its time is not known; and a conversation that starts outside a turn forgets the file of the one
+before. None of the Rust tests of the limits line's time, of the last look after a `Stop` or of the forgotten file was seen red:
+this PC has no Rust toolchain, and CI ran only the mended code.
+
 **A whole read of a 32 MiB session file**, as the Rust test timed it on CI run 51009237015: a made-up file of 33,501,121 bytes and
 8,796 lines, just written (so read from the system's cache), opened by the holder's walk, read whole and parsed, in a debug test
 build, not the shipped release build. ubuntu-latest (x86_64) 2.5 s; windows-2025 2.6 s; windows-11-arm 3.8 s; macos-latest (arm64)
