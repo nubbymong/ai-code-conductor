@@ -25,7 +25,7 @@ export interface MoveLeftView {
   state: MoveLeftState
   /** Needs sudo: the command to run there, as data. */
   command?: string
-  /** Not reachable: ssh's reason, as data. */
+  /** Unreachable: ssh's reason, as data. */
   why?: string
 }
 
