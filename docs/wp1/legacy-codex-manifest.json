@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-22T11:47:37.321Z",
-  "head": "b3e439727b46e88e83d91cb607d6611c92e6881c",
-  "tree": "147683fd1262b7f31bac8b605e39504cc5bd6ea3",
+  "generatedAt": "2026-12-22T12:37:59.385Z",
+  "head": "0ac14df0af7f37c391785e4a4e6dc4a6822e0983",
+  "tree": "08cc3569f859e229ecff45c47ab1f27806a62aba",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6134,
+  "trackedFileCount": 6135,
   "excludedFileCount": 1126,
-  "scannedFileCount": 5008,
+  "scannedFileCount": 5009,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1323,
-  "pathDigest": "167060ce062b7781e0fb07a122d876b15de25dcc0b1a1d642b3237b4e590d5d4",
+  "matchedPathCount": 1324,
+  "pathDigest": "8e2dcd1acbfea043ddf297698073da5b6e844b1763418795874691e8f3ae1164",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -4163,7 +4163,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 267
+      "lineCount": 269
     },
     {
       "path": "src/shared/container-command.ts",
@@ -5293,7 +5293,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 291
+      "lineCount": 292
     },
     {
       "path": "tests/integration/codex-right-press.test.ts",
@@ -5305,12 +5305,20 @@
       "lineCount": 41
     },
     {
-      "path": "tests/integration/codex-tool-stand-in.ts",
+      "path": "tests/integration/codex-tool-stand-in.test.ts",
       "predicates": [
         "P01",
         "P13"
       ],
       "lineCount": 6
+    },
+    {
+      "path": "tests/integration/codex-tool-stand-in.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "lineCount": 9
     },
     {
       "path": "tests/live/remote-helper-device.live.ts",
@@ -8826,7 +8834,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 18
+      "lineCount": 21
     },
     {
       "path": "tests/unit/renderer/codex-screen-hooks-review.test.ts",
