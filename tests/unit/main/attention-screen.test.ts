@@ -257,6 +257,67 @@ describe.each(ASSISTANTS)('a question ends once the screen no longer shows it: %
     expect(s.marked()).toBe(false)
   })
 
+  it('a reading asked before a question came does not count as having shown it', async () => {
+    const s = session(facts)
+    s.takes(200)
+    s.shows(Q)
+    s.send(...asks('c1', 'a1'))
+    await later(600)
+    // The first one's read is out; the second comes, and the first one's call ends.
+    s.send(...asks('c2', 'a2'), ev('PostToolUse', { agent: 'a1', tool: 'Bash', call: 'c1', turn }))
+    s.shows(GONE)
+    await later(5_000)
+    expect(s.marked(), 'the second one has not been on the screen').toBe(true)
+  })
+
+  it('an event that comes while the screen is being read is followed by a read at the next output', async () => {
+    const s = session(facts)
+    s.shows(Q)
+    s.send(...asks('c1', 'a1'))
+    await drawn()
+    s.takes(200)
+    s.send(ev('PreToolUse', { agent: 'a2', tool: 'Read', call: 'r1', turn }))
+    draw()
+    await later(600)
+    s.send(ev('PostToolUse', { agent: 'a2', tool: 'Read', call: 'r1', turn }))
+    await later(200)
+    s.shows(GONE)
+    draw()
+    await later(1_000)
+    expect(s.marked()).toBe(false)
+  })
+
+  it('for two seconds after a key a screen still showing the question is read again at the next output, and no longer', async () => {
+    for (const [wait, stays] of [[0, false], [2_500, true]] as const) {
+      _resetAttentionSourceForTest()
+      const s = session(facts)
+      s.shows(Q)
+      s.send(...asks('c1'))
+      await drawn()
+      s.key('\r')
+      await later(wait)
+      // The key's answer is not on the screen yet (a slow link).
+      await drawn()
+      s.shows(GONE)
+      await drawn()
+      expect(s.marked(), `${wait} ms after the key`).toBe(stays)
+    }
+  })
+
+  it('a question never seen is read ten times at most, also on a screen that draws while it is read', async () => {
+    const s = session(facts)
+    s.takes(200)
+    s.shows(GONE)
+    s.send(...asks('c1'))
+    for (let i = 0; i < 200; i++) { draw(); await later(100) }
+    expect(s.reads()).toBe(10)
+    expect(s.marked()).toBe(true)
+    s.send(ev('SubagentStop', { agent: 'a9' }))
+    draw()
+    await later(1_000)
+    expect(s.reads(), 'something else happened').toBe(11)
+  })
+
   it('the run ending takes its watch with it', async () => {
     const s = session(facts)
     s.shows(Q)
@@ -349,6 +410,47 @@ describe.each(ASSISTANTS)('a key while a question has not been seen on the scree
     expect(s.marked()).toBe(true)
     s.send(ev('PostToolUse', { agent: 'a2', tool: 'Bash', call: 'c2', turn }))
     expect(s.marked(), 'only the first one had ended').toBe(false)
+  })
+
+  it('two questions answered before any read showed either both end with those reads', async () => {
+    const s = session(facts)
+    s.shows(GONE)
+    s.send(...asks('c1', 'a1'), ...asks('c2', 'a2'))
+    s.key('\r')
+    s.key('\r')
+    await later(3_600)
+    expect(s.marked()).toBe(false)
+  })
+
+  it('a reading asked before the key says nothing of a question raised since: that key\'s reads go on', async () => {
+    const s = session(facts)
+    s.takes(200)
+    s.shows(Q)
+    s.send(...asks('c1', 'a1'))
+    await later(600)
+    // The first one's read is out; the second comes and is answered before it is ever drawn.
+    s.send(...asks('c2', 'a2'))
+    s.key('\x1b')
+    s.shows(GONE)
+    await later(8_000)
+    expect(s.marked()).toBe(false)
+  })
+
+  it('a key that comes while the last of those reads is out has its own reads', async () => {
+    const s = session(facts)
+    s.takes(50)
+    s.shows(GONE)
+    s.send(...asks('c1'))
+    await later(400)
+    s.key('y')
+    // The sixth read after that key is out now.
+    await later(2_870)
+    s.key('y')
+    await later(60)
+    expect(s.marked()).toBe(true)
+    s.shows(Q)
+    await later(5_000)
+    expect(s.marked()).toBe(true)
   })
 
   it('on a slow link the reads after a key stop once three seconds have passed', async () => {

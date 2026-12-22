@@ -190,6 +190,19 @@ describe.each(ASSISTANTS)('one rule for a question: %s', (_name, facts, turn) =>
     expect(s.said()).not.toContain('off')
   })
 
+  it('an input too large for another machine\'s link says only its size, which pairs nothing', () => {
+    const s = session(facts)
+    const sized = (cut: number) => ({ tool_input: { cut } })
+    s.send(
+      ev('PreToolUse', { tool: 'Read', call: 'A', turn, payload: sized(70_000) }),
+      ev('PreToolUse', { tool: 'Read', call: 'B', turn, payload: sized(80_000) }),
+      ev('PermissionRequest', { tool: 'Read', turn, payload: sized(80_000) }),
+    )
+    s.said()
+    s.send(ran('B', undefined, 'Read'))
+    expect(s.said(), 'the request may be either call\'s').toEqual([])
+  })
+
   it('two questions: the mark goes with the last one', () => {
     const s = session(facts)
     s.send(...asks('c1', 'a1'), ...asks('c2', 'a2'))
