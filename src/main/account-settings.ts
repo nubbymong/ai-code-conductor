@@ -325,8 +325,8 @@ function keepAccountFile(part: ProviderSettingsPart, userDir: string, home: stri
 export function accountSettingsFindings(outcome: AccountSettingsOutcome | null, displayName: string, machine?: string): PreflightFinding[] {
   const out: PreflightFinding[] = []
   const r = outcome?.refused
-  // Where the files are, when that is not this computer.
-  const there = machine ? ` on ${machine}` : ''
+  // Where the files are: a line for this computer may stand beside a machine's, so each names its place.
+  const there = ` on ${machine ?? 'this computer'}`
   if (r?.file === 'result') {
     out.push({
       id: 'settings-copy-refused',

@@ -72,17 +72,23 @@ export function lastAmbientStripFor(home: string): readonly string[] | null {
 }
 
 /** ADR-068: what the newest start on an account the app keeps could not bring from the user's own settings, by account
- *  id: that account's line on the Accounts page. A start that brings everything takes away a line a start in the same
- *  place left (`place`: '' this computer, else a machine's id), never another's: each place has its own files. */
-const accountSettingsFindings = new Map<string, { findings: readonly PreflightFinding[]; at: number; place: string }>()
+ *  id and then by the place of that start ('' this computer, else a machine's id): that account's lines on the Accounts
+ *  page. A start sets or takes away only its own place's, since each place has its own files. */
+const accountSettingsFindings = new Map<string, Map<string, { findings: readonly PreflightFinding[]; at: number }>>()
 
 export function recordAccountSettingsFindings(accountId: string, findings: readonly PreflightFinding[], place = ''): void {
-  if (findings.length > 0) accountSettingsFindings.set(accountId, { findings, at: Date.now(), place })
-  else if (accountSettingsFindings.get(accountId)?.place === place) accountSettingsFindings.delete(accountId)
+  const places = accountSettingsFindings.get(accountId) ?? new Map<string, { findings: readonly PreflightFinding[]; at: number }>()
+  // Taken out first, so the places stand in the order they were last set.
+  places.delete(place)
+  if (findings.length > 0) places.set(place, { findings, at: Date.now() })
+  if (places.size > 0) accountSettingsFindings.set(accountId, places)
+  else accountSettingsFindings.delete(accountId)
 }
 
+/** Every line left for the account, the newest place's first; `at`: that place's time. */
 export function accountSettingsFindingsFor(accountId: string): { findings: readonly PreflightFinding[]; at: number } | null {
-  return accountSettingsFindings.get(accountId) ?? null
+  const places = [...(accountSettingsFindings.get(accountId)?.values() ?? [])].reverse()
+  return places.length > 0 ? { findings: places.flatMap((p) => p.findings), at: places[0].at } : null
 }
 
 export function _resetManagedLaunchStateForTest(): void {

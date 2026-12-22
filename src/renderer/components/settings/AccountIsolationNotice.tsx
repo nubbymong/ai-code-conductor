@@ -53,8 +53,15 @@ function newestUserLaunch(reports: readonly Report[]): Report | undefined {
   return reports.find((r) => r.kind !== 'probe') ?? reports[0]
 }
 
+/** ADR-068: the warnings that are about the user's own settings and nothing else. */
+const SETTINGS_FINDINGS: readonly string[] = ['settings-copy-refused', 'settings-entry-left-out']
+
+/** What makes two findings one row: their id. A finding about the user's own settings is said for each place that has
+ *  one (this computer, each machine), so its words are part of it. */
+const rowKey = (f: PreflightFinding): string => (SETTINGS_FINDINGS.includes(f.id) ? `${f.id}\n${f.detail}` : f.id)
+
 /**
- * What is wrong RIGHT NOW for THIS profile, one row per distinct finding id.
+ * What is wrong RIGHT NOW for THIS profile, one row per distinct finding id (rowKey).
  *
  * Reports are already scoped to one profile by the channel and arrive
  * newest-first. Only the latest is consulted, which is the difference between
@@ -72,7 +79,7 @@ function findingsOfSeverity(reports: readonly Report[], severity: PreflightFindi
   if (!latest) return []
   const seen = new Map<string, PreflightFinding>()
   for (const f of latest.preflight.findings) {
-    if (f.severity === severity && !seen.has(f.id)) seen.set(f.id, f)
+    if (f.severity === severity && !seen.has(rowKey(f))) seen.set(rowKey(f), f)
   }
   return [...seen.values()]
 }
@@ -82,8 +89,6 @@ export const ISOLATION_DID_NOT_START = 'A session did not start'
 export const ISOLATION_STARTED_UNCHECKED = 'A session started unchecked'
 /** ADR-068: a start that went ahead without all of the user's own settings. */
 export const ISOLATION_SETTINGS_NOT_ADDED = 'Settings were not added'
-/** The warnings that are about the user's own settings and nothing else. */
-const SETTINGS_FINDINGS: readonly string[] = ['settings-copy-refused', 'settings-entry-left-out']
 /** The line's one control: it opens each finding whole, with what to do. */
 export const ISOLATION_WHAT_TO_DO = 'What to do'
 
@@ -149,7 +154,7 @@ export function AccountIsolationNotice({ profileId }: { profileId: string }) {
       {open && (
         <ul id={listId} className="mt-1 space-y-1.5" data-testid="account-isolation-findings">
           {prominent.map((f) => (
-            <li key={f.id} style={{ color: 'var(--text-secondary)' }} data-testid={`account-isolation-finding-${f.id}`}>
+            <li key={rowKey(f)} style={{ color: 'var(--text-secondary)' }} data-testid={`account-isolation-finding-${f.id}`}>
               <span style={{ color: 'var(--text-primary)' }}>{f.title}.</span> {f.detail}
               {f.action && <> <span style={{ color: 'var(--text-primary)' }}>{f.action}</span></>}
             </li>
