@@ -31,6 +31,8 @@ interface Options {
   entersBeforeTakeBack?: boolean
   /** The take-back's key clears nothing. */
   ignoresTakeBack?: boolean
+  /** A command question of Codex's is up once the wait for the text to be confirmed is over, before the take-back looks. */
+  asksOnceConfirmWaitIsOver?: boolean
 }
 
 function codex(o: Options = {}) {
@@ -45,6 +47,7 @@ function codex(o: Options = {}) {
   let pending: Array<{ at: number; run: () => void }> = []
   const writes: string[] = []
   const sent: string[] = []
+  let asked = false
   const settle = (): void => {
     const due = pending.filter((p) => p.at <= t)
     pending = pending.filter((p) => p.at > t)
@@ -53,6 +56,9 @@ function codex(o: Options = {}) {
   }
   const readScreen = (): ScreenLine[] => {
     settle()
+    if (asked) return [plain('  Would you like to run the following command?'), plain(`${P} 1. Yes, proceed`), plain('  2. No')]
+    // This read is the confirm wait's last; the question is on the next one.
+    if (o.asksOnceConfirmWaitIsOver && t >= typedAt + SUBMIT_EXACT_CONFIRM_MS) asked = true
     const status = o.row && t < rowUntil ? [plain(o.row.text)] : []
     const box = composer === '' ? { text: `${P} Ask Codex to do anything`, typed: P } : plain(`${P} ${composer}`)
     const under = composer.startsWith('/') ? [plain('  /plan  switch to Plan mode')] : [plain(`  gpt-5.5 medium ${DOT} /tmp/work`)]
@@ -177,6 +183,12 @@ describe("why the tab says Plan mode is not on", () => {
   it('the user pressed Enter as it was erased: it was the user', async () => {
     const s = codex({ row: { text: BOOTING, ms: 9_000, times: 1 }, entersBeforeTakeBack: true })
     expect(await noteFor(s)).toEqual(['interrupted'])
+  })
+
+  it('a turn started under /plan, then a question of Codex\'s before it is erased: it was the question', async () => {
+    const s = codex({ row: { text: WORKING, ms: 60_000, times: 1 }, asksOnceConfirmWaitIsOver: true })
+    expect(await noteFor(s)).toEqual(['blocked'])
+    expect(s.writes).toEqual(['/plan'])
   })
 
   it('still starting at every try: said so', async () => {
