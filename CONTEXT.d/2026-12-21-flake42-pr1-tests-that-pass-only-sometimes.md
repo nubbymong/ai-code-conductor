@@ -30,7 +30,8 @@ The fixed 100 ms wait the file kept after the first tab's kill now waits for tha
 first pane stayed mounted with its waiting part's moments registered with the one timer; a file that ends before the 5 s moment lets the timer fire into a
 torn-down page ("window is not defined"). Each test file runs in a process of its own, so the file named in the error was the one that leaked.
 `waitDeadlinesLeft()` (a reading for tests, in `components/ui/Waiting.tsx`) and a teardown check in that file fail at the test that leaves a part mounted;
-that test now unmounts the first pane; `tests/helpers/waiting-guard.ts` (a setup file) fails any renderer test file that ends with a moment still
+the file now keeps every pane a test mounts and its teardown unmounts them all (that test still mounts a second pane over its first);
+`tests/helpers/waiting-guard.ts` (a setup file) fails any renderer test file that ends with a moment still
 registered, read on the copy of `Waiting.tsx` an import gets when the file ends. One limit: a file that calls `vi.resetModules()` gets a fresh copy, so
 what it left on the earlier copy is not read; of the six jsdom files that reset, two mount a waiting part: the guard's own test, which shows this limit, and
 `logs-follow.test.tsx`, which now checks its own copy in an afterEach (`waitDeadlinesLeft`). The guard cannot take the first copy at the start of every file:
