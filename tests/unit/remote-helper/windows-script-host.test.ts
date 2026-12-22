@@ -262,6 +262,15 @@ describe('host-accounts.ts on a Windows machine', () => {
     expect(text).toContain("function AiccWas($p){$ok=$YH -ceq 'any';if(!$ok){$pa=[int]([IO.FileInfo]$p).Attributes;if($pa -eq -1){$ok=$YH -ceq '-'}elseif(!($pa -band 1040)){try{$ok=(AiccHb ([IO.File]::ReadAllBytes($p))) -ceq $YH}catch{}}};$ok}")
   })
 
+  it('a program\'s own settings file on a Windows machine is sent with what it must still be, and an answer that it is not that is read back (ADR-068)', async () => {
+    const via = { ...VIA, settings: { file: 'prefs.toml', accountFolder: '', whole: false, choices: [], compose: () => ({ text: null, leftOut: [], own: [] }) } } as unknown as typeof VIA
+    const ssh = new FakeWindowsSsh({ answer: (c) => ({ stdout: `AICC-RESULT ${c.values[0]} settings changed\nAICC-RESULT ${c.values[0]} end ok\n` }) })
+    const held = 'c'.repeat(64)
+    expect(await prepareAccountFolder({ runner: ssh, installId: INSTALL, log: () => {} }, WINDOWS, via, 'p1', 'refresh', 'a = 1\n', held)).toMatchObject({ ok: true, settingsChanged: true })
+    expect(ssh.calls[0].values.slice(9)).toEqual(['6', held])
+    expect(ssh.calls[0].stdin.toString('utf8')).toBe('a = 1\n')
+  })
+
   // Lane L8 part 2's NIT round: the account script's copy path has its own refusal word. A shared file that cannot
   // be read, a copy that cannot be written and its record that cannot be written each read to the user as the
   // copy's sentence; only a junction that cannot be made reads as the link's. The words are read out of the

@@ -15,6 +15,7 @@ import { createHash } from 'crypto'
 import * as fs from 'fs'
 import * as path from 'path'
 import { scriptText } from '../../../src/main/remote-helper/scripts'
+import { hostReadsInput } from '../../../src/main/remote-helper/session-files'
 
 const POSIX = process.platform !== 'win32' && fs.existsSync('/bin/sh')
 const BASE = process.env.RUNNER_TEMP || ''
@@ -125,6 +126,18 @@ describe.skipIf(!POSIX || !BASE)('the account script writes only over the settin
     expect(a.read()).toBe(NEW)
     wrote(a.run('any', null))
     expect(a.read()).toBeNull()
+  })
+
+  it('the read that comes first says of a file it cannot read that it is there, never that it is empty', () => {
+    if (process.getuid?.() === 0) return // root reads every file
+    const a = home(OLD)
+    fs.chmodSync(a.settings, 0o000)
+    const input = hostReadsInput(a.home, [{ from: 'home', path: `.aicc/accounts/${P}/config.toml` }, { from: 'home', path: '.third/config.toml' }], 'posix')
+    const r = spawnSync('/bin/sh', ['-c', scriptText('reads'), 'aicc', N, D, I], { env: { HOME: a.home, PATH: '/usr/bin:/bin' }, input, encoding: 'utf8', timeout: 20_000 })
+    fs.chmodSync(a.settings, 0o600)
+    expect(r.stdout, r.stderr).toContain(`AICC-RESULT ${N} f0 skip mode\n`)
+    // One that is not there is said nothing of.
+    expect(r.stdout).not.toContain(`AICC-RESULT ${N} f1 `)
   })
 
   it('a hash tool that prints in another way writes nothing', () => {

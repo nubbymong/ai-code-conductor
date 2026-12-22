@@ -20,8 +20,9 @@ import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import {
   _resetHostAccountsForTest, accountBinding, accountFolder, accountsValues, factsOf, folderSignOuts, machineAccounts, prepareAccountFolder,
-  adoptAccountFolders, readMachineAccounts, readSignIns, setHostAccountsListener, signInStateOf, signOutListOnMachine, signOutOnMachine, settingsInput, accountSettingsText, userSettingsReadOf, type HostProfile,
+  adoptAccountFolders, readMachineAccounts, readSignIns, setHostAccountsListener, signInStateOf, signOutListOnMachine, signOutOnMachine, settingsInput, accountSettingsReadOf, accountSettingsText, userSettingsReadOf, type HostProfile,
 } from '../../../src/main/remote-helper/host-accounts'
+import { hostReadsOf } from '../../../src/main/remote-helper/session-files'
 import { ACCOUNT_PROFILE_RE, PLAIN_NAMES_RE, accountMarker, scriptCommand, scriptText } from '../../../src/main/remote-helper/scripts'
 import { CLAUDE_REMOTE_ACCOUNTS, claudeAccountField, claudeRemoteEnv, claudeSignInArgs } from '../../../src/main/providers/claude/remote-launch'
 import { SHARED_DIR_NAMES } from '../../../src/shared/account-folder'
@@ -489,6 +490,43 @@ describe('an added account\'s settings file on a machine: the program\'s setting
     expect((await prepareAccountFolder(ctx(), MACHINE, own, 'profile-work', 'make', 'sent anyway')).ok).toBe(true)
     expect(ssh.calls[0].values.slice(8)).toEqual(['prefs.toml', 'keep', 'any'])
     expect(ssh.calls[0].stdin.length).toBe(0)
+  })
+})
+
+describe('a start on an added account whose settings file is the program\'s own reads it too, and writes over only what it read (ADR-068)', () => {
+  const settings = { file: 'prefs.toml', accountFolder: '', whole: false, choices: [], compose: () => ({ text: 'never sent', leftOut: [], own: [] }) }
+  const own = { ...VIA, settings } as unknown as RemoteAccounts
+
+  it('asks the account\'s own file, by its path under the home, on Linux, macOS and Windows; none for a copy of the app\'s or for no part', () => {
+    const windows = { ...MACHINE, flavour: 'windows', home: 'C:\\Users\\dev' } as RemoteMachineRecord
+    for (const m of [MACHINE, windows]) expect(accountSettingsReadOf(own, m, accountFolder(m, 'profile-work'))).toEqual({ from: 'home', path: '.aicc/accounts/profile-work/prefs.toml' })
+    expect(accountSettingsReadOf(VIA, MACHINE, accountFolder(MACHINE, 'profile-work'))).toBeNull()
+    expect(accountSettingsReadOf({ ...VIA, settings: undefined }, MACHINE, accountFolder(MACHINE, 'profile-work'))).toBeNull()
+  })
+
+  it('a read gives the bytes it found beside their text, and why one there was not taken', () => {
+    const reads = [{ from: 'home', path: 'a' }, { from: 'home', path: 'b' }, { from: 'home', path: 'c' }] as const
+    const answer = hostReadsOf({ ok: true, values: new Map([['f0', 'ok efbbbf61'], ['f1', 'skip size']]) } as never, reads)
+    expect(answer.files).toEqual([
+      { from: 'home', path: 'a', content: 'a', bytes: Buffer.from([0xef, 0xbb, 0xbf, 0x61]) },
+      { from: 'home', path: 'b', content: null, skipped: 'size' },
+      { from: 'home', path: 'c', content: null },
+    ])
+  })
+
+  it('sends the new text only with what the file must still be, and reads back that it was not written', async () => {
+    expect((await prepareAccountFolder(ctx(), MACHINE, own, 'profile-work', 'make', 'sent anyway')).ok).toBe(true)
+    expect(ssh.calls[0].values.slice(9)).toEqual(['keep', 'any'])
+    const held = 'b'.repeat(64)
+    expect(await prepareAccountFolder(ctx(), MACHINE, own, 'profile-work', 'refresh', 'a = 1\n', held)).not.toHaveProperty('settingsChanged')
+    expect(ssh.calls[1].values.slice(9)).toEqual(['6', held])
+    expect(ssh.calls[1].stdin.toString('utf8')).toBe('a = 1\n')
+    // Nothing to write is nothing done to it: a program's own file is never removed for a null.
+    expect((await prepareAccountFolder(ctx(), MACHINE, own, 'profile-work', 'refresh', null, held)).ok).toBe(true)
+    expect(ssh.calls[2].values.slice(9)).toEqual(['keep', 'any'])
+    // A copy of the app's is written whatever it holds.
+    expect((await prepareAccountFolder(ctx(), MACHINE, VIA, 'profile-work', 'refresh', '{}', held)).ok).toBe(true)
+    expect(ssh.calls[3].values.slice(9)).toEqual(['2', 'any'])
   })
 })
 
