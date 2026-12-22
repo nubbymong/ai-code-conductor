@@ -406,11 +406,19 @@ fn app_attached(rec: &Record, cwd: &Folder) -> Conn {
 }
 
 /// Attach `conn` from offset 0. Nothing may come before the reply.
+///
+/// The reply does not end the attach: the holder writes the replay after it,
+/// and only then does the connection take tool streams (`take_tools`), so a
+/// relay that opens at once would be refused (#842). The holder reads one
+/// connection's messages in turn (`converse`, src/serve.rs), so the `pong` of
+/// a ping sent here follows all of the attach. What came before the pong stays
+/// in `got`, in order.
 fn attach(conn: &mut Conn) {
     let id = conn.id();
     let attached = conn.call(msg("term.attach", id, vec![("from", Value::uint(0))]));
     assert_eq!(t_of(&attached), "term.attached", "{}", attached.to_json());
     assert!(conn.got.is_empty(), "before term.attached came {:?}", texts(&conn.got));
+    settled(conn);
 }
 
 /// An app connection that acks `core` and `local` only, launches the fake
@@ -968,6 +976,37 @@ fn once_attached_a_connection_takes_the_tool_stream_opened_next() {
     // The holder has handled the relay's open before the app reads on.
     settled(&mut relay);
     second.expect(&mcp_open(1));
+    end(&held.0);
+}
+
+/// What a relay meets between an attach's reply and its end: the connection
+/// does not take tool streams yet. One that did not ack `away` is
+/// `not-connected`; one that did is kept, and the attach gives it to the new
+/// connection when it gets there (`give_kept`).
+#[test]
+fn until_an_attach_is_over_a_relay_is_refused_or_kept_and_then_given_to_it() {
+    let _serial = one_at_a_time();
+    let store_dir = Folder::new("store-part");
+    let work = Folder::new("work-part");
+    let sid = "relay-part-01";
+    let held = Held(hold(&store_dir, sid));
+    let mut app = app_attached(&held.0, &work);
+    app.wait_text("FAKE-CLI READY");
+    fill(&mut app);
+    detach(&mut app);
+
+    // The reply and nothing more is read: the holder is still writing the replay.
+    let mut second = Conn::connect(&held.0, &APP_ACK);
+    let id = second.id();
+    let attached = second.call(msg("term.attach", id, vec![("from", Value::uint(0))]));
+    assert_eq!(t_of(&attached), "term.attached", "{}", attached.to_json());
+    let mut plain = Conn::relay(&held.0, 3);
+    plain.expect_error("not-connected");
+    let mut keeper = Conn::keeping_relay(&held.0, 4);
+    keeper.expect(&mcp_away(4));
+    // The app reads on, and the attach gives it the kept stream.
+    second.expect(&mcp_open(1));
+    keeper.expect(&mcp_back(4));
     end(&held.0);
 }
 
