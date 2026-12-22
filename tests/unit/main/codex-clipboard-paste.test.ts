@@ -406,9 +406,13 @@ describe('the key was pressed and no placeholder was seen: what the answer says 
 })
 
 // #869 (2.1.3-beta.42): a picture pasted in the terminal while Codex works, on
-// the rows Codex draws then as the conformance job recorded them (0.179.0: the
-// hint under the footer, the warning count at its right where a launch line
-// draws one; 0.153.4 and 0.155.1: the queue hint in the footer's place).
+// the rows Codex draws then. As the conformance job recorded them: on 0.179.0
+// 'tab to queue message' alone under the footer (Windows, job 157963105824),
+// and the warning count at rest at the right of the row under it, where a
+// launch line draws one; on 0.153.4 and 0.155.1 the queue hint in the footer's
+// place. The hint with 'esc to interrupt' after it, with and without the
+// count, comes from Codex's source (bottom_pane/chat_composer/passive_hints.rs
+// at rust-v0.179.0), not from a recording.
 describe('a press in the terminal at rest and in a turn, on the rows Codex draws', () => {
   const ARROW = String.fromCharCode(0x2190)
   const WARNING = `${String.fromCharCode(0x26a0)} 1 warning ${DOT} f2 to view`
@@ -418,12 +422,13 @@ describe('a press in the terminal at rest and in a turn, on the rows Codex draws
   const FOOTER = rows(`  GPT-5.5 default ${DOT} /tmp/work`)
   const WORKING = rows(`${String.fromCharCode(0x2022)} Working (2s ${String.fromCharCode(0x2022)} esc to interrupt)`)
   const EMPTY = { ...rows(`${P} Ask Codex to do anything`, P), end: 26 }
-  interface Rows { turn: boolean; count: boolean; inFooterPlace?: boolean }
+  interface Rows { turn: boolean; count: boolean; inFooterPlace?: boolean; alone?: boolean }
   function screenOf(draft: string, how: Rows): Line[] {
     const box = draft === '' ? EMPTY : rows(`${P} ${draft}`)
     const head = [rows('  Tip: New Build faster with Codex.'), ...(how.turn ? [WORKING] : []), box]
     if (how.turn && draft !== '') {
       if (how.inFooterPlace) return [...head, rows(`  tab to queue message${' '.repeat(W - 40)}97% context left`)]
+      if (how.alone) return [...head, FOOTER, rows('  tab to queue message')]
       const hint = `  tab to queue message ${DOT} esc to interrupt`
       return [...head, FOOTER, how.count ? atEdge(hint, WARNING) : rows(hint)]
     }
@@ -461,6 +466,7 @@ describe('a press in the terminal at rest and in a turn, on the rows Codex draws
     ['at rest', { turn: false, count: false }, ''],
     ['at rest, with the warning count', { turn: false, count: true }, ''],
     ['at rest, text in the box, with the warning count', { turn: false, count: true }, 'look at this'],
+    ['in a turn, the queue hint alone under the footer', { turn: true, count: false, alone: true }, 'look at this'],
     ['in a turn', { turn: true, count: false }, 'look at this'],
     ['in a turn, with the warning count', { turn: true, count: true }, 'look at this'],
     ['in a turn, the queue hint in the footer\'s place', { turn: true, count: false, inFooterPlace: true }, 'look at this'],
