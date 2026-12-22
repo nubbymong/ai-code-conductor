@@ -1,7 +1,8 @@
 // PARI42 PR 8 (2.1.3-beta.42): what a Codex session on another machine says of its limits, lines and time, as the helper's
 // session-file read posts it from 0.5.0 (`reports`, `lines`, `ms`), and how the app maps it (D12, D31, D32, D34): the newest report
 // of each limit by its id through the reading the local tail makes, the account's credits, the edits' lines and the time. The
-// machine's clock is not this computer's: the newest report is as new as the status, the others keep their age against it.
+// machine's clock is not this computer's: the status carries the machine's own clock (`now`), and each report's age is that clock
+// less the report's time, so an old report is old here too. A report with no usable time is of a time not known, never of now.
 import { describe, it, expect } from 'vitest'
 import { CODEX_REMOTE_STATUS_KEEP, codexRemoteStatusLine } from '../../../../src/main/providers/codex/remote-status'
 import { codexRemoteLaunch } from '../../../../src/main/providers/codex/remote-launch'
@@ -25,6 +26,7 @@ const status = (over: Record<string, unknown> = {}) => ({
   tokens: { input: 10, total: 12 },
   limits: { id: 'codex_other', primary: { used: 90, minutes: 300, resets: RESET } },
   at: iso(HOST),
+  now: HOST,
   reports: REPORTS,
   lines: { added: 4, removed: 2 },
   ms: 94000,
@@ -81,6 +83,44 @@ describe('the status line a machine\'s session gives (D12, D31, D32, D34)', () =
     expect(old.machineLimits).toBeUndefined()
     expect(old.machineCredits).toBeUndefined()
     expect(old.rateLimitCurrent).toBeUndefined()
+  })
+})
+
+describe('the age of a machine\'s report is its own, never the frame\'s (PARI42 PR 8 review)', () => {
+  const TEN_HOURS = 10 * 3_600_000
+  const old = { reports: [{ ...REPORTS[1], at: iso(HOST - TEN_HOURS) }] }
+
+  it('a report ten hours old is ten hours old here: the pair, the limits and the credits', () => {
+    const l = line(old)
+    expect(l.rateLimitsAt).toBe(NOW - TEN_HOURS)
+    expect((l.machineLimits as any[]).map((b) => b.readingAt)).toEqual([NOW - TEN_HOURS, NOW - TEN_HOURS])
+    expect(l).not.toHaveProperty('machineTimeUnknown')
+  })
+
+  it('two reports keep their own ages against the machine\'s clock, not against the newest of them', () => {
+    const l = line({ reports: [{ ...REPORTS[0], at: iso(HOST - TEN_HOURS) }, { ...REPORTS[1], at: iso(HOST - 11 * 3_600_000) }] })
+    expect((l.machineLimits as any[]).map((b) => b.readingAt)).toEqual([NOW - 11 * 3_600_000, NOW - 11 * 3_600_000, NOW - TEN_HOURS])
+  })
+
+  it('no time, no status clock, or a time well ahead of the clock: of a time not known, never of now', () => {
+    for (const over of [{ reports: [{ ...REPORTS[1], at: undefined }] }, { now: undefined }, { reports: [{ ...REPORTS[1], at: iso(HOST + 3_600_000) }] }]) {
+      const l = line(over)
+      expect(l.machineTimeUnknown, JSON.stringify(over)).toBe(true)
+      expect(l, JSON.stringify(over)).not.toHaveProperty('rateLimitsAt')
+      expect((l.machineLimits as any[]).every((b) => b.timeUnknown === true && b.readingAt === undefined), JSON.stringify(over)).toBe(true)
+    }
+  })
+
+  it('a holder from before the reports and the clock reads as it did', () => {
+    const l = line({ reports: undefined, lines: undefined, ms: undefined, now: undefined, limits: { id: 'codex', primary: { used: 12, minutes: 300, resets: RESET } } })
+    expect(l.rateLimitCurrent).toBe(12)
+    expect(l).not.toHaveProperty('rateLimitsAt')
+    expect(l).not.toHaveProperty('machineTimeUnknown')
+  })
+
+  it('the same clock dates a status of a holder with no reports', () => {
+    const l = line({ reports: undefined, limits: { id: 'codex', primary: { used: 12, minutes: 300, resets: RESET } }, at: iso(HOST - TEN_HOURS) })
+    expect(l.rateLimitsAt).toBe(NOW - TEN_HOURS)
   })
 })
 

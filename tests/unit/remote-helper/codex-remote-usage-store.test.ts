@@ -94,6 +94,18 @@ describe('a tab in an account\'s own folder reports its account\'s windows, and 
     expect((await viewOf(a)).source).not.toBe('live')
   })
 
+  it('a frame that says when it was read is filed with that time, not now (PARI42 PR 8 review)', async () => {
+    const a = await addCodexAccount(h, 'A')
+    const source = sourceOf(a)
+    await source.tabSession?.('tab-1', a)
+    const readAt = now - 10 * HOUR
+    await source.tabReading?.('tab-1', a, frame(41, 12).map((b) => ({ ...b, readingAt: readAt })))
+    expect(live.get(sessionsOf(h, a))?.readingAt).toBe(readAt)
+    // An older frame after a newer one changes nothing.
+    await source.tabReading?.('tab-1', a, frame(99, 99).map((b) => ({ ...b, readingAt: readAt - HOUR })))
+    expect(live.get(sessionsOf(h, a))?.limits[0]).toMatchObject({ primary: { usedPercent: 41 } })
+  })
+
   it('a later frame replaces the earlier one; a frame with one window gives that one only', async () => {
     const a = await addCodexAccount(h, 'A')
     const source = sourceOf(a)

@@ -33,6 +33,9 @@ const { setHelperAccount, noteHelperLimits, noteHelperSignInMethod, dispatchHelp
 const { setStatusWindow } = await import('../../../src/main/session-signals/status-post')
 const { _resetTabLaunchAccountsForTest, noteTabLaunch } = await import('../../../src/main/remote-helper/tab-launch-account')
 
+const { codexRemoteStatusLine, CODEX_REMOTE_STATUS_KEEP } = await import('../../../src/main/providers/codex/remote-status')
+const { keepFields } = await import('../../../src/main/remote-helper/session-files')
+
 const DID = '0123456789abcdef0123456789abcdef'
 const NOW = Date.parse('2026-12-22T01:00:00.000Z')
 const MINUTE = 60_000
@@ -261,6 +264,69 @@ describe('after an attach moves the account, a copy is judged by the launch acco
     await settle()
     expect(shown()).toContain('weekly_scoped:Model Name=55')
     expect(filed.map((f) => f.profile)).toEqual(['profile-home'])
+  })
+})
+
+// PARI42 PR 8, review (focus 2): the age of a machine's report is its own, from the whole path: the helper's status through the
+// provider's mapping to the strip and to the account's figure. An old report never poses as read now.
+describe('the age of a report reaches the strip and the account\'s figure', () => {
+  const TEN_HOURS = 10 * 60 * MINUTE
+  const HOST_NOW = NOW - 5 * 60 * MINUTE
+  const iso = (t: number) => new Date(t).toISOString()
+  const WEEK_S = Math.floor(Date.parse(WEEK_RESET) / 1000)
+  /** A status as the helper posts it: the account's own report (a weekly window) or one limit by name only. */
+  const posted = (at: string | undefined, named = false) => codexRemoteStatusLine(keepFields({
+    model: 'gpt-5.5',
+    now: HOST_NOW,
+    reports: [named
+      ? { id: 'codex_other', name: 'A model', at, primary: { used: 90, minutes: 10080, resets: WEEK_S } }
+      : { id: 'codex', at, secondary: { used: 40, minutes: 10080, resets: WEEK_S } }],
+  }, CODEX_REMOTE_STATUS_KEEP), NOW)!
+  let read: Array<Array<number | undefined>> = []
+  const FILING: RemoteAccountUsage = { ...SOURCE, tabReading: (_t, _p, frame) => { read.push(frame.map((b) => b.readingAt)) } }
+  beforeEach(() => { read = [] })
+
+  async function begin(tab: string, kind: 'launch' | 'attach'): Promise<void> {
+    setHelperAccount(tab, { account: 'me@example.com' }, FILING)
+    noteHelperStart(tab, kind, DID)
+    await settle()
+  }
+
+  it('on a launch: ten hours old is shown and filed as ten hours old', async () => {
+    await begin('tab-old', 'launch')
+    dispatchHelperStatus('tab-old', posted(iso(HOST_NOW - TEN_HOURS)))
+    await settle()
+    expect(last().rateLimitsAt).toBe(NOW - TEN_HOURS)
+    expect(buckets().map((b) => b.readingAt)).toEqual([NOW - TEN_HOURS])
+    expect(read).toEqual([[NOW - TEN_HOURS]])
+  })
+
+  it('on an attach: the kept status with only a limit by name is held, of a time not known', async () => {
+    await begin('tab-kept', 'attach')
+    dispatchHelperStatus('tab-kept', posted(iso(HOST_NOW - TEN_HOURS), true))
+    await settle()
+    expect(buckets().map((b) => b.key)).toEqual(['codex_other/10080:A model'])
+    expect(buckets().every((b) => b.timeUnknown === true && b.readingAt === undefined)).toBe(true)
+    expect(read).toEqual([])
+  })
+
+  it('a status with only a limit by name, held before the start\'s kind is known, is released with its own time', async () => {
+    setHelperAccount('tab-early', { account: 'me@example.com' }, FILING)
+    dispatchHelperStatus('tab-early', posted(iso(HOST_NOW - TEN_HOURS), true))
+    noteHelperStart('tab-early', 'launch', DID)
+    await settle()
+    expect(buckets().map((b) => b.readingAt)).toEqual([NOW - TEN_HOURS])
+    expect(read).toEqual([])
+  })
+
+  it('a report with no time is drawn as of a time not known, and filed nowhere', async () => {
+    await begin('tab-notime', 'launch')
+    dispatchHelperStatus('tab-notime', posted(undefined))
+    await settle()
+    expect(last().windowsTimeUnknown).toBe(true)
+    expect(last().rateLimitsAt).toBeUndefined()
+    expect(buckets().every((b) => b.timeUnknown === true && b.readingAt === undefined)).toBe(true)
+    expect(read).toEqual([])
   })
 })
 
