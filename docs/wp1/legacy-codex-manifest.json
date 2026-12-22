@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-22T11:37:33.805Z",
-  "head": "bc0e748631745ad3026fabd01877ca01e47e6b86",
-  "tree": "8d737d08bda6e62e8e4771d03bf3aba650dc5241",
+  "generatedAt": "2026-12-22T12:38:40.082Z",
+  "head": "b64ce26b56306dc59fea6b103c77eb391dbe5244",
+  "tree": "8f9868b734f15238145a1cf16d1536be94a21953",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6150,
-  "excludedFileCount": 1129,
-  "scannedFileCount": 5021,
+  "trackedFileCount": 6156,
+  "excludedFileCount": 1131,
+  "scannedFileCount": 5025,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1320,
-  "pathDigest": "3716cf1809cb399b4f2a736cef7442ece8dde64d554e1d9fe9d0d0935ca60a99",
+  "matchedPathCount": 1321,
+  "pathDigest": "01cf39ca1f4aa5c7779f19e0bf0bfefb8da32559ec8419f496e4305847202c1f",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -2394,6 +2394,14 @@
       "lineCount": 2
     },
     {
+      "path": "src/main/providers/codex/over-ssh-env.ts",
+      "predicates": [
+        "P01",
+        "P14"
+      ],
+      "lineCount": 3
+    },
+    {
       "path": "src/main/providers/codex/permissions.ts",
       "predicates": [
         "P01"
@@ -2452,7 +2460,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 243
+      "lineCount": 245
     },
     {
       "path": "src/main/providers/codex/remote-review.ts",
@@ -3834,7 +3842,7 @@
         "P10",
         "P11"
       ],
-      "lineCount": 85
+      "lineCount": 86
     },
     {
       "path": "src/renderer/providers/core/descriptor.ts",
@@ -5294,7 +5302,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 43
+      "lineCount": 47
     },
     {
       "path": "tests/live/remote-helper-device.live.ts",
@@ -7755,7 +7763,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 294
+      "lineCount": 301
     },
     {
       "path": "tests/unit/providers/codex/remote-signals.test.ts",
@@ -9854,7 +9862,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 6
+      "lineCount": 9
     },
     {
       "path": "tests/unit/renderer/tip-card-e5.test.tsx",
@@ -10263,7 +10271,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 788,
+      "lineCount": 786,
       "truncated": true
     },
     {
