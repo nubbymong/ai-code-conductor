@@ -343,6 +343,26 @@ describe.each(ASSISTANTS)('a question ends once the screen no longer shows it: %
     }
   })
 
+  it('a key gives that one more read again: an answer drawn during a later read is read', async () => {
+    const s = session(facts)
+    s.takes(200)
+    s.shows(Q)
+    s.send(...asks('c1'))
+    await later(600)
+    // Drawn during the first read: the one more, and it is used up.
+    draw()
+    await later(2_000)
+    s.key('\x1b[B')
+    await later(2_500)
+    draw()
+    await later(600)
+    // This read is out and shows the question; the answered screen is drawn meanwhile.
+    s.shows(GONE)
+    draw()
+    await later(1_000)
+    expect(s.marked()).toBe(false)
+  })
+
   it('an event that comes while the screen is being read is followed by a read at the next output', async () => {
     const s = session(facts)
     s.shows(Q)

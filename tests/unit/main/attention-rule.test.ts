@@ -442,6 +442,14 @@ describe('what only one CLI needs, declared by its package', () => {
     expect(s.said()).toEqual(['off'])
   })
 
+  it('Codex, no input: a PreToolUse after the window, with none before it, is not taken for the asker', () => {
+    const s = session(codex)
+    s.send(at(request(), 1_000), at(pre('D'), 1_001 + CODEX_OWN_PRE_WINDOW_MS))
+    s.said()
+    s.send(at(post('D'), 20_000))
+    expect(s.said()).toEqual([])
+  })
+
   it('a finished turn is marked after a wait only for a CLI that says nothing of its own', () => {
     const c = session(claude)
     c.send(ev('Stop'))
