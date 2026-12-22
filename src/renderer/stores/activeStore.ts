@@ -174,7 +174,6 @@ function noteTurnEvent(e: HookEventSignal): void {
   const id = e?.sessionId
   if (!id || !dataSubs.has(id)) return
   if (TURN_ON_EVENTS.has(e.event)) {
-    graceUntil.delete(id)
     if (stampWork(id, Date.now())) { publishWorking(); armCheck() }
     return
   }

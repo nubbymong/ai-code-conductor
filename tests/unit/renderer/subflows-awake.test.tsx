@@ -158,7 +158,7 @@ describe('SessionRow: the working mark holds while sub-flows run', () => {
     container.remove()
   })
 
-  it('a flagged session with no output in the last 2.5 s shows the working mark', () => {
+  it('a flagged session that the output alone does not count shows the working mark', () => {
     useActiveStore.setState({ subflowIds: new Set(['s1']) })
     render(makeSession())
     expect(wbadge()).not.toBeNull()

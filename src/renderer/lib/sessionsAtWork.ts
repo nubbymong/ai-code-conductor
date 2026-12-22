@@ -25,7 +25,7 @@ import { cardStateOf, cardWorking } from '../components/sidebar/cardState'
 
 /** What the list is read from, besides the sessions themselves. */
 export interface AtWorkReads {
-  /** Output moving now, or sub-flows running (stores/activeStore.ts: activeIds and subflowIds). */
+  /** Working by its output and its turn, or sub-flows running (stores/activeStore.ts: activeIds and subflowIds). */
   moving: ReadonlySet<string>
   /** The Watchdog's silence, from when (stores/sleepStore.ts). */
   silentSince: Readonly<Record<string, number>>

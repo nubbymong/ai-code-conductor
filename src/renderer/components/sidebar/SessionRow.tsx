@@ -145,7 +145,8 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
     isAgentSession &&
     isAsleep({ silentSince, dismissedAt, needsAttention: needsAttention || session.needsAttention === true, now: Date.now() })
   // Active (owner call, 2026-08-27): the working mark while this agent
-  // session's PTY output is moving: the inverse of the moon. A still state
+  // session works (stores/activeStore.ts: about a minute of no output, or its
+  // turn's end, ends it): the inverse of the moon. A still state
   // (#555, plan 2.1.3-beta.32 D12): the mark holds; nothing loops. Precedence
   // ATTENTION > ACTIVE > SLEEP > idle. Agent sessions only, like the moon.
   // Lane L13, D52: a session whose sub-flows still run counts
