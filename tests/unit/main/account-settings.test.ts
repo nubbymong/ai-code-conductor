@@ -1,6 +1,6 @@
 /**
  * The one way the user's own settings of a program reach an account (src/main/account-settings.ts, ADR-068), held
- * with a made-up program: what a third assistant declares is enough, with no change outside its package. The guards
+ * with a made-up program: the writer needs nothing beyond the part it is handed. The guards
  * that need a link (a redirected folder, a linked copy) are held through setupProfileLinks in
  * tests/wp1/managed-launch.test.ts, which plants links and so runs on GitHub only; nothing here makes one.
  *

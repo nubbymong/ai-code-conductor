@@ -100,9 +100,16 @@ where rule 3 puts them.
 
 ## Consequences
 
-- A third assistant gives four members and is carried here, in a held tab and on
-  every machine with no line of the app changed. If filling the part needs a
-  change outside its package, the part is wrong.
+- A third assistant gives four members. On another machine that is enough today
+  for a file that is the app's copy (`whole`): the app asks the read, composes
+  and writes with no line of its own changed. On this computer the part is so far
+  brought in only by the profile home build (`account-profiles.ts`); the call
+  from the accounts service's launch, for every package that has the part, comes
+  with the part of this lane that brings Codex on this computer, and until then
+  another assistant's file does not reach its accounts here or in a held tab. A
+  file the program owns (not `whole`) is written nowhere yet. When those are in,
+  filling the part needs no line of the app changed: if it does, the part is
+  wrong.
 - Claude Code's copy is 0600 on macOS and Linux (it had the default rights inside
   a folder that is 0700). That is the one difference this part makes on disk.
 - Codex's gaps are on the closed lists (the conformance test, the parity list's
