@@ -184,15 +184,12 @@ describe('no button on an outcome no row on a machine\'s page can mend', () => {
     expect(action()).toBeNull()
   })
 
-  it('a note that says to press Check on the Machines page (update helper) opens that machine\'s bar, with nothing lit', async () => {
+  it('words alone never make a button: the outcome\'s code decides', async () => {
     await open('tab-a')
     await answer('tab-a', 'not-available', 'Image paste is not available in this tab: the machine\'s session helper is older. Press Check on the Machines page.')
-    expect(visible($('tab-toast-row'))).toContain('update helper')
-    expect(visible(action())).toBe('Open Machines')
-    await click(action())
-    expect(events).toEqual([{ did: MAC_A.did }])
-    expect(barName()).toContain('mac-studio')
-    expect(lit()).toHaveLength(0)
+    expect(notice('tab-a')?.action).toBeUndefined()
+    expect(action()).toBeNull()
+    expect(events).toEqual([])
   })
 })
 
