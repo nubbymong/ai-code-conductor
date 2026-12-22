@@ -429,7 +429,6 @@ export function createClaudePackage(deps: ClaudePackageDeps = {}): ProviderPacka
     enablement: CLAUDE_ENABLEMENT,
     managedLaunch: {
       minimumCliVersion: CLAUDE_MIN_MANAGED_CLI_VERSION,
-      sanitizeManagedSettings: sanitizeClaudeManagedSettings,
       authoritySettingsKeys: claudeAuthoritySettingsKeys,
       preflight: claudeManagedLaunchPreflight,
       transportSettingsEnv: claudeTransportSettingsEnv,

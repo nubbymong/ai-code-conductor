@@ -56,7 +56,7 @@ import {
 } from './authority-manifest'
 import { summariseNames, stripLeadingBom } from '../../../shared/providers'
 import type {
-  SanitizedManagedSettings, ManagedCliCompatibility, PreflightFinding,
+  ManagedCliCompatibility, PreflightFinding,
   ManagedLaunchPreflightInput, ManagedLaunchPreflight, ProjectScanSkipReason,
 } from '../../../shared/providers'
 import type { ProviderSettingsPart } from '../core'
@@ -244,7 +244,17 @@ const PROJECT_SCAN_SKIP_DETAIL: Record<ProjectScanSkipReason, string> = {
   'path-spelling': 'The working directory is spelled with a folder name ending in a dot or a space, which Windows removes when it starts a program, so the folder the session runs in could not be checked under that spelling.',
 }
 
-export function sanitizeClaudeManagedSettings(raw: string): SanitizedManagedSettings {
+/** What the cleaner gives: the copy's text (null: write none), the settings paths it removed, and why it refused. */
+export interface CleanedSettings {
+  text: string | null
+  /** Settings paths removed, dotted (`apiKeyHelper`, `env.ANTHROPIC_API_KEY`). */
+  removed: readonly string[]
+  /** Set when the input could not be cleaned and so must NOT be copied. Fail closed: a file that cannot be parsed is a
+   *  file that cannot be vouched for, and copying it unchanged would carry whatever is in it into the account. */
+  refused?: string
+}
+
+export function sanitizeClaudeManagedSettings(raw: string): CleanedSettings {
   let parsed: unknown
   try {
     // A leading BOM is dropped exactly as the CLI drops it (see stripLeadingBom):

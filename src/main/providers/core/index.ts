@@ -15,7 +15,7 @@ export {
   registerProviderPackage, packageRegistrationProblem, getProviderPackage, tryGetProviderPackage, listProviderPackages,
   providerCapability, realmEnvForProvider, _resetProviderRegistryForTest,
   ambientAuthVariablesForProvider,
-  sanitizeManagedSettingsFor, authoritySettingsKeysFor, managedLaunchPreflightFor, minimumManagedCliVersionFor,
+  settingsPartFor, authoritySettingsKeysFor, managedLaunchPreflightFor, minimumManagedCliVersionFor,
 } from './registry'
 
 // The launch part of a harness: what a launch shares, the one field a harness's own part rides in, and the door's check of it.

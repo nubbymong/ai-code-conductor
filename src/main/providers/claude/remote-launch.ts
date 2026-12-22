@@ -282,8 +282,8 @@ export function claudeRemotePasteKey(o: RemoteLaunchOptions, m: RemoteLaunchMach
  *  folder takes them: sanitizeClaudeManagedSettings's copy, which leaves out
  *  every key that would carry another sign-in into the account (an
  *  `apiKeyHelper`, an `env` entry naming a token or an endpoint), as this
- *  computer's account homes get theirs (account-profiles.ts
- *  writeSanitisedSettingsCopy). Null: no such file, or one the sanitiser
+ *  computer's account homes get theirs (account-settings.ts
+ *  bringAccountSettings). Null: no such file, or one the sanitiser
  *  refuses (not JSON, not an object, too deep): then no copy at all. */
 export function claudeAccountSettingsText(reads: readonly RemoteHostFile[]): string | null {
   const home = CLAUDE_HOST_READS[0]

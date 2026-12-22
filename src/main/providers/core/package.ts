@@ -12,7 +12,7 @@
 import type { ProviderId } from '../../../shared/providers'
 import type {
   ProviderCapabilities, CapabilityPlatform, RealmEnvPatch, AuthMethod, KnownAuthState, DiscoveryState, Compatibility,
-  SanitizedManagedSettings, ManagedLaunchPreflightInput, ManagedLaunchPreflight, RealmKind, AuthRealm, ProviderUsageAllowance,
+  ManagedLaunchPreflightInput, ManagedLaunchPreflight, RealmKind, AuthRealm, ProviderUsageAllowance,
 } from '../../../shared/providers'
 import type { AllowanceCredits, AllowanceReading, UsageBucket } from '../../../shared/usage-types'
 import type { SentinelFinding } from '../../../shared/sentinel-types'
@@ -780,14 +780,10 @@ export interface ProviderManagedLaunchOperations {
   /** The oldest CLI version on which this provider's host controls have been
    *  PROVEN. Not a guess at the oldest that might work: a floor of evidence. */
   readonly minimumCliVersion: string
-  /** Sanitise a settings file the APP ITSELF writes into a managed realm.
-   *  Pure: takes text, returns text. It never sees, and therefore can never
-   *  modify, the user's own settings or any repository-owned file. */
-  sanitizeManagedSettings(raw: string): SanitizedManagedSettings
   /** The authority-bearing keys a settings payload CONTAINS, canonically named
    *  and with no copy produced. For a file the app does NOT own -- a project's
    *  or a repository's -- where the only question is what the host control is
-   *  suppressing. Separate from `sanitizeManagedSettings` because producing the
+   *  suppressing. Separate from the settings part's compose because producing the
    *  sanitised TEXT is the expensive half and this caller discards it. */
   authoritySettingsKeys(raw: string): readonly string[]
   /** Report on one composed launch. A diagnostic, never the boundary. */

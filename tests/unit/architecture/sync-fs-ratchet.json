@@ -1,7 +1,8 @@
 {
   "src/main/account-auth-info.ts": 3,
   "src/main/account-identity.ts": 2,
-  "src/main/account-profiles.ts": 148,
+  "src/main/account-profiles.ts": 135,
+  "src/main/account-settings.ts": 5,
   "src/main/account-web/claude-cli-auth.ts": 4,
   "src/main/account-web/orphan-partitions.ts": 2,
   "src/main/account-web/sign-in.ts": 11,
@@ -65,6 +66,7 @@
   "src/main/model-registry-service.ts": 8,
   "src/main/owner-only-folders.ts": 9,
   "src/main/paste/index.ts": 1,
+  "src/main/path-checks.ts": 3,
   "src/main/path-utils.ts": 3,
   "src/main/picture-save.ts": 3,
   "src/main/platform-config-store.ts": 5,

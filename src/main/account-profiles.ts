@@ -23,16 +23,17 @@ import type { OwnerOnlyFolderResult } from './owner-only-folders'
 import { logInfo, logWarn } from './debug-logger'
 import { noteMainThreadOp } from './main-thread-ops'
 import { startWorkOffThreadOnly } from './start-off-thread'
-import { recordSettingsSanitise, recordAmbientStrip, clearSettingsSanitise } from './managed-launch-state'
+import { recordAmbientStrip, clearSettingsSanitise } from './managed-launch-state'
 import { recordManagedLaunchPreflight } from './managed-launch-diagnostics'
-import { decodeSettingsText } from './settings-text'
+import { samePath, isSelfReferentialLink, resolvesInsideDir, isLink } from './path-checks'
+import { bringAccountSettings } from './account-settings'
 import { createOffThreadSaver, type SaveRequest } from './offthread-save'
 import { defaultFileThreads, driveDidNotAnswer, type FileAnswer, type FileThreads } from './file-thread'
 import { startProgramOnFileThread } from './run-on-file-thread'
 // Via the neutral barrel, never a package entry point: the dependency boundary
 // (tests/wp1/dependency-boundaries.test.ts, R3/R4) keeps provider knowledge
 // behind the registry so a launch path cannot opt out of a provider's policy.
-import { realmEnvForProvider, ambientAuthVariablesForProvider, sanitizeManagedSettingsFor } from './providers'
+import { realmEnvForProvider, ambientAuthVariablesForProvider, settingsPartFor } from './providers'
 import { canonicaliseEmail } from '../shared/account-chip-color'
 import { lowerAsciiLetters } from '../shared/profile-id'
 import type { AccountProfile } from '../shared/account-types'
@@ -96,12 +97,6 @@ export function getProfileConfigDir(id: string): string {
 // Linux those copies would land 0o644 (world-readable), letting any other local
 // user read the tokens. We chmod them to 0o600 (and credential dirs to 0o700).
 // On Windows fs mode bits are ignored, so these are cheap no-ops there.
-/** The largest shared `settings.json` this app will read and copy, matching the
- *  cap the project-settings scan already uses. Both sit on the launch path, and
- *  this one is SYNCHRONOUS, so the bound is on blocked main-thread time rather
- *  than on disk. See writeSanitisedSettingsCopy. */
-const MAX_SHARED_SETTINGS_BYTES = 128 * 1024
-
 const IS_POSIX = process.platform !== 'win32'
 const CRED_FILE_MODE = 0o600
 const CRED_DIR_MODE = 0o700
@@ -3230,91 +3225,6 @@ export function renamedProfile(prof: AccountProfile, name: string): AccountProfi
 
 const isWin = process.platform === 'win32'
 
-/**
- * Path equality that folds case on the case-insensitive filesystems (Windows,
- * macOS) and is exact elsewhere; both inputs are resolved to absolute first. Used
- * to detect a would-be SELF-REFERENTIAL junction (`target === link`), which is
- * catastrophic and must never be created.
- */
-function samePath(a: string, b: string): boolean {
-  const norm = (p: string): string => {
-    const r = path.resolve(p)
-    return isWin || process.platform === 'darwin' ? r.toLowerCase() : r
-  }
-  return norm(a) === norm(b)
-}
-
-/**
- * Would junctioning `link` -> `target` create a SELF-REFERENCE (link resolving to
- * itself)? Checks the plain resolved strings first -- catches the reachable field
- * case, where CCC sets USERPROFILE to `getProfileConfigDir(id)` verbatim so
- * `sharedRoot()` yields a byte-identical `<profileDir>/.claude`. Then, best-effort,
- * canonicalises both so an ALTERNATE SPELLING cannot fool it: an 8.3 short name, a
- * `\\?\` extended prefix, or INDIRECTION (a symlinked shared root that resolves
- * back into the profile). Each side is realpath'd via its PARENT + basename -- the
- * leaf (`target`/`link`) usually does NOT exist yet (a junction about to be
- * created) or may loop, but its parent dir does. If a parent can't be resolved the
- * string check stands. realpath can only add TRUE positives here -- two paths that
- * canonicalise to one location genuinely are a loop -- so this never wrongly
- * refuses a valid, distinct junction.
- */
-function isSelfReferentialLink(target: string, link: string): boolean {
-  if (samePath(target, link)) return true
-  try {
-    const canon = (p: string): string => path.join(fs.realpathSync.native(path.dirname(p)), path.basename(p))
-    return samePath(canon(target), canon(link))
-  } catch {
-    return false // a parent isn't resolvable -> rely on the string check above
-  }
-}
-
-/**
- * Does `child` resolve INSIDE `dir`?
- *
- * Both sides are canonicalised before comparing, so a junctioned profiles root
- * (which this app supports -- the resources directory is user-chosen and may
- * itself be a link) stays inside itself, while a link planted at
- * `<home>/.claude` that points somewhere else does not. The comparison folds
- * case exactly where the filesystem does, and appends a separator so
- * `<...>/profiles/ab` is not read as inside `<...>/profiles/a`.
- *
- * `child` is resolved through its PARENT plus its basename: the leaf is usually
- * a file about to be written and may not exist yet. An unresolvable path falls
- * back to its textual resolution, which can only make the check STRICTER.
- */
-function resolvesInsideDir(dir: string, child: string): boolean {
-  const canon = (p: string): string => {
-    try { return fs.realpathSync.native(p) } catch { return path.resolve(p) }
-  }
-  const fold = (p: string): string => (isWin || process.platform === 'darwin' ? p.toLowerCase() : p)
-  const root = fold(canon(dir))
-  const leaf = fold(path.join(canon(path.dirname(child)), path.basename(child)))
-  return leaf === root || leaf.startsWith(root.endsWith(path.sep) ? root : root + path.sep)
-}
-
-/**
- * Is `p` itself a link?
- *
- * Both path guards canonicalise through the PARENT and re-append the basename,
- * because the leaf is usually a file about to be created. That is right for the
- * case they were written for and blind to one they were not: a leaf that
- * ALREADY exists as a symlink, in an otherwise ordinary directory, resolves
- * "inside" and "not self-referential" on the strength of its parent alone. The
- * write is then a rename-over, which replaces the directory entry rather than
- * following the link -- but that is a property of the write, argued for POSIX,
- * and the adversarial pass could not verify it for a Windows symlink because
- * creating one needs a privilege the sandbox did not have (PLAUSIBLE, not
- * confirmed).
- *
- * So do not rely on rename semantics for it. A leaf this app owns is never a
- * link; if it is one, something else planted it, and refusing costs a settings
- * copy while accepting could cost whatever the link points at. Never throws: an
- * absent leaf is not a link.
- */
-function isLink(p: string): boolean {
-  try { return fs.lstatSync(p).isSymbolicLink() } catch { return false }
-}
-
 /** The real user home (parent of the shared ~/.claude). Test-overridable seam. */
 function realHomeDir(): string {
   return rootsOverride ? path.dirname(rootsOverride.sharedRoot) : os.homedir()
@@ -3569,201 +3479,6 @@ function writeUserScopeClaudeMd(claudeDir: string, shared: string): void {
 // importing this module back (see that file's header).
 export { lastSettingsSanitiseFor, lastAmbientStripFor } from './managed-launch-state'
 
-/**
- * Write the APP-OWNED copy of the shared user-scope settings into a managed
- * profile home, with the provider's authority entries removed.
- *
- * The source file is the one the USER edits and is never touched: it is read,
- * and a separate destination is written. That separation is the whole point of
- * the copy -- the user keeps their `env` block and their helpers on their own
- * machine; the managed realm gets a copy that cannot redirect the account.
- *
- * Two fail-closed behaviours, both deliberate:
- *   - an unreadable or unparseable source writes NOTHING and leaves no stale
- *     copy behind. A session then starts without the shared settings, which is
- *     visible and recoverable; copying a file we could not inspect is neither.
- *   - the write goes through `atomicWriteFileSync`, which stages under a random
- *     name with `wx` and RENAMES over the destination. Rename-over replaces the
- *     directory entry rather than the inode, so it breaks a pre-existing
- *     hardlink -- the hazard `writeUserScopeClaudeMd` documents for CLAUDE.md,
- *     where a plain write would edit the user's own settings.json THROUGH the
- *     link, turning a sanitiser into a mutation of the file it protects. The
- *     earlier unlink-then-write did break the link, but it also left a window
- *     on EVERY spawn (`setupProfileLinks` runs per spawn) in which the copy did
- *     not exist, so a concurrent second session of the same account could start
- *     with no shared settings at all. Rename has no such window.
- */
-/**
- * Remove the app-written settings copy at `dest` because its source is gone.
- * Returns false, with the refusal RECORDED for the panel, when the location
- * fails the same containment and leaf-link guards the write path applies --
- * a `.claude` junction into another profile's realm, or a settings.json
- * planted as a link. Never touches anything but the app-written copy.
- */
-function removeStaleSettingsCopy(home: string, dest: string): boolean {
-  if (!resolvesInsideDir(home, dest)) {
-    recordSettingsSanitise(home, {
-      removed: [],
-      refused: 'the settings location for this account resolves outside its own home, so the stale copy was left in place',
-    })
-    logWarn(`[profiles] the settings copy path for ${path.basename(home)} resolves outside that profile home; refusing to remove it`)
-    return false
-  }
-  if (isLink(dest)) {
-    recordSettingsSanitise(home, {
-      removed: [],
-      refused: 'the settings file for this account is a link to somewhere else, so it was left in place',
-    })
-    logWarn(`[profiles] the settings copy path for ${path.basename(home)} is a symbolic link; refusing to remove it`)
-    return false
-  }
-  try { fs.rmSync(dest, { force: true }) } catch { /* absent */ }
-  return true
-}
-
-function writeSanitisedSettingsCopy(src: string, dest: string): void {
-  // `<profileHome>/.claude/settings.json` -> `<profileHome>`. Both call sites
-  // build `dest` as `path.join(<profile home>, '.claude', 'settings.json')`, so
-  // this is the same string the launch path passes to the preflight.
-  const home = path.dirname(path.dirname(dest))
-
-  // SELF-REFERENCE GUARD -- FIRST, before any read, delete or write.
-  //
-  // Mirrors the guard `writeUserScopeClaudeMd` already carries, for the same
-  // REACHABLE case: `sharedRoot()` is `os.homedir()`-derived, `os.homedir()`
-  // reads USERPROFILE, and a CCC launched from INSIDE a CCC session inherits
-  // USERPROFILE=<profileDir> -- so `src` and `dest` become ONE file.
-  //
-  // Both outcomes destroy the very file this function exists to protect:
-  //   - valid JSON: the source is REWRITTEN, silently and permanently stripping
-  //     the user's own `apiKeyHelper` and `env` authority entries from their
-  //     real settings.json;
-  //   - malformed JSON: the refusal path's `fs.rmSync(dest, { force: true })`
-  //     DELETES it outright.
-  // `atomicWriteFileSync` does not save us -- it breaks a hardlink AT the
-  // destination, so when the destination IS the source the rename-over lands
-  // back on the source. Use the canonicalising check rather than a bare string
-  // compare, so an 8.3 short name, a `\\?\` prefix or a symlinked shared root
-  // cannot spell its way around it. (adversarial review, MAJOR 4)
-  if (isSelfReferentialLink(src, dest)) {
-    recordSettingsSanitise(home, {
-      removed: [],
-      refused: 'the profile home resolves to the shared settings location, so no copy was written',
-    })
-    logWarn(`[profiles] shared settings.json and the profile copy for ${path.basename(home)} resolve to one file; leaving it untouched`)
-    return
-  }
-
-  // CONTAINMENT GUARD. The self-reference check above catches the destination
-  // resolving back onto the SOURCE. This catches it resolving anywhere else
-  // outside the account home it is supposed to be inside -- a `.claude`
-  // junction pointing at another profile, so one account's copy lands in
-  // another's realm. Same-OS-user, so it is not a privilege boundary (D17), but
-  // writing an account's settings into a directory this app did not resolve is
-  // not something to do silently: refuse, and say so on the panel.
-  if (!resolvesInsideDir(home, dest)) {
-    recordSettingsSanitise(home, {
-      removed: [],
-      refused: 'the settings location for this account resolves outside its own home, so no copy was written',
-    })
-    logWarn(`[profiles] the settings copy path for ${path.basename(home)} resolves outside that profile home; refusing to write it`)
-    return
-  }
-
-  // ...and the LEAF itself, which neither guard above canonicalises: both
-  // resolve the parent and re-append the basename, so a settings.json planted
-  // as a symlink inside an ordinary `.claude` passes both. The app never
-  // creates this file as a link, so one here was planted by something else.
-  if (isLink(dest)) {
-    recordSettingsSanitise(home, {
-      removed: [],
-      refused: 'the settings file for this account is a link to somewhere else, so no copy was written',
-    })
-    logWarn(`[profiles] the settings copy path for ${path.basename(home)} is a symbolic link; refusing to write through it`)
-    return
-  }
-
-  let raw: string
-  try {
-    // SIZE-GATE BEFORE READ. This function is on the SYNCHRONOUS spawn path --
-    // all five launch paths plus the boot-time junction repair -- so everything
-    // it does blocks the Electron main thread before the PTY exists.
-    //
-    // The project-settings scan got this cap when a pretty-printed stringify was
-    // measured at O(depth^2) in output size; this path kept an uncapped
-    // `readFileSync` and an unguarded stringify, one function away. Measured on
-    // this machine: a 128 KB shared settings.json nested 4000 deep produced a
-    // 512 MB string, 734 ms of blocked main thread and +533 MB RSS on EVERY
-    // spawn; at 136 KB it threw `RangeError: Invalid string length`, which every
-    // caller swallows into a single warn line -- so the home build aborted
-    // before the CLAUDE.md regeneration and the dot-entry mirror, and the
-    // session lost its git/ssh/npm config with no other trace (adversarial
-    // round 4).
-    //
-    // THE BUFFER IS THE BOUND, not a stat. The first version of this gate was
-    // `statSync(src).size` followed by an unconditional `readFileSync(src)`, so a
-    // file that grew between the two was read in full anyway -- the same
-    // advisory-cap defect the project scan had, restated one function away
-    // (adversarial round 5). One descriptor, one read of at most cap+1 bytes:
-    // a byte past the cap IS the refusal, whatever any stat said. Read-only, so
-    // the source is never opened for writing on any path through here.
-    const fd = fs.openSync(src, 'r')
-    let bytesRead: number
-    const buf = Buffer.allocUnsafe(MAX_SHARED_SETTINGS_BYTES + 1)
-    try {
-      bytesRead = fs.readSync(fd, buf, 0, MAX_SHARED_SETTINGS_BYTES + 1, 0)
-    } finally {
-      fs.closeSync(fd)
-    }
-    if (bytesRead > MAX_SHARED_SETTINGS_BYTES) {
-      recordSettingsSanitise(home, {
-        removed: [],
-        refused: `shared settings.json is larger than ${Math.floor(MAX_SHARED_SETTINGS_BYTES / 1024)} KB, so no copy was written`,
-      })
-      logWarn(`[profiles] shared settings.json is over the ${MAX_SHARED_SETTINGS_BYTES}-byte cap; not copying it into profile ${path.basename(home)}`)
-      try { fs.rmSync(dest, { force: true }) } catch { /* absent */ }
-      return
-    }
-    // Decoded as the CLI decodes it (BOM-aware, UTF-16LE recognised), so a
-    // file the CLI applies is one the copy carries: a BOM-prefixed source used
-    // to be refused here as invalid JSON (adversarial review, design lens).
-    raw = decodeSettingsText(buf, bytesRead)
-  } catch (e) {
-    // The errno ONLY, never the message: a Node fs error message embeds the
-    // absolute path, and therefore the OS username, and this string now reaches
-    // a renderer surface. The path is not what the user needs here anyway --
-    // they know where their own shared settings live.
-    const code = (e as NodeJS.ErrnoException)?.code ?? 'unknown error'
-    recordSettingsSanitise(home, { removed: [], refused: `shared settings.json could not be read (${code})` })
-    try { fs.rmSync(dest, { force: true }) } catch { /* absent */ }
-    return
-  }
-  const result = sanitizeManagedSettingsFor('claude', raw)
-  if (result.text === null) {
-    recordSettingsSanitise(home, { removed: result.removed, refused: result.refused })
-    // A refusal IS a warning: the user's shared settings silently stop applying
-    // to this account until they fix the file.
-    logWarn(`[profiles] not copying shared settings.json into profile ${path.basename(home)}: ${result.refused ?? 'sanitiser refused it'}`)
-    try { fs.rmSync(dest, { force: true }) } catch { /* absent */ }
-    return
-  }
-  // Staged `wx` write + rename-over: atomic, and the rename replaces the
-  // directory entry rather than the inode, so a pre-existing hardlink back to
-  // the shared file is broken instead of written through (see the header).
-  //
-  // The record is written AFTER this, not before: a failed write (ENOSPC, or a
-  // rename that never wins its retry budget) otherwise left a report claiming
-  // removals that are not in the copy on disk (adversarial round 4).
-  atomicWriteFileSync(dest, result.text)
-  recordSettingsSanitise(home, { removed: result.removed, refused: result.refused })
-  if (result.removed.length) {
-    // Routine, not a fault: this fires on every spawn for a user who keeps an
-    // `env` block in their shared settings, and the profile ID is the useful
-    // part -- the absolute path just puts their directory layout in the log.
-    logInfo(`[profiles] sanitised the settings copy for profile ${path.basename(home)}: removed ${result.removed.join(', ')}`)
-  }
-}
-
 /** A config folder's shared folders, each linked to the shared one. */
 function linkSharedDirs(claudeDir: string): void {
   const shared = sharedRoot()
@@ -3805,33 +3520,9 @@ function buildHomeLinks(home: string): void {
   if (realmConfigRoot) fs.mkdirSync(realmConfigRoot, { recursive: true })
   const shared = sharedRoot()
   linkSharedDirs(claudeDir)
-  const srcSettings = path.join(shared, 'settings.json')
-  if (fs.existsSync(srcSettings)) {
-    writeSanitisedSettingsCopy(srcSettings, path.join(claudeDir, 'settings.json'))
-  } else {
-    // The source is GONE, so the copy goes too. Every refusal path already
-    // removes it; this one did not, so a user who deleted their shared
-    // settings.json kept the last copy applying to the account indefinitely
-    // while the panel reported there was nothing to sanitise (adversarial
-    // round 5). Only ever the app-written COPY: the source is never touched.
-    //
-    // ...under the same two guards the write path carries for this location
-    // (code-quality review, MINOR): a `.claude` junction into another profile
-    // would otherwise make this line delete THAT account's copy, and a leaf
-    // link here was planted by something other than this app. Delete is the
-    // more destructive of the two operations; it is not the less guarded. A
-    // refusal is recorded and the rest of the home is still built.
-    if (removeStaleSettingsCopy(home, path.join(claudeDir, 'settings.json'))) {
-      // NOTHING TO COPY is a RESULT, not the absence of one. A user with no
-      // shared settings.json is an ordinary, healthy install -- this app
-      // deliberately stopped writing that file -- and leaving no record made
-      // every launch report "this launch did not check the settings copy", which
-      // put a permanent notice on every account and told the user to do something
-      // that could not change it (adversarial re-attack, MAJOR). The home WAS
-      // built; there was simply nothing to sanitise.
-      recordSettingsSanitise(home, { removed: [] })
-    }
-  }
+  // The user's own settings, as this account takes them (account-settings.ts): the account's program says which
+  // file and what it holds.
+  bringAccountSettings(settingsPartFor('claude'), shared, home)
 
   // #170: user-scope CLAUDE.md, generated beside the settings copy.
   writeUserScopeClaudeMd(claudeDir, shared)
@@ -3913,24 +3604,6 @@ export function repairSharedProjectJunctions(): void {
       }
       // A real FILE at `link` is unexpected -- leave it (never clobber user data).
     }
-  }
-}
-
-/** Re-copy settings.json from shared -> profile's `.claude/` (after shared edits).
- *  Sanitised on the same terms as the build-time copy -- both writers go
- *  through writeSanitisedSettingsCopy, so they cannot diverge.
- *
- *  No production caller today: `buildHomeLinks` re-runs on every spawn and
- *  re-copies there, which covers the shared-edit case in practice. Kept as the
- *  named resync entry point (and exercised by the suite) because a settings
- *  copy that is only ever refreshed as a side effect of spawning is a fragile
- *  contract to rely on silently. */
-export function resyncProfileSettings(id: string): void {
-  const src = path.join(sharedRoot(), 'settings.json')
-  if (fs.existsSync(src)) {
-    const claudeDir = path.join(getProfileConfigDir(id), '.claude')
-    fs.mkdirSync(claudeDir, { recursive: true })
-    writeSanitisedSettingsCopy(src, path.join(claudeDir, 'settings.json'))
   }
 }
 
