@@ -128,7 +128,7 @@ pub(crate) const RECHECK: Duration = Duration::from_millis(100);
 /// cannot watch (POLLNVAL; the poll(2) manual of macOS says so of devices, a
 /// terminal among them), which is read as before.
 pub fn run(args: &[String]) {
-    let deadline = Instant::now() + budget(born(), store::now_ms());
+    let deadline = deadline_from(born, store::now_ms, Instant::now);
     let args = args.to_vec();
     let (done_tx, done) = mpsc::channel::<()>();
     let worker = thread::Builder::new().spawn(move || {
@@ -138,6 +138,14 @@ pub fn run(args: &[String]) {
     if worker.is_ok() {
         wait_for_work(&done, deadline);
     }
+}
+
+/// The instant the hook mode may run until (`budget` from `born` and
+/// `now_ms`, counted from `instant`). The clocks are passed in so a test can
+/// say what each reads, and in which order they are asked.
+fn deadline_from(born: impl FnOnce() -> Option<u64>, now_ms: impl FnOnce() -> u64, instant: impl FnOnce() -> Instant) -> Instant {
+    let from = instant();
+    from + budget(born(), now_ms())
 }
 
 /// How long from now the hook mode may run: `DEADLINE` less the time since its
@@ -1112,6 +1120,32 @@ mod tests {
         assert_eq!(budget(Some(now - 60_001), now), DEADLINE);
         assert_eq!(budget(Some(now - 3 * 3_600_000), now), DEADLINE);
         assert_eq!(budget(Some(0), now), DEADLINE);
+    }
+
+    /// The budget is worked out before the instant it counts from is read: a
+    /// pause between them (the birth's read, the wall clock's) would be taken
+    /// twice, and could leave less than `LEAST_BUDGET`.
+    #[test]
+    fn the_instant_is_read_after_the_birth_and_the_wall_clock() {
+        let asked = std::cell::RefCell::new(Vec::new());
+        let at = Instant::now();
+        let now = 1_700_000_000_000;
+        let until = deadline_from(
+            || {
+                asked.borrow_mut().push("born");
+                Some(now - 600)
+            },
+            || {
+                asked.borrow_mut().push("now");
+                now
+            },
+            || {
+                asked.borrow_mut().push("instant");
+                at
+            },
+        );
+        assert_eq!(until, at + Duration::from_millis(1400));
+        assert_eq!(*asked.borrow(), ["born", "now", "instant"]);
     }
 
     #[test]
