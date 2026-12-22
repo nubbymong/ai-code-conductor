@@ -19,10 +19,13 @@
   footer of any number of rows where each follows the one above by Codex's
   own wrap. The unit tests hold the recorded rows. A part of a folder longer
   than a whole row is still not read. Under a wrapped footer Codex draws rows of
-  its own (the side conversation, a paste on its way, a key's hint): none is
-  taken for more of the thread's title, and nothing under a row cut with an
-  ellipsis is taken for the footer. A title that itself begins a row with such
-  words is refused too.
+  its own (the side conversation, a paste on its way, a key's hint): those
+  listed are not taken for more of the thread's title, and nothing under a row
+  cut with an ellipsis is taken for the footer. A title that itself begins a
+  row with such words is refused too. Only the rows of app/side.rs, footer.rs
+  and passive_hints.rs are listed: another row of Codex's under a title that
+  ends whole near the edge can still read as title. "to close" and "to
+  archive" are left out of the list, as a title's last row can end with them.
 - The last spinner title (#859). One spinner title that follows the title at
   rest, with no other for 2 s, is no turn; two or more, or one whose
   predecessor the app never saw, keep 15 s. A wait for a ready prompt that
