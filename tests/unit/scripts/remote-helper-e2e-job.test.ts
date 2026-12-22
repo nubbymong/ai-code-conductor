@@ -3221,6 +3221,9 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     // Never ended and started again here, so the process goes on in the finally block whatever the readings said.
     expect(body).not.toMatch(/sudo -n kill "|\$\(command -v sshd\)/)
     expect(body.slice(body.indexOf('} finally {'))).toContain('sudo -n kill -CONT')
+    // What a script here prints is read, so bash reads no rc file first: it would for a child Node starts (its stdin is a socket), and the job's
+    // ~/.bashrc prints a line of its own.
+    expect(body).toContain("spawnSync('bash', ['--norc', '-c', script]")
   })
 
   // Which assistant the spec names is held by the legacy name gate (the WP1 gate under tests/wp1), not here.
