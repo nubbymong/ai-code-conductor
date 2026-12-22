@@ -278,3 +278,35 @@ describe('an older holder: the start asks the installed helper\'s field mode for
     expect(got).toEqual([])
   })
 })
+
+// PARI42 PR 8 (D15): how the machine's CLI is signed in is one more field the start reads, from an installed helper that knows the
+// name, for a provider that names its file. One of two words reaches the tab; anything else reaches nothing.
+describe('how the machine\'s CLI is signed in, read at the start (PARI42 PR 8, D15)', () => {
+  const via: ProviderRemoteLaunch = { ...claudeRemoteLaunch, limitsCopyFile: undefined, signInMethodField: () => ({ file: '.codex/auth.json', key: 'signIn.method' }) }
+  const newer = { ...MACHINE, helper: { ...MACHINE.helper, version: '0.5.0' } }
+  let word = 'apiKey'
+  let methods: string[]
+  const answer = (c: ExecCall): FakeAnswer => (c.values[6] === 'signIn.method' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${word}\n`, code: 0 } : fakeFieldMode(c))
+  const run = (machine: RemoteMachineRecord, ssh: FakeSsh) =>
+    readHostForStart({ ...ctx(ssh), machine, signals: { account: (r: HostAccountRead) => { told.push(r) }, signInMethod: (m: string) => { methods.push(m) } } }, planFor(via), 'rs-tab')
+  beforeEach(() => { word = 'apiKey'; methods = []; fieldAnswer = answer })
+
+  it('asks the provider\'s file for the word, and tells the tab', async () => {
+    const ssh = host()
+    await run(newer, ssh)
+    expect(ssh.calls.filter((c) => c.script === 'field').map((c) => c.values[6]).sort()).toEqual(['oauthAccount.emailAddress', 'signIn.method'])
+    expect(methods).toEqual(['apiKey'])
+    word = 'account'
+    await run(newer, host())
+    expect(methods).toEqual(['apiKey', 'account'])
+  })
+
+  it('any other word, or an older installed helper, tells the tab nothing', async () => {
+    word = 'token'
+    await run(newer, host())
+    const ssh = host()
+    await run(MACHINE, ssh)
+    expect(ssh.calls.filter((c) => c.script === 'field').map((c) => c.values[6])).toEqual(['oauthAccount.emailAddress'])
+    expect(methods).toEqual([])
+  })
+})

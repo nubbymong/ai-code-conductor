@@ -29,7 +29,7 @@ vi.mock('../../../src/main/providers', () => {
 })
 vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {}, logError: () => {}, logDebug: () => {} }))
 
-const { setHelperAccount, noteHelperLimits, dispatchHelperStatus, noteHelperStart, endHelperAccount, _resetHelperUsageForTest } = await import('../../../src/main/session-signals/helper-status')
+const { setHelperAccount, noteHelperLimits, noteHelperSignInMethod, dispatchHelperStatus, noteHelperStart, endHelperAccount, _resetHelperUsageForTest } = await import('../../../src/main/session-signals/helper-status')
 const { setStatusWindow } = await import('../../../src/main/session-signals/status-post')
 const { _resetTabLaunchAccountsForTest } = await import('../../../src/main/remote-helper/tab-launch-account')
 
@@ -193,5 +193,53 @@ describe('a held account: the copy is one more reading, filed with its own time'
     await start('t1', 'other@example.com')
     expect(shown()).toEqual([])
     expect(last().remoteUsageNotShown).toBe('own-sign-in')
+  })
+})
+
+// PARI42 PR 8 (D31, D32, D15): what a machine's session reports of its limits by name and its credits (the provider's mapping,
+// `machineLimits` and `machineCredits`) reaches the strip, whether or not this computer holds the account; a payload's own names
+// stay dropped. How its sign-in pays reaches the tab as `remoteSignInMethod`.
+describe('the limits, credits and sign-in method a machine reports for a tab (PARI42 PR 8)', () => {
+  const bucket = (key: string, percent: number, readingAt = NOW): UsageBucket => ({ key, label: key, group: 'session', percent, resetsAt: SESSION_RESET, severity: 'normal', readingAt })
+  const machineLine = {
+    model: 'gpt-5.5', rateLimitCurrent: 12, rateLimitCurrentResets: SESSION_RESET,
+    machineLimits: [bucket('codex/300:', 12), bucket('codex_other/300:A model', 90, NOW - MINUTE)],
+    machineCredits: { hasCredits: true, unlimited: false, balance: 12.5 },
+  }
+
+  it('a tab on the machine\'s own sign-in shows the limits its session reports, by name, and its credits', async () => {
+    profiles = []
+    await start('tab-own', 'other@example.com')
+    dispatchHelperStatus('tab-own', machineLine)
+    await settle()
+    expect(shown()).toEqual(['codex/300:=12', 'codex_other/300:A model=90'])
+    expect(buckets().map((b) => b.readingAt)).toEqual([NOW, NOW - MINUTE])
+    expect(last().remoteUsageNotShown).toBeUndefined()
+    expect(last().allowanceCredits).toEqual({ hasCredits: true, unlimited: false, balance: 12.5 })
+    expect(filed).toEqual([])
+  })
+
+  it('a frame held as not known to be new marks the reported limits\' time as not known', async () => {
+    profiles = []
+    setHelperAccount('tab-held', { account: 'other@example.com' }, SOURCE)
+    dispatchHelperStatus('tab-held', machineLine)
+    await settle()
+    expect(buckets().map((b) => b.timeUnknown)).toEqual([true, true])
+    expect(buckets().some((b) => b.readingAt !== undefined)).toBe(false)
+  })
+
+  it('a payload that names the strip\'s own fields itself sets neither', async () => {
+    profiles = []
+    await start('tab-host', 'other@example.com')
+    dispatchHelperStatus('tab-host', { model: 'm', usageBuckets: [bucket('x:', 1)], allowanceCredits: { hasCredits: true, unlimited: true, balance: 1 }, remoteSignInMethod: 'apiKey' })
+    expect(last().allowanceCredits).toBeUndefined()
+    expect(last().remoteSignInMethod).toBeUndefined()
+    expect(shown()).toEqual([])
+  })
+
+  it('how the machine\'s sign-in pays reaches the tab', async () => {
+    await start('tab-key')
+    noteHelperSignInMethod('tab-key', 'apiKey')
+    expect(last().remoteSignInMethod).toBe('apiKey')
   })
 })
