@@ -9,6 +9,10 @@ import * as path from 'path'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 import { trainingSteps } from '../../../src/renderer/training-steps'
+import { changelog } from '../../../src/renderer/changelog'
+import { codexDescriptor } from '../../../src/renderer/providers/codex'
+import { sandboxFor } from '../../../src/main/providers/codex/permissions'
+import type { CodexPermissionsPreset } from '../../../src/shared/types'
 
 const root = path.join(__dirname, '../../..')
 const doc = (file: string): string => fs.readFileSync(path.join(root, file), 'utf8').replace(/\s+/g, ' ')
@@ -36,6 +40,24 @@ describe('the Feature Guide on your own Codex settings', () => {
 
   it('says, for Claude Code only, what a conversation under another organization costs', () => {
     expect(body('accounts')).toContain("When a Claude Code conversation goes on under an account of another organization, Claude Code says it can't use thinking from another organization; the next replies may be slower and use more tokens, and nothing is lost.")
+  })
+})
+
+describe('the rights sentence names every choice that has the workspace-write sandbox', () => {
+  // The choices and their sandbox are read from the code, so a new one of the same sandbox turns this red.
+  const names = codexDescriptor.configForm!.permissions
+    .filter((row) => row.value !== 'default' && sandboxFor(row.value as CodexPermissionsPreset) === 'workspace-write')
+    .map((row) => row.label)
+  const sentence = (text: string): string => text.replace(/\s+/g, ' ').split(/(?<=\.) /).find((s) => s.includes('sandbox_workspace_write')) ?? ''
+
+  it.each([
+    ['the Feature Guide', (): string => APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join(' ')],
+    ['the User Guide', (): string => doc('docs/USER_GUIDE.md')],
+    ['the release notes', (): string => changelog.find((e) => e.version === '2.1.3-beta.42')!.changes.map((c) => c.description).join(' ')],
+  ])('%s', (_where, text) => {
+    const rights = sentence(text())
+    expect(names.length).toBeGreaterThan(1)
+    for (const name of names) expect(rights, name).toMatch(new RegExp(`\\b${name}\\b`))
   })
 })
 

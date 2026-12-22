@@ -1186,9 +1186,9 @@ sign-in is copied.
   default. Off, they are not brought, and what was brought is taken out at the
   account's next start, except a tool you changed in that account.
 - **Rights.** Network access and extra writable folders from your own settings
-  (`sandbox_workspace_write`) count in an added account's *Standard* and
-  *Auto* tabs, and on *Default* a tab there also follows the sandbox and
-  approval choice of your own settings, full access included.
+  (`sandbox_workspace_write`) count in an added account's *Standard*,
+  *Approve for me* and *Auto* tabs, and on *Default* a tab there also follows
+  the sandbox and approval choice of your own settings, full access included.
 - A code review, Sentinel's analysis and an Insights report do not read
   `config.toml`.
 - **Instructions.** Before each Codex run on an added account on this computer
