@@ -85,3 +85,44 @@ describe('the front tab says it is shown when the cover goes (#825)', () => {
     h.unmount()
   })
 })
+
+/** The release notes, another page or the splash stand over the tab after the cover has gone: they hold the launch dialogs, and the word waits too. */
+describe('the word waits while the launch dialogs are held (#825)', () => {
+  async function mountApp() {
+    const { useTellFrontShown, useFrontCovered } = await loadHook()
+    const { launchDialogsHeld } = await import('../../../src/renderer/lib/splash-hold')
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    // App's two calls: the flag from the run and the page over it, and the word from the flag.
+    function Probe({ run, gate, splash }: { run: boolean; gate: 'restoring' | 'onboarding' | null; splash: boolean }): null {
+      useFrontCovered(run, launchDialogsHeld(gate, splash))
+      useTellFrontShown('front')
+      return null
+    }
+    const show = (run: boolean, gate: 'restoring' | 'onboarding' | null, splash = false) => act(() => { root.render(React.createElement(Probe, { run, gate, splash })) })
+    return { show, unmount: () => { act(() => root.unmount()); container.remove() } }
+  }
+
+  it('the cover gone with the notes up: nothing is said; the notes closed: said once', async () => {
+    const app = await mountApp()
+    app.show(true, 'restoring')
+    app.show(false, 'onboarding')
+    expect(told, 'nobody can see the tab under the notes').toEqual([])
+    app.show(false, null)
+    expect(told).toEqual(['front'])
+    app.show(false, null)
+    expect(told, 'once').toEqual(['front'])
+    app.unmount()
+  })
+
+  it('the cover gone while the splash still stands: nothing is said until the splash is gone', async () => {
+    const app = await mountApp()
+    app.show(true, 'restoring', true)
+    app.show(false, null, true)
+    expect(told).toEqual([])
+    app.show(false, null, false)
+    expect(told).toEqual(['front'])
+    app.unmount()
+  })
+})
