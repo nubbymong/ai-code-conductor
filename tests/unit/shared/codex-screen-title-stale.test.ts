@@ -15,7 +15,8 @@
 // and where each caller gets it (tests/unit/main/codex-held-screen.test.ts for the app's door;
 // tests/unit/scripts/remote-helper-e2e-job.test.ts for the live check).
 import { describe, it, expect } from 'vitest'
-import { codexTitleStanding, CODEX_TITLE_STALE_MS, codexTitleBusy, readCodexScreen, type ScreenLine } from '../../../src/shared/codex-screen'
+import { codexTitleStanding, createCodexTitleWatch, CODEX_TITLE_STALE_MS, CODEX_TITLE_LONE_MS, codexTitleBusy, readCodexScreen, type ScreenLine } from '../../../src/shared/codex-screen'
+import { CLIPBOARD_READY_WAIT_MS } from '../../../src/main/session-input'
 import { codexImagePlaceholderShown } from '../../../src/shared/codex-image-screen'
 
 const P = String.fromCharCode(0x203a)
@@ -106,5 +107,43 @@ describe('run 50587885101: the stream of titles that ended on a stale spinner fr
   it('a screen that shows the turn itself is busy whatever the title: the screen is not overruled', () => {
     const working: ScreenLine[] = [plain(`${String.fromCharCode(0x25e6)} Working (12s ${DOT} esc to interrupt)`), ...IDLE]
     expect(readCodexScreen(working, models, { title: codexTitleStanding(last, 366_301) }).screen).toBe('busy')
+  })
+})
+
+// 2.1.3-beta.42 (#859): one frame alone after a title at rest.
+describe('a lone frame after a title at rest', () => {
+  const frame = spin(0x280f, ` | ${FOLDER}`)
+
+  it('is none sooner than a picture stops waiting for its prompt, and later than a running spinner\'s next frame', () => {
+    expect(CODEX_TITLE_LONE_MS).toBeGreaterThanOrEqual(1_000)
+    expect(CODEX_TITLE_LONE_MS).toBeLessThan(CLIPBOARD_READY_WAIT_MS)
+  })
+
+  it('codexTitleStanding with `alone` takes the short limit, and without it the long one', () => {
+    expect(codexTitleStanding(frame, CODEX_TITLE_LONE_MS - 1, true)).toBe(frame)
+    expect(codexTitleStanding(frame, CODEX_TITLE_LONE_MS, true)).toBeNull()
+    expect(codexTitleStanding(frame, CODEX_TITLE_LONE_MS, false)).toBe(frame)
+    expect(codexTitleStanding(FOLDER, 10 * 60_000, true)).toBe(FOLDER)
+    expect(codexTitleStanding(frame, Number.NaN, true)).toBe(frame)
+  })
+
+  it('the recorded end of the stream: the idle screen reads ready once the lone frame has stood for the short limit', () => {
+    let t = 0
+    const watch = createCodexTitleWatch(() => t)
+    for (const title of STREAM_END) watch.feed(`\x1b]0;${title}\x07`)
+    const last = STREAM_END.at(-1) as string
+    expect(readCodexScreen(IDLE, null, { title: watch.read(last) }).screen).toBe('busy')
+    t += CODEX_TITLE_LONE_MS
+    expect(readCodexScreen(IDLE, null, { title: watch.read(last) })).toEqual({ screen: 'ready', text: '' })
+  })
+
+  it('a turn\'s own row stays a busy sign whatever the title says', () => {
+    let t = 0
+    const watch = createCodexTitleWatch(() => t)
+    watch.feed(`\x1b]0;${FOLDER}\x07\x1b]0;${frame}\x07`)
+    t += CODEX_TITLE_LONE_MS
+    const working: ScreenLine[] = [plain(`${String.fromCharCode(0x25e6)} Working (1s ${DOT} esc to interrupt)`), ...IDLE]
+    expect(watch.read(frame)).toBeNull()
+    expect(readCodexScreen(working, null, { title: watch.read(frame) }).screen).toBe('busy')
   })
 })

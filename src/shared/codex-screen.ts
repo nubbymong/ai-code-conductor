@@ -390,19 +390,30 @@ export function codexTitleBusy(title: string | null | undefined): boolean {
  *  key the app pressed (the picture waited 10 s for its placeholder, the text 5 s, both under the limit). */
 export const CODEX_TITLE_STALE_MS = 15_000
 
+/** 2.1.3-beta.42 (#859): how long ONE spinner title that follows a title at rest may stand, with no
+ *  other title, before it is no turn. On Windows a turn's end can print the title at rest and then one
+ *  more frame and nothing after it (the stream above), and 15 s of that held back a picture or a Snap,
+ *  whose wait for a free prompt is 5 s, at a composer that was ready. At a turn's start the next frame
+ *  comes within some hundred milliseconds, and Codex draws its "esc to interrupt" row too, which stays a
+ *  busy sign whatever the title says. */
+export const CODEX_TITLE_LONE_MS = 2_000
+
 /** The title a reader is given (codexTitleBusy's reader, readCodexScreen's `title`): the title, or none
  *  when it is a spinner frame and `sinceSetMs`, the time since a title was last set, is
- *  CODEX_TITLE_STALE_MS or more. A title that is not a spinner is returned as it is, however long it
+ *  CODEX_TITLE_STALE_MS or more, or, where it stands `alone` after a title at rest (#859),
+ *  CODEX_TITLE_LONE_MS or more. A title that is not a spinner is returned as it is, however long it
  *  has stood. `sinceSetMs` unknown (null, undefined, not a number, below 0): the title as it is, the
  *  safe side. */
-export function codexTitleStanding(title: string | null | undefined, sinceSetMs: number | null | undefined): string | null {
+export function codexTitleStanding(title: string | null | undefined, sinceSetMs: number | null | undefined, alone = false): string | null {
   if (typeof title !== 'string') return null
   if (typeof sinceSetMs !== 'number' || !Number.isFinite(sinceSetMs) || sinceSetMs < 0) return title
-  return codexTitleBusy(title) && sinceSetMs >= CODEX_TITLE_STALE_MS ? null : title
+  return codexTitleBusy(title) && sinceSetMs >= (alone ? CODEX_TITLE_LONE_MS : CODEX_TITLE_STALE_MS) ? null : title
 }
 
 /** A session's window title clock (lane MACP41, stage 3): when a title was last SET, which is what
- *  codexTitleStanding needs to tell a spinner that runs from one left standing. */
+ *  codexTitleStanding needs to tell a spinner that runs from one left standing. 2.1.3-beta.42 (#859):
+ *  it also counts the spinner titles the output set since the last title at rest, so that one frame
+ *  alone after a title at rest is held for CODEX_TITLE_LONE_MS only. */
 export interface CodexTitleWatch {
   /** The session's output, a chunk at a time, in order. Stamps the clock when the chunk ends a window
    *  title (OSC 0 or 2, ended by BEL or by ST), also when the sequence is split over any number of
@@ -426,8 +437,12 @@ export interface CodexTitleWatch {
    *  One case no text can tell: a title the output never showed that is the very text the output set last
    *  (the title went back to it where no output saw) is taken for the output's, and timed from the output. */
   read(title: string | null | undefined): string | null
+  /** The same rule for a look that is not the run's own: it records nothing and stamps nothing. */
+  standing(title: string | null | undefined): string | null
   /** How long since a title was last set, in ms (since the opening, until one is). */
   sinceSetMs(): number
+  /** Whether the last title the output set is one spinner frame after a title at rest, with no change unseen since. */
+  alone(): boolean
 }
 
 /** The characters that end a title's text: BEL, and ESC (the start of ST, or of whatever follows: the parser
@@ -448,12 +463,17 @@ export function createCodexTitleWatch(now: () => number = () => Date.now()): Cod
   let lastRead: string | null | undefined
   /** The text of the last title the output set (undefined: none yet, or one longer than CODEX_TITLE_TEXT_MAX). */
   let lastSet: string | undefined
+  /** The spinner titles the output set since the last title at rest (undefined: none at rest yet, one too long to
+   *  keep, or a change the output did not show since). */
+  let spins: number | undefined
   /** The text of the title in progress (at 4), and whether it has outgrown CODEX_TITLE_TEXT_MAX. */
   let text = ''
   let over = false
   /** Where a title sequence stood at the end of the last chunk: 0 none, 1 after ESC, 2 after ESC ], 3 after
    *  ESC ] 0 or ESC ] 2, 4 inside the title's text. */
   let at = 0
+  // Alone only where it is the very title the output set: a look that sees another one is not timed by this.
+  const standing = (seen: string | null): string | null => codexTitleStanding(seen, now() - setAt, spins === 1 && seen === lastSet)
   return {
     feed(data) {
       const n = data.length
@@ -482,7 +502,13 @@ export function createCodexTitleWatch(now: () => number = () => Date.now()): Cod
           if (!m) return
           const c = data.charCodeAt(m.index)
           at = 0
-          if (c === BEL_CODE || c === ESC_CODE) { setAt = now(); lastSet = over ? undefined : text }
+          if (c === BEL_CODE || c === ESC_CODE) {
+            setAt = now()
+            lastSet = over ? undefined : text
+            if (lastSet === undefined) spins = undefined
+            else if (!codexTitleBusy(lastSet)) spins = 0
+            else if (spins !== undefined) spins++
+          }
           text = ''
           // An ESC begins what follows (the backslash of ST, or a new sequence): looked at again from it.
           i = c === ESC_CODE ? m.index : m.index + 1
@@ -492,11 +518,13 @@ export function createCodexTitleWatch(now: () => number = () => Date.now()): Cod
     read(title) {
       const seen = typeof title === 'string' ? title : null
       // A change the output showed was timed when the output set it; only one it never showed is timed from here.
-      if (lastRead !== undefined && seen !== lastRead && seen !== lastSet) setAt = now()
+      if (lastRead !== undefined && seen !== lastRead && seen !== lastSet) { setAt = now(); spins = undefined }
       lastRead = seen
-      return codexTitleStanding(seen, now() - setAt)
+      return standing(seen)
     },
+    standing: (title) => standing(typeof title === 'string' ? title : null),
     sinceSetMs: () => now() - setAt,
+    alone: () => spins === 1,
   }
 }
 /**
