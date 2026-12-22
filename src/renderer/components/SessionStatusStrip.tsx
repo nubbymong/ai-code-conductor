@@ -287,14 +287,12 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   // another machine alike (lib/codexComposer.ts sendCodexCommand), and says
   // what was in the way when it was not sent.
   const [commandNote, setCommandNote] = useState<string | null>(null)
-  // The tab the strip shows now, for main's answer to a press (null once it
-  // goes): App renders one strip, re-pointed at whichever tab is shown.
-  const shownSession = useRef<string | null>(sessionId)
+  // The tab the strip shows now, for main's answer to a press: App renders one
+  // strip, re-pointed at whichever tab is shown. (An answer that comes after
+  // the strip has gone sets nothing: React drops it.)
+  const shownSession = useRef(sessionId)
   shownSession.current = sessionId
-  useEffect(() => () => {
-    shownSession.current = null
-    setCommandNote(null)
-  }, [sessionId])
+  useEffect(() => () => { setCommandNote(null) }, [sessionId])
   // #853: a note that says a pick waits stays until the pick's answer.
   const stayingNote = useRef<string | null>(null)
   const noteFromModel = useCallback((note: string | null, stays?: boolean) => {
