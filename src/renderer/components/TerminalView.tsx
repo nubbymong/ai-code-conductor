@@ -795,7 +795,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     /** What the last right press found, for the context menu after it: Windows
      *  sends that at the button's release, by when a key held at the press may
      *  be up, so whose click it was is settled once. */
-    let rightPressed: { press: ProgramPress; shiftKey: boolean; screen: PressScreen | null } | null = null
+    let rightPressed: { press: ProgramPress; shiftKey: boolean; screen: PressScreen } | null = null
     /** Advanced by every press, so a later one drops an earlier wait. */
     let presses = 0
     /** This run's output queue (hiddenOutputQueue), made
@@ -2510,12 +2510,12 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         const pressed = e.button === 2 ? rightPressed : null
         rightPressed = null
         const classicMode = useSettingsStore.getState().settings.classicTerminalCopyPaste !== false
-        const { action, bracketedPaste } = resolveContextMenuIntent(term, classicMode, contextMenuClickRow(e, term), pressed ? pressed.shiftKey : e.shiftKey, pressed?.press ?? 'nothing', !!pressed?.screen && hasHighlight(pressed.screen.rows))
+        const { action, bracketedPaste } = resolveContextMenuIntent(term, classicMode, contextMenuClickRow(e, term), pressed ? pressed.shiftKey : e.shiftKey, pressed?.press ?? 'nothing', !!pressed && hasHighlight(pressed.screen.rows))
         // #854: the program's own press is the whole of this click.
         if (action === 'leave') return
         // #854: the menu only where the press did not copy. A later press, or a
         // tab left or gone meanwhile, opens nothing.
-        if (action === 'menu-unless-copied' && pressed?.screen) {
+        if (action === 'menu-unless-copied' && pressed) {
           const wait = ssh ? PROGRAM_COPY_WAIT_MS.anotherMachine : PROGRAM_COPY_WAIT_MS.here
           const copied = await watchProgramCopy(pressed.screen, pressScreen, wait)
           if (copied || disposed || at !== presses || !isActiveRef.current) return
@@ -2575,12 +2575,14 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // focus) is done here.
       // #854: a right press the app takes for itself (Shift, its own
       // selection) is kept from a program that acts on it too; a plain one the
-      // program may copy on is noted, for the menu after it.
+      // program may copy on is noted, for the menu after it. Only a press the
+      // program acts on is noted (it declares one and tracks the mouse now):
+      // in every other tab the context menu reads its own event.
       handleMenuMouseDown = (e: MouseEvent) => {
         if (!term) return
         presses += 1
-        const press = programPressNow(e)
-        rightPressed = e.button !== 2 ? null : { press, shiftKey: e.shiftKey, screen: press !== 'nothing' && isMouseTracking(term) ? pressScreen() : null }
+        const press = isMouseTracking(term) ? programPressNow(e) : 'nothing'
+        rightPressed = press === 'nothing' ? null : { press, shiftKey: e.shiftKey, screen: pressScreen() }
         if (!pressIsTheApps(e, term, press) && !mouseDownKeepsSelection(e, term)) return
         e.preventDefault()
         e.stopPropagation()
