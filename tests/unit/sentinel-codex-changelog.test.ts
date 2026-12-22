@@ -11,6 +11,7 @@ import {
   fetchCodexLatestVersion, latestCodexReleaseVersion, CODEX_LATEST_RELEASE_PATH,
   CODEX_RELEASES_HOSTNAME, CODEX_RELEASE_MAX_BYTES, CODEX_NOTES_MAX_REQUESTS, CODEX_NOTES_MAX_CHARS, CODEX_NOTES_MIN_PER_VERSION, CODEX_NOTES_DEADLINE_MS,
 } from '../../src/main/sentinel/sentinel-codex-changelog'
+import { cutNotes, evidenceIsQuoted, KEPT_LINES_MAX, KEPT_LINE_MAX_CHARS } from '../../src/main/sentinel/sentinel-quote'
 import type { CodexTagAnswer } from '../../src/main/sentinel/sentinel-codex-changelog'
 
 const release = (tag: string, body: string, over: Record<string, unknown> = {}) => ({ tag_name: tag, name: tag, body, draft: false, prerelease: false, ...over })
@@ -297,5 +298,59 @@ describe('the newest stable Codex release (2.1.3-beta.34)', () => {
     httpsMock.error = new Error('ENOTFOUND')
     expect(await fetchCodexLatestVersion()).toBeNull()
     expect(await fetchCodexLatestVersion(10, async () => { throw new Error('x') })).toBeNull()
+  })
+})
+
+// 2.1.3-beta.42 (#845): the line that says a deprecation can stand far down a release's notes (Codex
+// 0.179.0 printed it at character 14,606 of 15,238, beside 0.178.0's 19,674, so two versions cut to half
+// each left it out). A cut keeps the whole lines of the rest that say it.
+describe('a cut of the notes keeps the lines of the rest that say a deprecation (#845)', () => {
+  // The real line, the author's mention made up.
+  const LINE = '- #68347 Warn once per TUI launch about deprecated `-c` overrides @example-dev'
+  const QUOTE = '#68347 Warn once per TUI launch about deprecated `-c` overrides'
+  const filled = (chars: number) => { const l = '- A change of this release, written by hand for this test.\n'; return l.repeat(Math.ceil(chars / l.length)).slice(0, chars) }
+  const newer = `${filled(14605)}\n${LINE}\n${filled(15238 - 14606 - LINE.length - 1)}`
+  const older = filled(19674)
+  const LEFT_OUT = /\n\[(\d+) more characters of these notes were not included\.\]/
+
+  it('the two versions of the real lengths: the line is in the text once, can be quoted, and both keep their start', () => {
+    expect([newer.length, newer.indexOf(LINE), older.length]).toEqual([15238, 14606, 19674])
+    const r = assembleCodexNotes([{ version: '0.178.0', body: older }, { version: '0.179.0', body: newer }])
+    expect(r.cutVersions).toBe(2)
+    expect(r.text.split(QUOTE)).toHaveLength(2)
+    expect(evidenceIsQuoted(QUOTE, r.text)).toBe(true)
+    const [first, second] = r.text.split('\n\n')
+    expect(first.startsWith('## 0.179.0\n- A change of this release')).toBe(true)
+    expect(second.startsWith('## 0.178.0\n- A change of this release')).toBe(true)
+    // The kept line stands between the kept start and the line that says what was left out, whose number is true.
+    const note = LEFT_OUT.exec(first)!
+    expect(first.endsWith(note[0])).toBe(true)
+    const shown = first.slice('## 0.179.0\n'.length, note.index)
+    expect(shown.endsWith(LINE)).toBe(true)
+    expect(shown.length + Number(note[1])).toBe(cleanReleaseBody(newer).length)
+    // The start is cut at a line end, never inside a line.
+    expect(shown.split('\n').slice(0, -1).every((l) => l === '- A change of this release, written by hand for this test.')).toBe(true)
+  })
+
+  it('is held to its bounds: the lines of all versions together, and the length of each', () => {
+    const many = (v: string) => `${filled(21_000)}\n${Array.from({ length: 15 }, (_, i) => `- Deprecated in ${v}, thing ${i}.`).join('\n')}`
+    const r = assembleCodexNotes([{ version: '0.178.0', body: many('the older') }, { version: '0.179.0', body: many('the newer') }])
+    expect(KEPT_LINES_MAX).toBe(20)
+    expect(r.text.match(/Deprecated in the newer/g)).toHaveLength(15)
+    expect(r.text.match(/Deprecated in the older/g)).toHaveLength(5)
+    const one = assembleCodexNotes([{ version: '0.179.0', body: `${filled(21_000)}\n- DEPRECATION ${'y'.repeat(5000)}\n- after it` }])
+    expect(KEPT_LINE_MAX_CHARS).toBe(300)
+    const longest = one.text.split('\n').find((l) => l.startsWith('- DEPRECATION'))!
+    expect(longest).toHaveLength(300)
+    expect(one.text).not.toContain('- after it')
+  })
+
+  it('notes that fit are unchanged, and a part line is never kept', () => {
+    const body = `- one\n${LINE}\n- three`
+    expect(assembleCodexNotes([{ version: '0.179.0', body }]).text).toBe(`## 0.179.0\n${body}`)
+    expect(cutNotes(body, body.length)).toEqual({ head: body, kept: [] })
+    // No line end to cut at: the rest of the cut line is not a line.
+    expect(cutNotes(`${'x'.repeat(40)} deprecated\n- next deprecated line`, 30)).toEqual({ head: 'x'.repeat(30), kept: ['- next deprecated line'] })
+    expect(cutNotes('- a\n- b deprecated\n- c Deprecates d', 5, 1)).toEqual({ head: '- a', kept: ['- b deprecated'] })
   })
 })

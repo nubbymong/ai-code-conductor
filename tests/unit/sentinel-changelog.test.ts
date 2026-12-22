@@ -116,3 +116,25 @@ describe('fetchChangelog: only the changelog itself, within a deadline (PR 4, th
     expect(await fetchChangelog()).toBe(md)
   })
 })
+
+// 2.1.3-beta.42 (#845): a cut of the versions in range keeps the lines further down that say a deprecation.
+describe('sliceChangelog: a cut keeps the deprecation lines of the versions in range (#845)', () => {
+  const LINE = '- The --old-switch option is deprecated and still works.'
+  const filled = (chars: number) => { const l = '- A change of this release, written by hand for this test.\n'; return l.repeat(Math.ceil(chars / l.length)).slice(0, chars) }
+  const long = `# Changelog\n\n## 2.2.0\n${filled(25_000)}\n## 2.1.9\n${LINE}\n`
+
+  it('a first version of 25,000 characters and an older one in range: the older line is in the slice', () => {
+    const s = sliceChangelog(long, '2.1.8', '2.2.0')
+    expect(s.startsWith('## 2.2.0\n- A change')).toBe(true)
+    expect(s.endsWith(`\n${LINE}`)).toBe(true)
+    expect(s.length).toBeLessThanOrEqual(20_000 + 6_020)
+    // Short versions are as before.
+    expect(sliceChangelog(md, '2.0.13', '2.1.0')).toBe('## 2.1.0\n- Hooks now require matcher-wrapped arrays\n\n\n## 2.0.14\n- Fix foo\n\n')
+  })
+
+  it('with the bounds not known the slice is the head of the file as before: a newer release\'s line is not told as this one\'s', () => {
+    const s = sliceChangelog(long, '9.9.9', '9.9.10')
+    expect(s).toBe(`## 2.2.0\n${filled(25_000)}\n`.slice(0, 20_000))
+    expect(s).not.toContain(LINE)
+  })
+})
