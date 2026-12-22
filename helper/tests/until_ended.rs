@@ -784,3 +784,38 @@ fn term_ended_still_comes_with_the_record_gone_when_the_store_lock_stays_held() 
     drop(locked);
     assert!(gone(kept.0.pid(), WAIT), "the holder outlived term.end");
 }
+
+/// A second `term.end` that comes while the record's removal waits is answered
+/// like the first: each once, neither twice.
+#[test]
+fn a_second_term_end_while_the_removal_waits_is_answered_once_like_the_first() {
+    let _serial = one_at_a_time();
+    let store = Folder::new("store-end-two");
+    let sid = "until-0016";
+    let kept = Held(hold(&store, sid, &["--until-ended"]));
+    let locked = aicc_helper::store::lock(&store.0).expect("the store's lock");
+    let mut first = App::connect(&kept.0, &hello::LOCAL_CAPS);
+    let mut second = App::connect(&kept.0, &hello::LOCAL_CAPS);
+    let first_id = first.id();
+    // Not the first's number, so an answer that goes to the wrong one shows.
+    let _ = second.id();
+    let second_id = second.id();
+    first.client.send(msg("term.end", first_id, vec![])).expect("send term.end");
+    second.client.send(msg("term.end", second_id, vec![])).expect("send the second term.end");
+    // Neither is answered while the record cannot be removed.
+    let until = Instant::now() + Duration::from_secs(1);
+    while first.pump(until) {}
+    while second.pump(Instant::now() + Duration::from_millis(100)) {}
+    assert!(first.got.is_empty() && second.got.is_empty(), "answered with the store's lock held: {:?} {:?}", texts(&first.got), texts(&second.got));
+    drop(locked);
+    for (app, id) in [(&mut first, first_id), (&mut second, second_id)] {
+        let ended = app.wait_for("term.ended", |m| m.get("re").and_then(Value::as_u64) == Some(id));
+        assert_eq!(t_of(&ended), "term.ended", "{}", ended.to_json());
+        // Read to the holder's end of the connection: no second answer.
+        let until = Instant::now() + WAIT;
+        while app.pump(until) {}
+        assert!(app.got.iter().all(|m| t_of(m) != "term.ended"), "answered twice: {:?}", texts(&app.got));
+    }
+    assert!(record_file(&store, sid).is_none(), "the record was still there at term.ended");
+    assert!(gone(kept.0.pid(), WAIT), "the holder outlived term.end");
+}
