@@ -340,13 +340,15 @@ interface Item { path: Path; raw: string }
 
 interface Merge { text: string; brought: string[]; own: string[] }
 
-function merge(account: string, statements: TomlStatement[], comments: { start: number; end: number; text: string }[], user: Offered, eol: string): Merge {
+/** `claimed`: what of the user's file would be carried with every choice on, which is what says whose a key is. */
+function merge(account: string, statements: TomlStatement[], comments: { start: number; end: number; text: string }[], user: Offered, claimed: Map<string, Leaf>,
+  eol: string): Merge {
   const keys = keysOf(statements)
   const leaves = keys.flatMap(leavesOf)
   const held = new Map(leaves.map((l) => [l.name, l]))
   const markLines = comments.filter((c) => c.text.startsWith(MARK_START))
   const marks = readMarks(markLines.map((c) => c.text))
-  const { app, taken } = ownership(leaves, user.carried, marks)
+  const { app, taken } = ownership(leaves, claimed, marks)
 
   const edits: Edit[] = []
   const brought: string[] = []
@@ -555,11 +557,14 @@ function compose(user: string | null, account: string | null, off: readonly stri
   if (!mine.ok) {
     return nothing({ refused: `this account's own settings could not be read at line ${mine.line}, so nothing was added`, refusedAt: { file: 'account', line: mine.line } })
   }
-  const offer = offered(theirs.statements, keysOf(mine.statements).flatMap(leavesOf), off)
+  const accountLeaves = keysOf(mine.statements).flatMap(leavesOf)
+  const offer = offered(theirs.statements, accountLeaves, off)
+  // A choice turned off takes out what equals the user's, also where the app's line was lost with a rewrite of the file.
+  const claimed = off.length ? offered(theirs.statements, accountLeaves, []).carried : offer.carried
   const eol = (account || user || '').includes('\r\n') ? '\r\n' : '\n'
   let result: Merge
   try {
-    result = merge(body, mine.statements, mine.comments, offer, eol)
+    result = merge(body, mine.statements, mine.comments, offer, claimed, eol)
   } catch {
     // Fixed words only: a message could hold text of either file.
     return nothing({ refused: 'the merged settings did not read back as they should, so nothing was written', refusedAt: { file: 'result' } })
