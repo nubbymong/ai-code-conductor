@@ -105,9 +105,9 @@ with a short hash of its decoded value:
 6. A key in neither and in U is put in, and named in R.
 7. Where a key of U and one of A overlap without being the same, the account's
    stays.
-8. Where A took a key out of a group, or out of a tool's connection, no key of
-   it that A never held is brought, and R keeps the taken key marked while U has
-   any key of that group. Nothing is added to a tool that would be left with
+8. A group, or a tool's connection, that A took a key out of is A's own as it
+   stands, whole: nothing of it follows U, and R keeps the taken key marked while
+   U has a key of that group. Nothing is added to a tool that would be left with
    neither a command nor a URL.
 
 A table written as one inline value takes no further key, so when U adds one, or

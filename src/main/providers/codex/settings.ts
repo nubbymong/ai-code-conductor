@@ -310,16 +310,21 @@ function ownership(leaves: Leaf[], carried: Map<string, Leaf>, marks: Map<string
   }
   const groups = new Set<string>()
   const servers = new Set<string>()
+  /** A group is the account's own as it stands; a tool's connection takes the whole tool with it. */
+  const keep = (g: string, p: Path): void => { groups.add(g); if (serverOf(p) !== null) servers.add(p[1]) }
+  // So is one the account took a key out of: nothing of it follows the user's file.
+  const held = new Set(leaves.map((l) => l.name))
+  for (const p of [...marks.keys()].filter((name) => !held.has(name)).map(pathOfName)) {
+    const g = groupOf(p)
+    if (g !== null) keep(g, p)
+  }
   for (const l of leaves) {
     const g = groupOf(l.path)
     if (g === null || groups.has(g)) continue
     const here = leaves.filter((o) => groupOf(o.path) === g)
     const theirs = [...carried.values()].filter((o) => groupOf(o.path) === g && !marks.get(o.name)?.out)
     const whole = here.length === theirs.length && here.every((o) => theirs.some((t) => t.name === o.name))
-    if (here.some((o) => !app.has(o.name) || (byValueOnly.has(o.name) && !whole))) {
-      groups.add(g)
-      if (serverOf(l.path) !== null) servers.add(l.path[1])
-    }
+    if (here.some((o) => !app.has(o.name) || (byValueOnly.has(o.name) && !whole))) keep(g, l.path)
   }
   for (const l of leaves) {
     const g = groupOf(l.path)
@@ -371,11 +376,8 @@ function merge(account: string, statements: TomlStatement[], comments: { start: 
   const followed = new Set<string>()
   const own = new Set<string>()
   for (const l of leaves) if (!app.has(l.name) && user.carried.has(l.name)) own.add(said(l.path))
-  // A group the account took a key out of is the account's: no key of it that it never held is brought.
-  const tookOut = new Set([...marks.keys()].filter((name) => !held.has(name)).map((name) => groupOf(pathOfName(name))))
-  const takenFrom = (p: Path): boolean => groupOf(p) !== null && tookOut.has(groupOf(p))
   /** A key of the user's the account never held: not one it took out, and not one of keys it sets itself. */
-  const isNew = (l: Leaf): boolean => !held.has(l.name) && !marks.has(l.name) && !taken(l.path) && !takenFrom(l.path)
+  const isNew = (l: Leaf): boolean => !held.has(l.name) && !marks.has(l.name) && !taken(l.path)
 
   for (const s of keys) {
     const mine = leavesOf(s)
@@ -408,7 +410,7 @@ function merge(account: string, statements: TomlStatement[], comments: { start: 
   for (const l of user.carried.values()) {
     if (standing.has(l.name)) continue
     if (!held.has(l.name) && marks.has(l.name)) continue
-    if (taken(l.path) || (!held.has(l.name) && takenFrom(l.path)) || overlaps(l.path)) own.add(said(l.path))
+    if (taken(l.path) || overlaps(l.path)) own.add(said(l.path))
     else wanted.push(l)
   }
   // Nothing is added to a tool that would have nothing to run or call: Codex loads no file with such an entry.
@@ -525,8 +527,8 @@ function merge(account: string, statements: TomlStatement[], comments: { start: 
     if (followed.has(l.name)) line[l.name] = hashOf(user.carried.get(l.name)!.value)
     else if (mark && !held.has(l.name)) line[l.name] = `-${mark.hash}`
   }
-  // A key the account took out stays marked while the user's file has a key of its group too, or a tool moved from a
-  // command to an address would come back at the second start.
+  // A key the account took out stays marked while the user's file has a key of its group, so the group stays the
+  // account's own: without the mark a tool moved from a command to an address would come back at the second start.
   const used = new Set([...user.all.values()].map((l) => groupOf(l.path)))
   for (const [name, mark] of marks) {
     if (held.has(name) || user.all.has(name)) continue
