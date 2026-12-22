@@ -376,6 +376,14 @@ describe('app knowledge and tips after P3.15', () => {
     expect(k).not.toMatch(/so the app can still read the sandbox there as set up/)
   })
 
+  // #854: until the app takes a clipboard write from another machine, a copy
+  // Codex makes there stays there.
+  it('the known issue for a copy Codex makes on another machine, with Shift and drag as the way', () => {
+    const issue = body('known-issues').split('\n\n').find((x) => x.startsWith("A copy Codex makes in a session on another machine does not reach this computer's clipboard yet"))
+    expect(issue).toBeDefined()
+    expect(issue).toMatch(/Workaround: select with Shift and drag \(Option and drag on a Mac\), then right-click: the app copies the selection itself\./)
+  })
+
   it('the known issue for a background process in the MXC sandbox, with its workaround', () => {
     const k = body('known-issues')
     expect(k).toMatch(/In the MXC sandbox, a process a Codex command starts in the background ends with that command/)
