@@ -27,8 +27,10 @@ its five minutes still start from the word, so they start when somebody can see 
 
 **Boot gates** (`utils/bootGates.ts`). One new turn, `restoring`, and `resume` moves with it: after logsWipe, the first-run flow, Codex re-confirmation, the
 Codex sign-in page and the indexing notice (they decide how a session starts), and BEFORE the release notes, the GitHub page, the tour and the rest.
-`launchDialogsSuppressed` is unchanged: a restoring turn suppresses launch dialogs like any gate but `resume`. `appReadyWord` says what `restoring` says for
-that turn. The one exception stays as today: an upgrade with machines still to set up (`machinesPageDue`) keeps the notes' run ahead of Restoring, notes and
+A run that only brings the notes is also held until the start-up load of the saved sessions is over (`savedSessionsUnread`), so the notes are
+not drawn and then taken away for the cover or the prompt: the load ends the hold, read or failed, and a 20 s timer set before the first await ends it for a
+step that never answers. `launchDialogsSuppressed` is unchanged: a restoring turn suppresses launch dialogs like any gate but `resume`. `appReadyWord` says
+what `restoring` says for that turn. The one exception stays as today: an upgrade with machines still to set up (`machinesPageDue`) keeps the notes' run ahead of Restoring, notes and
 all. `harnessRun` splits the Codex page from the notes: it returns `{ due, kind: 'full' | 'handoff' | 'notes' | null, ahead, codexSetupOnly }` ('codex' is
 renamed 'handoff' so App carries no new provider-name comparison), the page is a run of its own ahead of Restoring, and the end of that page no longer
 clears the notes' arm. The inert app below (`appCovered`), no Escape, no button, a close under the cover keeps the saved file (`restoreUnsettledRef` is set
@@ -39,14 +41,17 @@ after a crash, helper ended, resumes, go to, dismiss); the notice is told after 
 
 **The words.** What's New (beta.42, feature), the tips (`tip.restore-notice` rewritten to say the cover, the kept ones, No answer and the order; no tip added, because the feature map's tips ceiling only goes down), the tour (two lines), the What's New
 row, the Feature Guide (three exact replacements in `app-knowledge.ts`; "Keep running", not the retired "Save sessions"; the machines section's sentence on
-the order is pinned in `app-knowledge.test.ts`). README: nothing untrue, nothing to add. Known issues: none; no live workaround ships with this.
+the order is pinned in `app-knowledge.test.ts`). The Codex question sentence (Feature Guide, User Guide), the
+update tip and the Machines tour step give the new order: the question before the sessions, the notes after them. README: nothing untrue, nothing to add. Known issues: none; no live workaround ships with this.
 
 **CI.** `session-restore.spec.ts` ran in no job. The snap-e2e job now runs it, retries off and one worker, a retried or flaky test failing the job as its
-neighbours do; its fourth test is the update's way (a set saved for an update by an older version reopens with nothing asked). The job's timeouts grow by
-its 9 minutes: 225 / 257 / 272 (`snap-e2e-job.test.ts` reads the spec's slots and sums them to 179.5). `crash-keepers.spec.ts` reads the take-overs before any
+neighbours do; its fourth test is the update's way (a set saved for an update by an older version reopens with nothing asked).
+`first-launch-whats-new.spec.ts` ran in no job either and now runs after it on the same terms: it reads the resume prompt before the release notes. The job's
+timeouts grow by their 9 and 3.5 minutes: 228 / 261 / 275 (`snap-e2e-job.test.ts` reads the specs' slots and sums them to 183). `crash-keepers.spec.ts` reads the take-overs before any
 tab is shown; `remote-app-machine.spec.ts` E4 reads the route behind the cover, and E4b (Linux entries, where the job gives the sshd's folder) resumes with
-the machine silent: the cover goes by itself, the tab is kept, and it attaches to the same session once the machine is back. `first-launch-whats-new.spec.ts`
-reads the new order. None of these was run on this PC; CI is their run.
+the machine silent: its sshd process is stopped with SIGSTOP, so the connection is taken and never answered. The app's own connect limit (8 s) ends the
+try before the run's limit for a session (10 s); the cover keeps the tab with No answer and counts it, goes by itself, and after SIGCONT the tab attaches to
+the same session. None of these was run on this PC; CI is their run.
 
 **The load, TWENTY SESSIONS.** `scripts/perf` gains the restore reading (`--restore-at 20`, on the CI probes): N sessions saved and the app started again,
 from the window's first show to the end of the restore, read from outside the app so 2.1.3-beta.41 gives the same figures. Targets: at most 3 CLI or ssh
@@ -60,18 +65,18 @@ or `src/preload`, in `src/shared` the Feature Guide's words only (`app-knowledge
 calls of the existing `pty:tabShown` (two call sites: the tab's own first look with no cover over it, and the front tab when the cover goes); (2) the renderer
 paths that spawn a PTY (`useStartNowStore.start`, now also called by the run); (3) `TerminalView.tsx`, 11 lines (the guard); (4) the perf harness's inspector
 probe, which wraps main's `pty:spawn` handler and `webContents.send` on a test machine only (the harness refuses any other); (5) the app's sign-in
-question (`SignInDialogs`): the same two channels and the same answer, its queue now in a store the run reads (the kind and the machine, no secret is in
-it), and not drawn while the sessions are being restored; main's own time limit for an answer is unchanged and longer than the cover's. What must stay true: the run
+question (`RemoteSignInDialog`): the same two channels and the same answer, its queue now in a store the run reads (the kind and the machine, no secret is in
+it), and not drawn under the splash or while the sessions are being restored; main's own time limit for an answer is unchanged and longer than the cover's. What must stay true: the run
 starts nothing a first click would not: the same call, the same options, a tab that would ask the user is not begun, and nothing it started is cancelled.
 
 **What differs from the plan.** (1) Places were found by name (the plan is from beta.38 code). (2) PR 1's `closeDeclinedTabs` / `keepDeclinedRemotes` /
 `keptOnMachine` are in the code, so the run reads them and adds none. (3) The 'codex' harness kind is 'handoff' (no new provider-name check; the ceiling in
 `tests/wp1/provider-name-ceilings.json` is untouched). (4) The Resume prompt's `Resume` and the update's way share one entry (`resumeSaved`), so a crash's
-kept sessions, an update's and the prompt's all come back through the same run. (5) Two lines on the WP1 remote-parity ledger (the two places the run asks
-whether a tab is on a machine) went in a commit of their own (ruling D).
+kept sessions, an update's and the prompt's all come back through the same run. (5) Three rows on the WP1 remote-parity ledger (the three places the run
+asks whether a tab is on a machine: `machineKeyOf`, `wouldAskTab`, `openSignInWord`) went in two commits of their own (ruling D).
 
 **Tests.** Red first, then green: `restore-run.test.ts` (32), `tab-shown-word.test.tsx`, `terminalview-hidden-before-fit.test.tsx`, the boot-gate tests,
-`restore-run-app.test.ts` (18), `restore-run-wiring.test.ts` (17, source pins), `restoring-cover.test.tsx` (15, with the motion pin), `notes-run-arm.test.tsx`
+`restore-run-app.test.ts` (19), `restore-run-wiring.test.ts` (18, source pins), `restoring-cover.test.tsx` (15, with the motion pin), `notes-run-arm.test.tsx`
 (3), `tests/unit/scripts/perf-restore.test.ts` (31), new cases in `RemoteSignInDialog.test.tsx` and `onboarding-provider-flow.test.tsx`, and the existing files
 each moved (the waiting-part net counts 62 mounts in 38 files, the Restoring cover registered in `waiting-places.test.tsx`).
 **Mutants** (the plan's eight, each red under its test, run one at a time over eleven of the lane's test files with `--fsModuleCache=false`): four at a time
@@ -86,3 +91,8 @@ the moment it is armed; the GitHub page waits for the sessions; and the small on
 listener is dropped with the run, the cover holds the native panes only once drawn, a field with one value and stale comments are gone).
 
 **A hook below App's early returns (found by CI, mended in its own commit).** The first build of this run put two hooks of App (the cover's hold, and the start of the restore that asks nothing) below App's early returns (the loading screen, the setup page). On the first render App returns early and counts fewer hooks than on the next, so React stopped the window ("Rendered more hooks than during the previous render") and every start of the built app stayed on its loading screen: all Snap and app-machine end-to-end specs timed out waiting for the sidebar. No unit test renders App, so the 52 and 257 files that passed read the pieces only. The two effects are now children of App (`RestoreCoverHold`, `RestoreStarter`, at the end of `App.tsx`), a source pin in `restore-run-wiring.test.ts` says no hook is called below App's first early return (a mutant that adds one is red), and a temporary mount of the real `App` in jsdom with the clean end-to-end seed's config went from the hook error to no hook error. A permanent mount test was not kept: App needs a deep stub of the other pages' APIs (machines, reach, accounts) and a half-stubbed one fails on those, not on the hooks.
+
+**Second round, after the recheck** (each red first where code changed): the four sentences that still put the release notes before the sessions or before
+the Codex question; E4b, whose readings passed before any cover was drawn, now makes the machine silent and reads the kept tab on the cover; the first
+launch spec runs in the snap job; the sign-in question is not drawn under the splash either; the notes wait for the start-up load; the comments that gave
+the old order or named Start the rest; and the run is told of a tab's first output when App was already listening for it, not at its next tick.
