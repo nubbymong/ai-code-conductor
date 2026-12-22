@@ -546,6 +546,7 @@ interface HintRow { text: string; busy?: true }
 const HINT_ROWS: readonly HintRow[] = [
   { text: SHORTCUTS_HINT },
   { text: 'f6 for shortcuts' },
+  { text: `${String.fromCharCode(0x2190)} for agents` },
   { text: `${AGENTS}${SHORTCUTS_HINT}` },
   { text: `${AGENTS}f6 for shortcuts` },
   { text: 'tab to queue message', busy: true },
@@ -583,8 +584,13 @@ const standsOn = (text: string, footer: RegExp, inTurn = true): boolean => foote
  *  count with any other key than f2, or alone under an empty composer.
  *  2.1.3-beta.42: beside a hint a turn draws, the row reads busy (the
  *  conformance job's recording, Codex 0.179.0 on Windows, a reply
- *  streaming). */
-const WARNING_COUNT_RE = new RegExp(`(?<=^| )${String.fromCharCode(0x26a0)} ([1-9]\\d{0,3}) (warnings?) ${MIDDLE_DOT} f2 to view$`)
+ *  streaming).
+ *  2.1.3-beta.42 (#845), from the layout in 0.179.0's chat_composer/
+ *  passive_hints.rs and warning_notice.rs, not from a recording: where the
+ *  row does not fit, the shortcuts hint goes first and the agents label
+ *  stands by itself (under 58 columns for one warning), and under 40 columns
+ *  the count is "<warning sign> N . f2", with no word. */
+const WARNING_COUNT_RE = new RegExp(`(?<=^| )${String.fromCharCode(0x26a0)} ([1-9]\\d{0,3})(?: (warnings?) ${MIDDLE_DOT} f2 to view| ${MIDDLE_DOT} f2)$`)
 /** Plan mode's name as Codex draws it at the right of a row under its
  *  composer: bare, or with the key that leaves it, written out or as the shift
  *  glyph (the conformance job's recordings on Linux, Windows and macOS). */
@@ -597,7 +603,8 @@ interface RowParts { left: string; gap: number; mode: boolean; count: boolean }
 function rowParts(row: string): RowParts {
   let rest = row.trimEnd()
   const warning = WARNING_COUNT_RE.exec(rest)
-  const count = warning !== null && (warning[1] === '1') === (warning[2] === 'warning')
+  // The short form names no word to agree with the number.
+  const count = warning !== null && (warning[2] === undefined || (warning[1] === '1') === (warning[2] === 'warning'))
   if (count) rest = rest.slice(0, warning.index)
   const dot = ` ${MIDDLE_DOT} `
   // Beside the count the name stands only with the dot between.
