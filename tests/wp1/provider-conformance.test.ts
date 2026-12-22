@@ -718,10 +718,12 @@ describe('the harness contract: each registered package claims a level, and is h
   // account the app added. The rules hold every package that has the part, and the last one starts an account.
   describe('the settings part: the user\'s own settings reach an account the app added', () => {
     interface SettingsCase {
-      /** A stand-in of the user's own file, with one harmless key; the key; and a broken file. */
+      /** A stand-in of the user's own file, with one harmless key; a broken file; the key's value, and what a file of
+       *  this program's format holds under that key. */
       readonly user: string
-      readonly key: string
       readonly broken: string
+      readonly value: string
+      readonly read: (written: string) => unknown
       /** A start of an added account over a temporary copy of the user's file: what the account's file then holds. */
       readonly start: (part: { file: string; accountFolder: string }, userText: string) => Promise<string | null>
     }
@@ -731,8 +733,9 @@ describe('the harness contract: each registered package claims a level, and is h
       // Claude Code's sessions keep their own start: the account's home is built by setupProfileLinks.
       claude: {
         user: '{"model":"opus"}',
-        key: 'model',
         broken: '{ "standInKey": "standInValue",\n  oops',
+        value: 'opus',
+        read: (written) => (JSON.parse(written) as { model?: unknown }).model,
         start: async (part, userText) => {
           const tmp = mkdtempSync(join(tmpdir(), 'settings-part-'))
           try {
@@ -811,7 +814,7 @@ describe('the harness contract: each registered package claims a level, and is h
         const c = CASES[pkg.id]
         const written = await c.start(pkg.settings!, c.user)
         expect(written, `${pkg.id}: no settings file in the account`).not.toBeNull()
-        expect(written, pkg.id).toContain(c.key)
+        expect(c.read(written!), pkg.id).toBe(c.value)
       }
     })
   })
