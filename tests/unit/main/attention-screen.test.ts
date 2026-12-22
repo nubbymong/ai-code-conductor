@@ -192,6 +192,49 @@ describe.each(ASSISTANTS)('a question ends once the screen no longer shows it: %
     expect(s.marked()).toBe(false)
   })
 
+  it('three questions answered one after the other: the mark stands at the second and the third, and goes with the last', async () => {
+    const s = session(facts)
+    s.shows(Q)
+    s.send(...asks('c1', 'a1'), ...asks('c2', 'a2'), ...asks('c3', 'a3'))
+    await drawn()
+    for (const next of ['the second', 'the third']) {
+      // The one answered leaves the screen before the next is drawn.
+      s.shows(GONE)
+      s.key('\r')
+      await drawn()
+      s.shows(Q)
+      await drawn()
+      expect(s.marked(), next).toBe(true)
+    }
+    s.shows(GONE)
+    s.key('\r')
+    await drawn()
+    await later()
+    expect(s.marked()).toBe(false)
+  })
+
+  it('a question that comes between the two readings, drawn after the second, is read at the next output', async () => {
+    const s = session(facts)
+    s.shows(Q)
+    s.send(...asks('c1', 'a1'), ...asks('c2', 'a2'))
+    await drawn()
+    s.shows(GONE)
+    s.key('\r')
+    await drawn()
+    s.send(...asks('c3', 'a3'))
+    // The second reading ends the first two: the third is not on the screen yet.
+    await later()
+    expect(s.marked()).toBe(true)
+    s.shows(Q)
+    await drawn()
+    s.shows(GONE)
+    s.key('\r')
+    await drawn()
+    await later()
+    // At its answer, not at the end of a key's own reads.
+    expect(s.marked()).toBe(false)
+  })
+
   it('a screen that says neither, and no reading, keep the mark and are read again', async () => {
     const s = session(facts)
     s.shows(Q)
