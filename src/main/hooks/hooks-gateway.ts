@@ -681,9 +681,11 @@ export class HooksGateway {
   }
 }
 
-/** The events whose hook answer a CLI acts on as a decision: a permission
- *  (PermissionRequest) and an MCP server's question (Elicitation,
- *  ElicitationResult). The app answers none. */
+/** Of the events #861 added, those whose hook answer a CLI acts on as a
+ *  decision: a permission (PermissionRequest) and an MCP server's question
+ *  (Elicitation, ElicitationResult). They are answered with no body at all. Other
+ *  events' answers can decide too (PreToolUse's, say) and get '{}', which
+ *  decides nothing. The app answers none. */
 const DECIDING_EVENTS: ReadonlySet<string> = new Set(['PermissionRequest', 'Elicitation', 'ElicitationResult'])
 
 /** The event a hook's body names: Claude Code's `hook_event_name`, else `event`. */

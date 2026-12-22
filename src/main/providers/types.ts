@@ -481,8 +481,9 @@ export interface RemoteLaunch {
    *  events are named by, as a held session on this computer declares them
    *  (SessionProvider.heldHookKinds; Codex: its six). The holder takes them
    *  in the launch (`hookKinds`, to a holder that takes them) and the tab's
-   *  connections report only events of them. Absent: the nine Claude Code's
-   *  settings file injects (session-helper/protocol.ts HELPER_HOOK_KINDS). */
+   *  connections report only events of them. Absent: the fourteen Claude Code's
+   *  settings file injects (session-helper/protocol.ts HELPER_HOOK_KINDS; a
+   *  holder of helper 0.4.0 or older takes the first nine). */
   readonly hookKinds?: readonly string[]
   /** 2.1.3-beta.42 (PARI42 PR 6, D45): the launch's `files` include the four files of a plugin under the four flat names
    *  canvas/canvas-plugin-text.ts gives them (PLUGIN_FLAT_NAMES), and its argument names the plugin's folder in the session's own:
