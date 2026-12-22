@@ -13,17 +13,22 @@ The app asks when a tab connects and when its windows change, at most once a min
 the copy only when its account id and its email agree with the tab's. A holder kept running since before the update offers no `limits`: after
 attaching to one, the installed helper (0.5.0 or newer) is asked for the same through the field mode (name `usageLimits`), once, one
 ssh call the start does not wait for. A start under such a helper also reads the Codex account's sign-in method through the claim key
-`signIn.method`, whose answer is one of two words, `apiKey` or `account`. A tab on a container asks the copy once after its own sign-in notice.
+`signIn.method`, whose answer is one of two words, `apiKey` or `account`; no start waits for it either, and it reaches only a tab
+whose start stood. A tab on a container asks the copy once after its own sign-in notice.
 
 **Codex.** From helper 0.5.0 the session-file read posts the newest report of each limit (at most 8, with the account's credits), the
 lines its edits changed and the conversation's time, on Windows too; the holder reads it every 15 seconds while a turn runs, only when
 the file grew. Of a file over 32 MiB the reports come from its last 32 MiB, and no lines or time are shown. The whole file is read at a
 session's start, a prompt, a Stop and by the holder's look; a tool's event, before and after every call, reads its last 512 KiB. A look
-that a Stop overtook is not posted. The status carries the helper's own clock (`now`), so the app dates each report by its own age.
+that a Stop or a new turn overtook is not posted, and one last look follows a turn's Stop 15 seconds later unless a new turn has begun.
+The status carries the helper's own clock (`now`), so the app dates each report by its own age; `limits` carries the time of the line
+that gave it (`limits.at`), which dates the five-hour and weekly pair.
 
-**From the review.** The app judges a machine's copy by the launch account's own address after an attach; files a saved copy window by
-window by each one's own time; drops an older ask's late answer; lets the newer statement of extra usage win, on or off; and carries the
-extra usage's currency and decimal places. The Windows host now has the made-up-file case too, and both live cases follow the report to
+**From the review.** After an attach the app judges a machine's copy by the account the session was launched on: by its address held
+here, or, for one not held here, by a one-way digest of that address the launch record keeps (never the address); a session launched
+before the digest was kept shows no copy for such an account until it is restarted. It also files a saved copy window by
+window by each one's own time; drops an older ask's late answer; lets the newer statement of extra usage win, on or off, each at its
+own time; and carries the extra usage's currency and decimal places. The Windows host now has the made-up-file case too, and both live cases follow the report to
 the strip's fields. No live case holds an older holder: CI builds only this source, so that run waits for a released helper of 0.5.0 to
 upgrade from; the path is covered by unit tests.
 
@@ -41,9 +46,12 @@ copy. Nothing of it is here.
 `limits.report` and the capability ack; (2) the one path under the home folder the app may name (the provider package's sign-in folder
 and config file name), walked as the field mode walks it; (3) the keys that may leave the file (`fetchedAtMs`, `accountUuid`,
 `limits[]` with group, kind, percent, reset time, severity and model name, and the extra usage's four figures with their currency and
-decimal places), plus the account's id and email, and the helper's clock beside a Codex status; (4) the size bounds above; (5) the sign-in names compared (account id and email, both from the file); (6) the walk below the
+decimal places), plus the account's id and email, and the helper's clock and the limits line's time beside a Codex status; (4) the
+size bounds above; (5) the sign-in names compared (account id and email, both from the file); (6) the walk below the
 Codex sessions folder on Windows (no link or junction but the account folder's own to the user's own sessions folder); (7) the one
-new claim key and its two words. Attacks to try: a path with `..`, an absolute path or a link out of the home folder; a file that
+new claim key and its two words; (8) the launch record on this computer (`tab-launch-accounts.json`), which now also holds the
+digest of the launch account's address. Attacks to try: a path with `..`, an absolute path or a link out of the home folder; a file that
 grows while it is read; a copy whose `accountUuid` is another account's; a second email in the same file; a figure outside 0 to 100;
-a reset far in the future; an answer to an old request; a holder that did not ack `limits`; a tab on a container (only the
+a reset far in the future; an answer to an old request; a machine that names another account's address after an attach; a launch
+record altered or written by an older build; a holder that did not ack `limits`; a tab on a container (only the
 container's own file may be read). No adversarial pass is run here; it is held to the RC round.
