@@ -2066,6 +2066,17 @@ impl Serve {
         while self.forwarders.load(Ordering::SeqCst) > 0 && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(10));
         }
+        // The record goes before anyone is told the session ended (#833): the
+        // app removes the session's folder once it hears, and keeps it while
+        // the record is there. The store's lock is waited for at most
+        // `store::LOCK_WAIT`, and the record is removed without it after that.
+        // Done before `ended` is set, so a `term.end` that comes meanwhile
+        // waits in `enders` and is answered with the rest.
+        {
+            // A change being written finishes first, and none follows (`ending`).
+            let _record = lock(&self.record);
+            store::remove(&self.opts.store, &self.opts.sid, std::process::id());
+        }
         let (enders, attached) = {
             let mut st = lock(&self.state);
             st.ended = Some(code);
@@ -2108,11 +2119,6 @@ impl Serve {
                 drop(live);
                 told.push(a);
             }
-        }
-        {
-            // A change being written finishes first, and none follows (`ending`).
-            let _record = lock(&self.record);
-            store::remove(&self.opts.store, &self.opts.sid, std::process::id());
         }
         self.listener.remove();
         #[cfg(unix)]
