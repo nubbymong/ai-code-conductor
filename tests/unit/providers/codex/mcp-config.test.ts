@@ -169,6 +169,9 @@ describe('removeConductorVisionFromCodexConfig (Codex config heal)', () => {
       'approval_mode = "approve"',
       '[mcp_servers.conductor-mine.tools.a]',
       'approval_mode = "approve"',
+      // The same names outside mcp_servers are the user's own tables.
+      '[agents.conductor]',
+      'x = 1',
     ]
     const block = [
       '[mcp_servers.conductor.tools.vision_url]',
