@@ -266,6 +266,12 @@ function readMarks(lines: readonly string[]): Map<string, Mark> {
   return out
 }
 
+/** The path of a key as the app's line names it. */
+function pathOfName(name: string): Path {
+  const read = readTomlStatements(`${name} = 0`)
+  return read.ok && read.statements[0]?.kind === 'key' ? read.statements[0].path : []
+}
+
 // ---------------------------------------------------------------------------
 // The merge
 // ---------------------------------------------------------------------------
@@ -350,8 +356,11 @@ function merge(account: string, statements: TomlStatement[], comments: { start: 
   const followed = new Set<string>()
   const own = new Set<string>()
   for (const l of leaves) if (!app.has(l.name) && user.carried.has(l.name)) own.add(said(l.path))
+  // A group the account took a key out of is the account's: no key of it that it never held is brought.
+  const tookOut = new Set([...marks.keys()].filter((name) => !held.has(name)).map((name) => groupOf(pathOfName(name))))
+  const takenFrom = (p: Path): boolean => groupOf(p) !== null && tookOut.has(groupOf(p))
   /** A key of the user's the account never held: not one it took out, and not one of keys it sets itself. */
-  const isNew = (l: Leaf): boolean => !held.has(l.name) && !marks.has(l.name) && !taken(l.path)
+  const isNew = (l: Leaf): boolean => !held.has(l.name) && !marks.has(l.name) && !taken(l.path) && !takenFrom(l.path)
 
   for (const s of keys) {
     const mine = leavesOf(s)
@@ -384,14 +393,22 @@ function merge(account: string, statements: TomlStatement[], comments: { start: 
   for (const l of user.carried.values()) {
     if (standing.has(l.name)) continue
     if (!held.has(l.name) && marks.has(l.name)) continue
-    if (taken(l.path) || overlaps(l.path)) own.add(said(l.path))
+    if (taken(l.path) || (!held.has(l.name) && takenFrom(l.path)) || overlaps(l.path)) own.add(said(l.path))
     else wanted.push(l)
   }
+  // Nothing is added to a tool that would have nothing to run or call: Codex loads no file with such an entry.
+  const runs = connected([...kept.flatMap(leavesOf), ...wanted])
+  const adds = wanted.filter((l) => {
+    const server = serverOf(l.path)
+    if (server === null || runs.has(server)) return true
+    own.add(said(l.path))
+    return false
+  })
   const items: Item[] = []
   const done = new Set<KeyStatement>()
-  for (const l of wanted) {
+  for (const l of adds) {
     if (done.has(l.stmt)) continue
-    const whole = l.stmt.value.type === 'table' && leavesOf(l.stmt).every((x) => wanted.some((w) => w.name === x.name)) && !overlaps(l.stmt.path)
+    const whole = l.stmt.value.type === 'table' && leavesOf(l.stmt).every((x) => adds.some((w) => w.name === x.name)) && !overlaps(l.stmt.path)
     if (whole) {
       done.add(l.stmt)
       items.push({ path: l.stmt.path, raw: bare(l.stmt.raw) })
@@ -403,7 +420,6 @@ function merge(account: string, statements: TomlStatement[], comments: { start: 
   }
 
   // A server the app takes out leaves nothing of its entry behind, or Codex could not load the file.
-  const runs = connected([...kept.flatMap(leavesOf), ...wanted])
   const emptied = new Set(removed.filter((s) => serverOf(s.path) !== null && !runs.has(s.path[1])).map((s) => s.path[1]))
   for (const s of kept) {
     if (serverOf(s.path) === null || !emptied.has(s.path[1])) continue
@@ -493,6 +509,14 @@ function merge(account: string, statements: TomlStatement[], comments: { start: 
     const mark = marks.get(l.name)
     if (followed.has(l.name)) line[l.name] = hashOf(user.carried.get(l.name)!.value)
     else if (mark && !held.has(l.name)) line[l.name] = `-${mark.hash}`
+  }
+  // A key the account took out stays marked while the user's file has a key of its group too, or a tool moved from a
+  // command to an address would come back at the second start.
+  const used = new Set([...user.all.values()].map((l) => groupOf(l.path)))
+  for (const [name, mark] of marks) {
+    if (held.has(name) || user.all.has(name)) continue
+    const group = groupOf(pathOfName(name))
+    if (group !== null && used.has(group)) line[name] = `-${mark.hash}`
   }
   if (Object.keys(line).length) {
     end()
