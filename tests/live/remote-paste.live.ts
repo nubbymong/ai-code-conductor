@@ -570,6 +570,19 @@ async function atPrompt(tab: Tab): Promise<void> {
   }
 }
 
+/** The turn a Codex paste made is over: its answer is on the screen, then nothing was printed for 2 s (20 s at the most). A look
+ *  taken as the request reaches the model can come before the turn's end, and after that end Codex on a Windows machine can print
+ *  one more spinner title, which reads busy until nothing has set a title for 15 s: atPrompt, asked after this, waits that out. */
+async function turnOver(tab: Tab): Promise<void> {
+  await until(`${tab.id}'s turn to be answered`, async () => (await tab.screen()).includes('\u2022 ok'), 120_000)
+  const began = Date.now()
+  for (;;) {
+    const printed = tab.out.length
+    await sleep(2_000)
+    if (tab.out.length === printed || Date.now() - began >= 20_000) return
+  }
+}
+
 /** One paste through the app's route into `tab`: Alt+V from outside the terminal (`press`) or Snap with `sentence`. */
 async function fire(tab: Tab, how: 'press' | 'snap', picture: Buffer, sentence: string): Promise<Paste> {
   tab.typed.length = 0
@@ -586,7 +599,11 @@ async function fire(tab: Tab, how: 'press' | 'snap', picture: Buffer, sentence: 
  *  picture last. `others`: pictures of another tab, which this tab's request must not carry. */
 async function expectTook(tab: Tab, label: string, p: Paste, picture: Buffer, sentence: string, from: number, others: Buffer[] = [], run?: string): Promise<void> {
   note(`${tab.id}-${label}`, { result: p.result, ms: p.ms, typed: p.typed, placeholder: p.placeholder, setAside: p.setAside })
-  if ((p.result as { outcome?: string }).outcome !== 'sent') note(`${tab.id}-${label}-screen`, await tab.screen())
+  if ((p.result as { outcome?: string }).outcome !== 'sent') {
+    note(`${tab.id}-${label}-screen`, await tab.screen())
+    // With the window title and how long it has stood, which the screen's text does not carry.
+    if (tab.reading) { try { note(`${tab.id}-${label}-reading`, await tab.reading()) } catch (e) { note(`${tab.id}-${label}-reading`, `(not read: ${(e as Error).message})`) } }
+  }
   expect(p.result, `${tab.id} ${label}`).toEqual({ outcome: 'sent' })
   expect(p.typed, `${tab.id} ${label}: the key once, then the sentence and Enter`).toEqual([KEY, ` ${sentence}`, '\r'])
   expect(p.keyWritten, `${tab.id} ${label}: the key was written`).toBe(true)
@@ -812,6 +829,8 @@ describe('a picture into a Claude Code tab, a Codex tab and two tabs at once, th
     const from = events.length
     const p = await fire(codexTab, 'press', PIC_H, PASTE_SENTENCE)
     await expectTook(codexTab, 'press', p, PIC_H, PASTE_SENTENCE, from)
+    // The Snap types only into a ready composer, so the turn the press made has to be over first.
+    await turnOver(codexTab)
     await atPrompt(codexTab)
     const next = events.length
     const s = await fire(codexTab, 'snap', PIC_I, SNAP_RECTANGLE_SENTENCE)
