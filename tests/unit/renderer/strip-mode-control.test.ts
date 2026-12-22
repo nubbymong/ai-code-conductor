@@ -136,7 +136,7 @@ describe("Codex's mode control: what the pill says (#847)", () => {
       expect(control().current(codex({ ...over, rights: { unknown: true } })).title, JSON.stringify(over)).toMatch(/^Not known yet\. A restart shows it(\. |$)/)
     }
     // On Default there is nothing more to say: these are all the words.
-    expect(control().current(codex({ codexOptions: { permissionsPreset: 'default' }, rights: { unknown: true } })).title).toBe('Not known yet. A restart shows it')
+    expect(control().current(codex({ codexOptions: { permissionsPreset: 'default' }, launchedCodexPreset: 'default', rights: { unknown: true } })).title).toBe('Not known yet. A restart shows it')
   })
 
   it('rights of no named mode are Custom, in the danger tone without a sandbox, with both in the title', () => {

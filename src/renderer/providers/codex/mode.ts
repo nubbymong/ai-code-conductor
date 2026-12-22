@@ -125,7 +125,7 @@ export function codexModeControl(rows: Rows): SessionModeControl {
       if (saved === 'default') { if (s.fullAccessGiven !== true) more.push(keepsFull ? 'A restart keeps full access' : "A restart takes config.toml's sandbox") }
     } else if (rights?.unknown) {
       read = { id: null, label: 'Not known', from: 'session' }
-      more.unshift('Not known until Codex writes it')
+      more.unshift('Not known yet. A restart shows it')
     } else {
       // Nothing written by this run yet: the mode it was started with.
       const id = s.launchedCodexPreset ?? saved
