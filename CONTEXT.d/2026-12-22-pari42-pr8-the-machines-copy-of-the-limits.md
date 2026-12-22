@@ -24,13 +24,14 @@ that a Stop or a new turn overtook is not posted, and one last look follows a tu
 The status carries the helper's own clock (`now`), so the app dates each report by its own age; `limits` carries the time of the line
 that gave it (`limits.at`), which dates the five-hour and weekly pair.
 
-**From the review.** After an attach the app judges a machine's copy by the account the session was launched on: by its address held
-here, or, for one not held here, by a one-way digest of that address the launch record keeps (never the address); a session launched
-before the digest was kept shows no copy for such an account until it is restarted. It also files a saved copy window by
-window by each one's own time; drops an older ask's late answer; lets the newer statement of extra usage win, on or off, each at its
-own time; and carries the extra usage's currency and decimal places. The Windows host now has the made-up-file case too, and both live cases follow the report to
-the strip's fields. No live case holds an older holder: CI builds only this source, so that run waits for a released helper of 0.5.0 to
-upgrade from; the path is covered by unit tests.
+**From the review.** After an attach the app judges a machine's copy by the account the session was launched on: by its address
+held here (while that is still the address the launch named: a profile that has signed in as another since gives no copy), or, for
+one not held here, by a one-way digest of that address the launch record keeps (never the address); a session launched before the
+digest was kept shows no copy for such an account until it is restarted. It also files a saved copy window by window by each one's
+own time; drops an older ask's late answer; lets the newer statement of extra usage win, on or off, each at its own time; and
+carries the extra usage's currency and decimal places. The Windows host now has the made-up-file case too, and both live cases
+follow the report to the strip's fields. No live case holds an older holder: CI builds only this source, so that run waits for a
+released helper of 0.5.0 to upgrade from; the path is covered by unit tests.
 
 **A whole read of a 32 MiB session file**, as the Rust test timed it on CI run 51009237015: a made-up file of 33,501,121 bytes and
 8,796 lines, just written (so read from the system's cache), opened by the holder's walk, read whole and parsed, in a debug test

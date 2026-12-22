@@ -307,7 +307,7 @@ interface HelperAccount {
   copy?: MachineCopyReading
   /** PARI42 PR 8: the address a machine's saved copy is judged by, as its digest (launchAddressDigest), apart from the label: the
    *  start's read, until an attach takes the account its session was launched on (applyHelperStart), and none where no address
-   *  of that one is known. */
+   *  of that one is known, or the profile held for it has signed in as another account since. */
   copyFor?: string
   /** PARI42 PR 8: whether the start runs on the account's own folder or on the machine's own sign-in, for the header. */
   binding?: 'own' | 'folder'
@@ -675,13 +675,16 @@ async function applyHelperStart(appPtyId: string): Promise<void> {
   const want = kept.profileId !== null && st.held?.some((p) => p.id === kept.profileId) ? kept.profileId : undefined
   const moved = source !== undefined && want !== st.profileId
   // PARI42 PR 8: the session kept for the tab runs on the account it was launched on, and a machine's saved copy is judged by that
-  // account's own address from here on: this computer's for an account it holds, else the digest its launch kept. A record from
-  // before the digest has none, and then there is no copy: the start's read names the folder's account of now, which may be
-  // another.
-  if (moved || want === undefined) {
-    const address = want === undefined ? undefined : st.held?.find((p) => p.id === want)?.accountEmail
+  // account's own address from here on: this computer's for an account it holds, else the digest its launch kept. Where the launch
+  // kept a digest, a held profile gives its copy only while its address is still the launch's: the profile may have signed in as
+  // another account since, and then neither account's copy is this session's. A record from before the digest has none: there the
+  // held profile's address is taken where the attach moved or there is no account held, and else the start's read stands.
+  const address = want === undefined ? undefined : st.held?.find((p) => p.id === want)?.accountEmail
+  const mine = address ? launchAddressDigest(address) : undefined
+  const judged = want === undefined ? kept.addressDigest : kept.addressDigest === undefined || mine === kept.addressDigest ? mine : undefined
+  if (moved || want === undefined || (kept.addressDigest !== undefined && judged !== st.copyFor)) {
     const before = st.copy
-    st.copyFor = want === undefined ? kept.addressDigest : address ? launchAddressDigest(address) : undefined
+    st.copyFor = judged
     st.copy = undefined
     applyHelperCopy(st)
     if (!moved && (before || st.copy)) deliverHelperAccount(appPtyId)
