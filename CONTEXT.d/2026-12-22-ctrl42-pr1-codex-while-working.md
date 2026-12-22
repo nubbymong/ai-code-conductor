@@ -18,8 +18,9 @@
 - The proof is the codex-conformance job: a turn held open by the model stand-in, on three systems at the minimum, the pinned and
   the release-candidate Codex. Six approval cases (a command's and a tool's, each coming up at three places in the typing), one
   question case where Plan mode is drawn (skipped where Codex offers no question), one in a folder too long for it, and what the
-  composer shows for 8,000, 6,000 and 4,000 characters pasted at the idle prompt. 0.179.0 for Windows did not draw 8,000: the
-  app says so and sends nothing. Nothing was run against a real Codex on a developer's computer.
+  composer shows for 8,000, 6,000 and 4,000 characters pasted at the idle prompt. 0.179.0 for Windows did not draw 8,000. At
+  the idle prompt a one-line text that long is written plain, and on some systems and versions Codex does not draw it whole
+  either: the app says so and sends nothing. Nothing was run against a real Codex on a developer's computer.
 - What only a built app can show: a tab kept through an app update and a tab on another machine typed into during a real turn,
   and the waiting word in the Restart and close warnings.
 - ADR-009: paths it names are touched (IPC and preload: pty:submitCommand takes a line from a closed grammar in place of two

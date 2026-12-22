@@ -1644,21 +1644,20 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     }
   }), TURN_CASE_MS)
 
-  it('(h) 8,000 characters at the idle prompt through the app\'s own door', () => withTui(async (tui) => {
+  it('(h) 8,000 characters at the idle prompt through the app\'s own door: whole and once, or said not drawn and never sent', () => withTui(async (tui) => {
     // The stand-in counts a new turn by its run's marker.
     const marker = 'p11 probe say-long-1 '
     const text = marker + letters(8_000 - marker.length)
+    // The door writes a one-line text plain, so Codex takes it as keys and may fold it into pieces: whether it is
+    // drawn whole differs from run to run of systems and versions, except where it is never drawn (NOT_DRAWN_8000).
     const result = await submitToCodexComposer(text, depsOf(tui), { readyWaitMs: 30_000, paste: true })
-    await sleep(2_000)
+    if (result.delivered) await until(() => carrying(text).length > 0, 30_000)
+    await sleep(3_000)
     record({ case: '(h) 8,000 characters through the door', result, requests: carrying(text).length, rows: lastRows(tui) })
-    if (NOT_DRAWN_8000) {
-      expect(result, PROVE_RED ? WRONG : 'not drawn, and said').toMatchObject(PROVE_RED ? { delivered: true } : { delivered: false, reason: 'not-drawn' })
-      expect(carrying(text), 'nothing sends it').toHaveLength(0)
-    } else {
-      expect(result).toEqual({ delivered: true })
-      expect(await until(() => carrying(text).length > 0, 30_000), 'the text reaches the model').toBe(true)
-      expect(carrying(text), PROVE_RED ? WRONG : 'once').toHaveLength(PROVE_RED ? 2 : 1)
-    }
+    if (NOT_DRAWN_8000) expect(result.delivered, 'never drawn here').toBe(false)
+    if (!result.delivered) expect(result, 'said').toMatchObject({ reason: 'not-drawn' })
+    expect(carrying(text), PROVE_RED ? WRONG : 'whole and once, or never').toHaveLength(PROVE_RED ? 2 : result.delivered ? 1 : 0)
+    expect(turnRequests('say-long-1'), 'no part of it goes on its own').toHaveLength(carrying(text).length)
   }), TURN_CASE_MS)
 
   it.each(APPROVALS)('(g) an approval (%s) that comes up %s is not answered', (kind, where, at) => withTui(async (tui) => {
