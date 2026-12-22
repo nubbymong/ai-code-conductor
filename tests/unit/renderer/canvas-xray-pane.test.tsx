@@ -116,6 +116,9 @@ interface Handlers {
 
 let container: HTMLDivElement
 let root: Root
+/** Every pane a test mounted: one test mounts a second over a first, and each must be unmounted, or the first one's wait keeps its
+ *  timer past the file's window and throws there ("window is not defined", after every case has passed). */
+const mounted: Array<{ root: Root; container: HTMLDivElement }> = []
 
 function handlers(): Handlers {
   return (createChannel.mock.calls[0][0] as { handlers: Handlers }).handlers
@@ -172,6 +175,7 @@ async function renderPane(mode?: CanvasXrayMode): Promise<void> {
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
+  mounted.push({ root, container })
   await act(async () => {
     root.render(<AgentCanvasPane sessionId={SID} />)
   })
@@ -203,8 +207,10 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
-  await act(async () => root.unmount())
-  container.remove()
+  for (const m of mounted.splice(0)) {
+    await act(async () => m.root.unmount())
+    m.container.remove()
+  }
 })
 
 describe('x-ray ON — what shipped', () => {
