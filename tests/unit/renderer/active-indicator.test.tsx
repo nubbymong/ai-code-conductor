@@ -827,6 +827,16 @@ describe('activeStore — a tab that is opening', () => {
     expect(isWorking('s0')).toBe(true)
   })
 
+  // A tab's first bytes can fall inside the second a click or a resize holds off: they open it all the same.
+  it('a first output inside a resize grace opens the tab: its first real output later starts the mark at once', () => {
+    noteActivityGrace('s0')
+    emit('s0')
+    expect(isWorking('s0')).toBe(false)
+    vi.advanceTimersByTime(300_000)
+    emit('s0')
+    expect(isWorking('s0')).toBe(true)
+  })
+
   it('while the start has not come back, each output puts the wait off', () => {
     noteStartIssued('s1', 1)
     emit('s1')                                               // the terminal's own first bytes
