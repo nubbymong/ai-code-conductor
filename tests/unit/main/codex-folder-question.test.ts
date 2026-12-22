@@ -9,7 +9,7 @@ vi.mock('../../../src/main/config-manager', () => ({ readConfig: () => null }))
 vi.mock('../../../src/main/pty-manager', () => ({ getActivePtySessionIds: () => [] }))
 vi.mock('../../../src/main/ipc/channel-handlers', () => ({ pushAttention: vi.fn() }))
 
-const { codexFolderQuestion } = await import('../../../src/shared/codex-screen')
+const { codexFolderQuestion, readCodexScreen } = await import('../../../src/shared/codex-screen')
 const { CodexProvider } = await import('../../../src/main/providers/codex')
 const { noteScreenQuestion, _resetAttentionSourceForTest } = await import('../../../src/main/attention-source')
 
@@ -126,6 +126,14 @@ describe('the run screen tells of it', () => {
 
   it('once the composer has been seen nothing more is read for it', async () => {
     await draw(COMPOSER)
+    await draw(FOLDER_ACCESS)
+    expect(told).toEqual([])
+  })
+
+  it('a composer over a footer it cannot read is a composer too: nothing more is read', async () => {
+    const unread = [...COMPOSER, '  a row Codex draws under it', '  and another one']
+    expect(readCodexScreen(rows(unread)).screen).toBe('unrecognised')
+    await draw(unread)
     await draw(FOLDER_ACCESS)
     expect(told).toEqual([])
   })
