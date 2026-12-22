@@ -31,7 +31,7 @@
 - On an account's details the line now opens with Settings were not added where
   every warning on it is about the user's own settings, for a Claude Code account
   too (it read A session started unchecked there before).
-- Lines: the product code is +1121/-85 and the tests +1887/-24 (without the
+- Lines: the product code is +1123/-85 and the tests +1895/-24 (without the
   changelog, the guide, the fixture and the ledger), against about 250/15 of
   product code planned. Not in the estimate: the owner's switch for each account
   (record, channel, page), the line an account says, the rules for tool servers
