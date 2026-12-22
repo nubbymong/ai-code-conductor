@@ -69,7 +69,7 @@ import { useCommandStore } from './stores/commandStore'
 import { useAppMetaStore } from './stores/appMetaStore'
 import { useConfigWriteLockStore } from './stores/configWriteLockStore'
 import { useSettingsStore } from './stores/settingsStore'
-import { OnboardingHarness } from './onboarding/OnboardingHarness'
+import { OnboardingRun } from './onboarding/OnboardingHarness'
 import { CodexReconfirmPage } from './onboarding/CodexReconfirmPage'
 import { decideCodexReconfirm, codexAnswered, codexReconfirmDue } from './onboarding/codex-reconfirm-gate'
 import { CodexReplacePage } from './onboarding/CodexReplacePage'
@@ -1628,7 +1628,8 @@ export default function App() {
           <LogsWipeModal totalBytes={logsWipeBytes} onComplete={() => setLogsWipeBytes(0)} />
         )}
         {bootGate === 'onboarding' && (
-          <OnboardingHarness
+          <OnboardingRun
+            run={harness}
             whatsNewOnly={whatsNewOnly}
             bootSeenVersion={bootSeenVersion}
             codexSetupOnly={harness.codexSetupOnly}

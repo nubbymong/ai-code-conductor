@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import './onboarding.css'
 import { OnboardingShell } from './OnboardingShell'
 import { stepsNewSince } from './gate'
@@ -19,6 +19,7 @@ import { AssistantsStep } from './AssistantsStep'
 import { CodexSetupStep } from './CodexSetupStep'
 import { HelloCodexStep } from './HelloCodex'
 import { helloCodexDue } from './hello-codex'
+import type { HarnessRun } from './setup-handoff'
 import { TransparencyStep } from './TransparencyStep'
 import { FinishStep } from './FinishStep'
 import { settleOnboardingFinish, settleWhatsNewOnly } from './settle'
@@ -456,6 +457,15 @@ export function OnboardingHarness({
       {aside && <BackToSetup onBack={() => { setAside(false); setReturns((n) => n + 1) }} />}
     </>
   )
+}
+
+/**
+ * The harness as App mounts it: one instance for each run. A run's page list and cursor are fixed when the harness mounts, and one run can follow
+ * another on the same gate with nothing between them (the Codex sign-in page, then the release notes, with no session to bring back). Given new
+ * props, the last instance would keep the ended run's pages, so each kind of run is keyed as its own (2.1.3-beta.42, #825).
+ */
+export function OnboardingRun({ run, ...props }: { run: Pick<HarnessRun, 'kind'> } & ComponentProps<typeof OnboardingHarness>) {
+  return <OnboardingHarness key={run.kind ?? 'none'} {...props} />
 }
 
 /** While the harness has stepped aside for a terminal: the one way back. */
