@@ -2210,6 +2210,15 @@ const KEEPS_RUNNING = process.platform === 'win32' ? 'ping -n 600 127.0.0.1' : '
 const ASKS_FIRST = { cmd: `node -e "require('fs').writeFileSync('p11-asked.txt','x')"`, sandbox_permissions: 'require_escalated', justification: 'p11 probe' }
 /** Such a command that runs on: it writes its file only after 20 s. */
 const slowly = (n: number) => ({ cmd: `node -e "setTimeout(()=>require('fs').writeFileSync('p11-slow-${n}.txt','x'),20000)"`, sandbox_permissions: 'require_escalated', justification: 'p11 probe', yield_time_ms: 30_000 })
+/** A command a hook of the user's own turns down, by the marker in its text, so
+ *  Codex shows no question for it. */
+const TURNED_DOWN = { cmd: `node -e "require('fs').writeFileSync('p11-turned-down.txt','x')"`, sandbox_permissions: 'require_escalated', justification: 'p11 probe' }
+const OWN_HOOK = [
+  "let data = ''",
+  "process.stdin.on('data', (c) => { data += c })",
+  "process.stdin.on('end', () => { if (data.includes('p11-turned-down')) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'deny', message: 'p11: turned down by a hook' } } })) })",
+  '',
+].join('\n')
 const QUOTED = `2 background terminals running ${String.fromCharCode(0xb7)} /ps to view ${String.fromCharCode(0xb7)} /stop to close`
 const RECORDER = [
   "let data = ''",
@@ -2322,6 +2331,8 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
       'spawn-two-1': { tool: 'spawn_agent', args: { message: 'p11 probe subask-slow-3 go' }, also: [{ message: 'p11 probe subask-slow-4 go' }], reply: 'p11 spawned two' },
       'subask-slow-3': { tool: 'exec_command', args: slowly(3), reply: 'p11 sub done' },
       'subask-slow-4': { tool: 'exec_command', args: slowly(4), reply: 'p11 sub done' },
+      // #861: turned down with no question shown; the turn goes on meanwhile.
+      'refused-cmd-1': { tool: 'exec_command', args: TURNED_DOWN, reply: 'p11 turned down', delayMs: 45_000 },
     }, (e) => { events.push(e) })
     port = await standIn.listen()
     if (/'/.test(dirs.work)) throw new Error('the work folder holds a quote')
@@ -2633,6 +2644,51 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
       await until(() => wrote(3) && wrote(4), 60_000)
       routeNew()
     }, TOOL_CASE_MS)
+
+    // The way round the guide gives: no event and no screen says this call is
+    // over. Codex started again, with a hook of the user's own in its folder.
+    describe('turned down by a hook of your own', () => {
+      beforeAll(async () => {
+        try { child?.kill() } catch { /* ended */ }
+        await sleep(1_000)
+        try { term?.dispose() } catch { /* gone */ }
+        const own = path.join(base, 'own-hook')
+        fs.mkdirSync(own, { recursive: true })
+        fs.writeFileSync(path.join(own, CODEX_HOOK_SCRIPT), OWN_HOOK)
+        if (process.platform === 'win32') fs.writeFileSync(path.join(own, CODEX_HOOK_WRAPPER), `@echo off\r\n"${process.execPath}" "%~dp0${CODEX_HOOK_SCRIPT}"\r\n`)
+        fs.writeFileSync(path.join(dirs.codex, 'hooks.json'), JSON.stringify({ hooks: { PermissionRequest: [{ matcher: '', hooks: [{ type: 'command', command: codexHookCommand(own, process.platform, false), timeout: 30 }] }] } }))
+        writeConfig(['approval_policy = "on-request"', 'approvals_reviewer = "user"', 'sandbox_mode = "read-only"'])
+        await startCodex(codexWindowsSandboxArgs(process.platform === 'win32' ? 'unelevated' : null))
+      }, F6_READY_MS + 60_000)
+
+      it('no question is shown, and the mark goes once a letter is typed and deleted', async () => {
+        expect(started, 'Codex reached its ready composer').toBe(true)
+        const from = records().length
+        const after = since(from)
+        await say('refused-cmd-1')
+        expect(await until(() => after('PermissionRequest'), 30_000), JSON.stringify([names(from), rowsShown()])).not.toBeNull()
+        routeNew()
+        expect(pushes.at(-1), PROVE_RED ? WRONG : 'Needs you is raised').toBe(!PROVE_RED)
+        // Codex has told the model the call was turned down.
+        const told = await until(() => events.find((e) => e.run === 'refused-cmd-1' && e.step === 'answer') ?? null, 30_000)
+        expect(told?.step, JSON.stringify([eventsOf('refused-cmd-1'), rowsShown()])).toBe('answer')
+        // Past the reads a new question gets: none has seen one.
+        await sleep(8_000)
+        routeNew()
+        record({ case: 'turned down: before the letter', markUp: pushes.at(-1), events: names(from), rows: rowsShown() })
+        expect(asking(), JSON.stringify(rowsShown())).toBe(false)
+        expect(pushes.at(-1), PROVE_RED ? WRONG : 'turned down with no question shown, and still marked').toBe(!PROVE_RED)
+        write('a')
+        await sleep(200)
+        write(String.fromCharCode(127))
+        const gone = await until(() => pushes.at(-1) === false, 10_000)
+        record({ case: 'turned down: after a letter typed and deleted', gone: gone === true, rows: rowsShown() })
+        expect(gone === true, PROVE_RED ? WRONG : JSON.stringify([names(from), rowsShown()])).toBe(!PROVE_RED)
+        expect(fs.existsSync(path.join(dirs.work, 'p11-turned-down.txt')), 'the call never ran').toBe(PROVE_RED)
+        // The turn's own end, so the stand-in's late reply is not left waiting.
+        await until(() => after('Stop'), 60_000)
+      }, TOOL_CASE_MS)
+    })
   })
 })
 

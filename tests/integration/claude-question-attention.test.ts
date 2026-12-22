@@ -4,7 +4,9 @@
 // a permission question of the main agent, Esc at one, one of a background agent
 // while the main agent's turn has ended, two of two agents one after the other,
 // and an approved command that runs on (of the main agent and of a background
-// one): the mark goes with the question, not with the command. The CLI's hooks,
+// one): the mark goes with the question, not with the command; and a call a hook
+// of the user's own turns down with no question shown, whose mark goes once a
+// letter is typed and deleted (the way round the guide gives). The CLI's hooks,
 // as the app writes them, go to the app's own gateway, and each event to the
 // app's own rule, which reads this terminal's screen as it does a held run's. It runs
 // in CI's `claude-conformance` job, on its Windows legs (the job sets
@@ -51,6 +53,11 @@ const blocks = (c: unknown): Block[] => (typeof c === 'string' ? [{ type: 'text'
 /** Each scripted call is made once: a later request that quotes a prompt gets text. */
 const called = new Set<string>()
 let requests = 0
+/** The "deny" runs whose refusal has reached the model: that turn is left
+ *  unanswered, so it goes on while the case types. */
+const refused = new Set<string>()
+/** What the user's own PermissionRequest hook answers in such a run. */
+const TURN_DOWN = { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'deny', message: 'qa: turned down by a hook' } } }
 
 function reply(res: http.ServerResponse, body: Block, content: Block | Block[], stop: 'end_turn' | 'tool_use'): void {
   const id = ++requests
@@ -84,6 +91,7 @@ const standIn = http.createServer((req, res) => {
   req.on('data', (c: Buffer) => chunks.push(c))
   req.on('end', () => {
     const route = (req.url ?? '').split('?')[0]
+    if (route === '/qa-turn-down') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(TURN_DOWN)); return }
     if (route === '/v1/messages/count_tokens') { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"input_tokens":1}'); return }
     if (req.method !== 'POST' || route !== '/v1/messages') { res.writeHead(404); res.end('{}'); return }
     let body: Block = {}
@@ -93,8 +101,13 @@ const standIn = http.createServer((req, res) => {
     if (body.stream !== true || tools.length === 0) return say('ok')
     const msgs = Array.isArray(body.messages) ? (body.messages as Array<{ role?: string; content?: unknown }>) : []
     const last = blocks([...msgs].reverse().find((m) => m?.role === 'user')?.content)
-    if (last.some((b) => b?.type === 'tool_result')) return say('qa done')
-    const m = /\bqa (main|subask|sub|two) ([a-z0-9-]+)/.exec(last.map((b) => (typeof b?.text === 'string' ? b.text : '')).join('\n'))
+    if (last.some((b) => b?.type === 'tool_result')) {
+      const asked = msgs.filter((x) => x?.role === 'user').flatMap((x) => blocks(x.content)).map((b) => (typeof b?.text === 'string' ? b.text : '')).join('\n')
+      const denied = /\bqa deny ([a-z0-9-]+)/.exec(asked)
+      if (denied) { refused.add(denied[1]); return }
+      return say('qa done')
+    }
+    const m = /\bqa (main|deny|subask|sub|two) ([a-z0-9-]+)/.exec(last.map((b) => (typeof b?.text === 'string' ? b.text : '')).join('\n'))
     if (!m || called.has(`${m[1]} ${m[2]}`)) return say('qa ok')
     called.add(`${m[1]} ${m[2]}`)
     if (m[1] === 'sub' || m[1] === 'two') {
@@ -155,7 +168,9 @@ interface Run {
   end(): Promise<void>
 }
 
-async function start(name: string): Promise<Run> {
+/** `turnDown`: beside the app's hooks, one of the user's own that denies every
+ *  permission request, so no question is shown. */
+async function start(name: string, o: { turnDown?: boolean } = {}): Promise<Run> {
   const sid = `qa-attention-${++runs}`
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-qa-attention-'))
   const d: Record<string, string> = {}
@@ -177,7 +192,9 @@ async function start(name: string): Promise<Run> {
     routeAttentionEvent(e, { assistantOf: () => claude, push: (_sid, needs) => { pushes.push(needs) }, readScreen: (id) => claude.runScreen!.readQuestion!(id, held) })
   })
   const settingsFile = path.join(d.claude, 'qa-settings.json')
-  fs.writeFileSync(settingsFile, JSON.stringify({ hooks: buildHooksBlock(sid, gatewayPort, gateway.registerSession(sid), version) }))
+  const hooks = buildHooksBlock(sid, gatewayPort, gateway.registerSession(sid), version)
+  if (o.turnDown) hooks.PermissionRequest.push({ matcher: '', hooks: [{ type: 'http', url: `http://127.0.0.1:${standInPort}/qa-turn-down` }] })
+  fs.writeFileSync(settingsFile, JSON.stringify({ hooks }))
   const env: Record<string, string> = {}
   for (const n of ['PATH', 'PATHEXT', 'SystemRoot', 'windir', 'ComSpec', 'SystemDrive', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'CommonProgramFiles', 'CommonProgramFiles(x86)', 'CommonProgramW6432', 'ProgramData', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'OS', 'USERNAME', 'USERDOMAIN', 'COMPUTERNAME']) {
     if (process.env[n]) env[n] = process.env[n] as string
@@ -323,6 +340,24 @@ describe.skipIf(!LIVE)('Needs you from the real Claude Code\'s own hooks (Window
       expect(run.events.some((e) => e.event === 'PostToolUse' && e.toolName === 'Bash'), 'no event has said it ended').toBe(false)
       await run.until(() => run.wrote(tag), 'the command finished', 60_000)
       expect(run.marked()).toBe(false)
+    } finally { await run.end() }
+  }, CASE_MS)
+
+  // The way round the guide gives: no event and no screen says this call is over.
+  it('a call a hook of your own turns down, with no question shown: the mark goes once a letter is typed and deleted', async () => {
+    const run = await start('turned-down', { turnDown: true })
+    try {
+      await run.submit('qa deny d1')
+      await run.until(() => refused.has('d1'), 'the refusal reached the model', 90_000)
+      await run.until(() => run.events.some((e) => e.event === 'PermissionRequest'), 'the permission request', 10_000)
+      // Past the reads a new question gets: none has seen one.
+      await sleep(8_000)
+      expect(QUESTION.test(run.screen()), 'no question is on the screen').toBe(false)
+      expect(run.marked(), 'turned down with no question shown, and still marked').toBe(true)
+      await run.type('a')
+      await run.type('\x7f')
+      await run.until(() => !run.marked(), 'the mark gone after a letter typed and deleted', 10_000)
+      expect(run.wrote('d1'), 'the call never ran').toBe(false)
     } finally { await run.end() }
   }, CASE_MS)
 
