@@ -3,9 +3,16 @@
  * Active session (owner call, 2026-08-27) — the inverse of the sleep moon: the
  * working pill. Since #555 (plan 2.1.3-beta.32 D12) a still state: the pill
  * holds, and the context bar's sweep is gone. The rules this file holds shut:
- *  - SOURCE is raw pty:data in the renderer: a chunk stamps the session; it is
- *    active while the last chunk is within ACTIVE_WINDOW_MS; the store only
+ *  - SOURCE is raw pty:data in the renderer: the first chunk that is not a
+ *    redraw makes the session working at once; it stays so while its last
+ *    chunk is within IDLE_AFTER_MS (65 s: a minute, and 5 s so that a timer
+ *    redrawn once a minute cannot make the card flip, #860); the store only
  *    re-renders when the active SET changes, never per chunk.
+ *  - A click, a focus change and a resize are not work; the user's own keys are
+ *    not work either: their echo does not START the mark, and takes nothing
+ *    from a session already working.
+ *  - One check for the session due next, never sooner than CHECK_EVERY_MS after
+ *    the last, and none while no session is working.
  *  - Subscriptions reconcile against the live session list (new subscribed,
  *    gone unsubscribed + stamp cleared); setup is idempotent.
  *  - In SessionRow: Claude sessions only, and ATTENTION and SLEEP both suppress
@@ -40,8 +47,10 @@ const onDataMock = vi.fn((sessionId: string, cb: (d: string) => void) => {
   return () => { set!.delete(cb) }
 })
 
-const { useActiveStore, setupActiveListeners, teardownActiveListeners, noteActivityGrace, ACTIVE_WINDOW_MS, ACTIVITY_GRACE_MS } =
-  await import('../../../src/renderer/stores/activeStore')
+const {
+  useActiveStore, setupActiveListeners, teardownActiveListeners, noteActivityGrace, noteUserInput,
+  IDLE_AFTER_MS, CHECK_EVERY_MS, ACTIVITY_GRACE_MS,
+} = await import('../../../src/renderer/stores/activeStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { default: SessionRow } = await import('../../../src/renderer/components/sidebar/SessionRow')
 const { useSleepStore } = await import('../../../src/renderer/stores/sleepStore')
@@ -52,6 +61,16 @@ function emit(sessionId: string, data = 'x'): void {
 }
 function setSessions(ids: string[]): void {
   useSessionStore.setState({ sessions: ids.map((id) => ({ id })) as any })
+}
+const isWorking = (id: string): boolean => useActiveStore.getState().activeIds.has(id)
+
+/** Each time the session's working mark turned on or off, with the clock's time. */
+function recordFlips(id: string): { flips: Array<[number, boolean]>; stop: () => void } {
+  const flips: Array<[number, boolean]> = []
+  const stop = useActiveStore.subscribe((now, before) => {
+    if (now.activeIds.has(id) !== before.activeIds.has(id)) flips.push([Date.now(), now.activeIds.has(id)])
+  })
+  return { flips, stop }
 }
 
 describe('activeStore — derivation from pty:data', () => {
@@ -68,24 +87,76 @@ describe('activeStore — derivation from pty:data', () => {
     vi.useRealTimers()
   })
 
-  it('a chunk within the window marks the session active; it ages out after', () => {
-    setSessions(['a'])
-    setupActiveListeners()
-    emit('a')                            // stamped at t=0
-    vi.advanceTimersByTime(1000)         // tick @1000: 1000 < 2500 -> active
-    expect(useActiveStore.getState().activeIds.has('a')).toBe(true)
-    vi.advanceTimersByTime(2000)         // ticks @2000,@3000: 3000 > 2500 -> gone
-    expect(useActiveStore.getState().activeIds.has('a')).toBe(false)
+  it('the wait is a minute and five seconds, checked no more often than every ten, and under the sleep window', () => {
+    expect(IDLE_AFTER_MS).toBe(65_000)
+    expect(CHECK_EVERY_MS).toBe(10_000)
+    // The Watchdog's silence alert (sleep) defaults to 120 s.
+    expect(IDLE_AFTER_MS).toBeLessThan(120_000)
   })
 
-  it('a steady stream keeps the session active across ticks', () => {
+  it('the first chunk is working at once, with no check run', () => {
     setSessions(['a'])
     setupActiveListeners()
-    for (let t = 0; t < 6; t++) {
+    emit('a')
+    expect(isWorking('a')).toBe(true)
+  })
+
+  it.each([30_000, 60_000])('output every %i ms for ten minutes never leaves working', (every) => {
+    setSessions(['a'])
+    setupActiveListeners()
+    const seen = recordFlips('a')
+    for (let t = 0; t < 600_000; t += every) {
       emit('a')
-      vi.advanceTimersByTime(500)        // re-stamped well within the 2.5s window
+      vi.advanceTimersByTime(every)
     }
-    expect(useActiveStore.getState().activeIds.has('a')).toBe(true)
+    expect(seen.flips).toEqual([[0, true]])
+    seen.stop()
+  })
+
+  it('with nothing more it turns idle once, between 65 and 75 s after the last output', () => {
+    setSessions(['a'])
+    setupActiveListeners()
+    const seen = recordFlips('a')
+    emit('a')
+    vi.advanceTimersByTime(300_000)
+    expect(seen.flips.map(([, on]) => on)).toEqual([true, false])
+    expect(seen.flips[1][0]).toBeGreaterThanOrEqual(65_000)
+    expect(seen.flips[1][0]).toBeLessThanOrEqual(75_000)
+    seen.stop()
+  })
+
+  it('output that goes on past a check and then stops still turns idle 65 to 75 s after the last chunk', () => {
+    setSessions(['a'])
+    setupActiveListeners()
+    const seen = recordFlips('a')
+    for (let t = 0; t <= 100_000; t += 5_000) {
+      emit('a')
+      vi.advanceTimersByTime(5_000)
+    }
+    vi.advanceTimersByTime(300_000)
+    expect(seen.flips.map(([, on]) => on)).toEqual([true, false])
+    expect(seen.flips[1][0]).toBeGreaterThanOrEqual(165_000)
+    expect(seen.flips[1][0]).toBeLessThanOrEqual(175_000)
+    seen.stop()
+  })
+
+  it('sessions due a second apart are taken together: no check comes sooner than ten seconds after the last', () => {
+    const ids = Array.from({ length: 10 }, (_, i) => 's' + i)
+    setSessions(ids)
+    setupActiveListeners()
+    const offs: number[] = []
+    const stop = useActiveStore.subscribe((now, before) => {
+      if (now.activeIds.size < before.activeIds.size) offs.push(Date.now())
+    })
+    ids.forEach((id) => {
+      emit(id)
+      vi.advanceTimersByTime(1_000)
+    })
+    vi.advanceTimersByTime(300_000)
+    expect(useActiveStore.getState().activeIds.size).toBe(0)
+    // Ten sessions due at 65..74 s: one check at 65 s, one ten seconds later.
+    expect(offs).toEqual([65_000, 75_000])
+    stop()
   })
 
   it('only re-renders the store when the active SET changes', () => {
@@ -93,8 +164,7 @@ describe('activeStore — derivation from pty:data', () => {
     setupActiveListeners()
     let renders = 0
     const unsub = useActiveStore.subscribe(() => { renders++ })
-    emit('a'); vi.advanceTimersByTime(1000)   // empty -> {a}: one change
-    emit('a'); vi.advanceTimersByTime(1000)   // {a} -> {a}: no change
+    for (let i = 0; i < 100; i++) { emit('a'); vi.advanceTimersByTime(100) }
     expect(renders).toBe(1)
     unsub()
   })
@@ -108,8 +178,17 @@ describe('activeStore — derivation from pty:data', () => {
     // remove 'a': a late chunk on its (torn-down) channel must not revive it
     setSessions(['b'])
     emit('a')
-    vi.advanceTimersByTime(1000)
-    expect(useActiveStore.getState().activeIds.has('a')).toBe(false)
+    expect(isWorking('a')).toBe(false)
+  })
+
+  it('a removed session leaves nothing behind: not in the set, and no check pending', () => {
+    setSessions(['a'])
+    setupActiveListeners()
+    emit('a')
+    expect(vi.getTimerCount()).toBe(1)
+    setSessions([])
+    expect(isWorking('a')).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it('setup is idempotent — a second call does not double-subscribe', () => {
@@ -120,16 +199,22 @@ describe('activeStore — derivation from pty:data', () => {
     expect(onDataMock.mock.calls.length).toBe(first)
   })
 
-  it('chunks within the activation grace are ignored — a click-redraw never lights the pill (RC8)', () => {
+  it('a chunk that holds no text is not output (an SSH tab status tick taken out of the stream)', () => {
+    setSessions(['a'])
+    setupActiveListeners()
+    emit('a', '')
+    expect(isWorking('a')).toBe(false)
+  })
+
+  it('chunks within the activation grace are ignored — a click or a resize redraw never lights the pill (RC8)', () => {
     setSessions(['a'])
     setupActiveListeners()
     noteActivityGrace('a')               // focus-report/resize seen at t=0
     emit('a')                            // the TUI's redraw response, t=0: graced
-    vi.advanceTimersByTime(2000)         // ticks at 1000/2000 observe no stamp
-    expect(useActiveStore.getState().activeIds.has('a')).toBe(false)
-    emit('a')                            // t=2000, past the grace: stamps
-    vi.advanceTimersByTime(1000)
-    expect(useActiveStore.getState().activeIds.has('a')).toBe(true)
+    expect(isWorking('a')).toBe(false)
+    vi.advanceTimersByTime(ACTIVITY_GRACE_MS)
+    emit('a')                            // past the grace: it starts
+    expect(isWorking('a')).toBe(true)
   })
 
   it('the grace is per-session — another session\'s output still counts', () => {
@@ -138,9 +223,8 @@ describe('activeStore — derivation from pty:data', () => {
     noteActivityGrace('a')
     emit('a')                            // graced
     emit('b')                            // not graced
-    vi.advanceTimersByTime(1000)
-    expect(useActiveStore.getState().activeIds.has('a')).toBe(false)
-    expect(useActiveStore.getState().activeIds.has('b')).toBe(true)
+    expect(isWorking('a')).toBe(false)
+    expect(isWorking('b')).toBe(true)
   })
 
   it('a removed session drops its grace stamp with its subscription', () => {
@@ -150,8 +234,35 @@ describe('activeStore — derivation from pty:data', () => {
     setSessions([])                      // reconcile: sub + stamps dropped
     setSessions(['a'])                   // re-added: fresh subscription
     emit('a')                            // no stale grace: stamps immediately
-    vi.advanceTimersByTime(1000)
-    expect(useActiveStore.getState().activeIds.has('a')).toBe(true)
+    expect(isWorking('a')).toBe(true)
+  })
+
+  it('the user\'s own typing in an idle session does not start the mark; output after it does', () => {
+    setSessions(['a'])
+    setupActiveListeners()
+    noteUserInput('a')
+    emit('a')                            // the echo
+    expect(isWorking('a')).toBe(false)
+    vi.advanceTimersByTime(ACTIVITY_GRACE_MS)
+    emit('a')
+    expect(isWorking('a')).toBe(true)
+  })
+
+  it('typing in a working session keeps it working, and nothing the user does makes it idle', () => {
+    setSessions(['a'])
+    setupActiveListeners()
+    emit('a')                            // t=0: working
+    noteUserInput('a')
+    expect(isWorking('a')).toBe(true)
+    vi.advanceTimersByTime(60_000)
+    noteUserInput('a')
+    emit('a')                            // t=60s: the echo keeps it
+    noteActivityGrace('a')
+    expect(isWorking('a')).toBe(true)
+    vi.advanceTimersByTime(40_000)       // t=100s: without the echo it would be gone by 75 s
+    expect(isWorking('a')).toBe(true)
+    vi.advanceTimersByTime(40_000)       // t=140s: 80 s after the last chunk
+    expect(isWorking('a')).toBe(false)
   })
 })
 
