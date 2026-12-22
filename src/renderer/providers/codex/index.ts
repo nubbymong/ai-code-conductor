@@ -289,6 +289,12 @@ export const codexDescriptor: RendererProviderDescriptor = {
   },
   // QWARN40: a turn running on its screen or its title's spinner, which the close dialog lists and the Restart warning says; no background count (Codex draws none).
   turnOnScreen: (lines, title) => codexTurnOnScreen(lines, title),
+  // #854: Codex draws its own screen and keeps its own selection. A plain right
+  // press on a selection copies it (0.156.0 on); with nothing selected it pastes
+  // the clipboard into its prompt (0.158.0 on; on by default on Windows and
+  // Linux, off on macOS, never where it sees an SSH session). Its own
+  // right_click_paste setting can turn the paste off.
+  rightPress: { copiesFrom: '0.156.0', pastes: { from: '0.158.0', platforms: ['win32', 'linux'] } },
   // 2.1.3-beta.38 (lane PICKM38): the status strip's Model and Effort.
   modelControl: codexModelControl,
   configForm: codexConfigForm,
