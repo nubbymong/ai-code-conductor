@@ -1101,7 +1101,7 @@ confirm it (see *Sign-in recovery* below).
   access. Pick a named choice to fix it whatever the file says;
   `/permissions` shows and sets it in the session. A tab you move from
   *Unrestricted* to *Default* restarts as *Standard*, every time, also a tab
-  you left on another machine and open again from its card. From the list of
+  you left on another machine and open again from Left running. From the list of
   conversations on this computer, and from **Resume** on the Transcripts page,
   that holds for a conversation that last had full access. On another machine
   the list is Codex's own, so every conversation picked there on *Default*

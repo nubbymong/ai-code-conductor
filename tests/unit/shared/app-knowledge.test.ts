@@ -541,7 +541,7 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     expect(c).toMatch(/A tab you move from Unrestricted to Default restarts as Standard, every time/)
     expect(c).toMatch(/on another machine the list is Codex's own, so every conversation picked there on Default starts as Standard/)
     // The same tab opened again from its card, and Resume on the Transcripts page.
-    expect(c).toMatch(/also a tab you left on another machine and open again from its card/)
+    expect(c).toMatch(/also a tab you left on another machine and open again from Left running/)
     expect(c).toMatch(/and from Resume on the Transcripts page, that holds for a conversation that last had full access/)
     expect(c).toMatch(/In a folder that is not a project, a newer Codex on Default does not ask before it refuses a command its sandbox blocks; pick Standard if you want to be asked/)
     expect(c).not.toMatch(/For new conversations/)
