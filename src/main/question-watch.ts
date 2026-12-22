@@ -6,8 +6,11 @@
 // hook, from a run's open until its composer is seen. The read is at the next
 // output of the session, one in QUESTION_READ_DELAY_MS at most; a session with
 // no watch costs the data path one look at a map. What is read, and what a
-// reading means, are the caller's (attention-source.ts). A leaf module: only
-// types are imported, as the data path loads it.
+// reading means, are the caller's (attention-source.ts). It loads the output
+// pipeline alone, which it asks to be told of each chunk. A session's watch is
+// let go of with its questions, by the release table's row idleMarks
+// (attention-source.ts holds it).
+import { setSessionOutputScreenWatch } from './session-output'
 import type { ScreenQuestionReading } from './providers/types'
 
 export const QUESTION_READ_DELAY_MS = 500
@@ -149,6 +152,7 @@ export function questionScreenOutput(sessionId: string): void {
   w.drawn = true
   if (w.armed) schedule(sessionId, w)
 }
+setSessionOutputScreenWatch(questionScreenOutput)
 
 /** No question waits any more: the watch goes, unless a run's start is watched. */
 export function stopQuestionWatch(sessionId: string): void {

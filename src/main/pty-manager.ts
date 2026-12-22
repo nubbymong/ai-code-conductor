@@ -66,7 +66,6 @@ import { readConfig, getConfigDir } from './config-manager'
 import { getPtyIntegrityMonitor } from './services/pty-integrity-monitor'
 import { getWatchdogManager } from './watchdog/watchdog-manager'
 import { emitRunOutput, emitSessionOutput, MAIN_LINE, setSessionOutputWatchdog, type RunOutputRoute } from './session-output'
-
 import { walkingEnd, adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, dropSpawnClaims, awaitedEndOf, indexedOf, indexedSessions, isCurrent, keyHeldByNewer, spawnSeq, takeKey, isLiveOrStarting, markRestart, openSession, runFolders, setIndexed, setNotIndexed, setRunFolder, pendingStart, pendingStarts, closeSessionKeys, runningIds, setAccount, holdProfile, takeProfileHold, setPendingStart, takeRestart, beginLaunch, sayLaunch, type LaunchOwnFacts, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
 import { repeatOf } from './sessions/run-input'
 import { walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
@@ -2206,10 +2205,7 @@ export function writePty(sessionId: string, data: string): void {
     logInfo(`[pty] DUPLICATE SUBMIT SUPPRESSED for ${sessionId} (${repeat}ms apart, ${Buffer.byteLength(data)} bytes)`)
     return
   }
-
-  // #861: a key may answer a question, so a watched screen is read again.
-  questionScreenKey(sessionId, data)
-
+  questionScreenKey(sessionId, data) // #861: a key may answer a question, so a watched screen is read again.
   try {
     if (!session) {
       writeCliSetupPty(data)

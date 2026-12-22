@@ -61,6 +61,9 @@
       "pendingQuestions",
       "openCalls"
     ],
+    "src/main/question-watch.ts": [
+      "watches"
+    ],
     "src/main/<second>-review-mcp-tool.ts": [
       "requestsBySession"
     ],
@@ -290,6 +293,9 @@
           "idleMarks",
           "pendingQuestions",
           "openCalls"
+        ],
+        "src/main/question-watch.ts": [
+          "watches"
         ]
       }
     },

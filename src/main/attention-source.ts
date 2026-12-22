@@ -432,7 +432,7 @@ export function startAttentionSource(opts: AttentionSourceOptions = {}): void {
   const read = opts.readScreen
   if (!read) return
   opts.screenRuns?.((sessionId, open) => {
-    if (open) { watchQuestionScreen(sessionId, screenWatch(sessionId, read, opts), { start: true }); return }
+    if (open) { held(sessionId); watchQuestionScreen(sessionId, screenWatch(sessionId, read, opts), { start: true }); return }
     // The run is over: a question only its screen told of is over with it.
     forgetQuestionWatch(sessionId)
     const list = questionsOf(sessionId)
