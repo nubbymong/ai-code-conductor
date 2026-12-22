@@ -817,6 +817,9 @@ fn an_end_behind_a_record_being_written_back_answers_inside_the_app_s_time() {
     let mut app = App::connect(&kept.0, &hello::LOCAL_CAPS);
     let locked = aicc_helper::store::lock(&store.0).expect("the store's lock");
     let socket = PathBuf::from(kept.0.text("endpoint"));
+    // Taken before the socket goes: the holder can only bind it again, and
+    // start writing its record back, after this.
+    let since_taken = Instant::now();
     fs::remove_file(&socket).expect("take the socket, as a sweep of /tmp does");
     let deadline = Instant::now() + WAIT;
     while fs::symlink_metadata(&socket).is_err() {
@@ -831,10 +834,13 @@ fn an_end_behind_a_record_being_written_back_answers_inside_the_app_s_time() {
     let asked = Instant::now();
     let ended = app.call(msg("term.end", id, vec![]));
     let waited = asked.elapsed();
+    let answered_after = since_taken.elapsed();
     assert_eq!(t_of(&ended), "term.ended", "{}", ended.to_json());
     assert!(record_file(&store, sid).is_none(), "the record was still there at term.ended");
-    // Longer than the end's own 5 s: it did wait behind the write back.
-    assert!(waited > Duration::from_secs(6), "the end did not wait behind the record being written back: answered after {waited:?}");
+    // The write back's 4 s and then the end's own 5 s, counted from before the
+    // socket went, so a test that runs late cannot shorten the reading. An end
+    // that did not wait behind the write back answers about 7 s after it.
+    assert!(answered_after >= Duration::from_secs(9), "the end did not wait behind the record being written back: answered {answered_after:?} after the socket was taken");
     assert!(waited < APP_REPLY_TIMEOUT, "answered after {waited:?}, past the app's own time for a reply");
     drop(locked);
     assert!(gone(kept.0.pid(), WAIT), "the holder outlived term.end");
