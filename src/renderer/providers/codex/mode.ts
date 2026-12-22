@@ -190,8 +190,8 @@ export function codexModeControl(rows: Rows): SessionModeControl {
     send: (s, what, waiting) => sendCodexCommand(s.id, what.kind === 'picker' ? '/permissions' : what.line as CliBarCommand, undefined, waiting)
       .then((n): ModelSent => (n === null ? { typed: true } : { typed: false, reason: n })),
     // The rule (#847). The next start gets a wider sandbox from the standing pick alone: its own answer, or a report
-    // that says it. Any other new setting that may do less is kept; one with the same sandbox only where an earlier one
-    // was read and no pick is on record. A kept Default stays, and so does a pick that waits for the next start. Known
+    // that says it. Any other report that may do less is kept; one with the same sandbox only where it is new, an earlier
+    // one was read and no pick is on record. A kept Default stays, and so does a pick that waits for the next start. Known
     // limit: a turn's report that comes late, from a turn begun just before the pick, can end it early; the next start
     // then gets the narrower of the two, and the title says so.
     observed: (s, before) => {
@@ -205,8 +205,9 @@ export function codexModeControl(rows: Rows): SessionModeControl {
       const said = !!mode && mode === pick?.mode && (read !== undefined || (mode === 'unrestricted' && pick.goes === 'typed'))
       let kept: CodexPermissionsPreset | undefined
       if (said) kept = mode as Named
-      else if (conv && read && saved !== 'default' && s.modePick?.goes !== 'nextStart') {
-        kept = narrower(conv, read, saved) ?? (read !== 'custom' && !s.modePick && before.rights?.conv && !widerSandbox(read, saved) ? read : undefined)
+      else if (conv && mode && saved !== 'default' && s.modePick?.goes !== 'nextStart') {
+        // Less is kept from any report: one that reads two changes as one can say the setting it said before.
+        kept = narrower(conv, mode, saved) ?? (read && read !== 'custom' && !s.modePick && before.rights?.conv && !widerSandbox(read, saved) ? read : undefined)
       }
       // A typed pick is over once a reading says it, or a turn begins (Codex's No to Unrestricted writes nothing).
       const over = pick?.goes === 'typed' && (said || (!before.rights?.turn && !!s.rights?.turn))
