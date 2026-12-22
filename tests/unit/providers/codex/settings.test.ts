@@ -703,6 +703,14 @@ describe('the two names of a tool\'s start timeout are one setting', () => {
   })
 })
 
+describe('one tool\'s settings of the account\'s own do not reach another tool', () => {
+  it('a start timeout the account wrote for one tool leaves the other tool\'s following the user\'s file', () => {
+    const user = (second: string): string => lines('[mcp_servers.m]', 'command = "run"', 'startup_timeout_sec = 5', '[mcp_servers.n]', 'command = "other"', `startup_timeout_sec = ${second}`)
+    const account = changed(merged(user('6'), null), 'command = "run"', 'command = "run"\nstartup_timeout_ms = 60000')
+    expect(values(merged(user('7'), account))['mcp_servers.n.startup_timeout_sec']).toBe('7')
+  })
+})
+
 describe('a tool the account switched off for itself stays off when it comes back', () => {
   const USER = lines('[mcp_servers.m]', 'command = "run"', 'args = ["a"]')
   const NONE = lines('approval_policy = "never"')
@@ -763,6 +771,12 @@ describe('a tool the account switched off for itself stays off when it comes bac
     const on = merged(USER, changed(back, 'enabled = false\n', ''))
     expect(tool(on)).not.toHaveProperty(['mcp_servers.m.enabled'])
     expect(tool(merged(USER, merged(USER, on, ['tools'])))).not.toHaveProperty(['mcp_servers.m.enabled'])
+  })
+
+  it('a tool the account had switched on comes back with no switch of its own', () => {
+    const on = changed(merged(USER, null), 'command = "run"', 'command = "run"\nenabled = true')
+    const back = merged(USER, merged(USER, on, ['tools']))
+    expect(tool(back)).toEqual({ 'mcp_servers.m.command': 'run', 'mcp_servers.m.args': ['a'] })
   })
 
   it('a switch the app brought from the user\'s file is the user\'s: it follows that file', () => {
@@ -851,6 +865,13 @@ describe('a tool or a group the account took a key out of', () => {
       lines('[mcp_servers.m]', 'command = "npx"', 'args = ["my-server"]', '[mcp_servers.m.env]', 'A = "1"', 'B = "2"'))
     expect(got).toEqual(was)
     expect(got['mcp_servers.m.command']).toBe('my-server')
+  })
+
+  it('nothing of a tool with a variable taken out follows the user\'s file, not even its switch', () => {
+    const user = lines('[mcp_servers.m]', 'command = "run"', '[mcp_servers.m.env]', 'A = "1"', 'B = "2"')
+    const off = lines('[mcp_servers.m]', 'command = "run"', 'enabled = false', '[mcp_servers.m.env]', 'A = "1"', 'B = "2"')
+    const gone = changed(merged(user, null), 'B = "2"\n', '')
+    expect(values(merged(off, gone))).toEqual(values(gone))
   })
 
   it('a key taken out and written back with the user\'s value is the user\'s again at the first start', () => {
