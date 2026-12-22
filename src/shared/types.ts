@@ -182,6 +182,16 @@ export interface TerminalOptions {
   noCommandSecrets?: boolean
 }
 
+/** The permission choices a Codex session can be set to, in the order they
+ *  are shown: the ONE list (2.1.3-beta.42, #852). The spawn's schema, the
+ *  restored-session floor, the session dialog and the strip import it, and
+ *  tests/unit/architecture/codex-preset-list.test.ts fails on a second one.
+ *  'default' gives Codex no permission flag, so its own settings
+ *  (config.toml) decide for a new conversation and a conversation that is
+ *  there keeps its own; every other name says at the launch what it is. */
+export const CODEX_PERMISSION_PRESETS = ['default', 'read-only', 'standard', 'plan', 'approve-for-me', 'auto', 'unrestricted'] as const
+export type CodexPermissionsPreset = typeof CODEX_PERMISSION_PRESETS[number]
+
 export interface CodexOptions {
   /** A Codex model id: one the Codex picker offers (the installed Codex's own
    *  list once main has read it; else the registry's Codex
@@ -191,7 +201,7 @@ export interface CodexOptions {
   /** Absent (or 'none') = the model's own default; the spawn allowlist is
    *  CODEX_EFFORTS (sanitize-restored-spawn-options.ts). */
   reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra'
-  permissionsPreset: 'read-only' | 'standard' | 'auto' | 'unrestricted' | 'plan'
+  permissionsPreset: CodexPermissionsPreset
   /** P3.11 (row 62): the extraArgs field for Codex. Each word is one launch
    *  argument, after every flag the app sets. One rule (codexExtraArgsProblem,
    *  src/shared/extra-args.ts) in the dialog, which says why and holds Save

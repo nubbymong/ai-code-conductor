@@ -612,13 +612,37 @@ describe('the Codex Model and Effort controls on a live session (P3.8 round 1)',
     mockSessions = [liveCodex()]
     show()
     const sel = Array.from(container.querySelectorAll('select')).find((s) => Array.from(s.options).some((o) => o.value === 'unrestricted')) as HTMLSelectElement
-    expect(Array.from(sel.options).map((o) => o.value)).toEqual(['read-only', 'standard', 'plan', 'auto', 'unrestricted'])
+    expect(Array.from(sel.options).map((o) => o.value)).toEqual(['default', 'read-only', 'standard', 'plan', 'approve-for-me', 'auto', 'unrestricted'])
     const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!
     act(() => { setter.call(sel, 'auto'); sel.dispatchEvent(new Event('change', { bubbles: true })) })
     expect(container.textContent).toContain('Restart session to apply')
     mockSessions = [liveCodex({ createdAt: 2000 })]
     show()
     expect(container.textContent).not.toContain('Restart session to apply')
+  })
+
+  // 2.1.3-beta.42 (#852): 'default' gives Codex no permission flag, and a
+  // conversation already there keeps its own permissions at a Restart, so
+  // the pill's note says for whom it is, not that a Restart applies it.
+  it("the permissions pill on 'default' says it is for new conversations, not that a Restart applies it", () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!
+    const sel = () => container.querySelector('[data-testid="codex-permissions-pill"]') as HTMLSelectElement
+    // A live run that launched with Standard, set to Default since.
+    mockSessions = [liveCodex({ launchedCodexPreset: 'standard', codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' } })]
+    show()
+    expect(sel().value).toBe('default')
+    expect(container.textContent).toContain('For new conversations')
+    expect(container.textContent).not.toContain('Restart session to apply')
+    expect(sel().title).toContain('For new conversations')
+    // A live run that launched with Default, still on it: no note.
+    mockSessions = [liveCodex({ createdAt: 2000, launchedCodexPreset: 'default', codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' } })]
+    show()
+    expect(container.textContent).not.toContain('For new conversations')
+    // A stopped session: the pick saves it for the next start.
+    mockSessions = [{ ...mkStopped(), createdAt: 3000, codexOptions: { model: 'gpt-5.5', permissionsPreset: 'standard' } }]
+    show()
+    act(() => { setter.call(sel(), 'default'); sel().dispatchEvent(new Event('change', { bubbles: true })) })
+    expect(mockUpdate).toHaveBeenLastCalledWith('s-1', { codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' } })
   })
 
   it('both hints go with a session that started again on its own, its view alone mounted again (the same createdAt, a new sessionGeneration)', () => {

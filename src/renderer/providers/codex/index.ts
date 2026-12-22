@@ -6,6 +6,7 @@ import type { Session, SessionModelControl } from '../../stores/sessionStore'
 import type { TerminalConfig } from '../../stores/configStore'
 import { codexEffortSupported, codexNewConfigModel } from '../../codex-models'
 import { codexExtraArgsProblem } from '../../../shared/extra-args'
+import { CODEX_PERMISSION_PRESETS, type CodexPermissionsPreset } from '../../../shared/types'
 import { buildEffortRows, buildModelPickerRows, codexModelShown, type ModelRegistry } from '../../../shared/model-registry'
 import { codexModelLine, codexTurnOnScreen, CODEX_MODEL_LINE_MIN_VERSION } from '../../../shared/codex-screen'
 import { compareVersions } from '../../../shared/version-order'
@@ -171,16 +172,22 @@ const codexModelControl: SessionModelControl = {
 // permission presets, the rule its extra arguments are held to, the rows it
 // adds (an account, the launch confirmation, logs on both places) and where each
 // option field is set.
-const CODEX_PRESETS: readonly PermissionChoice[] = [
-  { value: 'read-only', label: 'Read-only', hint: 'Safe browsing -- no file writes' },
-  { value: 'standard', label: 'Standard', hint: 'Recommended -- workspace writes, prompts on tool use' },
+// 2.1.3-beta.42 (#852): a row for every name of the one list, in its order
+// (src/shared/types.ts): the Record holds it to the list, a name without a row
+// or a row without a name is a type error.
+const CODEX_PRESET_ROWS: Record<CodexPermissionsPreset, Omit<PermissionChoice, 'value'>> = {
+  default: { label: 'Default', hint: "Codex's own settings (config.toml), for new conversations" },
+  'read-only': { label: 'Read-only', hint: 'Safe browsing -- no file writes' },
+  standard: { label: 'Standard', hint: 'Recommended -- workspace writes, prompts on tool use' },
   // Codex has no launch flag for Plan mode: the session starts read-only and
   // Codex's own /plan is typed into its first ready prompt.
-  { value: 'plan', label: 'Plan mode', hint: 'Starts read-only in Codex Plan mode -- plans first; /permissions lets it write' },
+  plan: { label: 'Plan mode', hint: 'Starts read-only in Codex Plan mode -- plans first; /permissions lets it write' },
+  'approve-for-me': { label: 'Approve for me', hint: "Workspace writes, Codex's own reviewer answers its questions" },
   // The two presets that never ask: a red state on the row and on the shut line (the editor's notes).
-  { value: 'auto', label: 'Auto', hint: 'Workspace writes, no prompts', tone: 'danger' },
-  { value: 'unrestricted', label: 'Unrestricted', hint: 'Full machine access -- rare', tone: 'danger' },
-]
+  auto: { label: 'Auto', hint: 'Workspace writes, no prompts', tone: 'danger' },
+  unrestricted: { label: 'Unrestricted', hint: 'Full machine access -- rare', tone: 'danger' },
+}
+const CODEX_PRESETS: readonly PermissionChoice[] = CODEX_PERMISSION_PRESETS.map((value) => ({ value, ...CODEX_PRESET_ROWS[value] }))
 
 type Opts = NonNullable<TerminalConfig['codexOptions']>
 

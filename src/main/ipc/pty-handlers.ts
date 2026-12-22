@@ -1045,7 +1045,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     codexOptions?: {
       model?: string
       reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra'
-      permissionsPreset: 'read-only' | 'standard' | 'auto' | 'unrestricted' | 'plan'
+      permissionsPreset: import('../../shared/types').CodexPermissionsPreset
       /** P3.11 (row 62): checked by the schema (codexExtraArgsProblem). */
       extraArgs?: string
     }

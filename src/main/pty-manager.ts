@@ -1430,7 +1430,7 @@ function spawnPtyResolved(
     codexOptions?: {
       model?: string
       reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra'
-      permissionsPreset: 'read-only' | 'standard' | 'auto' | 'unrestricted' | 'plan'
+      permissionsPreset: import('../shared/types').CodexPermissionsPreset
       /** P3.11 (row 62): the IPC schema checks it; buildCodexSpawn again. */
       extraArgs?: string
     }
