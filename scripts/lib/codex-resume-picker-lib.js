@@ -877,7 +877,12 @@ async function mayHaveFullAccess(file) {
     handle = await fs.promises.open(file, 'r')
     const { size } = await handle.stat()
     const tail = Buffer.alloc(Math.min(RIGHTS_TAIL_BYTES, size))
-    await handle.read(tail, 0, tail.length, size - tail.length)
+    // A read can come back with part of what was asked: read on until the end is whole, else the answer is yes.
+    for (let got = 0; got < tail.length;) {
+      const { bytesRead } = await handle.read(tail, got, tail.length - got, size - tail.length + got)
+      if (bytesRead <= 0) return true
+      got += bytesRead
+    }
     const lines = tail.toString('utf-8').split('\n')
     for (let i = lines.length - 1; i >= 0; i--) {
       let record
