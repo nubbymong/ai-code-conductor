@@ -10,9 +10,11 @@
  * and folder only, so a machine removed and added again (a new machine id at
  * the same address) takes it too (remote-helper/conversation-from-status.test.ts).
  *
- * The whole path through the window is real here: the saved record, the restore,
- * the session store, the config store, and the view's own start. The rule is one
- * for every assistant, so the tab here is the default assistant's.
+ * The path through the window is real here from the saved record: the restore,
+ * the session store, the config store and the view's own start. App.tsx is not
+ * mounted: its hand-over of the tab record's fields to the view (ssh is the
+ * record's sshConfig) is repeated by the test, not run. The rule is one for
+ * every assistant, so the tab here is the default assistant's.
  */
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
