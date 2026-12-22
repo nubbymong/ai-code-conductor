@@ -110,7 +110,7 @@ const graceUntil = new Map<string, number>()
 // may be the echo of a key the user sent. See noteUserInput.
 const typedUntil = new Map<string, number>()
 // Sessions whose main agent's turn ended while agents or workflows held the
-// mark: the end is taken when the sub-flow flag goes.
+// mark: the end is taken when the sub-flow flag goes, or by the check once nothing holds it.
 const endedUnderFlows = new Set<string>()
 // Per session: the agents heard running, by agent id, epoch ms of their last event.
 const agentsHeard = new Map<string, Map<string, number>>()
@@ -120,6 +120,7 @@ const notYetDrawn = new Set<string>()
 // Per tab (epoch ms): until then, output does not start the mark, as the tab is opening.
 const openingUntil = new Map<string, number>()
 let checkTimer: ReturnType<typeof setTimeout> | null = null
+let checkAt = 0 // epoch ms the check set is due
 
 /** Arm the activation grace for a session: the next ACTIVITY_GRACE_MS of its
  *  output is treated as a redraw, not activity. TerminalView calls this on the
@@ -178,19 +179,27 @@ function publishWorking(): void {
   if (next.size === 0 && checkTimer !== null) { clearTimeout(checkTimer); checkTimer = null }
 }
 
-/** Set the one check, for when the next working session is due. A check already
- *  set is never later than that: it was set for a stamp no newer than now. */
+/** Set the one check: for when the next working session is due, or CHECK_EVERY_MS
+ *  on while a turn's end is kept. A check already set stays unless this is sooner. */
 function armCheck(): void {
-  if (checkTimer !== null || lastOutputAt.size === 0) return
+  if (lastOutputAt.size === 0) return
   let due = Infinity
   for (const at of lastOutputAt.values()) due = Math.min(due, at + IDLE_AFTER_MS)
-  checkTimer = setTimeout(checkIdle, Math.max(CHECK_EVERY_MS, due - Date.now()))
+  const now = Date.now()
+  const at = now + Math.max(CHECK_EVERY_MS, endedUnderFlows.size > 0 ? 0 : due - now)
+  if (checkTimer !== null) { if (at >= checkAt) return; clearTimeout(checkTimer) }
+  checkAt = at
+  checkTimer = setTimeout(checkIdle, at - now)
 }
 
 function checkIdle(): void {
   checkTimer = null
   const now = Date.now()
   for (const [id, at] of lastOutputAt) if (now - at >= IDLE_AFTER_MS) lastOutputAt.delete(id)
+  // A kept end is taken here once no flag and no agent holds it (never at the agent's own end: the main agent
+  // that end wakes says so a moment later), and goes with a mark that silence ended.
+  const flagged = useActiveStore.getState().subflowIds
+  for (const id of endedUnderFlows) if (!flagged.has(id) && (!lastOutputAt.has(id) || !agentRunning(id, now))) endTurn(id)
   publishWorking()
   armCheck()
 }
@@ -241,10 +250,11 @@ function noteAgent(id: string, e: HookEventSignal, now: number): void {
 }
 
 /** Whether an agent of the session runs still. One not heard of for as long as
- *  the mark lasts is not counted: its end may have been lost. */
+ *  the mark lasts is forgotten: its end may have been lost. */
 function agentRunning(id: string, now: number): boolean {
-  for (const at of agentsHeard.get(id)?.values() ?? []) if (now - at < IDLE_AFTER_MS) return true
-  return false
+  const agents = agentsHeard.get(id)
+  for (const [agent, at] of agents ?? []) if (now - at >= IDLE_AFTER_MS) agents?.delete(agent)
+  return !!agents?.size
 }
 
 /** A hook event of a session this window holds: the turn is on, or it ended. */
@@ -261,7 +271,12 @@ function noteTurnEvent(e: HookEventSignal): void {
   }
   // A subagent's Stop is not the turn's end, and a turn whose sub-flows or agents run goes on.
   if (!TURN_END_EVENTS.has(e.event) || e.agentId) return
-  if (useActiveStore.getState().subflowIds.has(id) || agentRunning(id, now)) { endedUnderFlows.add(id); return }
+  // An agent holds only a card that is on: an end kept for one that is off could end later work.
+  if (useActiveStore.getState().subflowIds.has(id) || (lastOutputAt.has(id) && agentRunning(id, now))) {
+    endedUnderFlows.add(id)
+    armCheck() // the check set already can be far off
+    return
+  }
   endTurn(id)
 }
 
