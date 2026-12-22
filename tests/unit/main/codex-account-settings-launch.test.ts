@@ -86,6 +86,21 @@ describe('a launch on an account the app added', () => {
     expect(readFileSync(join(onDisk(EXT_HOME), 'config.toml'), 'utf8')).toBe('project_doc_max_bytes = 65536\n')
   })
 
+  it('the user\'s own instructions are in the account\'s folder before a session and before an agent (#866)', async () => {
+    const { h } = await app('a = 1\n')
+    writeFileSync(join(onDisk(EXT_HOME), 'AGENTS.md'), 'USERLINE-instructions\n')
+    for (const kind of ['session', 'background'] as const) {
+      const id = await addCodexAccount(h)
+      const r = await launch(h, id, kind)
+      expect(readFileSync(join(onDisk(r.env.CODEX_HOME), 'AGENTS.md'), 'utf8'), kind).toBe('USERLINE-instructions\n')
+    }
+    // Never for a review, which writes nothing, and never into the user's own sign-in.
+    const id = await addCodexAccount(h)
+    const review = await launch(h, id, 'review')
+    expect(existsSync(join(onDisk(review.env.CODEX_HOME), 'AGENTS.md'))).toBe(false)
+    expect(h.logs.join('\n')).not.toContain('USERLINE')
+  })
+
   it('a failure to bring them is one line of fixed words and the launch goes on', async () => {
     const { h } = await app('a = 1\n', true)
     const id = await addCodexAccount(h)
