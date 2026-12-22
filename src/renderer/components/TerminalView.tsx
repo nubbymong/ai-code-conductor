@@ -792,7 +792,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     // #854: what the tab's assistant says its own right press does (none for a
     // plain terminal, or one that declares nothing).
     const rightPress = !shellOnly && provider ? tryGetRendererProvider(provider)?.rightPress : undefined
-    /** The clipboard writes (OSC 52) of the program the app has taken. */
+    /** The clipboard writes (OSC 52) of the program that main has written. */
     let clipboardWrites = 0
     // #854 (ADR-069): a program's copy reaches this computer's clipboard by one
     // rule for every terminal (shared/program-clipboard.ts).
@@ -821,17 +821,20 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       usePasteHintStore.getState().notify(tabId, { text: TOAST_WORDS.copyNotTaken, hint: [drag], title: COPY_NOT_TAKEN_WHY, tone: 'info', ms: TOAST_MS.paste, untilSeen: true, origin: 'program-copy' })
     }
     /** The data of one OSC 52: a write the rule takes goes to main, which checks
-     *  it again, and true is returned. What is copied is never logged. */
-    const takeProgramCopy = (data: string): boolean => {
+     *  it again; it counts in clipboardWrites once main answers that it wrote.
+     *  What is copied is never logged. */
+    const takeProgramCopy = (data: string): void => {
       const copy = readProgramCopy(data)
-      if (copy.kind === 'none') return false
+      if (copy.kind === 'none') return
       const sinceGestureMs = gestureAt === null ? null : performance.now() - gestureAt
       if (copy.kind !== 'text' || !programCopyAllowed({ tabInFront: isActiveRef.current && !disposed, windowFocused: document.hasFocus(), sinceGestureMs })) {
         sayCopyNotTaken()
-        return false
+        return
       }
-      window.electronAPI.clipboard.writeProgramCopy(copy.text).then((written) => { if (!written) sayCopyNotTaken() }, sayCopyNotTaken)
-      return true
+      window.electronAPI.clipboard.writeProgramCopy(copy.text).then((written) => {
+        if (written) clipboardWrites += 1
+        else sayCopyNotTaken()
+      }, sayCopyNotTaken)
     }
     /** What the last right press found, for the context menu after it: Windows
      *  sends that at the button's release, by when a key held at the press may
@@ -1076,10 +1079,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       })
       // #854 (ADR-069): every terminal takes a program's write to the clipboard
       // (OSC 52) by the one rule; a right press the program acts on counts a
-      // taken one as the sign of a copy. Handled here: a query is answered with
-      // nothing.
+      // written one as the sign of a copy. Handled here: a query is answered
+      // with nothing.
       term.parser?.registerOscHandler?.(52, (data) => {
-        if (takeProgramCopy(data)) clipboardWrites += 1
+        takeProgramCopy(data)
         return true
       })
       // #854 (ADR-069): a copy key is the user's gesture where the terminal
@@ -2648,13 +2651,15 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // where it opens the app's menu). A copy key is read from xterm's onKey,
       // above.
       handleGestureDown = (e: MouseEvent) => {
-        forgetRelease()
         if (!term || !term.element?.contains(e.target as Node) || !pressGoesToProgram(e, term, window.electronPlatform)) return
         if (e.button === 2) noteGesture()
         window.addEventListener('mouseup', noteGesture, { capture: true, once: true })
       }
       container.addEventListener('mousedown', handleGestureDown, true)
       window.addEventListener('blur', forgetRelease)
+      // In capture from the window, so before the terminal's own: any new press,
+      // here or elsewhere, ends the wait for an earlier release.
+      window.addEventListener('mousedown', forgetRelease, true)
 
       // SANITIZE EVERY NATIVE PASTE ROUTE — sanitizeClipboardForPaste is only a
       // true chokepoint if nothing can paste around it. readClipboardText() covers
@@ -2721,6 +2726,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       if (handleMenuMouseDown) container.removeEventListener('mousedown', handleMenuMouseDown, true)
       if (handleGestureDown) container.removeEventListener('mousedown', handleGestureDown, true)
       window.removeEventListener('blur', forgetRelease)
+      window.removeEventListener('mousedown', forgetRelease, true)
       forgetRelease()
       if (handlePaste) container.removeEventListener('paste', handlePaste, true)
       if (handleWheel) container.removeEventListener('wheel', handleWheel)
