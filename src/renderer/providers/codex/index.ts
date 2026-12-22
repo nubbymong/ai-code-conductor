@@ -255,10 +255,11 @@ const codexRestoredRights = (record: object): object => {
   return codexOptions || fullAccessGiven !== undefined ? { fullAccessGiven: codexFullAccess(fullAccessGiven, codexOptions?.permissionsPreset) } : {}
 }
 
-// 2.1.3-beta.42 (#852): the app takes back only the full access it gave. A
-// tab's record says whether it gave that tab any: yes from the start on
-// Unrestricted on, and never back while the tab lives, so every later start on
-// Default asks for Standard on the conversation it resumes. A start from the
+// 2.1.3-beta.42 (#852): the app takes back only the full access it gave. A yes
+// on a tab's record means the app gave that tab full access, or its
+// conversation may have had it: yes from the start on Unrestricted on, and
+// never back while the tab lives, so every later start on Default asks for
+// Standard on the conversation it resumes. A start from the
 // list asks too: the list says which conversations take it. On this computer
 // its mark says which conversation picked may have had full access; on another
 // machine every pick takes the words.
@@ -338,6 +339,8 @@ export const codexDescriptor: RendererProviderDescriptor = {
   // Linux, off on macOS, never where it sees an SSH session). Its own
   // right_click_paste setting can turn the paste off.
   rightPress: { copiesFrom: '0.156.0', pastes: { from: '0.158.0', platforms: ['win32', 'linux'] } },
+  // #854: Ctrl+O is Codex's own copy key (the last answer).
+  copyKeys: ['o'],
   // 2.1.3-beta.38 (lane PICKM38): the status strip's Model and Effort.
   modelControl: codexModelControl,
   configForm: codexConfigForm,

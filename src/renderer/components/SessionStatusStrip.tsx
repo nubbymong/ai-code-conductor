@@ -167,8 +167,9 @@ function PermissionsPresetDropdown({ footer, live, launched, goesOnAsStandard, v
   const planShown = truthful && footer ? footer.planMode : null
   const label = (p: CodexPermissionsPreset): string => (p === 'plan' && truthful && planShown !== true ? 'read-only (Plan mode off)' : p)
   const planTitle = truthful ? (planShown === true ? "In Codex's Plan mode (read-only)" : 'Read-only; Codex is not in Plan mode: type /plan to plan, /permissions to change what it may do') : 'Permissions'
-  // #852: where the app gave the tab full access, the conversation it resumes
-  // on Default goes on as Standard.
+  // #852: where the record says yes (the app gave the tab full access, or its
+  // conversation may have had it), the conversation it resumes on Default goes
+  // on as Standard.
   const title = value === 'default' && goesOnAsStandard ? 'Permissions. This conversation restarts as Standard'
     : pendingRestart ? `${planTitle}. ${RESTART_TO_APPLY}` : planTitle
   return (

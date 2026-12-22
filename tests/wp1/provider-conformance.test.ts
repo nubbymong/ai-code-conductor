@@ -53,6 +53,11 @@ import { composeRendererProviders, composedRendererProviderIds } from '../../src
 import { listRendererProviders, getRendererProvider, _resetRendererProviderRegistryForTest } from '../../src/renderer/providers/core'
 import { PROVIDER_NAMES } from '../../src/renderer/provider-names'
 import { resolvePhase } from './phase'
+import { harness, addCodexAccount } from './accounts-harness'
+import { readTomlStatements } from '../../src/main/toml-statements'
+import { bringAccountSettings } from '../../src/main/account-settings'
+import { _setAccountsServiceForTest } from '../../src/main/provider-accounts'
+import type { RemoteAccounts } from '../../src/main/providers/types'
 import { HARNESS_ITEMS, HARNESS_PLACES, HARNESS_SEAM_GAP } from '../../src/shared/providers/harness'
 import { harnessProblems, claimCells, memberProblem } from '../../src/main/providers/core/harness'
 import type { HarnessClaimCell } from '../../src/main/providers/core/harness'
@@ -493,11 +498,6 @@ describe('the harness contract: each registered package claims a level, and is h
    *  how the gap was first named. */
   const KNOWN_GAPS: ReadonlyArray<readonly [string, string, Place, string]> = [
     ['claude', 'sentinel', 'helperThere', 'versionOnMachine'],
-    // The user's own settings of the program (ADR-068, #846): Codex takes none into an account the app added, at any
-    // place. The lane's later parts close the three.
-    ['codex', 'settings', 'local', 'userSettings'],
-    ['codex', 'settings', 'helperHere', 'userSettings'],
-    ['codex', 'settings', 'helperThere', 'userSettings'],
     ['codex', 'status', 'local', 'activeStatusInEveryState'],
     ['codex', 'status', 'helperHere', 'activeStatusInEveryState'],
     ['codex', 'status', 'helperThere', 'activeStatusInEveryState'],
@@ -726,6 +726,9 @@ describe('the harness contract: each registered package claims a level, and is h
       readonly read: (written: string) => unknown
       /** A start of an added account over a temporary copy of the user's file: what the account's file then holds. */
       readonly start: (part: { file: string; accountFolder: string }, userText: string) => Promise<string | null>
+      /** For a part with choices: what the package's accounts for a machine list as turned off for an account that has
+       *  `choice` off on this computer. */
+      readonly listedOff?: (accounts: RemoteAccounts, choice: string) => Promise<readonly string[] | undefined>
     }
     /** One row for each package that has the part. A package without one fails: a new assistant cannot be added
      *  without saying how its settings are handled. */
@@ -757,6 +760,52 @@ describe('the harness contract: each registered package claims a level, and is h
           }
         },
       },
+      // Codex's sessions start through the accounts service, which brings the settings before the launch.
+      codex: {
+        user: 'model = "o3"',
+        broken: 'standInKey = "standInValue"\n  oops',
+        value: 'o3',
+        read: (written) => {
+          const r = readTomlStatements(written)
+          const found = r.ok ? r.statements.find((s) => s.kind === 'key' && s.path.join('.') === 'model') : undefined
+          return found?.kind === 'key' ? found.value.value : undefined
+        },
+        start: async (part, userText) => {
+          const tmp = mkdtempSync(join(tmpdir(), 'settings-part-'))
+          try {
+            // The harness's folders are made up and in memory; each stands for one of its own on this disk.
+            const onDisk = (folder: string): string => join(tmp, folder.replace(/[^A-Za-z0-9-]+/g, '_'))
+            const h = await harness({
+              bringSettings: (o) => {
+                for (const folder of [o.userHome, o.home]) mkdirSync(onDisk(folder), { recursive: true })
+                writeFileSync(join(onDisk(o.userHome), o.part.file), userText)
+                bringAccountSettings(o.part, onDisk(o.userHome), onDisk(o.home), o.leftOut)
+              },
+            })
+            const id = await addCodexAccount(h)
+            const launch = await h.service.prepareLaunch({ kind: 'session', providerId: 'codex', providerAccountId: id, ownerId: 'tab-1', sessionId: 'tab-1' })
+            if (!launch.ok) throw new Error(`launch: ${launch.code}`)
+            const account = join(onDisk(launch.env.CODEX_HOME), part.accountFolder, part.file)
+            return existsSync(account) ? readFileSync(account, 'utf8') : null
+          } finally {
+            _resetProviderRegistryForTest()
+            rmSync(tmp, { recursive: true, force: true })
+          }
+        },
+        listedOff: async (accounts, choice) => {
+          try {
+            const h = await harness()
+            const id = await addCodexAccount(h)
+            const set = await h.service.setSettingsChoice({ accountId: id, choice, on: false })
+            if (!set.ok) throw new Error(`switch: ${set.code}`)
+            _setAccountsServiceForTest(h.service)
+            return (await accounts.profiles()).find((p) => p.id === id)?.settingsLeftOut
+          } finally {
+            _setAccountsServiceForTest(null)
+            _resetProviderRegistryForTest()
+          }
+        },
+      },
     }
     const withPart = (): ProviderPackage[] => registered().filter((p) => p.settings !== undefined)
 
@@ -782,6 +831,18 @@ describe('the harness contract: each registered package claims a level, and is h
         } else {
           expect(accounts?.settings, pkg.id).toBeUndefined()
         }
+      }
+    })
+
+    it('a part with choices, held on a machine: the package lists there the ones an account has turned off', async () => {
+      // One that lists none has them all on for a machine, whatever the user switched off.
+      const offering = withPart().filter((p) => p.settings!.choices.length > 0 && p.session.remoteLaunch?.accounts?.().settings !== undefined)
+      expect(offering.length).toBeGreaterThan(0)
+      for (const pkg of offering) {
+        const choice = pkg.settings!.choices[0].id
+        const listedOff = CASES[pkg.id].listedOff
+        expect(listedOff, `${pkg.id}: a part with choices says here how its accounts list them`).toBeDefined()
+        expect(await listedOff!(pkg.session.remoteLaunch!.accounts!(), choice), pkg.id).toEqual([choice])
       }
     })
 

@@ -351,9 +351,10 @@ export interface Session {
    *  app update keeps (#852). The strip compares the choice for the next
    *  start with it. */
   launchedCodexPreset?: CodexOptions['permissionsPreset']
-  /** #852: whether the app gave this tab full access (saved), where the
-   *  harness keeps it (RendererProviderDescriptor.conversationRights). Never
-   *  set back while the tab lives: it is about the conversation, not the run. */
+  /** #852: yes where the app gave this tab full access, or its conversation
+   *  may have had it (saved), where the harness keeps it
+   *  (RendererProviderDescriptor.conversationRights). Never set back while the
+   *  tab lives: it is about the conversation, not the run. */
   fullAccessGiven?: boolean
   /** 2.1.3-beta.38 (lane PICKM38; ADR-053): the version of the CLI this run
    *  started, where the app knows it: stamped at a fresh start on this
@@ -362,6 +363,9 @@ export interface Session {
    *  re-attached tab, another machine, a version not read) the strip's Model
    *  and Effort take the harness's own picker. */
   launchedCliVersion?: string
+  /** #854 (ADR-069): this tab has said once that a program's copy was not
+   *  taken. Not persisted. */
+  programCopyHinted?: boolean
   /** WP2: the provider account this Codex session runs under, copied from
    *  its config (an opaque registry id). Absent = the provider default. The
    *  per-launch acknowledgement an unverified sign-in needs is never kept

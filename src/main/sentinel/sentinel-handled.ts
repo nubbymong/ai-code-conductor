@@ -5,9 +5,11 @@
 // the app has already dealt with as a break (Codex 0.175.0's restriction of
 // -c and --config to legacy keys: every key the app passes is on the list,
 // which a real-CLI case in CI proves). This is the one reviewed list in CODE
-// of such changes. A finding whose quote is a passage of a listed line is not
+// of such changes. A warning whose quote is a passage of a listed line is not
 // raised (sentinel-analysis.ts) and one already stored is closed at the start
-// (sentinel-state.ts). Nothing here is read from the network or a file, so
+// (sentinel-state.ts). The list silences the claim that a change BREAKS the
+// app, never a mild finding: a deprecation that still works is listed as info
+// (2.1.3-beta.42, #845). Nothing here is read from the network or a file, so
 // release notes cannot widen it; the match is containment in the listed lines,
 // after the analysis's own check that the quote is in the notes sent.
 //
@@ -57,6 +59,23 @@ export const HANDLED_UPSTREAM: readonly HandledUpstream[] = Object.freeze([
       record: 'tests/fixtures/cli-config-routes.json',
       adr: 'architecture/decisions/2026-12-13-adr-049-the-apps-own-codex-keys-stay-on-c-on-a-closed-list-that-only-shrinks.md',
       ci: 'CI run 49240226541, 14 Dec 2026, dispatch at 7b7b0f1e0: the Codex 0.177.4 rc legs green on Windows, macOS and Linux',
+    }),
+  }),
+  // 2.1.3-beta.42 (#845): the warning Codex 0.179.0 shows at startup for a -c
+  // key that is on its way out. The keys still load, so it breaks nothing.
+  Object.freeze({
+    id: 'startup-notice-on-config-overrides',
+    harness: 'codex',
+    upstream: 'openai/codex #68347, release notes of 0.179.0 (2026-12-17)',
+    lines: Object.freeze([
+      '#68347 Warn once per TUI launch about deprecated `-c` overrides',
+    ]),
+    proof: Object.freeze({
+      test: 'tests/integration/codex-real-cli-conformance.test.ts',
+      case: 'every key the app keeps on -c loads',
+      record: 'tests/fixtures/cli-config-routes.json',
+      adr: 'architecture/decisions/2026-12-13-adr-049-the-apps-own-codex-keys-stay-on-c-on-a-closed-list-that-only-shrinks.md',
+      ci: 'CI run 50975073687, 22 Dec 2026, dispatch at 08eec64ee: the Codex 0.179.0 rc legs green on Windows, macOS and Linux',
     }),
   }),
 ])

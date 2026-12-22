@@ -189,6 +189,10 @@ export interface RendererProviderDescriptor {
   /** #854: what the harness's own plain right press does (ProviderRightPress).
    *  Absent: it does neither, and the app's right click is as before. */
   readonly rightPress?: ProviderRightPress
+  /** #854 (ADR-069): the keys, held with Ctrl and in lowercase, that the harness
+   *  copies on besides Ctrl+C. A copy it sends to the terminal
+   *  is taken just after one (shared/program-clipboard.ts). */
+  readonly copyKeys?: readonly string[]
   /** 2.1.3-beta.38 (lane PICKM38, ADR-053): the harness's models and levels,
    *  and how a pick of either is applied: the status strip's Model and Effort
    *  controls (components/strip/ModelEffortControls.tsx) read this alone.

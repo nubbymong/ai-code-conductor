@@ -20,8 +20,9 @@ import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import {
   _resetHostAccountsForTest, accountBinding, accountFolder, accountsValues, factsOf, folderSignOuts, machineAccounts, prepareAccountFolder,
-  adoptAccountFolders, readMachineAccounts, readSignIns, setHostAccountsListener, signInStateOf, signOutListOnMachine, signOutOnMachine, settingsInput, accountSettingsText, userSettingsReadOf, type HostProfile,
+  adoptAccountFolders, readMachineAccounts, readSignIns, setHostAccountsListener, signInStateOf, signOutListOnMachine, signOutOnMachine, settingsInput, accountSettingsReadOf, accountSettingsText, userSettingsReadOf, type HostProfile,
 } from '../../../src/main/remote-helper/host-accounts'
+import { hostReadsOf } from '../../../src/main/remote-helper/session-files'
 import { ACCOUNT_PROFILE_RE, PLAIN_NAMES_RE, accountMarker, scriptCommand, scriptText } from '../../../src/main/remote-helper/scripts'
 import { CLAUDE_REMOTE_ACCOUNTS, claudeAccountField, claudeRemoteEnv, claudeSignInArgs } from '../../../src/main/providers/claude/remote-launch'
 import { SHARED_DIR_NAMES } from '../../../src/shared/account-folder'
@@ -439,9 +440,9 @@ describe('the account\'s folder (3.1.3): its links only ever point into ~/.claud
     // It deletes nothing recursively; it replaces a link only (rm -f), and an empty folder only (rmdir).
     expect(t).not.toMatch(/rm -rf/)
     // The values: the home config folder and each name are plain names; anything that leaves is refused before ssh starts.
-    const ok = ['profile-work', 'make', '.claude', 'projects,memory', 'CLAUDE.md', 'settings.json', 'keep']
+    const ok = ['profile-work', 'make', '.claude', 'projects,memory', 'CLAUDE.md', 'settings.json', 'keep', 'any']
     expect(() => scriptCommand('account', ['0'.repeat(32), MACHINE.did, INSTALL, ...ok])).not.toThrow()
-    for (const [i, bad] of [[2, '../x'], [2, '.'], [2, 'a/b'], [3, 'projects,../etc'], [3, 'a/b'], [3, '..'], [4, '.'], [5, '../settings.json'], [0, 'Profile'], [1, 'remove'], [6, '-1']] as Array<[number, string]>) {
+    for (const [i, bad] of [[2, '../x'], [2, '.'], [2, 'a/b'], [3, 'projects,../etc'], [3, 'a/b'], [3, '..'], [4, '.'], [5, '../settings.json'], [0, 'Profile'], [1, 'remove'], [6, '-1'], [7, 'sometimes']] as Array<[number, string]>) {
       const values = [...ok]
       values[i] = bad
       expect(() => scriptCommand('account', ['0'.repeat(32), MACHINE.did, INSTALL, ...values]), `${i} ${bad}`).toThrow()
@@ -451,7 +452,7 @@ describe('the account\'s folder (3.1.3): its links only ever point into ~/.claud
 
   it('a sign-in makes the folder and leaves its settings copy; a launch refreshes it with the sanitised copy, and a folder gone since answers gone', async () => {
     expect((await prepareAccountFolder(ctx(), MACHINE, VIA, 'profile-work', 'make', 'keep')).ok).toBe(true)
-    expect(ssh.calls[0].values.slice(3)).toEqual(['profile-work', 'make', '.claude', SHARED_DIR_NAMES.join(','), 'CLAUDE.md', 'settings.json', 'keep'])
+    expect(ssh.calls[0].values.slice(3)).toEqual(['profile-work', 'make', '.claude', SHARED_DIR_NAMES.join(','), 'CLAUDE.md', 'settings.json', 'keep', 'any'])
     expect(ssh.calls[0].stdin.length).toBe(0)
     const copy = accountSettingsText(VIA, [{ from: 'home', path: '.claude/settings.json', content: JSON.stringify({ apiKeyHelper: '/bin/key', env: { ANTHROPIC_API_KEY: 'x', EDITOR: 'vim' }, theme: 'dark' }) }])
     expect(copy).not.toBeNull()
@@ -477,11 +478,79 @@ describe('an added account\'s settings file on a machine: the program\'s setting
     expect(userSettingsReadOf(undefined)).toBeNull()
   })
 
+  it('a program that throws while composing is a refusal with fixed words, never its own message', () => {
+    const thrower = { ...own, settings: { ...settings, whole: true, compose: () => { throw new Error('could not parse near SECRETVALUE') } } } as unknown as RemoteAccounts
+    let said = ''
+    try { accountSettingsText(thrower, [{ from: 'home', path: '.third/prefs.toml', content: 'a = SECRETVALUE' }]) } catch (e) { said = (e as Error).message }
+    expect(said).toBe('your own settings could not be read, so no copy was made')
+  })
+
   it('makes no text for a file that is the program\'s own, and sends keep for it under its own name', async () => {
     expect(accountSettingsText(own, [{ from: 'home', path: '.third/prefs.toml', content: 'a = 1' }])).toBeNull()
     expect((await prepareAccountFolder(ctx(), MACHINE, own, 'profile-work', 'make', 'sent anyway')).ok).toBe(true)
-    expect(ssh.calls[0].values.slice(8)).toEqual(['prefs.toml', 'keep'])
+    expect(ssh.calls[0].values.slice(8)).toEqual(['prefs.toml', 'keep', 'any'])
     expect(ssh.calls[0].stdin.length).toBe(0)
+  })
+})
+
+describe('a start on an added account whose settings file is the program\'s own reads it too, and writes over only what it read (ADR-068)', () => {
+  const settings = { file: 'prefs.toml', accountFolder: '', whole: false, choices: [], compose: () => ({ text: 'never sent', leftOut: [], own: [] }) }
+  const own = { ...VIA, settings } as unknown as RemoteAccounts
+
+  it('asks the account\'s own file, by its path under the home, on Linux, macOS and Windows; none for a copy of the app\'s or for no part', () => {
+    const windows = { ...MACHINE, flavour: 'windows', home: 'C:\\Users\\dev' } as RemoteMachineRecord
+    for (const m of [MACHINE, windows]) expect(accountSettingsReadOf(own, m, accountFolder(m, 'profile-work'))).toEqual({ from: 'home', path: '.aicc/accounts/profile-work/prefs.toml' })
+    expect(accountSettingsReadOf(VIA, MACHINE, accountFolder(MACHINE, 'profile-work'))).toBeNull()
+    expect(accountSettingsReadOf({ ...VIA, settings: undefined }, MACHINE, accountFolder(MACHINE, 'profile-work'))).toBeNull()
+  })
+
+  it('a read gives the bytes it found beside their text, and why one there was not taken', () => {
+    const reads = [{ from: 'home', path: 'a' }, { from: 'home', path: 'b' }, { from: 'home', path: 'c' }] as const
+    const answer = hostReadsOf({ ok: true, values: new Map([['f0', 'ok efbbbf61'], ['f1', 'skip size']]) } as never, reads)
+    expect(answer.files).toEqual([
+      { from: 'home', path: 'a', content: 'a', bytes: Buffer.from([0xef, 0xbb, 0xbf, 0x61]) },
+      { from: 'home', path: 'b', content: null, skipped: 'size' },
+      { from: 'home', path: 'c', content: null },
+    ])
+  })
+
+  it('sends the new text only with what the file must still be, and reads back that it was not written', async () => {
+    expect((await prepareAccountFolder(ctx(), MACHINE, own, 'profile-work', 'make', 'sent anyway')).ok).toBe(true)
+    expect(ssh.calls[0].values.slice(9)).toEqual(['keep', 'any'])
+    const held = 'b'.repeat(64)
+    expect(await prepareAccountFolder(ctx(), MACHINE, own, 'profile-work', 'refresh', 'a = 1\n', held)).not.toHaveProperty('settingsChanged')
+    expect(ssh.calls[1].values.slice(9)).toEqual(['6', held])
+    expect(ssh.calls[1].stdin.toString('utf8')).toBe('a = 1\n')
+    // Nothing to write is nothing done to it: a program's own file is never removed for a null.
+    expect((await prepareAccountFolder(ctx(), MACHINE, own, 'profile-work', 'refresh', null, held)).ok).toBe(true)
+    expect(ssh.calls[2].values.slice(9)).toEqual(['keep', 'any'])
+    // A copy of the app's is written whatever it holds.
+    expect((await prepareAccountFolder(ctx(), MACHINE, VIA, 'profile-work', 'refresh', '{}', held)).ok).toBe(true)
+    expect(ssh.calls[3].values.slice(9)).toEqual(['2', 'any'])
+  })
+})
+
+describe('what the account\'s settings file must still be when the new one is moved over it (ADR-068)', () => {
+  const values = (held: string): string[] => ['0'.repeat(32), MACHINE.did, INSTALL, 'profile-work', 'refresh', '.claude', 'projects', 'CLAUDE.md', 'settings.json', '8', held]
+
+  it('takes a SHA-256, `-` for no file, or `any` for a copy of the app\'s, and nothing else', () => {
+    for (const ok of ['any', '-', 'a'.repeat(64), '0123456789abcdef'.repeat(4)]) expect(() => scriptCommand('account', values(ok)), ok).not.toThrow()
+    for (const bad of ['', 'none', 'ANY', '--', 'a'.repeat(63), 'a'.repeat(65), 'A'.repeat(64), 'g'.repeat(64), '-1', 'x;y', 'a b']) expect(() => scriptCommand('account', values(bad)), bad).toThrow()
+  })
+
+  it('compares it after the new text is staged and right before the move, takes the staged file away and says so', () => {
+    const t = scriptText('account')
+    expect(t).toContain('V=${11}')
+    const staged = t.indexOf('head -c "$S" > "$W"')
+    const compared = t.indexOf('if was "$Z"; then mv -f -- "$W" "$Z"')
+    expect(staged).toBeGreaterThan(-1)
+    expect(compared).toBeGreaterThan(staged)
+    expect(t).toContain('else rm -f -- "$W"; r settings changed; fi')
+    // No other line writes or removes the settings file.
+    expect(t.match(/(mv -f|rm -f) -- ("\$W" )?"\$Z"/g)).toEqual(['mv -f -- "$W" "$Z"', 'rm -f -- "$Z"'])
+    expect(t).toContain('elif was "$Z"; then rm -f -- "$Z"; else r settings changed; fi')
+    // A link, a folder or anything else there is not the file that was read, and neither is one with no hash to read.
+    expect(t).toContain('was() { [ "$V" = any ] && return 0; [ -L "$1" ] && return 1; [ -e "$1" ] || { [ "$V" = - ]; return; }; [ -f "$1" ] && [ "$(hz "$1")" = "$V" ]; }')
   })
 })
 
@@ -621,7 +690,7 @@ describe('round 2 (R1): folders of an earlier build, and of an earlier install',
     expect(t).toContain('then if am "$Q" "$P"; then :; elif aw "$Q" "$P"; then mw "$P" "$Q" || no cannot-write-marker; r adopted old; elif ao "$Q" "$P"; then [ "$M" = adopt ] || no account-folder-elsewhere; mw "$P" "$Q" || no cannot-write-marker; r adopted elsewhere; else no account-folder-not-the-apps; fi')
     // Adopt changes only the marker: it ends before the links and the settings copy.
     expect(t.indexOf('[ "$M" = adopt ] && { r end ok; exit 0; }')).toBeLessThan(t.indexOf('lk() {'))
-    expect(() => scriptCommand('account', ['0'.repeat(32), MACHINE.did, INSTALL, 'profile-a', 'adopt', '.claude', 'projects', 'CLAUDE.md', 'settings.json', 'keep'])).not.toThrow()
+    expect(() => scriptCommand('account', ['0'.repeat(32), MACHINE.did, INSTALL, 'profile-a', 'adopt', '.claude', 'projects', 'CLAUDE.md', 'settings.json', 'keep', 'any'])).not.toThrow()
     // The read names an old-marker folder and still reads it; Remove's list signs one out only when it names it, and names the rest.
     expect(scriptText('accounts')).toContain('{ aw "$B/$X" "$X" && echo "AICC-FIELD $N $X old"; }')
     expect(scriptText('signout')).toContain('Q=$B/$P; am "$Q" "$P" || aw "$Q" "$P" || continue;')

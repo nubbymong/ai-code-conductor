@@ -22,7 +22,7 @@ import type { BrowserWindow, IpcMainEvent, IpcMainInvokeEvent, WebContents } fro
 import { z } from 'zod'
 import { IPC } from '../../shared/ipc-channels'
 import { ipcStreamEnd } from '../../shared/ipc-stream'
-import { isOpaqueId, isProviderId, isLegacyId, SECRET_HANDLE_RE, FRIENDLY_NAME_MAX, GROUP_NAME_MAX, PROVIDER_USAGE_RESULT_RE } from '../../shared/providers'
+import { isOpaqueId, isProviderId, isLegacyId, SECRET_HANDLE_RE, FRIENDLY_NAME_MAX, GROUP_NAME_MAX, PROVIDER_USAGE_RESULT_RE, SETTINGS_CHOICE_ID_RE } from '../../shared/providers'
 import type { AccountsFailure, OpaqueIdKind, ProviderId } from '../../shared/providers'
 import type { AccountsService } from '../providers/core'
 import { logError } from '../debug-logger'
@@ -76,6 +76,7 @@ export const PROVIDER_ACCOUNTS_SCHEMAS = {
     keep: z.enum(['registry', 'legacy']),
   }).strict(),
   setReviewerDefault: z.object({ providerId, accountId: accountId.nullable() }).strict(),
+  setSettingsChoice: z.object({ accountId, choice: z.string().regex(SETTINGS_CHOICE_ID_RE), on: z.boolean() }).strict(),
   // Usage track MP3: the reply channel is the preload's exact private shape,
   // so a stream can address no other listener in the caller's renderer.
   // These channels never read. There is no
@@ -211,6 +212,7 @@ export function registerProviderAccountsHandlers(getWindow: () => BrowserWindow 
   handle(IPC.PROVIDER_ACCOUNTS_RECONCILE_SIGN_IN, S.account, (i, svc) => svc.reconcileSignIn(i))
   handle(IPC.PROVIDER_ACCOUNTS_RESOLVE_CONFLICT, S.resolveConflict, (i, svc) => svc.resolveIdentityConflict(i))
   handle(IPC.PROVIDER_ACCOUNTS_SET_REVIEWER_DEFAULT, S.setReviewerDefault, (i, svc) => svc.setReviewerDefault(i))
+  handle(IPC.PROVIDER_ACCOUNTS_SET_SETTINGS_CHOICE, S.setSettingsChoice, (i, svc) => svc.setSettingsChoice(i))
 
   // Usage track MP3: allowance views. A stream's views go to the CALLER's
   // own renderer on its private reply channel, and only while it is the

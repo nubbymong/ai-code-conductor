@@ -168,7 +168,8 @@ export function createClaudeReviewLaunch(ports: ClaudeReviewPorts): {
           if (!exe.ok) return exe
           const l = ports.profileRealmLaunch(profileId)
           if ('refused' in l) return refuse('realm-unavailable', l.refused)
-          return { ok: true, home: l.home, executable: exe.executable, baseEnv: l.baseEnv, realmEnv: l.realmEnv, sessionsDir: l.sessionsDir }
+          // A review takes none of the user's settings, so no home of theirs is named.
+          return { ok: true, home: l.home, executable: exe.executable, baseEnv: l.baseEnv, realmEnv: l.realmEnv, sessionsDir: l.sessionsDir, userHome: null }
         } catch {
           return refuse('not-started')
         }

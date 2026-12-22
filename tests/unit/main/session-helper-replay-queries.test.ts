@@ -114,6 +114,8 @@ const NOT_QUERIES: ReadonlyArray<readonly [string, string]> = [
   ['a cursor style (an intermediate)', '\x1b[2 q'],
   ['a cursor restore (CSI u)', '\x1b[u'],
   ['a title', '\x1b]0;a title\x07'],
+  ['OSC 5', '\x1b]5;1;?\x07'],
+  ['OSC 520, which is not 52', '\x1b]520;c;aGVsbG8=\x07'],
   ['a link, ST', '\x1b]8;;https://example.com/a\x1b\\'],
   ['a colour set', '\x1b]10;#ffffff\x07'],
   ['a colour reset', '\x1b]110\x07'],
@@ -383,6 +385,14 @@ describe('around the replay', () => {
     })
   }
 
+  it('a copy in the replay does not reach the tab again (#854), and one written after it does', async () => {
+    const r = through('copied \x1b]52;c;aGVsbG8=\x07then')
+    await replayed(r)
+    expect(r.shown()).toBe(`copied ${ST}then${AFTER}`)
+    r.h.output('\x1b]52;c;bGl2ZQ==\x07')
+    await until(() => r.shown().endsWith('\x1b]52;c;bGl2ZQ==\x07'), 'the live copy')
+  })
+
   it('a replay cut into one-byte frames: each request the plan names is taken out, none is answered, nothing else changes, and one log line counts them', async () => {
     const ring = `start ${REQUESTS.map(([, q]) => `${q}|`).join('')} end\r\n`
     const r = through(ring, { frameBytes: 1 })
@@ -482,6 +492,23 @@ describe('the query filter (replay-queries.ts)', () => {
     expect(filtered('\x1b\r]11;?\x07').out).toBe(`${ST}\r`)
     expect(filtered('\x1b]11\x01;?\x07').out).toBe(ST)
   })
+
+  // #854 (ADR-069): a clipboard write in a replay was taken, or not, by the app
+  // that showed it then. Shown again it would reach a tab that may take it, or
+  // that says Copy not taken for a copy long gone.
+  for (const [what, s, put] of [
+    ['a clipboard write, BEL', '\x1b]52;c;aGVsbG8=\x07', ST],
+    ['a clipboard write, ST', '\x1b]52;c;aGVsbG8=\x1b\\', `${ST}\x1b\\`],
+    ['one with its number written with leading zeros', '\x1b]052;c;aGVsbG8=\x07', ST],
+    ['one with an 8-bit introducer', '\x9d52;c;aGVsbG8=\x07', '\x18'],
+    ['one naming another selection', '\x1b]52;p;aGVsbG8=\x07', ST],
+    ['a clipboard query', '\x1b]52;c;?\x07', ST],
+  ] as const) {
+    it(`${what}: taken out, at every split point, and not counted as a query`, () => {
+      const text = `a${s}b`
+      for (const cuts of splits(text)) expect(filtered(text, cuts), `cut at ${cuts.join(',')}`).toEqual({ out: `a${put}b`, dropped: 0 })
+    })
+  }
 
   it('held while it may still be a query, and only then: an OSC 8 link and a DCS image go on as they come', () => {
     const f = new ReplayQueryFilter()

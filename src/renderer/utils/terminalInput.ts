@@ -1,6 +1,7 @@
 import { TOP_BORDER_ROW_RE } from '../../shared/claude-screen'
 import { isContextMenuGesture, type PointerGestureLike } from '../lib/pointer'
 import { compareVersions, finalRelease } from '../../shared/version-order'
+import { readProgramCopy } from '../../shared/program-clipboard'
 import type { ProviderRightPress, ProviderScreenRow } from '../providers/core'
 
 // Detects xterm onData payloads that are terminal CONTROL REPORTS only (focus
@@ -16,13 +17,22 @@ export function isControlReportOnly(data: string): boolean {
   return stripped.length === 0
 }
 
+/** The key held while dragging that selects over a program that tracks the
+ *  mouse: Option on a Mac (TerminalView sets macOptionClickForcesSelection),
+ *  Shift elsewhere. */
+export function selectKey(platform: string | undefined): 'Shift' | 'Option' {
+  return platform === 'darwin' ? 'Option' : 'Shift'
+}
+
 // Decides what a right-click contextmenu event should do in a terminal.
 //
 // The old two-way version of this ('copy' | 'paste') was built on a premise
 // that is FALSE: "when there is no selection, a copy already happened on
-// mouse-up (a program's copy-on-select)". Nothing tells the app that a program
-// copied: CCC's xterm takes no OSC 52 write into the clipboard, and a program
-// that copies with the system's own clipboard calls is not seen at all. Worse,
+// mouse-up (a program's copy-on-select)". Nothing told the app that a program
+// had copied: xterm took no write to the clipboard then, and a program that
+// copies with the system's own clipboard calls is not seen at all (the app
+// takes a program's OSC 52 write since ADR-069; one of those calls it still
+// does not see). Worse,
 // while a program has MOUSE TRACKING on (a full-screen CLI, vim, htop), xterm
 // disables its selection service entirely, so hasSelection is always false and
 // "no selection ⇒ paste" fired on every right-click — feeding the clipboard
@@ -130,13 +140,29 @@ export function pressIsTheApps(
   return e.button === 2 && press !== 'nothing' && isMouseTracking(term) && (e.shiftKey || !!term.getSelection())
 }
 
-/** An OSC 52 that writes a clipboard (`<selection>;<base64>`), not one that
- *  asks for it. The data is never decoded, kept or logged. */
+/** Is this press one the program in the terminal is given? Given as xterm
+ *  decides it: the program uses the mouse now, the button is one it reports,
+ *  and the select key is not held. The app keeps a right press back only with
+ *  Shift held (its menu) or on a selection of its own (its copy), and a Mac's
+ *  Ctrl+click on a selection: a plain right press is given, also where it opens
+ *  the app's menu. Only a press given, and its release, can be followed by the
+ *  program's copy (ADR-069). */
+export function pressGoesToProgram(
+  e: PointerGestureLike & { button: number; shiftKey: boolean; altKey: boolean },
+  term: { getSelection: () => string; modes?: { mouseTrackingMode?: string } },
+  platform?: string,
+): boolean {
+  if (e.button > 2 || !isMouseTracking(term)) return false
+  if (selectKey(platform) === 'Option' ? e.altKey : e.shiftKey) return false
+  if (e.button === 2 && (e.shiftKey || !!term.getSelection())) return false
+  return !mouseDownKeepsSelection(e, term, platform)
+}
+
+/** An OSC 52 that writes a clipboard, not one that asks for it, by the one
+ *  rule's reading (readProgramCopy), whether or not the app takes it. Nothing is
+ *  kept or logged. */
 export function isClipboardWrite(data: string): boolean {
-  const at = data.indexOf(';')
-  if (at < 0) return false
-  const payload = data.slice(at + 1)
-  return payload !== '' && payload !== '?'
+  return readProgramCopy(data).kind !== 'none'
 }
 
 /** One row of the live screen as the copy signs read it: the screen reader's
@@ -145,7 +171,7 @@ export type DrawnRow = Pick<ProviderScreenRow, 'text' | 'inverse'>
 
 /** What the screen showed at a press, and what it shows now. */
 export interface PressScreen {
-  /** Clipboard writes (OSC 52) the program has sent so far. */
+  /** Clipboard writes (OSC 52) counted so far. */
   readonly writes: number
   readonly rows: readonly DrawnRow[]
 }

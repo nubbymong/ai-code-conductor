@@ -66,7 +66,7 @@ function fakeActions(over: Partial<AccountsPageActions> = {}): AccountsPageActio
     openTokenomics: vi.fn(), openAccountsSettings: vi.fn(), reload: vi.fn(),
     reconcileSignIn: vi.fn(async () => OK), setAuthBrowser: vi.fn(async () => OK), detectBrowsers: vi.fn(async () => []),
     webCancel: vi.fn(), goToSession: vi.fn(), resolveConflict: vi.fn(async () => OK),
-    signInOnMachine: vi.fn(() => null), adoptOnMachine: vi.fn(), openMachine: vi.fn(),
+    signInOnMachine: vi.fn(() => null), adoptOnMachine: vi.fn(), openMachine: vi.fn(), setSettingsChoice: vi.fn(async () => OK),
     ...over,
   }
 }
@@ -1087,5 +1087,45 @@ describe('the mockup\u2019s pieces: the week\u2019s pie, the role, the sign-in b
     expect(chosen.style.boxShadow).toBe('var(--highlight-inset)')
     expect(other.style.boxShadow).toBe('')
     expect(one('accounts-add-provider-pill', other)!.style.opacity).toBe('0.6')
+  })
+})
+
+describe("a group of the user's own settings, on or off for one account (ADR-068)", () => {
+  const CHOICE = { id: 'tools', label: 'Use the tools from your own settings', help: 'A tool runs with this account. A token in your settings is copied with it.', on: true }
+  const offering = (on: boolean): Seed => {
+    const s = seed()
+    const accounts = s.accounts!.accounts.map((a) => (a.id === rid(1) ? { ...a, settingsChoices: [{ ...CHOICE, on }] } : a))
+    return { ...s, accounts: { ...s.accounts!, accounts } }
+  }
+
+  it('a switch with the words it was given; turning it asks for that account and that choice', async () => {
+    const actions = fakeActions()
+    await draw(offering(true), actions)
+    await click(card(registryKey(1)))
+    const toggle = one('accounts-bar-choice-tools')!
+    expect(toggle.getAttribute('role')).toBe('switch')
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
+    expect(toggle.getAttribute('aria-label')).toBe(CHOICE.label)
+    const section = one('accounts-bar-own-settings')!
+    expect(section.textContent).toContain(CHOICE.label)
+    expect(section.textContent).toContain(CHOICE.help)
+    await click(toggle)
+    expect(actions.setSettingsChoice).toHaveBeenCalledWith(expect.objectContaining({ source: 'registry', id: rid(1) }), 'tools', false)
+  })
+
+  it('off reads as off, and the words are the only sentences in the bar', async () => {
+    await draw(offering(false))
+    await click(card(registryKey(1)))
+    expect(one('accounts-bar-choice-tools')!.getAttribute('aria-checked')).toBe('false')
+    expect(sentencesIn(one('accounts-bar')!, dataOf(seed()))).toEqual([])
+  })
+
+  it('an account that is offered none draws nothing, whatever its program', async () => {
+    await draw(offering(true))
+    await click(card(RESEARCH))
+    expect(one('accounts-bar-own-settings')).toBeNull()
+    await draw(seed())
+    await click(card(registryKey(1)))
+    expect(one('accounts-bar-own-settings')).toBeNull()
   })
 })

@@ -6019,9 +6019,14 @@ jobs:
         working-directory: helper
         env:
           TARGET: ${{ matrix.target }}
+        # Both downloads are tried up to three times: one that fails on the
+        # network does not fail the entry.
         run: |
-          rustup show active-toolchain || rustup toolchain install
-          rustup target add "$TARGET"
+          for attempt in 1 2 3; do
+            { rustup show active-toolchain || rustup toolchain install; } && rustup target add "$TARGET" && break
+            [ "$attempt" = 3 ] && exit 1
+            sleep 15
+          done
           rustc --version
 
       # As the Helper job's macOS build of the entry's row (helper-darwin):

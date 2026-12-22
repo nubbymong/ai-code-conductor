@@ -45,7 +45,7 @@ function fakeActions(over: Partial<AccountsPageActions> = {}): AccountsPageActio
     setContext: vi.fn(), saveView: vi.fn(async () => null), deleteView: vi.fn(async () => {}), setThrowaway: vi.fn(async () => null),
     addWith: vi.fn(async () => null), addAccount: vi.fn(), signInAgain: vi.fn(),
     setActive: vi.fn(async () => OK), rename: vi.fn(async () => null), recolour: vi.fn(async () => null),
-    makeReviewer: vi.fn(async () => OK), makeDefault: vi.fn(async () => OK), checkSignIn: vi.fn(async () => OK),
+    makeReviewer: vi.fn(async () => OK), setSettingsChoice: vi.fn(async () => OK), makeDefault: vi.fn(async () => OK), checkSignIn: vi.fn(async () => OK),
     signOut: vi.fn(async () => OK), remove: vi.fn(async () => OK), setAuthMethod: vi.fn(async () => OK),
     webSignIn: vi.fn(async () => OK), webSignOut: vi.fn(async () => OK), openArtifacts: vi.fn(async () => OK),
     openTokenomics: vi.fn(), openAccountsSettings: vi.fn(), reload: vi.fn(),

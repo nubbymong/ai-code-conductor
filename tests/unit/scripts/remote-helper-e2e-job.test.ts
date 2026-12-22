@@ -1443,6 +1443,19 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     }
   })
 
+  // The toolchain and the target come over the network: one failed download does not fail the entry.
+  it('tries the download of the toolchain and the target up to three times, and fails after the third', () => {
+    const run = String(macStep('Install the pinned Rust toolchain and the entry\'s target').run)
+    expect(run.trim().split('\n').map((l) => l.trim())).toEqual([
+      'for attempt in 1 2 3; do',
+      '{ rustup show active-toolchain || rustup toolchain install; } && rustup target add "$TARGET" && break',
+      '[ "$attempt" = 3 ] && exit 1',
+      'sleep 15',
+      'done',
+      'rustc --version',
+    ])
+  })
+
   it('builds the helper and the fake CLI for the entry\'s target with the lock file, each signed ad hoc as the Helper job\'s macOS build signs its helper, and keeps the signature\'s reading', () => {
     const toolchain = macStep('Install the pinned Rust toolchain and the entry\'s target')
     expect(toolchain['working-directory']).toBe('helper')

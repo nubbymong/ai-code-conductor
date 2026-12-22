@@ -132,6 +132,8 @@ import {
   OFF_LIST_KEY, LEGACY_LIST_FROM_VERSION, offListKeyProblem, stderrSaid,
 } from './codex-conformance-lib'
 import { CODEX_LOGIN_BROWSER_PROVEN } from '../../src/main/providers/codex/cli-env'
+import { bringAccountSettings } from '../../src/main/account-settings'
+import { CODEX_SETTINGS, CODEX_SETTINGS_MARK } from '../../src/main/providers/codex/settings'
 import { recorderSource, recorderBrowserValue, browserLaunchVerdict, browserExpectation, printedHttpsLink } from './browser-recorder-lib'
 import { describeCodexRights } from './codex-rights-conformance'
 
@@ -256,6 +258,253 @@ function recordedModelIds(version: string): string[] | null {
   if (version === CODEX_PINNED_CLI_VERSION) return recorded.map((m) => m.id).filter((id) => id !== 'gpt-5.2')
   return null
 }
+
+// ── The user's own settings in an added account (ADR-068, #846) ───────────
+// The app's own merge writes an added account's config.toml from a user's file,
+// both in temp folders of this run, and the real CLI reads it, with no sign-in
+// and no model call: (a) project_doc_max_bytes from the user's file changes what
+// the model would be given (`codex debug prompt-input`); (b) a switch under
+// [features] reads as set; (c) Codex, the file's second writer, keeps the app's
+// last line and the account's own comment, a switch it turned off stays off
+// after the next merge, and every shape of file the app's reader takes loads;
+// (d) keys Codex reads together never end up one from each file. Each (d) row
+// that a command shows has its control: the two keys simply put in one file,
+// which Codex refuses or answers with the user's value.
+describe.skipIf(!LIVE)(`the user's own Codex settings in an added account (${OS_TAG}, ${KIND || '?'} ${VERSION || '?'})`, () => {
+  /** The sandbox the account set up for itself on Windows: with none, workspace-write reads as read-only there. */
+  const OWN_WINDOWS = process.platform === 'win32' ? '[windows]\nsandbox = "unelevated"\n' : ''
+  let base = ''
+  let made = 0
+  beforeAll(() => { base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-own-settings-'))) })
+  afterAll(() => { try { fs.rmSync(base, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ } })
+
+  /** A user's folder and an account's, holding these files (null: the account has none yet). */
+  function folders(user: string, account: string | null) {
+    const dir = path.join(base, `c${++made}`)
+    const own = path.join(dir, 'user')
+    const added = path.join(dir, 'account')
+    fs.mkdirSync(own, { recursive: true })
+    fs.mkdirSync(added, { recursive: true })
+    fs.writeFileSync(path.join(own, 'config.toml'), user)
+    if (account !== null) fs.writeFileSync(path.join(added, 'config.toml'), account)
+    return {
+      dir, account: added,
+      merge: () => { bringAccountSettings(CODEX_SETTINGS, own, added, []) },
+      text: () => fs.readFileSync(path.join(added, 'config.toml'), 'utf8'),
+    }
+  }
+  /** A home holding one file as written: a control, or the CLI's own defaults. */
+  function home(text: string): string {
+    const dir = path.join(base, `c${++made}`)
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'config.toml'), text)
+    return dir
+  }
+  async function inHome(dir: string, args: readonly string[], cwd?: string): Promise<CodexRunResult> {
+    const cmd = cliCommandLine(BIN, args, process.platform, codexShellEnv(process.env, process.platform), 'Codex')
+    if ('refused' in cmd) throw new Error(`the app refuses to run ${args.join(' ')}: ${cmd.refused}`)
+    return runCodexCli(cwd ? { ...cmd, cwd } : cmd, { env: codexCliEnv(process.env, dir, process.platform), timeoutMs: RUN_MS, maxOutput: 8 * 1024 * 1024 })
+  }
+  async function features(dir: string) {
+    const r = await inHome(dir, ['features', 'list'])
+    expect(r.exitCode, r.stderr).toBe(0)
+    return parseFeaturesList(r.stdout)
+  }
+
+  it('(a) project_doc_max_bytes of the user\'s own file reaches what the model would be given', async () => {
+    const f = folders('project_doc_max_bytes = 65536\n', null)
+    const work = path.join(f.dir, 'work')
+    fs.mkdirSync(work)
+    fs.writeFileSync(path.join(work, 'AGENTS.md'), `FIRSTLINE-ccc\n${`${'x'.repeat(99)}\n`.repeat(400)}LASTLINE-ccc\n`)
+    fs.writeFileSync(path.join(f.account, 'config.toml'), `[projects.'${work}']\ntrust_level = "trusted"\n`)
+    const read = async () => {
+      const r = await inHome(f.account, ['debug', 'prompt-input'], work)
+      expect(r.exitCode, r.stderr).toBe(0)
+      return r.stdout
+    }
+    const control = await read()
+    expect(control, 'the control reads the project instructions').toContain('FIRSTLINE-ccc')
+    expect(control, 'and not past Codex\'s own limit').not.toContain('LASTLINE-ccc')
+    f.merge()
+    const merged = await read()
+    note(`own settings (a): last line without the merge ${control.includes('LASTLINE-ccc')}, with it ${merged.includes('LASTLINE-ccc')}`)
+    expect(merged, PROVE_RED ? WRONG : 'the last line of the project instructions').toContain(PROVE_RED ? 'NOLINE-ccc' : 'LASTLINE-ccc')
+  }, CASE_MS)
+
+  it('(b) a switch under [features] in the user\'s own file reads as set', async () => {
+    const before = (await features(home(''))).get('sleep_tool')
+    expect(before, 'sleep_tool is listed').toBeDefined()
+    const f = folders(`[features]\nsleep_tool = ${!before!.on}\n`, null)
+    f.merge()
+    const after = (await features(f.account)).get('sleep_tool')
+    note(`own settings (b): sleep_tool ${before!.on} by default, ${after?.on} with the user's file`)
+    expect(after?.on, PROVE_RED ? WRONG : 'the user\'s switch').toBe(PROVE_RED ? before!.on : !before!.on)
+  }, CASE_MS)
+
+  it('(c) Codex writes the merged file and keeps the app\'s line and the account\'s comment; a switch it turns off stays off', async () => {
+    const note1 = '# the account\'s own note'
+    const f = folders('project_doc_max_bytes = 65536\n[features]\nsleep_tool = true\n', `${note1}\n`)
+    f.merge()
+    expect(f.text()).toContain(CODEX_SETTINGS_MARK)
+    for (const args of [['features', 'enable', 'memories'], ['features', 'disable', 'sleep_tool']]) {
+      const r = await inHome(f.account, args)
+      expect(r.exitCode, `${args.join(' ')}: ${r.stderr}`).toBe(0)
+    }
+    expect(f.text()).toContain(note1)
+    expect(f.text()).toContain(CODEX_SETTINGS_MARK)
+    f.merge()
+    const list = await features(f.account)
+    note(`own settings (c): after Codex's own writes and a second merge sleep_tool ${list.get('sleep_tool')?.on}, memories ${list.get('memories')?.on}`)
+    expect(list.get('sleep_tool')?.on, PROVE_RED ? WRONG : 'the switch stays off').toBe(PROVE_RED)
+    expect(list.get('memories')?.on).toBe(true)
+    expect(f.text()).toContain(note1)
+  }, CASE_MS)
+
+  it('(c) every shape of file the app\'s reader takes still loads after the merge', async () => {
+    const shapes: ReadonlyArray<readonly [string, string]> = [
+      ['quoted and dotted keys', 'ccc."a b".c = 1\n\'ccc lit\' = "v"\n'],
+      ['strings of every kind', 'ccc_a = \'C:\\a\'\nccc_b = """\none\n[not a table]\n"""\nccc_c = \'\'\'\ntwo # not a comment\n\'\'\'\n'],
+      ['arrays over lines and inline tables', 'ccc_d = [\n  1, # one\n  [2, 3],\n]\nccc_e = { f = [ { g = true } ], "h i" = 0x1f }\n'],
+      ['tables and arrays of tables', '[ ccc . table ]\nn = 1_000\nf = -3.5e+2\nwhen = 1979-05-27T07:32:00Z\n\n[[ccc.items]]\nname = "a"\n\n[[ccc.items]]\nname = "b"\n'],
+      ['a byte-order mark and CRLF', '\ufeffccc_g = 1\r\n[ccc_h]\r\ni = "j"\r\n'],
+    ]
+    for (const [name, text] of shapes) {
+      const f = folders(text, '# own\n[ccc_own]\nk = 1\n')
+      f.merge()
+      expect(f.text(), `${name}: something was brought`).toContain(CODEX_SETTINGS_MARK)
+      const r = await inHome(f.account, ['features', 'list'])
+      expect(r.exitCode, `${name}: ${r.stderr}`).toBe(0)
+    }
+    note(`own settings (c): ${shapes.length} shapes of file load merged`)
+  }, CASE_MS)
+
+  // Each pair is one setting under two names (Codex's own alias table): the
+  // account holds one, the user the other.
+  const PAIRS: ReadonlyArray<{ feature: string; account: string; user: string; own: boolean; unread?: boolean }> = [
+    { feature: 'multi_agent', account: 'features.collab = false\n', user: 'features.multi_agent = true\n', own: false },
+    { feature: 'apps', account: 'features.apps = false\n', user: 'features.connectors = true\n', own: false },
+    { feature: 'memories', account: 'features.memories = true\n', user: 'features.memory_tool = false\n', own: true },
+    // Codex takes the new name over this old one wherever both stand, so here the account holds the old name.
+    { feature: 'image_generation', account: 'features.imagegenext = false\n', user: 'features.image_generation = true\n', own: false },
+    { feature: 'exec_permission_approvals', account: 'features.exec_permission_approvals = true\n', user: 'features.request_permissions = false\n', own: true },
+    // Measured in CI at every version run: `features list` shows unified_exec on whatever the old name says, so its
+    // reading cannot tell whose value counts. Only the written file is checked here.
+    { feature: 'unified_exec', account: 'features.experimental_use_unified_exec_tool = false\n', user: 'features.unified_exec = true\n', own: false, unread: true },
+    { feature: 'web_search_request', account: 'web_search = "disabled"\n', user: 'features.web_search_request = true\n', own: false },
+  ]
+
+  it('(d) one setting under two names: the account\'s value counts; put in one file, the user\'s would', async () => {
+    const problems: string[] = []
+    const listed = await features(home(''))
+    for (const p of PAIRS) {
+      if (!listed.has(p.feature)) { note(`own settings (d): ${p.feature} is not listed here; its row is not read`); continue }
+      const f = folders(p.user, p.account)
+      f.merge()
+      if (f.text() !== p.account) problems.push(`${p.feature}: the merge brought the user's name in beside the account's`)
+      if (p.unread) continue
+      const merged = (await features(f.account)).get(p.feature)?.on
+      const control = (await features(home(`${p.account}${p.user}`))).get(p.feature)?.on
+      note(`own settings (d): ${p.feature} merged ${merged}, both in one file ${control}`)
+      if (merged !== (PROVE_RED ? !p.own : p.own)) problems.push(`${p.feature}: merged reads ${merged}`)
+      if (control !== !p.own) problems.push(`${p.feature}: the control reads ${control}`)
+    }
+    expect(problems, PROVE_RED ? `${WRONG}\n${problems.join('\n')}` : problems.join('\n')).toEqual([])
+  }, CASE_MS)
+
+  it('(d) a tool server\'s connection is taken or left whole: put in one entry, Codex loads no file', async () => {
+    const account = '[mcp_servers.ccc_probe]\ncommand = "node"\n'
+    const user = '[mcp_servers.ccc_probe]\nurl = "https://example.invalid/mcp"\n'
+    const f = folders(user, account)
+    f.merge()
+    const merged = await inHome(f.account, ['mcp', 'get', 'ccc_probe', '--json'])
+    expect(merged.exitCode, merged.stderr).toBe(0)
+    expect(merged.stdout).toContain('stdio')
+    expect(merged.stdout).not.toContain('example.invalid')
+    const control = await inHome(home('[mcp_servers.ccc_probe]\ncommand = "node"\nurl = "https://example.invalid/mcp"\n'), ['features', 'list'])
+    note(`own settings (d): command and url in one entry: exit ${control.exitCode}`)
+    expect(control.exitCode === 0, PROVE_RED ? WRONG : 'refused').toBe(PROVE_RED)
+  }, CASE_MS)
+
+  it('(d) the shell environment filters and the old lists are never one from each file: Codex loads no such file', async () => {
+    const account = '[shell_environment_policy.filters]\n"CCC_*" = "exclude"\n'
+    const f = folders('[shell_environment_policy]\nexclude = ["AAA_*"]\n', account)
+    f.merge()
+    const merged = await inHome(f.account, ['features', 'list'])
+    expect(merged.exitCode, merged.stderr).toBe(0)
+    const control = await inHome(home(`shell_environment_policy.exclude = ["AAA_*"]\n${account}`), ['features', 'list'])
+    note(`own settings (d): filters and exclude in one file: exit ${control.exitCode}`)
+    expect(control.exitCode === 0, PROVE_RED ? WRONG : 'refused').toBe(PROVE_RED)
+  }, CASE_MS)
+
+  it('(d) the sandbox the account chose is the one Codex describes to the model', async () => {
+    const user = 'sandbox_mode = "workspace-write"\n[sandbox_workspace_write]\nnetwork_access = true\n'
+    const work = path.join(base, `c${++made}-work`)
+    fs.mkdirSync(work)
+    const mode = async (dir: string): Promise<string | null> => {
+      const r = await inHome(dir, ['debug', 'prompt-input'], work)
+      expect(r.exitCode, r.stderr).toBe(0)
+      return /`sandbox_mode` is `([a-z-]+)`/.exec(r.stdout)?.[1] ?? null
+    }
+    const f = folders(user, `sandbox_mode = "read-only"\n${OWN_WINDOWS}`)
+    f.merge()
+    const merged = await mode(f.account)
+    // The reading can tell the two apart: the user's own file alone reads as writable.
+    const theirs = await mode(home(`${user}${OWN_WINDOWS}`))
+    note(`own settings (d): sandbox merged ${merged}, the user's file alone ${theirs}`)
+    expect(theirs).toBe('workspace-write')
+    expect(merged, PROVE_RED ? WRONG : 'the account\'s own').toBe(PROVE_RED ? 'workspace-write' : 'read-only')
+  }, CASE_MS)
+
+  // Keys Codex checks against each other: one from each file, and it loads no
+  // file at all.
+  it('(d) a rollout budget, the agents\' waits and the MXC sandbox are never made of one key from each file', async () => {
+    const mxcHere = codexVersionAtLeast(VERSION, CODEX_MXC_MIN_VERSION)
+    const rows: ReadonlyArray<readonly [string, string, string, string]> = [
+      // [name, the account's file, the user's, the two keys put in one file as the merge would without the rule]
+      ['a rollout budget', 'features.rollout_budget.limit_tokens = 100\n',
+        'features.rollout_budget.enabled = true\nfeatures.rollout_budget.limit_tokens = 1000\nfeatures.rollout_budget.reminder_at_remaining_tokens = [500]\n',
+        'features.rollout_budget.enabled = true\nfeatures.rollout_budget.limit_tokens = 100\nfeatures.rollout_budget.reminder_at_remaining_tokens = [500]\n'],
+      ['the agents\' waits', 'features.multi_agent_v2.max_wait_timeout_ms = 40000\n', 'features.multi_agent_v2.min_wait_timeout_ms = 60000\n',
+        'features.multi_agent_v2.max_wait_timeout_ms = 40000\nfeatures.multi_agent_v2.min_wait_timeout_ms = 60000\n'],
+      ...(mxcHere ? [['the MXC sandbox', '[windows]\nsandbox = "mxc"\n', '[windows]\nallow_mxc = false\n', '[windows]\nsandbox = "mxc"\nallow_mxc = false\n'] as const] : []),
+    ]
+    const problems: string[] = []
+    for (const [name, account, user, both] of rows) {
+      const f = folders(user, account)
+      f.merge()
+      const merged = await inHome(f.account, ['features', 'list'])
+      if (merged.exitCode !== 0) problems.push(`${name}: merged: exit ${merged.exitCode}: ${merged.stderr.trim().slice(0, 300)}`)
+      const control = await inHome(home(both), ['features', 'list'])
+      note(`own settings (d): ${name}: merged exit ${merged.exitCode}, both in one file exit ${control.exitCode}`)
+      if ((control.exitCode === 0) !== PROVE_RED) problems.push(`${name}: the control exits ${control.exitCode}`)
+    }
+    expect(problems, PROVE_RED ? `${WRONG}\n${problems.join('\n')}` : problems.join('\n')).toEqual([])
+  }, CASE_MS)
+
+  // Groups no command without a sign-in shows: the merged file loads. tui.keymap
+  // is read at the start of the F6 block below.
+  it('(d) the other groups: a merged file with one member from each side loads', async () => {
+    const rows: ReadonlyArray<readonly [string, string, string]> = [
+      ['instructions', 'instructions = "a"\n', 'model_instructions_file = "~/ccc-none.md"\n'],
+      ['compact prompt', 'compact_prompt = "a"\n', 'experimental_compact_prompt_file = "~/ccc-none.md"\n'],
+      ['model and effort', 'model = "gpt-5.5"\n', 'model_reasoning_effort = "high"\n'],
+      ['agent threads', 'agents.max_concurrent_threads_per_session = 2\n', 'agents.max_threads = 3\n'],
+      ['memories', 'memories.disable_on_external_context = true\n', 'memories.no_memories_if_mcp_or_web_search = false\n'],
+      ['whimsy', 'tui.effects.starfield = false\n', 'tui.whimsy = true\n'],
+      ['ghost snapshot files', 'ghost_snapshot.ignore_large_untracked_files = 1\n', 'ghost_snapshot.ignore_untracked_files_over_bytes = 2\n'],
+      ['ghost snapshot folders', 'ghost_snapshot.ignore_large_untracked_dirs = 1\n', 'ghost_snapshot.large_untracked_dir_warning_threshold = 2\n'],
+    ]
+    const problems: string[] = []
+    for (const [name, account, user] of rows) {
+      const f = folders(user, account)
+      f.merge()
+      const r = await inHome(f.account, ['features', 'list'])
+      if (r.exitCode !== 0) problems.push(`${name}: exit ${r.exitCode}: ${r.stderr.trim().slice(0, 300)}`)
+    }
+    note(`own settings (d): ${rows.length} other groups; ${problems.length === 0 ? 'each loads' : problems.join('; ')}`)
+    expect(problems, problems.join('\n')).toEqual([])
+  }, CASE_MS)
+})
 
 describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'} ${VERSION || '?'})`, () => {
   beforeAll(() => {
@@ -748,6 +997,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   let title: string | null = null
   let base = ''
   let started = false
+  let startedOn = ''
 
   const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
   const settled = () => new Promise<boolean>((r) => { if (!term) { r(false); return } term.write('', () => r(true)) })
@@ -817,7 +1067,18 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
       '[model_providers.p11probe]', 'name = "p11 probe"', `base_url = "http://127.0.0.1:${port}/v1"`, 'env_key = "P11_PROBE_KEY"',
       'wire_api = "responses"', 'request_max_retries = 0', 'stream_max_retries = 0', '',
       `[projects.'${dirs.work}']`, 'trust_level = "trusted"', '',
+      // ADR-068: the account's own key binding.
+      '[tui.keymap.global]', 'copy = "f12"', '',
     ].join('\n'))
+    // The start is on a file the app's own merge wrote. The user's file binds
+    // the same key to something else, which the account's own bindings keep
+    // out whole (both in one file is a conflict Codex refuses at its start),
+    // and holds one setting that is brought.
+    dirs.own = path.join(base, 'own')
+    fs.mkdirSync(dirs.own, { recursive: true })
+    fs.writeFileSync(path.join(dirs.own, 'config.toml'), 'project_doc_max_bytes = 65536\n[tui.keymap.global]\ntoggle_raw_output = "f12"\n')
+    bringAccountSettings(CODEX_SETTINGS, dirs.own, dirs.codex, [])
+    startedOn = fs.readFileSync(path.join(dirs.codex, 'config.toml'), 'utf8')
     const keep = process.platform === 'win32'
       ? ['PATH', 'PATHEXT', 'SystemRoot', 'windir', 'ComSpec', 'SystemDrive', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'CommonProgramFiles', 'CommonProgramFiles(x86)', 'CommonProgramW6432', 'ProgramData', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'PROCESSOR_IDENTIFIER', 'OS', 'USERNAME', 'USERDOMAIN', 'COMPUTERNAME']
       : ['PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE']
@@ -932,6 +1193,13 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     }
     return submitToCodexComposer(text, deps, { readyWaitMs: 20_000, paste: true })
   }
+
+  it('the start was on a file the app merged (ADR-068): the user\'s key binding left out whole, its other setting brought', () => {
+    expect(startedOn).toContain('project_doc_max_bytes = 65536')
+    expect(startedOn).toContain(CODEX_SETTINGS_MARK)
+    expect(startedOn).not.toContain('toggle_raw_output')
+    expect(started, 'Codex reached its ready composer').toBe(true)
+  })
 
   it.each([
     ['a two-line text under 64 characters', 'ann-door-short-1', (run: string) => `p11 probe ${run}${LF}second line`],
@@ -1190,9 +1458,13 @@ const turnStandIn = createModelStandIn as unknown as (o: { onEvent: (e: TurnEven
 const TURN_KEY_LAG_MS = 400
 /** Where Codex reads a paste as keys (Windows), only a text with no digit, line break or tab goes while a turn runs. */
 const goesInTurn = (text: string): boolean => process.platform !== 'win32' || !/[0-9\n\r\t]/.test(text)
-/** Measured (CI run 51023702031): Codex 0.179.0 for Windows does not draw
- *  8,000 characters pasted at it; every other run here does. */
-const NOT_DRAWN_8000 = process.platform === 'win32' && VERSION === '0.179.0'
+/** Measured: Codex 0.179.0 for Windows draws 8,000 characters pasted at it only
+ *  after some seconds, later than the app waits: not within ten seconds in CI
+ *  run 51023702031, between five and ten in run 51094464756. So there the app's
+ *  own send may give it up or, on a faster machine, send it: whole and once, or
+ *  said not drawn and never sent, are both right. Every other run here draws it
+ *  in time. */
+const LATE_DRAWN_8000 = process.platform === 'win32' && VERSION === '0.179.0'
 
 describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} ${VERSION || '?'})`, () => {
   const events: TurnEvent[] = []
@@ -1434,8 +1706,8 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     const result = await sent
     clearTimeout(guard)
     record({ case: `(b) ${name} sent`, takes, result, seen: seen(run, text) })
-    if (key === 'eight' && NOT_DRAWN_8000) {
-      // Codex shows none of it: no Enter, the user is told, and nothing sends it later.
+    if (key === 'eight' && LATE_DRAWN_8000 && !result.delivered) {
+      // Codex had not drawn it when the app stopped waiting: no Enter, the user is told, and nothing sends it later.
       expect(result, PROVE_RED ? WRONG : 'not drawn, and said').toEqual(PROVE_RED ? { delivered: true } : { delivered: false, reason: 'not-drawn', typed: true })
       stand!.release(run)
       await sleep(3_000)
@@ -1651,9 +1923,12 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
       at.push({ ms, screen: readCodexScreen(tui.screen(), null, { title: tui.title() }).screen, length: draft?.length ?? null, starts: draft?.slice(0, 40) ?? null })
     }
     record({ case: `(h) ${name} characters at the idle prompt`, at, rows: lastRows(tui) })
-    // The smaller sizes of the Codex that drops 8,000 are read, not asserted.
-    if (!NOT_DRAWN_8000 || size === 8_000) {
-      expect((at.at(-1)!.length ?? 0) > 0, PROVE_RED ? WRONG : 'shown in the composer').toBe(NOT_DRAWN_8000 ? PROVE_RED : !PROVE_RED)
+    // The smaller sizes of the Codex that draws 8,000 late are read, not asserted.
+    if (!LATE_DRAWN_8000) {
+      expect((at.at(-1)!.length ?? 0) > 0, PROVE_RED ? WRONG : 'shown in the composer').toBe(!PROVE_RED)
+    } else if (size === 8_000) {
+      // Read at two seconds: what is on screen later than that depends on the machine.
+      expect((at.find((r) => r.ms === 2_000)!.length ?? 0) > 0, PROVE_RED ? WRONG : 'not drawn at two seconds').toBe(PROVE_RED)
     }
   }), TURN_CASE_MS)
 
@@ -1662,12 +1937,11 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     const marker = 'p11 probe say-long-1 '
     const text = marker + letters(8_000 - marker.length)
     // The door writes a one-line text plain, so Codex takes it as keys and may fold it into pieces: whether it is
-    // drawn whole differs from run to run of systems and versions, except where it is never drawn (NOT_DRAWN_8000).
+    // drawn whole differs from run to run of systems and versions, also where Codex draws it late (LATE_DRAWN_8000).
     const result = await submitToCodexComposer(text, depsOf(tui), { readyWaitMs: 30_000, paste: true })
     if (result.delivered) await until(() => carrying(text).length > 0, 30_000)
     await sleep(3_000)
     record({ case: '(h) 8,000 characters through the door', result, requests: carrying(text).length, rows: lastRows(tui) })
-    if (NOT_DRAWN_8000) expect(result.delivered, 'never drawn here').toBe(false)
     if (!result.delivered) expect(result, 'said').toMatchObject({ reason: 'not-drawn' })
     expect(carrying(text), PROVE_RED ? WRONG : 'whole and once, or never').toHaveLength(PROVE_RED ? 2 : result.delivered ? 1 : 0)
     // Not said delivered: nothing of it went, whole or in part. (Delivered, 0.179.0 also makes a request

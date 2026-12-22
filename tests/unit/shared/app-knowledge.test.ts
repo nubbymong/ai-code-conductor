@@ -27,6 +27,7 @@ import { claudeExtraArgsProblem, CLAUDE_ALLOWED } from '../../../src/shared/extr
 import { claudeExtraArgsMarks, claudeTabArgMarks, BYPASS_IN_CYCLE_WARNING } from '../../../src/shared/extra-args-marks'
 import { readClaudeScreenWhy } from '../../../src/shared/claude-screen'
 import { PASTE_MAY_BE_SENT_NOTE } from '../../../src/shared/clipboard-paste'
+import { PROGRAM_COPY_GESTURE_MS, PROGRAM_COPY_MAX_BYTES } from '../../../src/shared/program-clipboard'
 import { HELPER_CODEX_NO_PLACEHOLDER_NOTE, HELPER_NO_PLACEHOLDER_NOTE } from '../../../src/main/paste/helper-route'
 import { PARTNER_NOT_TYPED } from '../../../src/renderer/lib/tab-toast-words'
 import { DEV_CHANNELS_WARNING } from './claude-screens'
@@ -180,6 +181,14 @@ describe('app knowledge after P3.11', () => {
     expect(s).toMatch(/--add-dir \.\/docs/)
     expect(s).not.toMatch(/does not start/)
     expect(s).not.toMatch(/as the app.s own flags are for Claude Code/)
+  })
+})
+
+// #846: the switch for a Codex account's tools takes out what was brought, but never a tool the account changed.
+describe('app knowledge on your own Codex settings in an added account', () => {
+  it('says a tool changed in the account stays when the switch is off', () => {
+    const codex = APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'codex')!.body
+    expect(codex).toContain('what was brought is taken out at the account\'s next start, except a tool you changed in that account, which stays.')
   })
 })
 
@@ -376,12 +385,30 @@ describe('app knowledge and tips after P3.15', () => {
     expect(k).not.toMatch(/so the app can still read the sandbox there as set up/)
   })
 
-  // #854: until the app takes a clipboard write from another machine, a copy
-  // Codex makes there stays there.
-  it('the known issue for a copy Codex makes on another machine, with Shift and drag as the way', () => {
-    const issue = body('known-issues').split('\n\n').find((x) => x.startsWith("A copy Codex makes in a session on another machine does not reach this computer's clipboard yet"))
-    expect(issue).toBeDefined()
-    expect(issue).toMatch(/Workaround: select with Shift and drag \(Option and drag on a Mac\), then right-click: the app copies the selection itself\./)
+  // #854 (ADR-069): a program's copy from another machine is taken, by one rule
+  // the guide states whole, and what is still not taken is a known issue.
+  it('a copy made on another machine: the guide states the rule, and the old known issue is gone', () => {
+    const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
+    expect(all).not.toContain("does not reach this computer's clipboard yet")
+    expect(all).toContain('A program in a terminal can also copy for you, by sending the text to the terminal (OSC 52).')
+    expect(all).toContain('only from the tab in front of its focused window, and only within two seconds of your own click or right press there that the program is given, or of Ctrl+C or, in a Codex session, Ctrl+O: text only, at most 100,000 bytes')
+    expect(all).toContain('A program is given your clicks only while it uses the mouse, and never a press with Shift (Option on a Mac), which selects in the app. A right-click counts, also where it opens the app\'s menu, unless Shift is held or text is selected in the app.')
+    expect(all).toContain('It never lets a program read your clipboard.')
+    expect(all).toContain('a tab on another machine then says Copy not taken, once')
+    // What telling Codex it is reached over the network also changes, where a
+    // user can meet it.
+    expect(all).toContain('a sign-in Codex asks for from inside that tab (a company gateway\'s, say) shows a code to approve in a browser anywhere, where the gateway offers it, rather than opening a browser on that machine')
+    expect(PROGRAM_COPY_GESTURE_MS).toBe(2_000)
+    expect(PROGRAM_COPY_MAX_BYTES).toBe(100_000)
+  })
+  it('the known issues for the copies still not taken on another machine, with Shift and drag as the way', () => {
+    const issues = body('known-issues').split('\n\n')
+    const typed = issues.find((x) => x.startsWith('A copy made without a click or a copy key, in a session on another machine, may not be taken'))
+    expect(typed).toContain('a typed command such as /copy, Enter on a selection, or a key in Codex\'s status card or copy picker')
+    expect(typed).toContain('The tab says Copy not taken, once.')
+    expect(typed).toMatch(/Workaround: select with Shift and drag \(Option and drag on a Mac\), then right-click: the app copies the selection itself\./)
+    const shell = issues.find((x) => x.startsWith('A program in a Terminal only tab on a Linux or Mac machine may not know that it is reached over the network'))
+    expect(shell).toMatch(/Workaround: select with Shift and drag \(Option and drag on a Mac\), then right-click; or run export SSH_TTY=\$\(tty\) in the tab before you start the program\./)
   })
 
   it('the known issue for a background process in the MXC sandbox, with its workaround', () => {
@@ -5304,5 +5331,40 @@ describe('a tab on a machine and its conversation (2.1.3-beta.42, PARI42 PR 4)',
       expect(l).not.toMatch(/\u2014|\u2013/)
       expect(l.length).toBeGreaterThan(80)
     }
+  })
+})
+
+// 2.1.3-beta.42 (#845): the warning Codex 0.179.0 shows for the two keys the app passes with -c (the Effort and,
+// for a permissions choice other than Default, who answers Codex's questions), and what Sentinel says.
+describe('the startup warning of Codex 0.179.0 about the effort and the permissions choice (#845)', () => {
+  it('Known issues says what it is, who causes it, that nothing is broken, and how to clear it or start without it', () => {
+    const body = (id: string): string => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body
+    const issue = body('known-issues')
+    for (const part of [
+      'From Codex 0.179.0, a Codex session that starts with an Effort set (in its config, or picked while it was not running) or with a Permissions choice other than Default shows one warning in Codex',
+      // F2 names the keys in Codex's own order (conversation_flag.rs, rust-v0.179.0, read, not run).
+      '-c/--config is deprecated for approvals_reviewer, model_reasoning_effort. Save defaults in config.toml.',
+      'It names model_reasoning_effort for the Effort, approvals_reviewer for the Permissions choice, and both when the session has both; each brings the warning by itself.',
+      'The app causes it: it gives each session its own Effort and, for a Permissions choice other than Default, who answers Codex\'s questions, both that way',
+      'Both still apply, nothing is broken, and there is nothing to change in config.toml (a setting there is for every tab)',
+      'F2 and then Esc clears a warning you have read, until the session starts again',
+      'To start a new conversation without it, leave Effort on Default and Permissions on Default in its config (on Default, Codex\'s own settings decide what it may do and who answers), then choose the level with Effort on the status line once it runs',
+      // What a Restart goes to depends on the config: with a Model named Codex takes its own level again, and
+      // with Model on Default it brings back what the conversation saved (rust-v0.179.0, read, not run).
+      'After a Restart, look at Effort again: a config that names a Model goes back to Codex\'s own level, and one with Model on Default keeps the level the conversation had.',
+    ]) expect(issue, part).toContain(part)
+    expect(issue).not.toContain('a Restart goes back to the config')
+    // One key and one cause is no longer true: a named permissions choice passes a key of the list too.
+    expect(issue).not.toContain('is deprecated for model_reasoning_effort. Save')
+    expect(issue).not.toContain('To start one without it, leave Effort on Default in its config')
+  })
+
+  it('the Sentinel entry says a handled change raises no warning, and a deprecation that still works is listed as info', () => {
+    const sentinel = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'sentinel')!.body
+    // The finding's note is quoted word for word: it says what was read.
+    expect(sentinel).toContain('A deprecation of something the app passes or reads that still works is listed as info, and its details read: "The release notes call this a deprecation that still works. An update of the app moves off it once there is another way."')
+    expect(sentinel).not.toContain('there is nothing to do')
+    expect(sentinel).toContain('raises no warning, and a warning already listed closes at the next start')
+    expect(sentinel).not.toContain('raises no finding, and one already listed closes')
   })
 })

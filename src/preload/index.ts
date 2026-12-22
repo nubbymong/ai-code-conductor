@@ -50,7 +50,7 @@ import type {
 import type {
   AccountsSnapshot, AccountsResult, ProviderInstallationView, InstallRecipeView, PathHintView, SignInOutputEvent, BeginSetupRequest, SignInRequest, SignInAgainRequest, SignInAgainResult,
   CompleteSetupRequest, LogoutRequest, SetLifecycleRequest, UpdateIdentityRequest, SecretDeposit, KnownAuthState, ProviderId,
-  ResolveConflictRequest, SetReviewerDefaultRequest, ProviderAccountUsageView, ProviderUsageStreamResult,
+  ResolveConflictRequest, SetReviewerDefaultRequest, SetSettingsChoiceRequest, ProviderAccountUsageView, ProviderUsageStreamResult,
 } from '../shared/providers'
 
 function onChannel<T>(channel: string, cb: (data: T) => void): () => void {
@@ -263,6 +263,8 @@ export interface ElectronAPI {
     // for the path route only (ADR-032).
     /** Focus-independent clipboard text read, retried for Windows delayed-render (#145). */
     readText: () => Promise<string>
+    /** #854 (ADR-069): write the text a program in a terminal sent for the clipboard, once the window's rule has taken it. False where main refused it. */
+    writeProgramCopy: (text: string) => Promise<boolean>
   }
   /** ADR-032 (plan 2.1.3-beta.21 phase 2, 2.1.4): the image paste key (or
    *  the text paste chord with no text on the clipboard) was pressed in a
@@ -943,6 +945,7 @@ export interface ElectronAPI {
     reconcileSignIn: (accountId: string) => Promise<AccountsResult<{ state: KnownAuthState }>>
     resolveConflict: (req: ResolveConflictRequest) => Promise<AccountsResult>
     setReviewerDefault: (req: SetReviewerDefaultRequest) => Promise<AccountsResult>
+    setSettingsChoice: (req: SetSettingsChoiceRequest) => Promise<AccountsResult>
     /** Usage track MP3: each listed account's allowance view as it is ready,
      *  on a private per-call channel; nothing for a provider that is off.
      *  The stream starts no read: what it shows is what
@@ -1407,7 +1410,8 @@ const electronAPI: ElectronAPI = {
     openFolder: () => ipcRenderer.invoke(IPC.DIALOG_OPEN_FOLDER)
   },
   clipboard: {
-    readText: () => ipcRenderer.invoke(IPC.CLIPBOARD_READ_TEXT)
+    readText: () => ipcRenderer.invoke(IPC.CLIPBOARD_READ_TEXT),
+    writeProgramCopy: (text: string) => ipcRenderer.invoke(IPC.CLIPBOARD_WRITE_PROGRAM_COPY, text)
   },
   paste: {
     imageKey: (press: PasteKeyPress) => ipcRenderer.invoke(IPC.PASTE_IMAGE_KEY, press),
@@ -1996,6 +2000,7 @@ const electronAPI: ElectronAPI = {
       identityId: req.identityId, field: req.field, providerId: req.providerId, legacyId: req.legacyId, keep: req.keep,
     }),
     setReviewerDefault: (req) => ipcRenderer.invoke(IPC.PROVIDER_ACCOUNTS_SET_REVIEWER_DEFAULT, { providerId: req.providerId, accountId: req.accountId }),
+    setSettingsChoice: (req) => ipcRenderer.invoke(IPC.PROVIDER_ACCOUNTS_SET_SETTINGS_CHOICE, { accountId: req.accountId, choice: req.choice, on: req.on }),
     // A private per-call reply channel (main checks its exact shape,
     // PROVIDER_USAGE_RESULT_RE), subscribed before the invoke and removed when
     // the stream ends, so overlapping streams never cross.

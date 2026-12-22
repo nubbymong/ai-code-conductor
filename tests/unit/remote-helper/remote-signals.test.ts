@@ -283,10 +283,10 @@ describe('a helper tab\'s own files on its host', () => {
     for (const kind of ASKED) expect(settings.hooks[kind]).toHaveLength(1)
     const sid = remoteSessionId(id)
     expect(logs.filter((l) => l.includes('was not read'))).toEqual([
-      `[remote-helper] ${sid}: home .claude/settings.json on rocky.lan was not read (size), so nothing it sets is in the session's settings`,
-      `[remote-helper] ${sid}: cwd .claude/settings.json on rocky.lan was not read (link), so nothing it sets is in the session's settings`,
-      `[remote-helper] ${sid}: cwd .claude/settings.local.json on rocky.lan was not read (owner), so nothing it sets is in the session's settings`,
-      `[remote-helper] ${sid}: checkout .claude/settings.local.json on rocky.lan was not read (unknown), so nothing it sets is in the session's settings`,
+      `[remote-helper] ${sid}: home .claude/settings.json on rocky.lan was not read (size)`,
+      `[remote-helper] ${sid}: cwd .claude/settings.json on rocky.lan was not read (link)`,
+      `[remote-helper] ${sid}: cwd .claude/settings.local.json on rocky.lan was not read (owner)`,
+      `[remote-helper] ${sid}: checkout .claude/settings.local.json on rocky.lan was not read (unknown)`,
     ])
     pty!.kill()
     await until('the holder to end', () => holder.ended)

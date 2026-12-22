@@ -366,7 +366,7 @@ function registerMainWindowIpc(): void {
     return result.filePaths[0]
   })
 
-  registerClipboardHandlers()
+  registerClipboardHandlers(() => mainWindow)
   // ADR-032: the clipboard image paste's one channel (paste:imageKey).
   registerPasteHandlers(() => mainWindow)
   // 2.1.3-beta.38 (the remote tool list, ADR-046): the Conductor tool server

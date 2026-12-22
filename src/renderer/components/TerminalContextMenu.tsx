@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react'
 import { ItemMenu, menuRule, type MenuEntry } from './ui/ItemMenu'
+import { selectKey } from '../utils/terminalInput'
 
 // The terminal's right-click menu (13), on the one menu part (2.1.3-beta.38,
 // lane MENU38: ui/ItemMenu.tsx) — the fail-safe half of the right-click fix.
@@ -74,6 +75,6 @@ interface Props extends Omit<TerminalMenuView, 'forceKey'> {
 /** The terminal's menu, on the one menu part, at the right-click. */
 export default function TerminalContextMenu({ x, y, from, onClose, ...v }: Props) {
   const at = useMemo(() => ({ x, y, from: from ?? document.body }), [x, y, from])
-  const forceKey = window.electronPlatform === 'darwin' ? 'Option' : 'Shift'
+  const forceKey = selectKey(window.electronPlatform)
   return <ItemMenu label="Terminal" items={terminalMenu({ ...v, forceKey })} at={at} onClose={onClose} testId="terminal-ctx-menu" />
 }
