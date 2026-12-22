@@ -11,7 +11,7 @@
  * 1.2's attach path calls it; the label and the bars' source are set again at
  * each attach."
  *
- * The two execs run side by side. A host read that fails fails the start, as
+ * The execs run side by side. A host read that fails fails the start, as
  * before. The account read never does: the account is display text only, and
  * a read that did not answer says so on the tab instead. Its answer is the
  * host's and untrusted: one line of at most 1 KiB with no control character,
@@ -49,6 +49,9 @@ export type HostAccountRead = { account: string } | { notShown: RemoteAccountNot
 export interface HostStartReads {
   files: RemoteHostFile[]
   account?: HostAccountRead
+  /** PARI42 PR 8 (D15): the word for how the CLI is signed in, or null, from a read that may still be out: the start hands it to
+   *  the tab once it stands (session.ts tellSignInMethod), and nothing waits for it. Absent: no read was made. */
+  signInMethod?: Promise<'apiKey' | 'account' | null>
 }
 
 /** Where a start's reads are made, and where the account read goes. */
@@ -216,7 +219,9 @@ async function readAccountField(ctx: HostReadsContext, target: SshTarget, field:
  * (plan.reads) and its account field, side by side. Throws, saying why, when
  * the host files could not be read (the start fails, as before). The account
  * read goes to `ctx.signals` once both are in, so the tab's label and the
- * source of its weekly bars are set again at every start.
+ * source of its weekly bars are set again at every start. How the CLI is
+ * signed in is read beside them and waited for by nothing: its promise is
+ * handed back for the start to use once it stands.
  */
 export async function readHostForStart(ctx: HostReadsContext, plan: RemoteLaunchPlan, sid: string): Promise<HostStartReads> {
   const target: SshTarget = { host: ctx.machine.host, port: ctx.machine.port, user: ctx.machine.user }
@@ -229,20 +234,18 @@ export async function readHostForStart(ctx: HostReadsContext, plan: RemoteLaunch
   }
   const files = readHostFiles(ctx, target, plan, sid)
   const account = field ? readAccountField(ctx, target, field, sid) : Promise.resolve(undefined)
-  // PARI42 PR 8 (D15): how the CLI is signed in, from an installed helper new enough to say.
+  // PARI42 PR 8 (D15): how the CLI is signed in, from an installed helper new enough to say. It never holds the start: one more
+  // ssh call that runs on beside it, bounded by its own time limit, and whose answer the start hands on once it stands.
   let methodField: RemoteHostField | null = null
   if (ctx.signals?.signInMethod && compareVersions(ctx.machine.helper.version, HELPER_LIMITS_VERSION) >= 0) {
     try { methodField = plan.via.signInMethodField?.(plan.options, ctx.machine) ?? null } catch { methodField = null }
   }
-  const method = methodField ? readSignInMethod(ctx, target, methodField, sid) : Promise.resolve(null)
-  // All settle before any is used, so a failed host read leaves no exec running behind the start.
-  const [filesDone, accountRead, methodRead] = await Promise.all([files.then((f) => ({ ok: true as const, f }), (err: unknown) => ({ ok: false as const, err })), account, method])
+  const method = methodField ? readSignInMethod(ctx, target, methodField, sid) : undefined
+  // Both settle before either is used, so a failed host read leaves neither running behind the start.
+  const [filesDone, accountRead] = await Promise.all([files.then((f) => ({ ok: true as const, f }), (err: unknown) => ({ ok: false as const, err })), account])
   if (!filesDone.ok) throw filesDone.err
   if (accountRead) {
     try { ctx.signals?.account(accountRead, plan.options) } catch { /* the app's own */ }
   }
-  if (methodRead) {
-    try { ctx.signals?.signInMethod?.(methodRead) } catch { /* the app's own */ }
-  }
-  return accountRead ? { files: filesDone.f, account: accountRead } : { files: filesDone.f }
+  return { files: filesDone.f, ...(accountRead ? { account: accountRead } : {}), ...(method ? { signInMethod: method } : {}) }
 }

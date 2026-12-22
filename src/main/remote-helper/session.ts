@@ -2724,7 +2724,15 @@ export class RemoteDriver implements HelperPtyDriver {
         this.filesSent = launch.files.length > 0
       } else if (launch.files.length + own.length > 0) await this.writeFiles(sid, held.record, { ...launch, files: [...launch.files, ...own] })
     } else if (own.length > 0 && !held.attach) await this.writeFiles(sid, held.record, { files: own })
+    // The start stands: what it read of how the CLI is signed in goes to the tab when it lands.
+    if (read?.signInMethod) this.tellSignInMethod(read.signInMethod)
     return held
+  }
+
+  /** PARI42 PR 8 (D15): how the CLI on the machine is signed in, handed to the tab when the read lands, after its account. A start
+   *  that failed never comes here, and a closed tab is told nothing. Nothing waits for it. */
+  private tellSignInMethod(read: Promise<'apiKey' | 'account' | null>): void {
+    void read.then((method) => { if (method && !this.closed) this.signals?.signInMethod(method) }).catch(() => { /* the app's own */ })
   }
 
   /** 2.1.3-beta.21: the tab's own connection reads its holder's screen (for
@@ -2902,15 +2910,16 @@ export class RemoteDriver implements HelperPtyDriver {
    * not be reached, the exec refused, or the launch's program, arguments or
    * variables are not the ones its spec was built from.
    */
-  private async launchWithReads(plan: RemoteLaunchPlan, sid: string): Promise<{ launch: RemoteLaunch; files: RemoteHostFile[] }> {
-    let files: Awaited<ReturnType<typeof readHostForStart>>['files']
+  private async launchWithReads(plan: RemoteLaunchPlan, sid: string): Promise<{ launch: RemoteLaunch; files: RemoteHostFile[]; signInMethod?: Promise<'apiKey' | 'account' | null> }> {
+    let reads: Awaited<ReturnType<typeof readHostForStart>>
     if (this.boundTo) this.signals?.bound(this.boundTo)
     try {
-      files = (await readHostForStart({ runner: this.o.runner, machine: this.o.machine, installId: this.o.installId, log: this.o.log, ...(this.signals ? { signals: this.signals } : {}) }, plan, sid)).files
+      reads = await readHostForStart({ runner: this.o.runner, machine: this.o.machine, installId: this.o.installId, log: this.o.log, ...(this.signals ? { signals: this.signals } : {}) }, plan, sid)
     } catch (err) {
       // readHostFiles flags a refusal of the machine's own script `answered`; no route and no answer are not.
       this.failWith((err as Error).message, false, (err as { answered?: unknown }).answered === true, (err as { reach?: ReachState }).reach)
     }
+    const { files, signInMethod } = reads
     let launch: RemoteLaunch
     try {
       launch = plan.via.launch(plan.options, this.o.machine, plan.helper, files)
@@ -2924,7 +2933,7 @@ export class RemoteDriver implements HelperPtyDriver {
     if (launch.pictures !== plan.first.pictures) this.failWith('its provider\'s launch changed how its CLI reads a picture with what was read on the host', false, true)
     // 2.1.3-beta.25 phase 2: the holder takes the first launch's hook kinds (launchHooks).
     if (JSON.stringify(launch.hookKinds ?? null) !== JSON.stringify(plan.first.hookKinds ?? null)) this.failWith('its provider\'s launch changed the hook kinds of its CLI with what was read on the host', false, true)
-    return { launch, files }
+    return { launch, files, ...(signInMethod ? { signInMethod } : {}) }
   }
 
   /**
