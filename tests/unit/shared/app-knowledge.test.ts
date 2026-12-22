@@ -190,6 +190,12 @@ describe('app knowledge on your own Codex settings in an added account', () => {
     const codex = APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'codex')!.body
     expect(codex).toContain('what was brought is taken out at the account\'s next start, except a tool you changed in that account, which stays.')
   })
+
+  // #852: a new session starts on Default, which follows the account's config.toml, the user's own choices included.
+  it('says Default follows the sandbox and approval choice of your own settings, full access included', () => {
+    const codex = APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'codex')!.body
+    expect(codex).toContain('on Default a session on an added account also follows the sandbox and approval choice of your own settings, full access included.')
+  })
 })
 
 // P3.12 (rows 31, 32, 65): the Logs page indexes a local Codex session's
