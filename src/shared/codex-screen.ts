@@ -619,10 +619,11 @@ const standsOn = (text: string, footer: RegExp, inTurn = true): boolean => foote
  *  conformance job's recording, Codex 0.179.0 on Windows, a reply
  *  streaming).
  *  2.1.3-beta.42 (#845), from the layout in 0.179.0's chat_composer/
- *  passive_hints.rs and warning_notice.rs, not from a recording: where the
- *  row does not fit, the shortcuts hint goes first and the agents label
- *  stands by itself (under 58 columns for one warning), and under 40 columns
- *  the count is "<warning sign> N . f2", with no word. */
+ *  passive_hints.rs and warning_notice.rs: where the row does not fit, the
+ *  shortcuts hint goes first and the agents label stands by itself (under 58
+ *  columns for one warning), and under 40 columns the count is "<warning
+ *  sign> N . f2", with no word. The conformance job recorded both at 40 and
+ *  50 columns (run 51115403201). */
 const WARNING_COUNT_RE = new RegExp(`(?<=^| )${String.fromCharCode(0x26a0)} ([1-9]\\d{0,3})(?: (warnings?) ${MIDDLE_DOT} f2 to view| ${MIDDLE_DOT} f2)$`)
 /** Plan mode's name as Codex draws it at the right of a row under its
  *  composer: bare, or with the key that leaves it, written out or as the shift
