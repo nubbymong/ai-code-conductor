@@ -35,10 +35,14 @@ the page: their words are below.
 ### The setting and its place beside a refusal
 
 Where a connection to a machine whose system the app knows is refused or not answered, the tab's note for a start that did not
-happen and the Check's answer also say what to check, in the words of the existing table (`MACHINE_REFUSAL_PLACES` in
+happen also says what to check, in the words of the existing table (`MACHINE_REFUSAL_PLACES` in
 shared/machine-reason-words.ts): a Mac, Remote Login (and, where it does not answer, the firewall); a Windows PC whose ssh refuses
 the app's key (not one that signs in by password), the administrator's key file. Nothing for Linux, an unknown system or another
 kind of failure. The record kept of a machine is unchanged.
+
+A Check's answer names no setting. Its only reader is the Machines page's toast, one cut line that goes in 4 s and takes no
+hover, so words added there reach nobody. Showing them in the machine's bar needs the view to say how far the last Check's try
+got, which it does not carry today.
 
 ### Tests
 
