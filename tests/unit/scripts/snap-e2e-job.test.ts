@@ -338,6 +338,16 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     const firstLaunch = slots('tests/e2e/first-launch-whats-new.spec.ts')
     expect({ hooks: firstLaunch.hooks, tests: firstLaunch.tests, own: firstLaunch.own }, 'the first launch spec: its start hook, its close hook and five tests, all at the config\'s timeout').toEqual({ hooks: 2, tests: 5, own: [] })
     expect(firstLaunch.ms / MIN).toBe(3.5)
+    // 2.1.3-beta.42, WAIT42 PR 7: the two other specs that read the start-up pages of an update in their new order (the question about
+    // Codex first, then the release notes), which no job ran either. The upgrade's question: three groups, each a start hook and a close
+    // hook at the config's timeout around one test bound 120 s. The stamped-ahead notes: a start hook bound 120 s, a close hook and four
+    // tests.
+    const upgradeQuestion = slots('tests/e2e/codex-reconfirm-upgrade.spec.ts')
+    expect({ hooks: upgradeQuestion.hooks, tests: upgradeQuestion.tests, own: upgradeQuestion.own }, 'the upgrade question spec: three groups, each its two hooks and one test with a bound of its own').toEqual({ hooks: 6, tests: 3, own: [120_000, 120_000, 120_000] })
+    expect(upgradeQuestion.ms / MIN).toBe(9)
+    const stampedAhead = slots('tests/e2e/whats-new-stamped-ahead.spec.ts')
+    expect({ hooks: stampedAhead.hooks, tests: stampedAhead.tests, own: stampedAhead.own }, 'the stamped-ahead notes spec: its start hook with a bound of its own, its close hook and four tests').toEqual({ hooks: 2, tests: 4, own: [120_000] })
+    expect(stampedAhead.ms / MIN).toBe(4.5)
 
     // Part three (the paste part) is read from snap-windows.spec.ts: its
     // constants, and the expressions that use them, which must still be there.
@@ -372,12 +382,12 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect([pw2, pw1, gate]).toEqual([210_000, 870_000, 2_810_000])
 
     const build = 45 * MIN
-    const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + logs.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms + statuses.ms + agentTools.ms + strip.ms + splash.ms + sessionRestore.ms + firstLaunch.ms
-    expect(checks / MIN).toBe(183)
+    const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + logs.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms + statuses.ms + agentTools.ms + strip.ms + splash.ms + sessionRestore.ms + firstLaunch.ms + upgradeQuestion.ms + stampedAhead.ms
+    expect(checks / MIN).toBe(196.5)
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([228, 261, 275])
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([242, 274, 289])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
@@ -1379,6 +1389,45 @@ describe('ci.yml: the Snap e2e dispatch also runs the first launch after an upda
   })
 })
 
+// 2.1.3-beta.42 (WAIT42 PR 7): after an update the question about Codex now comes before the release notes, and the two specs that read
+// that order ran in no job either; the same dispatch runs them after the first launch check, on the same terms.
+describe.each([
+  { what: 'the upgrade\'s Codex question', spec: 'tests/e2e/codex-reconfirm-upgrade.spec.ts', runName: 'Run the upgrade Codex question check', checkName: 'Fail an upgrade Codex question run Playwright retried or reported flaky', after: 'Fail a first launch run Playwright retried or reported flaky', said: 'the upgrade Codex question check', reads: 'await questionFirst(page)' },
+  { what: 'the stamped-ahead release notes', spec: 'tests/e2e/whats-new-stamped-ahead.spec.ts', runName: 'Run the stamped-ahead notes check', checkName: 'Fail a stamped-ahead notes run Playwright retried or reported flaky', after: 'Fail an upgrade Codex question run Playwright retried or reported flaky', said: 'the stamped-ahead release notes check', reads: 'codexAnswered: true' },
+])('ci.yml: the Snap e2e dispatch also runs $what', ({ spec, runName, checkName, after, said, reads }) => {
+  it('runs that one spec with retries off and one worker, in its turn, whatever the checks before it answered', () => {
+    const run = step(runName)
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith(`npx playwright test ${spec} `), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retries=0')
+    expect(cmd.split(/\s+/)).toContain('--workers=1')
+    expect(cmd.match(/--retries\b/g)).toHaveLength(1)
+    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\|/)
+    expect(cmd).toMatch(/--reporter=\S*\bjson\b/)
+    expect(run.shell).toBe('bash')
+    expect(run.if).toBe('${{ !cancelled() }}')
+    expect(names().indexOf('Build the app')).toBeLessThan(names().indexOf(runName))
+    expect(names().indexOf(after)).toBeLessThan(names().indexOf(runName))
+  })
+
+  it('fails the job when its report shows a retried, flaky or failed test, and its report is in the uploaded folder', () => {
+    const run = step(runName)
+    const check = step(checkName)
+    expect(String(check.run).trim()).toBe('node scripts/ci/playwright-no-retry.mjs "$REPORT"')
+    expect(check.shell).toBe('bash')
+    expect(check.if).toBe('${{ !cancelled() }}')
+    expect(check.env?.REPORT).toBe(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(String(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    expect(names().indexOf(runName)).toBeLessThan(names().indexOf(checkName))
+    expect(names().indexOf(checkName)).toBeLessThan(names().indexOf('Upload the readings and the report'))
+  })
+
+  it('is named in the text of the dispatch input that starts it, and the spec reads the new order', () => {
+    expect(String(ci.on.workflow_dispatch.inputs.snap_e2e.description)).toContain(said)
+    expect(read(spec)).toContain(reads)
+  })
+})
+
 // Review of the motion step: every `playwright
 // test` run clears its output folder when it starts, test-results unless
 // --output names another (Playwright 1.63, runner/tasks: "clear output"), and
@@ -1388,7 +1437,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the first launch after an upda
 // test-results, and each run after it writes its own folder inside the
 // uploaded one.
 describe('ci.yml: the Snap e2e job\'s Playwright runs do not clear each other\'s files', () => {
-  const RUNS = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Services usage shots', 'Run the Sentinel shots', 'Run the command button shots', 'Run the Cloud Agents page check', 'Run the sidebar group drag check', 'Run the hang record check', 'Run the crash keepers check', 'Run the Logs shots', 'Run the title bar statuses shots', 'Run the config editor shots', 'Run the Agent tools page shots', 'Run the strip layout check at 1280', 'Run the session restore check', 'Run the first launch check']
+  const RUNS = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Services usage shots', 'Run the Sentinel shots', 'Run the command button shots', 'Run the Cloud Agents page check', 'Run the sidebar group drag check', 'Run the hang record check', 'Run the crash keepers check', 'Run the Logs shots', 'Run the title bar statuses shots', 'Run the config editor shots', 'Run the Agent tools page shots', 'Run the strip layout check at 1280', 'Run the session restore check', 'Run the first launch check', 'Run the upgrade Codex question check', 'Run the stamped-ahead notes check']
   // The folder a run writes its Playwright files to: its --output, read
   // through the step's env (a shell line may not hold an expression), or the
   // default.
