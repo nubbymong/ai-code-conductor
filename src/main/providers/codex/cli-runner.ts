@@ -125,7 +125,8 @@ const ARGS: Readonly<Record<CodexCliOperation, readonly string[]>> = {
   // plugin, makes or views an image, or starts another agent (the request
   // still offers apply_patch, which the read-only sandbox refuses, and
   // request_user_input, which does nothing in exec; round 2); web search
-  // off; no project instructions (AGENTS.md) loaded at all; and the working
+  // off; no project instructions (AGENTS.md) loaded at all (the AGENTS.md of
+  // the account's own folder is not one, and is read); and the working
   // folder is the project root (no search of the folders above it for a
   // project's files). Every feature name is one both supported CLIs list,
   // and an unknown one makes the run fail, which fails closed. The -c keys
