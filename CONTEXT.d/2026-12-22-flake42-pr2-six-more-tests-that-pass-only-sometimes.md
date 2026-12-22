@@ -11,9 +11,13 @@ the folder could stay on the machine until the next Check. The record now goes f
 store's lock across an end; a second `term.end` that comes meanwhile is answered once, like the first.
 How much later an end can answer: the removal takes the store's lock. A list and a holder's record write hold it for milliseconds, and a holder starting
 over an existing record of its own session for as long as its probe takes (a few seconds at the most). Behind a lock that stays held, the removal waits
-5 s (`END_LOCK_WAIT`; every other use of the lock keeps 10 s), removes the record without it, and answers, inside the 10 s the app gives a reply
-(`REPLY_TIMEOUT_MS`). One case can still be longer: on macOS and Linux a holder writing its record back after its socket file was taken holds the record
-while it waits for the same lock (up to 10 s), and an end asked then waits for that first. No retry hides any of it.
+5 s (`END_LOCK_WAIT`; every other use of the lock keeps 10 s but the write back below), removes the record without it, and answers. On macOS and Linux a
+holder writing its record back after its socket file was taken holds the record while it waits for the same lock, and an end asked then waits for that
+first; that write back now waits at most 4 s (`WRITE_BACK_LOCK_WAIT`), so the two waits stay inside the 10 s the app gives a reply (`REPLY_TIMEOUT_MS`).
+Those sums count the lock only. The end's other waits come before it and are on top of it (up to 2 s for a picture writer, 2 s of grace for a program
+that ignores the hang-up, up to 6 s for output an attached connection does not read), so with such waits and a lock held all along an end can still pass
+10 s. No retry hides any of it. A second `term.end` is sent by its test once the first is in the removal, which a build with debug assertions signs by
+making the file `AICC_HELPER_END_SIGN` names.
 
 **#835 (the hook's two seconds did not count the time its process took to start).** `hook.rs` counted `DEADLINE` from its own first line. The hook mode
 now counts it from the process's birth, as Windows and macOS say it (`pids::started_ms`), and never leaves less than 500 ms from where it stands, so a
@@ -50,9 +54,11 @@ nothing, so what a user runs is unchanged.
 **What FLAKE42 PR 1 left:** looked at again, nothing to do (the guard's failing branch has its test, both lock wrappers follow their `try_lock` at once,
 `logs-follow.test.tsx` checks its own copy).
 
-**For the ADR-009 pass at the release candidate.** `helper/src/serve.rs` (`carry_out_end`: the order and the 5 s wait; `attach`: the call of
-`debug_attach_gate`, debug builds only), `helper/src/store.rs` (`lock_within`, `remove_within`) and `helper/src/hook.rs` (`run`, `deadline_from`,
-`budget`, `born`). A release build reads nothing new and no output changed. To try: a hook whose birth is made to look old (the birth is the system's for
-the hook's own process; a wall clock moved between birth and read can cut the wait to 500 ms and no less, or leave two seconds); an end asked while
-another program of the same user holds the store's lock (the answer comes up to 5 s later); a release build started with `AICC_HELPER_ATTACH_GATE`
-naming a file that exists (an attach must not wait).
+**For the ADR-009 pass at the release candidate.** `helper/src/serve.rs` (`carry_out_end`: the order, the 5 s wait and `debug_end_sign`;
+`restore_record`: the 4 s wait; `attach`: the call of `debug_attach_gate`), `helper/src/store.rs` (`lock_within`, `remove_within`) and
+`helper/src/hook.rs` (`run`, `deadline_from`, `budget`, `born`). The two new variables are read by a build with debug assertions only, and a release
+build takes no new input from outside. The hook mode now reads its own process's birth from the system, and the `spent` number it sends counts from that
+birth on Windows and macOS. To try: a hook whose birth is made to look old (the birth is the system's for the hook's own process; a wall clock moved
+between birth and read can cut the wait to 500 ms and no less, or leave two seconds); an end asked while another program of the same user holds the
+store's lock (the answer comes up to 5 s later, and up to 4 s more behind a record being written back); a release build started with
+`AICC_HELPER_ATTACH_GATE` naming a file that exists (an attach must not wait), or with `AICC_HELPER_END_SIGN` naming one (no file may appear).

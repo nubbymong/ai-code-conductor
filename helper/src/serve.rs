@@ -400,9 +400,13 @@ pub const TOUCH_EVERY: Duration = if cfg!(debug_assertions) { TOUCH_EVERY_TEST }
 /// How long an end waits for a launch in progress to put its holder in place.
 const LAUNCH_WAIT: Duration = Duration::from_secs(30);
 /// The longest the end of a session waits for the store's lock before it
-/// removes its record without it (#833). Half the app's 10 s for a reply
-/// (`REPLY_TIMEOUT_MS`), so an end behind a lock that stays held still answers
-/// in time. Every other use of the lock waits `store::LOCK_WAIT`.
+/// removes its record without it (#833): half the app's 10 s for a reply
+/// (`REPLY_TIMEOUT_MS`). The end's other waits (a launch in progress, a picture
+/// writer, a program that ignores the hang-up, output an attached connection
+/// does not read) come before it and are on top of it, so with those and a lock
+/// that stays held the answer can still pass the app's 10 s. Every other use of
+/// the lock waits `store::LOCK_WAIT`, but a record's write back
+/// (`WRITE_BACK_LOCK_WAIT`).
 const END_LOCK_WAIT: Duration = Duration::from_secs(5);
 /// The longest the write back of a record (`restore_record`) waits for the
 /// store's lock: it holds the record meanwhile, and an end asked then waits for
