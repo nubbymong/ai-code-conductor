@@ -1222,6 +1222,23 @@ describe('a text that waits for a session\'s turn to end', () => {
     expect(sentTo()).toEqual([{ sessionId: 's-3', text: 'review the open diff' }])
   })
 
+  it('an older broadcast\'s late miss stays behind a newer one\'s toast that a timed note covered', async () => {
+    COMMANDS = [BROADCAST]
+    const go = waitingFirst()
+    render()
+    await sendToAll()
+    ANSWERS = { 's-2': { outcome: 'not-sent', reason: 'busy-timeout' } }
+    await sendToAll()
+    const newer = toast()!
+    act(() => { usePasteHintStore.getState().show('s-1', 'Pasted') })
+    await go({ outcome: 'not-sent', reason: 'busy-timeout', why: 'working' })
+    // The timed note goes: the newer one's toast is back, and the older one's comes after it.
+    act(() => { usePasteHintStore.getState().clear('s-1') })
+    expect(toast()!.key).toBe(newer.key)
+    act(() => { usePasteHintStore.getState().dismiss('s-1', newer.key) })
+    expect(toast()).toMatchObject({ text: 'Not delivered to 1 session', hint: ['1 working'] })
+  })
+
   it('an older broadcast\'s late count with no miss says nothing after a newer one', async () => {
     COMMANDS = [BROADCAST]
     const go = waitingFirst()
