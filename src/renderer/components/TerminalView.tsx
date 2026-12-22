@@ -88,7 +88,7 @@ import { useWatchdogSubscription } from '../hooks/useWatchdogSubscription'
 import { useAccountIdentitySubscription } from '../hooks/useAccountIdentitySubscription'
 import { useActiveTabEffect } from '../hooks/useActiveTabEffect'
 import { useCursorLayerVisibility } from '../hooks/useCursorLayerVisibility'
-import { noteActivityGrace } from '../stores/activeStore'
+import { noteActivityGrace, noteUserInput } from '../stores/activeStore'
 import type { ProviderId, CodexOptions, TerminalOptions } from '../../shared/types'
 import { spawnRefusalOf, refusedTabText, DEFAULT_PROVIDER_ID } from '../../shared/providers'
 import { copySelection, copySelectionOneLine, copySelectionAsShown, CLAUDE_CODE_WRAP, SECOND_CLI_WRAP, type TuiWrap } from '../lib/smartCopy'
@@ -350,7 +350,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   // talk to before the xterm instance exists, and armed only once main confirms
   // the session really was tmux-wrapped. Inert in every other session.
   const tmuxWheelRef = useRef<TmuxWheelScroll>(
-    createTmuxWheelScroll((data) => window.electronAPI.pty.write(sessionId, data)),
+    createTmuxWheelScroll((data) => {
+      noteUserInput(sessionId)
+      window.electronAPI.pty.write(sessionId, data)
+    }),
   )
   // Explicit right-click menu (Copy/Paste). Opened by the contextmenu handler
   // whenever a blind copy-or-paste decision would be unsafe; null = closed.
@@ -1902,8 +1905,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // Focus-report chunks (RC8): the TUI answers \x1b[I / \x1b[O with a
         // small redraw. Grace the working pill so a session click/switch does
         // not flash it — the exact-match twin of the main process's sleep-moon
-        // grace in writePty.
+        // grace in writePty. Everything else is the user's own (keys, a paste,
+        // a mouse report): its echo does not start the pill either (#860).
         if (data === '\x1b[I' || data === '\x1b[O') noteActivityGrace(sessionId)
+        else noteUserInput(sessionId)
         // #85: a tmux copy-mode (the scrollback view the wheel opens) EATS
         // keystrokes -- scroll up, type, and the text drives the scrollback
         // viewer instead of reaching claude. Any real input therefore leaves

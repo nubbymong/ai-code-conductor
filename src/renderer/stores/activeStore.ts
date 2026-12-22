@@ -1,49 +1,99 @@
 import { create } from 'zustand'
 import { useSessionStore } from './sessionStore'
+import { isStartAwaited, useTabLinkStore } from './tabLinkStore'
 import type { DiagnosticsSnapshot } from '../../shared/service-health'
+import type { HookEventSignal } from '../../shared/hook-types'
 
 /**
  * Active sessions (the inverse of the sleep moon — owner call, 2026-08-27):
- * an agent session (either assistant) whose PTY output is MOVING right now gets a subtle green
- * sweep on its context bar. Sourced in the RENDERER from the same `pty:data`
- * bytes the Watchdog observes (`pty-manager` sends them unconditionally per
- * session), so — unlike sleep, which rides the Watchdog and needs it enabled —
- * this works for every agent session out of the box, and the main process is
- * left untouched.
+ * an agent session (either assistant) that is working gets the card's working
+ * mark. Sourced in the RENDERER from the same `pty:data` bytes the Watchdog
+ * observes (`pty-manager` sends them unconditionally per session), so —
+ * unlike sleep, which rides the Watchdog and needs it enabled — this works for
+ * every agent session out of the box, and the main process is left untouched.
  *
- * The rules:
- *  - SOURCE is raw PTY output. Each chunk stamps `lastOutputAt`; a session is
- *    "active" while its last chunk is within ACTIVE_WINDOW_MS. The store only
- *    re-renders on a TICK when the active SET changes, never per chunk.
- *  - MUTUALLY EXCLUSIVE with sleep by construction: sleep is 120 s of silence,
- *    active is output within ~2.5 s — the two windows can never both hold.
+ * The rules (#860):
+ *  - SOURCE is raw PTY output. The first chunk that is not a redraw makes its
+ *    session working at once; it stays so while its last chunk is within
+ *    IDLE_AFTER_MS. The store only re-renders when the working SET changes,
+ *    never per chunk.
+ *  - A TAB THAT IS OPENING is not working: what it draws while its start is on
+ *    its way or its link attaches or restarts (stores/tabLinkStore.ts), its
+ *    first output, and what follows either, or a link that clears, within
+ *    OPENING_GRACE_MS, do not start the mark. A turn's own event starts it at
+ *    once, output that goes on after the wait starts it as always, and a
+ *    working session that attaches again keeps its mark. A restart ends the
+ *    run, and its mark with it.
+ *  - THE TURN ENDS IT AT ONCE, from the hook events the window is told of
+ *    (shared/hook-types.ts HookEventSignal; no screen is read): the main
+ *    agent's Stop or StopFailure makes its session idle, unless its sub-flows
+ *    run, and for TURN_END_GRACE_MS what the terminal still draws does not
+ *    make it working. Under a sub-flow flag the end is kept, and taken when the
+ *    flag goes, unless a prompt or a tool of the main agent came since (a
+ *    background agent that ends wakes the main one, whose own turn is over
+ *    before the Watchdog has looked again). An agent heard running (from its
+ *    SubagentStart to its own end) holds a Stop of a card that is on the same
+ *    way; one not heard of for AGENT_LOST_MS is forgotten, as its end may have
+ *    been lost. With no flag and no such agent the one check takes the end;
+ *    the flag going keeps the agents heard in the last CHECK_EVERY_MS. A
+ *    UserPromptSubmit or a PreToolUse makes it working again at once. The hold
+ *    is a short time, not "until the next event": a turn can start with no
+ *    event heard (hooks switched off, a lost link), and its output must still
+ *    show. A session that sends no events (or an interrupted turn, which sends
+ *    no Stop) has the output rule alone.
+ *  - ONE CHECK, set only while a session is in the set, for the moment the
+ *    next one is due (CHECK_EVERY_MS on while a turn's end is kept), never
+ *    sooner than that. Silence alone ends a mark 65 to 75 s after its last chunk.
+ *  - WHAT IS NOT WORK: the redraw after a click, a focus change or a resize
+ *    (noteActivityGrace), and the echo of the user's own keys (noteUserInput).
+ *    None of them starts the mark, and none takes anything from a working session.
+ *  - Sleep is its own window (120 s by default, the user's to lower): a card
+ *    asleep never draws working (components/sidebar/cardState.ts cardWorking).
  *  - ATTENTION outranks it, and it is for agent sessions only (either
  *    assistant since P3.10; never a plain shell): both enforced where the bar
- *    renders (SessionRow), not here -- this store only answers "is output moving".
+ *    renders (SessionRow), not here -- this store only answers "is it working".
  *  - SUB-FLOWS hold it (2.1.3-beta.32 D52): a session
  *    whose main turn has ended while its background agents or workflows run
- *    redraws their rows only once a minute past the hour, far outside the
- *    2.5 s window. The Watchdog flags such a session (`hasSubflows`, read
+ *    redraws their rows only once a minute past the hour, and a row can be
+ *    quiet for longer. The Watchdog flags such a session (`hasSubflows`, read
  *    from those rows at its scans); `subflowIds` carries the flag from the
  *    health push, and SessionRow shows the working mark for either set. It
  *    rides the Watchdog, as sleep does, so it needs the Watchdog on.
  */
 
-/** Output seen within this window counts as "actively moving". */
-export const ACTIVE_WINDOW_MS = 2500
-/** How often the active set is re-derived (the CSS animation is smooth regardless). */
-const TICK_MS = 1000
+/** A working session with no output for this long is idle: a minute, and 5 s
+ *  so that a timer redrawn once a minute can not make the card flip. */
+export const IDLE_AFTER_MS = 65_000
+/** The one check is never set for sooner than this. */
+export const CHECK_EVERY_MS = 10_000
+/** Eleven minutes unheard and an agent's end is taken as lost: one more than the ten a command of an agent runs by default at most, silent. */
+export const AGENT_LOST_MS = 660_000
 /** Activation grace (RC8): after a session click/switch or a terminal resize,
  *  the TUI repaints (focus-report response, ConPTY redraw) — output that is a
- *  REDRAW, not work. Chunks within this window of such a trigger are ignored,
- *  so the pill does not flash on a click. Mirrors the main-process grace the
- *  Watchdog applies to the sleep moon. A genuinely working session keeps
- *  streaming past the window, and its ≤1s stamp gap never outlasts the 2.5s
- *  active window — so a live pill cannot flicker off from the grace itself. */
+ *  REDRAW, not work. Chunks within this window of such a trigger do not START
+ *  the mark, so the pill does not flash on a click; they take nothing from a
+ *  working session, whose one redraw a minute may fall inside it. Mirrors the
+ *  main-process grace the Watchdog applies to the sleep moon. The same window
+ *  after a key the user sent holds its echo off an idle session. */
 export const ACTIVITY_GRACE_MS = 1000
+/** After a tab's first output, and after each output drawn while its start is
+ *  on its way or its link attaches or restarts, output does not start the mark
+ *  for this long: what a program draws as it opens is a redraw, not work.
+ *  Longer than the hold after a turn: a tab's terminal speaks before the
+ *  program in it has drawn anything, and a CLI takes seconds to start. */
+export const OPENING_GRACE_MS = 10_000
+/** After a turn ends, what the terminal still draws (the prompt coming back,
+ *  the status line) does not make the session working for this long. */
+export const TURN_END_GRACE_MS = 3000
+/** The hook events that say a turn is on, and that say it ended. Every
+ *  assistant's hooks speak these names (HOOK_EVENT_KINDS). */
+const TURN_ON_EVENTS: ReadonlySet<string> = new Set(['UserPromptSubmit', 'PreToolUse'])
+const TURN_END_EVENTS: ReadonlySet<string> = new Set(['Stop', 'StopFailure'])
+/** The events that, with an agent's id, say that agent ended. */
+const AGENT_END_EVENTS: ReadonlySet<string> = new Set(['SubagentStop', ...TURN_END_EVENTS])
 
 interface ActiveState {
-  /** Session ids whose PTY output moved within the last ACTIVE_WINDOW_MS. */
+  /** Session ids that are working: their PTY output moved within the last IDLE_AFTER_MS. */
   activeIds: Set<string>
   /** Session ids the Watchdog reports with running sub-flows (D52, #562). */
   subflowIds: Set<string>
@@ -51,23 +101,55 @@ interface ActiveState {
 
 export const useActiveStore = create<ActiveState>(() => ({ activeIds: new Set<string>(), subflowIds: new Set<string>() }))
 
-// Module-local, per session: epoch ms of the last pty:data chunk. Written on the
-// hot path (every chunk) so it is a plain Map, never store state.
+// Module-local, per WORKING session (it holds a stamp exactly while it is in
+// activeIds): epoch ms of its last pty:data chunk. Written on the hot path
+// (every chunk) so it is a plain Map, never store state.
 const lastOutputAt = new Map<string, number>()
 // Per-session unsubscribe handles for the pty:data subscriptions we own.
 const dataSubs = new Map<string, () => void>()
-// Per-session grace deadline (epoch ms): chunks before it are click/resize
-// redraws and are not stamped. See ACTIVITY_GRACE_MS.
+// Per-session grace deadline (epoch ms): chunks before it are redraws (a click,
+// a resize, a turn that just ended) and do not start the mark.
 const graceUntil = new Map<string, number>()
+// Per session (epoch ms): until then, output does not start the mark, as it
+// may be the echo of a key the user sent. See noteUserInput.
+const typedUntil = new Map<string, number>()
+// Sessions whose main agent's turn ended while agents or workflows held the
+// mark: the end is taken when the sub-flow flag goes, or by the check once nothing holds it.
+const endedUnderFlows = new Set<string>()
+// Per session: the agents heard running, by agent id, epoch ms of their last event.
+const agentsHeard = new Map<string, Map<string, number>>()
+// Tabs that have not drawn since the window began to watch them, or since a
+// restart: their next chunk opens them.
+const notYetDrawn = new Set<string>()
+// Per tab (epoch ms): until then, output does not start the mark, as the tab is opening.
+const openingUntil = new Map<string, number>()
+let checkTimer: ReturnType<typeof setTimeout> | null = null
+let checkAt = 0 // epoch ms the check set is due
 
 /** Arm the activation grace for a session: the next ACTIVITY_GRACE_MS of its
- *  output is treated as a redraw, not activity. TerminalView calls this on the
- *  SAME triggers the main process graces the sleep moon on — a focus-report
- *  write (\x1b[I / \x1b[O, sent by xterm when a pane gains or loses focus, so
- *  both sides of a session switch are covered) and a PTY resize (ConPTY
- *  repaints on resize). */
+ *  output is treated as a redraw, which starts no mark. TerminalView calls this
+ *  on the SAME triggers the main process graces the sleep moon on — a
+ *  focus-report write (\x1b[I / \x1b[O, sent by xterm when a pane gains or
+ *  loses focus, so both sides of a session switch are covered) and a PTY resize
+ *  (ConPTY repaints on resize). */
 export function noteActivityGrace(sessionId: string): void {
-  graceUntil.set(sessionId, Date.now() + ACTIVITY_GRACE_MS)
+  holdOutput(sessionId, ACTIVITY_GRACE_MS)
+}
+
+/** For `ms` from now a session's output does not start the mark; a longer hold already set stands. */
+function holdOutput(sessionId: string, ms: number): void {
+  graceUntil.set(sessionId, Math.max(graceUntil.get(sessionId) ?? 0, Date.now() + ms))
+}
+
+/** The user sent a key, a paste, a mouse report or a command line into a
+ *  session: for `forMs` its output does not START the working mark (it may be
+ *  the echo). A longer wait already set stands, unless `answered` (main has
+ *  typed the picture it was for) ends it. It takes nothing from a session
+ *  already working. */
+export function noteUserInput(sessionId: string, forMs: number = ACTIVITY_GRACE_MS, answered = false): void {
+  if (!dataSubs.has(sessionId)) return
+  const until = Date.now() + forMs
+  typedUntil.set(sessionId, answered ? until : Math.max(typedUntil.get(sessionId) ?? 0, until))
 }
 
 function setsEqual(a: Set<string>, b: Set<string>): boolean {
@@ -81,7 +163,132 @@ function setsEqual(a: Set<string>, b: Set<string>): boolean {
 export function applyWatchdogSubflows(sessions: ReadonlyArray<{ sessionId: string; hasSubflows?: boolean }>): void {
   const next = new Set<string>()
   for (const s of sessions) if (s.hasSubflows === true) next.add(s.sessionId)
-  if (!setsEqual(useActiveStore.getState().subflowIds, next)) useActiveStore.setState({ subflowIds: next })
+  const was = useActiveStore.getState().subflowIds
+  if (setsEqual(was, next)) return
+  const now = Date.now()
+  const gone = [...was].filter((id) => !next.has(id))
+  // The flag going says nothing its scan saw runs behind the turn any more, so a turn that ended under it has
+  // ended now. An agent heard in the last CHECK_EVERY_MS may be newer than the scan: the mark stays for it
+  // (stamped before the flag is taken away), and the check takes the end.
+  for (const id of gone) if (agentRunning(id, now, CHECK_EVERY_MS) && endedUnderFlows.has(id)) stampWork(id, now, !lastOutputAt.has(id))
+  useActiveStore.setState({ subflowIds: next })
+  for (const id of gone) if (endedUnderFlows.has(id) && !agentRunning(id, now, CHECK_EVERY_MS)) endTurn(id)
+}
+
+/** Write the set the cards read, when it changed, and drop the check with the
+ *  last working session. */
+function publishWorking(): void {
+  const next = new Set(lastOutputAt.keys())
+  if (!setsEqual(useActiveStore.getState().activeIds, next)) useActiveStore.setState({ activeIds: next })
+  if (next.size === 0 && checkTimer !== null) { clearTimeout(checkTimer); checkTimer = null }
+}
+
+/** Set the one check: for when the next working session is due, or CHECK_EVERY_MS
+ *  on while a turn's end is kept. A check already set stays unless this is sooner. */
+function armCheck(): void {
+  if (lastOutputAt.size === 0) return
+  let due = Infinity
+  for (const at of lastOutputAt.values()) due = Math.min(due, at + IDLE_AFTER_MS)
+  const now = Date.now()
+  const at = now + Math.max(CHECK_EVERY_MS, endedUnderFlows.size > 0 ? 0 : due - now)
+  if (checkTimer !== null) { if (at >= checkAt) return; clearTimeout(checkTimer) }
+  checkAt = at
+  checkTimer = setTimeout(checkIdle, at - now)
+}
+
+function checkIdle(): void {
+  checkTimer = null
+  const now = Date.now()
+  for (const [id, at] of lastOutputAt) if (now - at >= IDLE_AFTER_MS) lastOutputAt.delete(id)
+  // A kept end is taken here once no flag and no agent holds it (never at the agent's own end: the main agent
+  // that end wakes says so a moment later), and goes with a mark that silence ended.
+  const flagged = useActiveStore.getState().subflowIds
+  for (const id of endedUnderFlows) if (!flagged.has(id) && (!lastOutputAt.has(id) || !agentRunning(id, now))) endTurn(id)
+  publishWorking()
+  armCheck()
+}
+
+/** Stamp a sign of work. The store is written, and the check set, only when
+ *  the session starts working with it. */
+function stampWork(id: string, now: number, starts: boolean): void {
+  lastOutputAt.set(id, now)
+  if (starts) { notYetDrawn.delete(id); publishWorking(); armCheck() }
+}
+
+/** Whether a chunk that would start the mark is the tab opening. */
+function isOpening(id: string, now: number): boolean {
+  const link = useTabLinkStore.getState().links[id]
+  const first = notYetDrawn.delete(id)
+  if (first || link === 'attaching' || link === 'restarting' || isStartAwaited(id)) openingUntil.set(id, now + OPENING_GRACE_MS)
+  return now < (openingUntil.get(id) ?? 0)
+}
+
+/** A restart ends the run a tab was on, with its mark and what was heard of it. */
+function dropRun(id: string): void {
+  notYetDrawn.add(id)
+  endedUnderFlows.delete(id)
+  agentsHeard.delete(id)
+  if (lastOutputAt.delete(id)) publishWorking()
+}
+
+/** A chunk of a session's output, on the hot path: for a working session, one
+ *  map read and one write. */
+function noteOutput(id: string): void {
+  const now = Date.now()
+  const starts = !lastOutputAt.has(id)
+  // Asked ahead of the graces: a tab's first output inside one opens it all the same.
+  if (starts && isOpening(id, now)) return
+  // Inside a grace (RC8), or as the echo of a key, this chunk is a redraw: it does not start the mark.
+  if (starts && now < Math.max(graceUntil.get(id) ?? 0, typedUntil.get(id) ?? 0)) return
+  stampWork(id, now, starts)
+}
+
+/** Keep which agents a session has running, from the events that carry an agent's id. */
+function noteAgent(id: string, e: HookEventSignal, now: number): void {
+  if (!e.agentId) return
+  let agents = agentsHeard.get(id)
+  if (AGENT_END_EVENTS.has(e.event)) { agents?.delete(e.agentId); return }
+  // Only its start adds an agent: its tools' events say nothing of whether its end will be heard.
+  if (e.event !== 'SubagentStart' && !agents?.has(e.agentId)) return
+  if (!agents) agentsHeard.set(id, (agents = new Map()))
+  agents.set(e.agentId, now)
+}
+
+/** Whether an agent of the session runs still. One not heard of for `within` is forgotten, as lost. */
+function agentRunning(id: string, now: number, within: number = AGENT_LOST_MS): boolean {
+  const agents = agentsHeard.get(id)
+  for (const [agent, at] of agents ?? []) if (now - at >= within) agents?.delete(agent)
+  return !!agents?.size
+}
+
+/** A hook event of a session this window holds: the turn is on, or it ended. */
+function noteTurnEvent(e: HookEventSignal): void {
+  const id = e?.sessionId
+  if (!id || !dataSubs.has(id)) return
+  const now = Date.now()
+  noteAgent(id, e, now)
+  if (TURN_ON_EVENTS.has(e.event)) {
+    // A subagent's tool is work, and says nothing of the main agent's turn.
+    if (!e.agentId) endedUnderFlows.delete(id)
+    stampWork(id, now, !lastOutputAt.has(id))
+    return
+  }
+  // A subagent's Stop is not the turn's end, and a turn whose sub-flows or agents run goes on.
+  if (!TURN_END_EVENTS.has(e.event) || e.agentId) return
+  // An agent holds only a card that is on: an end kept for one that is off could end later work.
+  if (useActiveStore.getState().subflowIds.has(id) || (lastOutputAt.has(id) && agentRunning(id, now))) {
+    endedUnderFlows.add(id)
+    armCheck() // the check set already can be far off
+    return
+  }
+  endTurn(id)
+}
+
+/** A session's turn is over: idle now, and the redraw that follows is not work. */
+function endTurn(id: string): void {
+  endedUnderFlows.delete(id)
+  holdOutput(id, TURN_END_GRACE_MS)
+  if (lastOutputAt.delete(id)) publishWorking()
 }
 
 // One reconcile of the pty:data subscriptions against the live session list:
@@ -92,14 +299,11 @@ function reconcile(ids: readonly string[]): void {
   const live = new Set(ids)
   for (const id of live) {
     if (!dataSubs.has(id)) {
-      const off = api.onData(id, () => {
-        const now = Date.now()
-        // Inside the activation grace this chunk is a click/resize redraw —
-        // never stamp it as activity (RC8).
-        if (now < (graceUntil.get(id) ?? 0)) return
-        lastOutputAt.set(id, now)
-      })
+      // A chunk with no text is not output: an SSH tab's status tick is taken
+      // out of the stream in main and arrives empty.
+      const off = api.onData(id, (data) => { if (data !== '') noteOutput(id) })
       dataSubs.set(id, off)
+      notYetDrawn.add(id)
     }
   }
   for (const [id, off] of dataSubs) {
@@ -108,16 +312,23 @@ function reconcile(ids: readonly string[]): void {
       dataSubs.delete(id)
       lastOutputAt.delete(id)
       graceUntil.delete(id)
+      typedUntil.delete(id)
+      endedUnderFlows.delete(id)
+      agentsHeard.delete(id)
+      notYetDrawn.delete(id)
+      openingUntil.delete(id)
     }
   }
+  publishWorking()
 }
 
 // Module-local so setup is idempotent (StrictMode double-invoke / remount) —
 // same shape as setupSleepListeners.
 let started = false
-let tickTimer: ReturnType<typeof setInterval> | null = null
 let sessionUnsub: (() => void) | null = null
 let healthUnsub: (() => void) | null = null
+let hooksUnsub: (() => void) | null = null
+let linkUnsub: (() => void) | null = null
 let lastIdsKey = ''
 
 /** Wire the PTY-activity tracking once at app start (App.tsx postConfigInit). */
@@ -139,15 +350,18 @@ export function setupActiveListeners(): () => void {
   applyIds(useSessionStore.getState().sessions.map((s) => s.id))
   sessionUnsub = useSessionStore.subscribe((state) => applyIds(state.sessions.map((s) => s.id)))
 
-  tickTimer = setInterval(() => {
-    const now = Date.now()
-    const next = new Set<string>()
-    for (const [id, at] of lastOutputAt) {
-      if (now - at < ACTIVE_WINDOW_MS) next.add(id)
+  // A tab whose link turns to restarting ends its run; one whose link clears opens again (what it missed is drawn).
+  linkUnsub = useTabLinkStore.subscribe((state, before) => {
+    if (state.links === before.links) return
+    for (const id of dataSubs.keys()) {
+      if (state.links[id] === 'restarting' && before.links[id] !== 'restarting') dropRun(id)
+      if (before.links[id] && !state.links[id]) openingUntil.set(id, Date.now() + OPENING_GRACE_MS)
     }
-    const cur = useActiveStore.getState().activeIds
-    if (!setsEqual(cur, next)) useActiveStore.setState({ activeIds: next })
-  }, TICK_MS)
+  })
+
+  // The end of a turn and its start, from the hook events the window is told of.
+  const hooks = window.electronAPI?.hooks
+  if (typeof hooks?.onEvent === 'function') hooksUnsub = hooks.onEvent(noteTurnEvent)
 
   // D52 (#562): the Watchdog's sub-flow flag, from the same health push the
   // sleep store reads, seeded once from the current snapshot (pushes are
@@ -166,13 +380,20 @@ export function setupActiveListeners(): () => void {
 
 /** Tear everything down (tests / teardown). Leaves the store empty. */
 export function teardownActiveListeners(): void {
-  if (tickTimer) { clearInterval(tickTimer); tickTimer = null }
+  if (checkTimer !== null) { clearTimeout(checkTimer); checkTimer = null }
   if (sessionUnsub) { try { sessionUnsub() } catch { /* ignore */ } sessionUnsub = null }
   if (healthUnsub) { try { healthUnsub() } catch { /* ignore */ } healthUnsub = null }
+  if (hooksUnsub) { try { hooksUnsub() } catch { /* ignore */ } hooksUnsub = null }
+  if (linkUnsub) { try { linkUnsub() } catch { /* ignore */ } linkUnsub = null }
   for (const [, off] of dataSubs) { try { off() } catch { /* ignore */ } }
   dataSubs.clear()
   lastOutputAt.clear()
   graceUntil.clear()
+  typedUntil.clear()
+  endedUnderFlows.clear()
+  agentsHeard.clear()
+  notYetDrawn.clear()
+  openingUntil.clear()
   lastIdsKey = ''
   started = false
   useActiveStore.setState({ activeIds: new Set<string>(), subflowIds: new Set<string>() })

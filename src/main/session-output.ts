@@ -98,9 +98,8 @@ export interface SessionOutputRoute {
    *  fed or sent. Set by a run whose `prepare` answers queries in main: a
    *  chunk that held only an answered query is not output. Unset (the usual
    *  SSH path's sentinel strip), the empty chunk is still counted and sent,
-   *  as it was before this pipeline: the renderer stamps a tab's activity
-   *  from every chunk it gets (activeStore), so dropping it would change
-   *  when an SSH tab reads as active. */
+   *  as it was before this pipeline. The renderer's working mark no longer
+   *  counts an empty chunk (activeStore, #860). */
   readonly dropEmpty?: boolean
   /** The run's screen, as its provider's package reads it
    *  (SessionProvider.runScreen). Absent: a tab that runs no provider's CLI
