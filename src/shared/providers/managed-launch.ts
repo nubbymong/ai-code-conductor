@@ -12,18 +12,6 @@
 // The preflight below REPORTS on all three. It does not perform any of them,
 // and a clean preflight never means "isolated" -- see ManagedLaunchPreflight.
 
-export interface SanitizedManagedSettings {
-  /** The text to write, or null when nothing may be written (see `refused`). */
-  text: string | null
-  /** Settings paths removed, dotted (`apiKeyHelper`, `env.ANTHROPIC_API_KEY`). */
-  removed: readonly string[]
-  /** Set when the input could not be sanitised and therefore must NOT be
-   *  copied. Fail closed: a file we cannot parse is a file we cannot vouch
-   *  for, and copying it unchanged would carry whatever is in it into the
-   *  managed realm. */
-  refused?: string
-}
-
 /** How a provider's minimum verified CLI version compares to what is installed.
  *  `unknown` means exactly one thing: no probe has returned yet. */
 export type ManagedCliCompatibilityState = 'supported' | 'too-old' | 'unknown'

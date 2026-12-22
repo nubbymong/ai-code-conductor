@@ -12,7 +12,7 @@
 import type { ProviderId } from '../../../shared/providers'
 import type {
   ProviderCapabilities, CapabilityPlatform, RealmEnvPatch, AuthMethod, KnownAuthState, DiscoveryState, Compatibility,
-  SanitizedManagedSettings, ManagedLaunchPreflightInput, ManagedLaunchPreflight, RealmKind, AuthRealm, ProviderUsageAllowance,
+  ManagedLaunchPreflightInput, ManagedLaunchPreflight, RealmKind, AuthRealm, ProviderUsageAllowance,
 } from '../../../shared/providers'
 import type { AllowanceCredits, AllowanceReading, UsageBucket } from '../../../shared/usage-types'
 import type { SentinelFinding } from '../../../shared/sentinel-types'
@@ -741,6 +741,36 @@ export interface ProviderPricingOperations {
   basis?(model: string): HarnessPriceBasis
 }
 
+/** What one composition of the user's own settings gives (ADR-068). A log line may name the keys, never a value. */
+export interface ComposedSettings {
+  /** What the account's file shall hold; null: no file. */
+  readonly text: string | null
+  /** The keys left out, by name only. */
+  readonly leftOut: readonly string[]
+  /** The keys the account sets itself, by name only. */
+  readonly own: readonly string[]
+  /** Why nothing was taken: one sentence, with the line number where there is one; no path, no content. */
+  readonly refused?: string
+}
+
+/** The user's own settings of the program, as an account the app added takes them (ADR-068). One object is the
+ *  package's `settings` and its remote launch's accounts' `settings`, so what an account takes is one rule, here and
+ *  on another machine. Nothing in it reads a disk, knows a machine or names an assistant: each package says the
+ *  four members of its own program. */
+export interface ProviderSettingsPart {
+  /** The file's name, in the user's own folder of the program and in the account's. */
+  readonly file: string
+  /** The folder of the account's home on this computer that holds the account's file; '' for the home itself. Not
+   *  used on another machine, where the account's folder is the home. */
+  readonly accountFolder: string
+  /** True: the account's file is the app's copy, written whole from the user's file. False: it is the program's own
+   *  file, and the app keeps in it only the keys it brought. */
+  readonly whole: boolean
+  /** What the account's file shall hold, given the user's file and what the account's file holds (null: none).
+   *  Pure. The account's text is not used when `whole`. */
+  compose(user: string | null, account: string | null): ComposedSettings
+}
+
 /** Managed-launch hardening a provider supplies for launches the APP owns.
  *
  *  Separate from `realms` on purpose. `realmEnvPatch` answers "which identity
@@ -750,14 +780,10 @@ export interface ProviderManagedLaunchOperations {
   /** The oldest CLI version on which this provider's host controls have been
    *  PROVEN. Not a guess at the oldest that might work: a floor of evidence. */
   readonly minimumCliVersion: string
-  /** Sanitise a settings file the APP ITSELF writes into a managed realm.
-   *  Pure: takes text, returns text. It never sees, and therefore can never
-   *  modify, the user's own settings or any repository-owned file. */
-  sanitizeManagedSettings(raw: string): SanitizedManagedSettings
   /** The authority-bearing keys a settings payload CONTAINS, canonically named
    *  and with no copy produced. For a file the app does NOT own -- a project's
    *  or a repository's -- where the only question is what the host control is
-   *  suppressing. Separate from `sanitizeManagedSettings` because producing the
+   *  suppressing. Separate from the settings part's compose because producing the
    *  sanitised TEXT is the expensive half and this caller discards it. */
   authoritySettingsKeys(raw: string): readonly string[]
   /** Report on one composed launch. A diagnostic, never the boundary. */
@@ -793,6 +819,9 @@ export interface ProviderPackage {
    *  and enforces no CLI floor for it -- which is only honest while that
    *  provider has no app-owned settings file. */
   readonly managedLaunch?: ProviderManagedLaunchOperations
+  /** Present when the user's own settings of the program reach an account the app added. The harness claim says so
+   *  at each place (the checklist's settings item), or names the gap. */
+  readonly settings?: ProviderSettingsPart
   readonly setup?: ProviderSetupOperations
   readonly auth?: ProviderAuthOperations
   /** Present when the provider's accounts launch through the accounts

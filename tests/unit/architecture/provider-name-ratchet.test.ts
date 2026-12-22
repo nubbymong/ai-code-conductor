@@ -101,7 +101,7 @@
 //    lookup, or whose id is worked out in place (a conditional; an id
 //    defaulted to a name is counted as that);
 //  - the registries' other calls that take a provider id (realmEnvForProvider,
-//    ambientAuthVariablesForProvider, sanitizeManagedSettingsFor,
+//    ambientAuthVariablesForProvider, settingsPartFor,
 //    authoritySettingsKeysFor, managedLaunchPreflightFor,
 //    minimumManagedCliVersionFor, providerCapability), and the app's own that
 //    do (providerOnNow, providerProbeRefusal, the accounts service's);

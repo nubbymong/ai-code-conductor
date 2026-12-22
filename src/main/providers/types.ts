@@ -4,7 +4,7 @@ import type { CodexOptions, LegacyVersion, PromptButtonResult, ProviderId, Sessi
 import type { AccountUsage, UsageBucket } from '../../shared/usage-types'
 import type { RealmOwnership } from '../../shared/providers'
 import type { HarnessStatus } from '../../shared/providers/harness'
-import type { AccountLease } from './core'
+import type { AccountLease, ProviderSettingsPart } from './core'
 
 /** The model names a run's footer may carry, as the screen readers take
  *  them: `listed` names, and whether a name on no list passes too. The same
@@ -435,12 +435,11 @@ export interface RemoteAccounts {
   readonly configVar: string
   /** The CLI's own sign-out (section 3.1.8): a program name and its words. */
   readonly signOut: { readonly program: string; readonly args: readonly string[] }
-  /** The account folder's settings file: its name, and its text from a
-   *  launch's host reads (the host user's own settings made fit for an
-   *  account's folder); null content: none, and a copy there goes.
-   *  2.1.3-beta.25 phase 4: absent, the folder's settings file is the CLI's
-   *  own (Codex's config.toml), and a launch leaves it as it is. */
-  settingsCopy?(reads: readonly RemoteHostFile[]): { readonly name: string; readonly content: string | null }
+  /** The package's settings part (ADR-068), the same object, where an added account takes the user's own settings on a
+   *  machine: a start on it reads the user's file, and where the account's file is the app's copy (`whole`) the folder
+   *  is brought up to date with what the part composes from it. Absent: the folder's settings file is the CLI's own
+   *  (Codex's config.toml), and a launch leaves it as it is. */
+  readonly settings?: ProviderSettingsPart
 }
 
 /** A host read as it came back: its text, or null when it was not read (not

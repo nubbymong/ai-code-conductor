@@ -83,7 +83,7 @@ import { codexFooterModels, type CodexFooterModels } from '../../shared/codex-sc
 import { codexModelNames } from '../../shared/model-registry'
 import { getRegistry } from '../model-registry-service'
 import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
-import { accountAliasesOf, accountFolder, accountNamer, adoptAccountFolders, hostAccountsState, machineAccounts, ownsFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine, type HostProfile } from './host-accounts'
+import { accountAliasesOf, accountFolder, accountNamer, adoptAccountFolders, hostAccountsState, machineAccounts, ownsFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine, userSettingsReadOf, type HostProfile } from './host-accounts'
 import { HOST_LAUNCHABLE_STATES, joinNames, namedAccounts, notHeldName, sentenceStart } from '../../shared/host-accounts'
 import { notifyRemoteSignInDone } from '../account-web/remote-sign-in-done'
 import { ACCOUNT_PROFILE_RE } from './scripts'
@@ -1241,7 +1241,11 @@ export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord
     settings,
     tools,
   }
-  const reads = via.hostReads(launchOptions, m)
+  const own = via.hostReads(launchOptions, m)
+  // A start on an added account reads the user's own settings file too, for the program's settings part (ADR-068),
+  // unless its launch reads it already. Asked by the app for every program whose accounts have the part, not by each.
+  const theirs = launchAs.configDir && !launchAs.signIn ? userSettingsReadOf(via.accounts?.()) : null
+  const reads = theirs && !own.some((r) => r.from === theirs.from && r.path === theirs.path) ? [...own, theirs] : own
   if (reads.length > HOST_READS_MAX) throw new Error(`its provider asks for more than ${HOST_READS_MAX} files on the host`)
   for (const r of reads) {
     const why = hostReadProblem(r)

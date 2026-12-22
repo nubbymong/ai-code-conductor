@@ -240,7 +240,7 @@ const lines = (list as unknown as { places: PlaceLine[] }).places
 const byId = new Map(entries.map((e) => [e.id, e]))
 
 const STATES: readonly State[] = ['same', 'different', 'missing']
-const CLOSERS = /^(PARI42 PR [1-9]|REACH41 PR 3|later)$/
+const CLOSERS = /^(PARI42 PR [1-9]|SETC42 PR [1-9]|REACH41 PR 3|later)$/
 /** The twelve kinds of difference the issue names, in its order. */
 const KINDS = ['Status fields', 'Limits', 'Account', 'Model and effort', 'Hooks and attention', 'Tools', 'Pictures', 'Links', 'Restart', 'Switch account', 'Transcripts', 'Usage']
 

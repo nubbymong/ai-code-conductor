@@ -891,6 +891,19 @@
    "why": "The Memory page shows machines, the Copilot chip and the folder are shown for both; the notes themselves are listed (D58)."
   },
   {
+   "id": "N6",
+   "what": "The user's own CLI settings in an account the app added",
+   "state": "missing",
+   "issues": [
+    846
+   ],
+   "closes": "SETC42 PR 4",
+   "why": "Claude Code: the same on both sides (the account's settings file is the app's copy of the user's own, one part, settings.compose, here and on a machine). Codex takes none of the user's own config.toml into an added account, here or on a machine, and the contract names the gap at every place. The part of #846 that brings it here closes this computer's side and the part after it the machine's; between the two it is missing on a machine only. Mend when built: the same part on the accounts of the remote launch.",
+   "gaps": [
+    "codex|settings|helperThere|userSettings"
+   ]
+  },
+  {
    "id": "K1",
    "what": "Status fields: The fields a session’s status gives the tab (model, context, cost, lines, effort, fast mode, the figures between steps).",
    "state": "different",
@@ -1085,7 +1098,8 @@
     "D47",
     "D48",
     "D84",
-    "N1"
+    "N1",
+    "N6"
    ],
    "why": "A start is built by one function here and by another there, so the settings, permissions, variables and flags each gives, and every name scan B finds, fall under this kind; it is the same only when the two builders give the same."
   },

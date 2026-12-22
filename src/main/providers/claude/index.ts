@@ -16,7 +16,7 @@ import { deployClaudeStatuslineScript, deployClaudeResumePickerScript, healGloba
 import { watchClaudeStatuslineFile, listClaudeResumableSessions, notifyClaudeTelemetry } from './telemetry'
 import {
   claudeAuthorityEnvVariables, CLAUDE_MIN_MANAGED_CLI_VERSION,
-  sanitizeClaudeManagedSettings, claudeAuthoritySettingsKeys, claudeManagedLaunchPreflight, claudeTransportSettingsEnv,
+  sanitizeClaudeManagedSettings, claudeAuthoritySettingsKeys, claudeManagedLaunchPreflight, claudeTransportSettingsEnv, CLAUDE_SETTINGS,
 } from './managed-launch'
 import { createClaudeLegacyAccountsPort } from './legacy-store'
 import type { ClaudeLegacyAccountsIo } from './legacy-store'
@@ -316,7 +316,7 @@ export const claudeOwnedLaunchVariables: readonly string[] = [
 ]
 
 /** S2.7.3, the harness contract: what Claude Code owes the app, against the one
- *  checklist (src/shared/providers/harness.ts, 19 items), item by item at each
+ *  checklist (src/shared/providers/harness.ts, 20 items), item by item at each
  *  place: this package's own members (and its window's, `descriptor.<path>`), or
  *  a built-in row where the app's own code still does it for Claude Code (the
  *  prologue of its local tab, its launch line, hooks, account folders and
@@ -370,6 +370,9 @@ const CLAUDE_IMAGE_PASTE_ON_MACHINE: HarnessCell = { members: ['session.remoteLa
 /** Sign in: the account's sign-in status and sign-out in its own profile home, the window's methods, and the tab
  *  Claude Code is started in so the user only signs in. */
 const CLAUDE_SIGN_IN: HarnessCell = { members: ['auth', 'descriptor.authMethods', 'session.localSignInTab'] }
+/** The user's own settings in an added account: one part serves every place, and on a machine it is the same object on
+ *  the remote launch's accounts. */
+const CLAUDE_SETTINGS_HERE: HarnessCell = { members: ['settings.compose'] }
 export const CLAUDE_HARNESS: HarnessClaim = {
   level: 'full',
   firstParty: true,
@@ -388,6 +391,7 @@ export const CLAUDE_HARNESS: HarnessClaim = {
     // Its tool config of a tab on this computer is written by its own start (local-launch.ts); the relay a held tab gets is the app's.
     agentTools: { local: { members: ['session.localLaunch.start', 'session.buildSpawnCommand'] }, helperHere: CLAUDE_IN_APP_CODE, helperThere: { members: ['session.remoteLaunch.launch'] } },
     accountIsolation: { local: CLAUDE_PROFILE_HOME, helperHere: CLAUDE_PROFILE_HOME, helperThere: { members: ['session.remoteLaunch.accounts'] } },
+    settings: { local: CLAUDE_SETTINGS_HERE, helperHere: CLAUDE_SETTINGS_HERE, helperThere: { members: ['settings.compose', 'session.remoteLaunch.accounts'] } },
     signIn: { local: CLAUDE_SIGN_IN, helperHere: CLAUDE_SIGN_IN, helperThere: { members: ['session.remoteLaunch.accounts'] } },
     weeklyUsage: { local: CLAUDE_USAGE, helperHere: CLAUDE_USAGE, helperThere: { members: ['session.remoteLaunch.accountUsage', 'session.remoteLaunch.accountField'] } },
     tokenomics: { members: ['pricing', 'session.ingestSessionTelemetry'] },
@@ -425,11 +429,11 @@ export function createClaudePackage(deps: ClaudePackageDeps = {}): ProviderPacka
     enablement: CLAUDE_ENABLEMENT,
     managedLaunch: {
       minimumCliVersion: CLAUDE_MIN_MANAGED_CLI_VERSION,
-      sanitizeManagedSettings: sanitizeClaudeManagedSettings,
       authoritySettingsKeys: claudeAuthoritySettingsKeys,
       preflight: claudeManagedLaunchPreflight,
       transportSettingsEnv: claudeTransportSettingsEnv,
     },
+    settings: CLAUDE_SETTINGS,
     ...(deps.legacyAccountsIo ? { legacyAccounts: createClaudeLegacyAccountsPort(deps.legacyAccountsIo) } : {}),
     // A reviewer for Codex sessions: discovery, a review-only launch in the
     // reviewer account's profile home, and the adapter (commit 5b). Claude
