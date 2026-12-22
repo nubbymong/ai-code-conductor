@@ -843,10 +843,12 @@ export type SubmitTextResult = { delivered: true } | { delivered: false; reason:
  *  not read. A question on screen is said by the reason (`prompt-on-screen`). */
 export type SubmitNotSentWhy = 'working' | 'text-at-prompt' | 'starting' | 'unreadable'
 
-/** 2.1.3-beta.25 plan phase 3: the CLI commands the
- *  status strip (Compact) and the command bar (the model pill) have main type
- *  into a Codex session on another machine (pty:submitCommand). */
-export type CliBarCommand = '/compact' | '/model'
+/** 2.1.3-beta.25 plan phase 3, widened in 2.1.3-beta.42 (#847, #853): a
+ *  control line of the CLI's own that the window asks main to type
+ *  (pty:submitCommand): Compact, /model with or without a pick,
+ *  /permissions. Main asks the session's package which lines it has
+ *  (controlLine) and types no other text. */
+export type CliBarCommand = '/compact' | '/model' | `/model ${string}` | '/permissions' | `/permissions ${string}`
 
 /** 2.1.3-beta.25 plan phase 3, fix round 1: why main could not type a Codex
  *  Plan mode launch's /plan on another machine (pty:planModeNote), as the

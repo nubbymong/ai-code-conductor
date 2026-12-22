@@ -3,10 +3,11 @@
 // session on another machine through the session helper
 // (src/main/ipc/pty-handlers.ts, `pty:submitCommand`):
 //  - answered only to the app's own window (its top frame), with a strict
-//    payload ({ sessionId, command }), the command one of the two the strip
-//    and the bar type (/compact, /model), handed to main's door
-//    (session-input submitCliCommand), never written raw, and its answer
-//    comes back;
+//    payload ({ sessionId, command }, and since 2.1.3-beta.42 an optional
+//    waitId), a command of 1 to 200 characters handed as written to main's
+//    door (session-input submitCliCommand), which asks the session's package
+//    whether it types it (session-input-control-line.test.ts), never written
+//    raw, and its answer comes back;
 //  - a partner terminal's id is refused (it runs no CLI);
 //  - the preload bridge (pty.submitCommand) invokes exactly this channel with
 //    the payload unchanged.
@@ -82,7 +83,7 @@ describe('pty:submitCommand', () => {
     expect(typeof h.handlers.get(IPC.PTY_SUBMIT_COMMAND)).toBe('function')
   })
 
-  it.each(['/compact', '/model'])("[host] the app's window: %s goes to main's door and its answer comes back; nothing is written raw", async (command) => {
+  it.each(['/compact', '/model', '/model gpt-5.5 --reasoning=high', '/permissions :workspace', 'x'.repeat(200)])("[host] the app's window: %s goes to main's door and its answer comes back; nothing is written raw", async (command) => {
     expect(await submit(fromApp, { sessionId: SID, command })).toEqual({ delivered: true })
     expect(h.commands).toEqual([{ sessionId: SID, command }])
     expect(ptyManager.writePty).not.toHaveBeenCalled()
@@ -103,10 +104,9 @@ describe('pty:submitCommand', () => {
     ['no payload', undefined],
     ['a payload that is not an object', '/compact'],
     ['an unknown key', { sessionId: SID, command: '/compact', enter: true }],
-    ['a command that is not one of the two', { sessionId: SID, command: '/plan' }],
-    ['a command with more on it', { sessionId: SID, command: '/model gpt-5.5' }],
-    ['a command with an Enter in it', { sessionId: SID, command: '/compact' + String.fromCharCode(13) }],
-    ['a text', { sessionId: SID, command: 'rm -rf ~' }],
+    ['an empty command', { sessionId: SID, command: '' }],
+    ['a command of 201 characters', { sessionId: SID, command: 'x'.repeat(201) }],
+    ['a wait number that is not one', { sessionId: SID, command: '/compact', waitId: -1 }],
     ['a command of the wrong type', { sessionId: SID, command: 42 }],
     ['a session id that is not one', { sessionId: '../../etc', command: '/compact' }],
     ['no session id', { command: '/compact' }],
@@ -114,6 +114,16 @@ describe('pty:submitCommand', () => {
   ])('[host] refuses %s', async (_name, payload) => {
     expect(await submit(fromApp, payload)).toEqual(REFUSED)
     expect(h.commands).toEqual([])
+  })
+
+  it('[host] with a waitId, the door is handed the word back to the window that asked, by that number', async () => {
+    const send = vi.fn()
+    Object.assign(webContents, { send, isDestroyed: () => false })
+    expect(await submit(fromApp, { sessionId: SID, command: '/model', waitId: 7 })).toEqual({ delivered: true })
+    const onWaiting = vi.mocked(sessionInput.submitCliCommand).mock.calls[0]![2] as () => void
+    expect(send).not.toHaveBeenCalled()
+    onWaiting()
+    expect(send).toHaveBeenCalledWith(IPC.PTY_SUBMIT_WAITING, 7)
   })
 
   it("[host] refuses a partner terminal's id: it runs no CLI", async () => {
@@ -132,5 +142,27 @@ describe('the preload bridge', () => {
     await api.pty.submitCommand({ sessionId: SID, command: '/model' })
     expect(h.invoke).toHaveBeenCalledTimes(1)
     expect(h.invoke).toHaveBeenCalledWith(IPC.PTY_SUBMIT_COMMAND, { sessionId: SID, command: '/model' })
+  })
+
+  it('[host] a caller that asks to hear of a wait sends a number with the call and hears it for that number only, until the call ends', async () => {
+    const electron = await import('electron')
+    await import('../../../src/preload/index')
+    const api = h.exposed.electronAPI as { pty: { submitCommand: (a: { sessionId: string; command: string }, w?: () => void) => Promise<unknown> } }
+    h.invoke.mockClear()
+    let end: (v: undefined) => void = () => {}
+    h.invoke.mockImplementationOnce(() => new Promise<undefined>((r) => { end = r }))
+    let told = 0
+    const call = api.pty.submitCommand({ sessionId: SID, command: '/model' }, () => { told++ })
+    const sent = (h.invoke.mock.calls[0] as unknown[])[1] as { waitId: number }
+    expect(sent).toEqual({ sessionId: SID, command: '/model', waitId: expect.any(Number) })
+    const heard = vi.mocked(electron.ipcRenderer.on).mock.calls.find((c) => c[0] === IPC.PTY_SUBMIT_WAITING)![1] as (e: unknown, id: number) => void
+    heard({}, sent.waitId + 1)
+    expect(told).toBe(0)
+    heard({}, sent.waitId)
+    expect(told).toBe(1)
+    end(undefined)
+    await call
+    heard({}, sent.waitId)
+    expect(told).toBe(1)
   })
 })

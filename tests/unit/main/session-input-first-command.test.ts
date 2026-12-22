@@ -17,7 +17,10 @@ const h = vi.hoisted(() => ({
 
 vi.mock('../../../src/main/providers', () => ({
   getProvider: (id: string) => {
-    if (id === 'codex') return { runScreen: { submit: (sessionId: string, text: string, opts: Record<string, unknown>) => { h.submits.push({ sessionId, text, opts }); return Promise.resolve({ delivered: true }) } } }
+    if (id === 'codex') return { runScreen: {
+      controlLine: (c: string) => (c === '/compact' ? 'idle' : c === '/model' ? 'take' : null),
+      submit: (sessionId: string, text: string, opts: Record<string, unknown>) => { h.submits.push({ sessionId, text, opts }); return Promise.resolve({ delivered: true }) },
+    } }
     if (id === 'claude') return { runScreen: { open: () => {}, close: () => {}, resize: () => {}, has: () => false } }
     throw new Error(`no provider ${id}`)
   },
@@ -75,8 +78,23 @@ describe('a command from the status strip or the command bar (submitCliCommand)'
     h.provider = 'codex'
     h.submits.length = 0
     expect(await input.submitCliCommand('remote-codex', '/compact')).toEqual({ delivered: true })
-    expect(h.submits).toEqual([{ sessionId: 'remote-codex', text: '/compact', opts: { readyWaitMs: input.CLI_COMMAND_READY_WAIT_MS, command: true } }])
+    expect(h.submits).toEqual([{ sessionId: 'remote-codex', text: '/compact', opts: { readyWaitMs: input.CLI_COMMAND_READY_WAIT_MS, explain: true, command: true } }])
     expect(input.CLI_COMMAND_READY_WAIT_MS).toBe(2_000)
+  })
+
+  // 2.1.3-beta.42 (#847, #853): the package's list says which lines it types
+  // and when; a line it does not list reaches nothing.
+  it('one that may run in a turn is handed with that rule and the word when it waits; one not listed is refused', async () => {
+    h.provider = 'codex'
+    h.submits.length = 0
+    let told = 0
+    expect(await input.submitCliCommand('remote-codex', '/model', () => { told++ })).toEqual({ delivered: true })
+    expect(h.submits[0].opts).toEqual({ readyWaitMs: input.CLI_COMMAND_READY_WAIT_MS, explain: true, whileWorking: 'take', onWaiting: expect.any(Function), command: true })
+    ;(h.submits[0].opts.onWaiting as () => void)()
+    expect(told).toBe(1)
+    h.submits.length = 0
+    expect(await input.submitCliCommand('remote-codex', 'rm -rf ~')).toEqual({ delivered: false, reason: 'refused-text' })
+    expect(h.submits).toEqual([])
   })
 
   it('a provider with no submit member takes nothing and says so', async () => {

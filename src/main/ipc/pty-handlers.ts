@@ -764,11 +764,13 @@ const promptSubmitSchema = z.object({
 }).strict()
 
 /** 2.1.3-beta.25 plan phase 3: `pty:submitCommand`'s
- *  payload: the session and one of the two CLI commands the status strip and
- *  the command bar type (CliBarCommand), exactly; strict. */
+ *  payload: the session and a command line; strict. Which lines are typed is
+ *  the session's package's own list (session-input submitCliCommand,
+ *  controlLine): this only bounds what is handed to it. */
 const cliCommandSchema = z.object({
   sessionId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
-  command: z.enum(['/compact', '/model']),
+  command: z.string().min(1).max(200),
+  waitId: z.number().int().positive().optional(),
 }).strict()
 
 /** #853: tells the window that the text of its call `waitId` waits for a turn
@@ -986,18 +988,18 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     return submitPrompt(parsed.data.sessionId, parsed.data.text, promptButtonMode(), ...tellWaiting(e, parsed.data.waitId))
   })
 
-  // 2.1.3-beta.25 plan phase 3: Compact (the status
-  // strip) or the model pill (the command bar) on a Codex session on another
-  // machine through the session helper: main types the command by the run
-  // screen's rule, reading the holder's screen there (session-input
-  // submitCliCommand), never as a raw write. The app's window only; only
-  // /compact and /model; a partner terminal's id is refused (it runs no CLI).
+  // 2.1.3-beta.25 plan phase 3: one of the CLI's own control lines from the
+  // status strip or the command bar: main types it by the run screen's rule,
+  // reading the run's screen (its pane here, its holder's on another machine;
+  // session-input submitCliCommand), never as a raw write. The app's window
+  // only; only the lines the session's package lists; a partner terminal's id
+  // is refused (it runs no CLI).
   ipcMain.handle(IPC.PTY_SUBMIT_COMMAND, async (e, args: unknown): Promise<SubmitTextResult> => {
     if (!fromApp(e)) return { delivered: false, reason: 'session-gone' }
     const parsed = cliCommandSchema.safeParse(args)
     if (!parsed.success) return { delivered: false, reason: 'refused-text' }
     if (isPartnerPtyId(parsed.data.sessionId)) return { delivered: false, reason: 'session-gone' }
-    return submitCliCommand(parsed.data.sessionId, parsed.data.command)
+    return submitCliCommand(parsed.data.sessionId, parsed.data.command, ...tellWaiting(e, parsed.data.waitId))
   })
 
   // The body of pty:spawn. `claim` holds the one-at-a-time gate's ticket for this

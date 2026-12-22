@@ -730,8 +730,16 @@ export const CLI_COMMAND_READY_WAIT_MS = 2_000
  * (`session-gone`). Throws before the PTY manager registers its ports, as
  * every door does.
  */
-export function submitCliCommand(sessionId: string, command: string): Promise<SubmitTextResult> {
-  return submitCommandBy(sessionId, command, 'a command from the status strip or the command bar', { readyWaitMs: CLI_COMMAND_READY_WAIT_MS })
+export function submitCliCommand(sessionId: string, command: string, onWaiting?: () => void): Promise<SubmitTextResult> {
+  const screen = screenOf(sessionId)
+  // The CLI's own control lines only, by its package's list: this door is not
+  // a way to type any text. A package with no list types none.
+  const when = screen?.submit ? (screen.controlLine?.(command) ?? null) : null
+  if (screen?.submit && when === null) return Promise.resolve({ delivered: false, reason: 'refused-text' })
+  return submitCommandBy(sessionId, command, 'a command from the status strip or the command bar', {
+    readyWaitMs: CLI_COMMAND_READY_WAIT_MS, explain: true,
+    ...(when === 'take' ? { whileWorking: 'take' as const, ...(onWaiting ? { onWaiting } : {}) } : {}),
+  })
 }
 
 /** One of the CLI's own commands by the submit member of the session's run
