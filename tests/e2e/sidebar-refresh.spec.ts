@@ -971,7 +971,8 @@ test.describe('Left running, beside the approved "Machine setup and Left running
     }, leftMachinesState())
     const area = await ctx.app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
     const win = await ctx.app.browserWindow(ctx.page)
-    await win.evaluate((w, b) => { w.setBounds(b); w.show() }, { x: area.x, y: area.y, width: Math.min(1280, area.width), height: Math.min(720, area.height) })
+    // Tall enough for the group's five cards whole (the group keeps to half the sidebar's height).
+    await win.evaluate((w, b) => { w.setBounds(b); w.show() }, { x: area.x, y: area.y, width: Math.min(1280, area.width), height: Math.min(1000, area.height) })
     // The app read its list of machines at its start (and kept it): opening the Machines page reads it again, so the stand-in's four are the
     // ones the cards name, as the Machines page does. The page is closed again, as the page tabs' test above closes its own.
     await ctx.page.locator('aside [data-tour="nav-machines"]').click()
@@ -1011,7 +1012,9 @@ test.describe('Left running, beside the approved "Machine setup and Left running
     const tones = await page().locator('[data-testid="left-running-state"]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.tone))
     expect(tones).toEqual(['success', 'neutral', 'danger', 'warning', 'neutral'])
     const harness = await page().locator('[data-testid="left-running-harness"]').count()
-    record('left-running', { words: await texts('left-running-state'), machines: await texts('left-running-machine'), caps: await texts('left-running-cap'), next, tones, dots, harness })
+    // Whether the list of cards is cut by the half of the sidebar the group keeps to (the shot is read for it).
+    const list = await page().getByTestId('left-running-cards').evaluate((el) => ({ scroll: el.scrollHeight, client: el.clientHeight }))
+    record('left-running', { words: await texts('left-running-state'), machines: await texts('left-running-machine'), caps: await texts('left-running-cap'), next, tones, dots, harness, list })
     expect(harness).toBe(LEFT_CARDS.length)
     await shootSide('left-running-default.png')
     // The whole window, for the title bar's Statuses (the Unreachable and Needs Check machines that only these cards wait on).
