@@ -137,6 +137,16 @@ describe('the attention tab (P3.16a, U4)', () => {
     expect(t.hasAttribute('data-attention')).toBe(false)
   })
 
+  it('the active tab goes on wearing the mark of a question nobody has answered (#861), as its card does', () => {
+    render([makeSession({ id: 'a', label: 'Active one', needsAttention: true, openQuestion: true })], 'a')
+    const t = tab('Active one')
+    expect(t.querySelector('[data-testid="tab-needs-you-mark"]')).not.toBeNull()
+    expect(t.getAttribute('data-attention')).toBe('true')
+    expect((t.closest('.tab') as HTMLElement).getAttribute('data-state')).toBe('waiting')
+    // The light that draws the eye to another tab is not drawn on the open one.
+    expect(t.querySelector('[data-testid="tab-needs-you-glow"]')).toBeNull()
+  })
+
   it('an alert outranks needs you on a tab, as on its card: its mark, and no needs-you mark beside it', () => {
     render([makeSession({ id: 'a', label: 'Active one' }), makeSession({ id: 'b', label: 'Broken', status: 'error', needsAttention: true })], 'a')
     const t = tab('Broken')

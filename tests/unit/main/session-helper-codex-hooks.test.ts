@@ -225,8 +225,8 @@ describe('a held Codex session\'s launch: the hook mode\'s variables and Codex\'
     expect(events.every((e) => e.id === TAB)).toBe(true)
   })
 
-  it('a Claude Code session\'s connection still takes the nine only: a PermissionRequest its holder sends is not taken', async () => {
-    // The kinds are read from the Claude Code package: the nine its settings file injects.
+  it('a Claude Code session\'s connection takes the app\'s own kinds only: another one its holder sends is not taken', async () => {
+    // The kinds are read from the Claude Code package: those its settings file injects.
     expect(claudeDeclared).toEqual([...HELPER_HOOK_KINDS])
     const m = await startedWith(makeManager(1))
     spawnAgentPty({ sessionId: CLAUDE_TAB, kind: 'claude' }, SHELL, [], agentOpts())
@@ -236,7 +236,7 @@ describe('a held Codex session\'s launch: the hook mode\'s variables and Codex\'
     // Its launch is the frame it was: no hook kinds, none of the hook mode's variables.
     expect(launchOf(h).hookKinds).toBeUndefined()
     expect(Object.keys(launchOf(h).env).filter((k) => k.startsWith('AICC_HELPER_'))).toEqual([])
-    h.hookEvent('PermissionRequest', { hook_event_name: 'PermissionRequest' })
+    h.hookEvent('PreCompact', { hook_event_name: 'PreCompact' })
     h.hookEvent('Stop', { hook_event_name: 'Stop' })
     await until(() => events.length === 1, 'the Stop')
     await tick(30)
@@ -244,7 +244,7 @@ describe('a held Codex session\'s launch: the hook mode\'s variables and Codex\'
     expect(m.serviceState().state).toBe('ready')
   })
 
-  it('a session switched by its settings file reports the kinds its own package declares, with none in its launch: a narrower list drops a kind of the nine', async () => {
+  it('a session switched by its settings file reports the kinds its own package declares, with none in its launch: a narrower list drops a kind of the app\'s own', async () => {
     claudeDeclared = ['Stop', 'PreToolUse']
     await startedWith(makeManager(1))
     spawnAgentPty({ sessionId: CLAUDE_TAB, kind: 'claude' }, SHELL, [], agentOpts())

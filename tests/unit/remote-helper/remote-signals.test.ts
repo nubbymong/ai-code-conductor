@@ -7,7 +7,7 @@
  * - its own files on the host: the host's settings files are read first (one
  *   exec, as data), the holder is started, then one exec writes settings.json
  *   (the status mode as its status line; the host's own hooks first, then the
- *   hook mode's nine, an identical entry once) and mcp.json (the helper's
+ *   hook mode's own, an identical entry once) and mcp.json (the helper's
  *   relay) into the session's own folder, before the launch. They name the
  *   helper's path, its store and the session id only: no address, port,
  *   token or path of this computer. A file the host would not let be read is
@@ -53,7 +53,8 @@ const MACHINE: RemoteMachineRecord = {
 }
 const SSH_TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: false }
 const INSTALL = 'f'.repeat(32)
-const NINE = ['PreToolUse', 'PostToolUse', 'Notification', 'SessionStart', 'Stop', 'UserPromptSubmit', 'SubagentStart', 'SubagentStop', 'StopFailure']
+// The events asked of a host whose Claude Code version is not known: those asked before #861, and #861's own (Interrupt is asked from 2.1.335 only).
+const ASKED = ['PreToolUse', 'PostToolUse', 'Notification', 'SessionStart', 'Stop', 'UserPromptSubmit', 'SubagentStart', 'SubagentStop', 'StopFailure', 'PermissionRequest', 'PermissionDenied', 'PostToolUseFailure', 'Elicitation', 'ElicitationResult']
 
 /** What the provider's status line mapping was handed, each time. */
 let statusInputs: Array<Record<string, unknown>> = []
@@ -206,8 +207,8 @@ describe('a helper tab\'s own files on its host', () => {
     const h = helper(id)
     const settings = JSON.parse(written.get('settings.json')!)
     expect(settings.statusLine).toEqual({ type: 'command', command: `'${h.helperPath}' status --store '${h.store}' --session ${sid}` })
-    expect(Object.keys(settings.hooks).sort()).toEqual([...NINE].sort())
-    for (const kind of NINE) expect(settings.hooks[kind]).toEqual([{ matcher: '', hooks: [{ type: 'command', command: `'${h.helperPath}' hook --store '${h.store}' --session ${sid}`, timeout: 10 }] }])
+    expect(Object.keys(settings.hooks).sort()).toEqual([...ASKED].sort())
+    for (const kind of ASKED) expect(settings.hooks[kind]).toEqual([{ matcher: '', hooks: [{ type: 'command', command: `'${h.helperPath}' hook --store '${h.store}' --session ${sid}`, timeout: 10 }] }])
     expect(JSON.parse(written.get('mcp.json')!)).toEqual({ mcpServers: { conductor: { type: 'stdio', command: h.helperPath, args: ['mcp', '--store', h.store, '--session', sid] } } })
     // Nothing of this computer: no address, port, token, secret or local path.
     const all = [...written.values()].join('\n')
@@ -218,6 +219,8 @@ describe('a helper tab\'s own files on its host', () => {
     // The CLI is pointed at its own folder's files, first on its line (after
     // the wrapper's one argument, 2.1.3-beta.21: the clipboard stand-in's
     // bin/ folder, which the wrapper puts first on PATH and shifts off).
+    // #861: the launch names no hook kinds, so a holder passes on its own: one of an earlier version its nine, with no name it does not know.
+    expect(holder.launch).not.toHaveProperty('hookKinds')
     const launch = holder.launch as { argv: string[] }
     expect(launch.argv.slice(4, 10)).toEqual([MACHINE.claudePath, `${h.folder}/bin`, '--settings', `${h.folder}/settings.json`, '--mcp-config', `${h.folder}/mcp.json`])
     expect(h.folder).toBe(`/home/dev/.aicc/${MACHINE.did}/sessions/${sid}`)
@@ -277,7 +280,7 @@ describe('a helper tab\'s own files on its host', () => {
     const pty = remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30)
     await until('the launch', () => holder.launch !== null)
     const settings = JSON.parse(filesOf(ssh.calls.find((c) => c.script === 'files')!).get('settings.json')!)
-    for (const kind of NINE) expect(settings.hooks[kind]).toHaveLength(1)
+    for (const kind of ASKED) expect(settings.hooks[kind]).toHaveLength(1)
     const sid = remoteSessionId(id)
     expect(logs.filter((l) => l.includes('was not read'))).toEqual([
       `[remote-helper] ${sid}: home .claude/settings.json on rocky.lan was not read (size)`,

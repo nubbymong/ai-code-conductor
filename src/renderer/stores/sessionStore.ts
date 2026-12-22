@@ -91,6 +91,9 @@ export interface Session {
   sshConfig?: SSHConfig
   contextPercent?: number
   needsAttention?: boolean
+  /** #861: what the mark is up for is a question nobody has answered yet, not a
+   *  finished turn waiting for its next prompt: looking at the tab leaves it. */
+  openQuestion?: boolean
   /** Session Watchdog (#235) live state, pushed from main via IPC.WATCHDOG_STATE.
    *  Absent = watchdog off / not running for this session (no indicator shown). */
   watchdog?: {
@@ -608,6 +611,7 @@ export const NEW_RUN_CLEARED = {
   contextPercent: undefined,
   costUsd: undefined,
   needsAttention: false,
+  openQuestion: false,
   modelName: undefined,
   // CXF38 (2.1.3-beta.38): the last run's reported level and its footer
   // reading were that run's; the Model pill and the card read them.

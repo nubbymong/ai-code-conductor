@@ -64,12 +64,12 @@
 // imports no shared module that reaches the other provider's package. It is
 // required: a pane is never fed unclamped output.
 import { Terminal } from '@xterm/headless'
-import { readXtermScreen, readCodexScreen, codexComposerDraft, codexSandboxScreen, codexMxcFailureRow, createCodexTitleWatch, type CodexTitleWatch, type CodexFooterModels, type ScreenLine } from '../../../shared/codex-screen'
+import { readXtermScreen, readCodexScreen, codexComposerDraft, codexSandboxScreen, codexMxcFailureRow, codexQuestionReading, createCodexTitleWatch, type CodexTitleWatch, type CodexFooterModels, type ScreenLine } from '../../../shared/codex-screen'
 import type { RunRightsReport, SessionSandboxState } from '../../../shared/types'
 import { PASTE_MAY_BE_SENT_WHY } from '../../../shared/picture-words'
 import { codexImagePlaceholderShown, codexScreenPastPlaceholder } from '../../../shared/codex-image-screen'
 import type { SubmitTextResult } from '../../../shared/types'
-import type { HeldScreenRows, PressKey, RunScreenClipboardResult } from '../types'
+import type { HeldScreenRows, PressKey, RunScreenClipboardResult, ScreenQuestionReading } from '../types'
 import {
   submitToCodexComposer, waitHeldBy,
   SUBMIT_READY_POLL_MS, SUBMIT_READY_SECOND_READ_MS, SUBMIT_CONFIRM_POLL_MS,
@@ -254,6 +254,21 @@ function endSandbox(sessionId: string, run: RunScreen): void {
   delete run.sandboxMxc
 }
 
+// #861: Codex's question about the folder it was started in comes before its
+// first hook, so only the screen tells of it: a run's open and end are told, and
+// its screen is read by the app's attention rule (readCodexQuestion).
+export type CodexRunSink = (sessionId: string, open: boolean) => void
+let runSink: CodexRunSink | null = null
+
+/** Where every run's open and end are told (null: nowhere). */
+export function onCodexRun(sink: CodexRunSink | null): void {
+  runSink = sink
+}
+
+function tellRun(sessionId: string, open: boolean): void {
+  try { runSink?.(sessionId, open) } catch { /* the sink's own */ }
+}
+
 const runs = new Map<string, RunScreen>()
 
 const sane = (cols: number, rows: number): boolean =>
@@ -281,6 +296,7 @@ export function openCodexScreen(sessionId: string, opts: { cols: number; rows: n
   if (remote) logInfo(`[codex-screen] ${sessionId}: on another machine through the session helper, so its composer rule reads the holder's screen there, by the stricter check`)
   const sink = remote && typeof remote.sandbox === 'function' ? remote.sandbox : undefined
   runs.set(sessionId, { clamp: opts.clamp, write: opts.write, current: opts.current, keys: line(), afterTurn: line(), turn: turnFacts(remote), latest: new Map(), cols, rows, source, title: createCodexTitleWatch(), ...(remote ? { models: remote.models } : {}), ...(sink ? { sandboxSink: (_id: string, state: CodexSandboxState | null) => sink(state ? { kind: state.kind, since: state.since } : null) } : {}) })
+  tellRun(sessionId, true)
 }
 
 /** 2.1.3-beta.25 plan phase 3: a run on another machine through the session
@@ -369,6 +385,7 @@ export function closeCodexScreen(sessionId: string): void {
   if (!run) return
   runs.delete(sessionId)
   endSandbox(sessionId, run)
+  tellRun(sessionId, false)
   if (run.source.kind === 'pane') {
     try { run.source.term.dispose() } catch { /* already gone */ }
   }
@@ -532,6 +549,17 @@ export async function readCodexScreenOnce(sessionId: string): Promise<{ lines: S
   if (!(await reader.settle())) return null
   const lines = reader.lines()
   return lines ? { lines, title: reader.title() } : null
+}
+
+/** #861: what the run's screen says of a question; null when there is no
+ *  reading of it. */
+export async function readCodexQuestion(sessionId: string): Promise<ScreenQuestionReading | null> {
+  const run = runs.get(sessionId)
+  if (!run) return null
+  try {
+    const shot = await readCodexScreenOnce(sessionId)
+    return shot && runs.get(sessionId) === run ? codexQuestionReading(shot.lines, footerModelsOf(run)) : null
+  } catch { return null }
 }
 
 /**

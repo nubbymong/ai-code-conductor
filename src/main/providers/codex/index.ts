@@ -13,7 +13,7 @@ import { CODEX_SETTINGS } from './settings'
 import { CODEX_LOCAL_LAUNCH } from './local-launch'
 import { CODEX_LIFECYCLE } from './lifecycle'
 import { resolveCodexBinary, resolveCodexBinaryAsync, buildCodexSpawn, CODEX_SPAWN_PART, codexHookDataDir, sweepStaleCodexPickFolders, warmNodeExeOnPosix } from './spawn'
-import { openCodexScreen, feedCodexScreen, resizeCodexScreen, closeCodexScreen, hasCodexScreen, submitCodexText, submitCodexClipboard, noteCodexRecordRights } from './session-screen'
+import { openCodexScreen, feedCodexScreen, resizeCodexScreen, closeCodexScreen, hasCodexScreen, submitCodexText, submitCodexClipboard, noteCodexRecordRights, readCodexQuestion, onCodexRun } from './session-screen'
 import { CODEX_CLIPBOARD_PASTE } from './clipboard-paste'
 import { codexDoorMembers } from './run-screen-doors'
 import type { CodexScreenPrimitives } from './run-screen-doors'
@@ -21,7 +21,7 @@ import { detectCodexUi } from './ui-detection'
 import { watchAndClaimRollout, removeCodexPickFolder } from './telemetry'
 import { warmCodexResume } from './rollout-lookup'
 import { deployCodexResumePickerScript } from './resume-picker'
-import { deployCodexHookScripts, writeCodexHookFile, removeCodexHookFile, removeKeptCodexHookFolder, prepareCodexHookFolders, preparedCodexHookRoot, codexPlainWrapperDir, codexLocalAppData, codexHookCommand, CODEX_HOOK_EVENTS, CODEX_QUESTION_TOOLS } from './hooks'
+import { deployCodexHookScripts, writeCodexHookFile, removeCodexHookFile, removeKeptCodexHookFolder, prepareCodexHookFolders, preparedCodexHookRoot, codexPlainWrapperDir, codexLocalAppData, codexHookCommand, CODEX_HOOK_EVENTS, CODEX_QUESTION_TOOLS, CODEX_OWN_PRE_WINDOW_MS, CODEX_IDLE_ATTENTION_MS } from './hooks'
 import type { SecureHookFolders } from './hooks'
 import { rewriteKeptCodexHookFile } from './kept-hooks'
 import { CODEX_PINNED_CLI_VERSION, CODEX_MIN_SUPPORTED_VERSION, CODEX_MAX_TESTED_VERSION } from './cli-contract'
@@ -165,6 +165,9 @@ const CODEX_RUN_SCREEN: SessionRunScreen = {
   resize: (sessionId, cols, rows) => resizeCodexScreen(sessionId, cols, rows),
   close: (sessionId) => closeCodexScreen(sessionId),
   noteRights: (sessionId, rights) => noteCodexRecordRights(sessionId, rights),
+  // #861: Codex asks about its folder before any hook, so its screen is read from a run's open.
+  readQuestion: (sessionId) => readCodexQuestion(sessionId),
+  onRun: (sink) => onCodexRun(sink),
   ...CODEX_SCREEN_PRIMITIVES,
   ...codexDoorMembers(CODEX_SCREEN_PRIMITIVES),
   // A held terminal's lone Enter typed while it was detached goes this long
@@ -333,6 +336,15 @@ export class CodexProvider implements SessionProvider {
 
   /** #855: a question Codex asks the user raises Needs you (attention-source.ts). */
   readonly questionTools: readonly string[] = CODEX_QUESTION_TOOLS
+
+  /** #861: what Needs you's one rule must know of Codex's hooks. Its prompt
+   *  events come from its user alone, and an approval on the screen takes the
+   *  keyboard, so a prompt sent means no question is up. */
+  readonly attentionHooks = Object.freeze({
+    ownCallWindowMs: CODEX_OWN_PRE_WINDOW_MS,
+    waitingMarkAfterTurnMs: CODEX_IDLE_ATTENTION_MS,
+    promptIsAlwaysTheUsers: true,
+  })
 
   async deployResumePickerScript(resourcesDir: string): Promise<void> {
     // Two steps, each tried whatever the other did (a failed picker deploy

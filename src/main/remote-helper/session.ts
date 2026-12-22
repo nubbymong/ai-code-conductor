@@ -2963,7 +2963,7 @@ export class RemoteDriver implements HelperPtyDriver {
    * as the session helper this app installs does). The environment is the
    * spec's as it is: the launch's own variables already name the hook mode's
    * store and session. Undefined: the frame as before, and the holder passes
-   * on the nine (HELPER_HOOK_KINDS).
+   * on its own default kinds (HELPER_HOOK_KINDS; nine from a 0.4.0 holder).
    */
   launchHooks(conn: HolderConnection, env: Readonly<Record<string, string>>): { env: Record<string, string>; hookKinds: readonly string[] } | undefined {
     const kinds = this.current.plan?.first.hookKinds

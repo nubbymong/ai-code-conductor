@@ -6,8 +6,8 @@
 //
 // - Hook events. The app keeps what the attention mark, the canvas notes'
 //   turn boundary and the conversation need (CODEX_REMOTE_HOOK_KEEP): the
-//   event's kind, Codex's conversation id, and the turn, tool and call ids the
-//   attention mark pairs an approval with its own call by
+//   event's kind, Codex's conversation id, and the turn, tool, call and agent
+//   ids the attention mark pairs a question with its own answer by
 //   (attention-source.ts). Each must be of its own shape (codexRemoteHookFields):
 //   a field too long, of another type, or holding a path is dropped. Prompts,
 //   tool inputs and results, the transcript path and the folder never come.
@@ -31,7 +31,7 @@ import type { RemoteStatusLine } from '../types'
 import type { RunRights } from '../../../shared/types'
 
 /** What of a hook event the app keeps for a Codex session on another machine. */
-export const CODEX_REMOTE_HOOK_KEEP: readonly string[] = ['hook_event_name', 'session_id', 'turn_id', 'tool_name', 'tool_use_id']
+export const CODEX_REMOTE_HOOK_KEEP: readonly string[] = ['hook_event_name', 'session_id', 'turn_id', 'tool_name', 'tool_use_id', 'agent_id']
 
 /** A hook kind: one plain word. */
 const HOOK_KIND_RE = /^[A-Za-z]{1,64}$/
@@ -46,6 +46,7 @@ const HOOK_FIELD_SHAPES: Readonly<Record<string, RegExp>> = {
   turn_id: HOOK_ID_RE,
   tool_name: HOOK_ID_RE,
   tool_use_id: HOOK_ID_RE,
+  agent_id: HOOK_ID_RE,
 }
 
 /** A hook event's payload, already cut to CODEX_REMOTE_HOOK_KEEP, with every

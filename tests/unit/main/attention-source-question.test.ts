@@ -84,8 +84,7 @@ beforeEach(() => {
   })
   startSessionSignals({ onTranscriptPath: () => {}, emit: () => {} })
   startAttentionSource({
-    isCodexSession: (id) => codexTabs.has(id),
-    questionTools: (id) => toolsByTab.get(id),
+    assistantOf: (id) => ({ questionTools: toolsByTab.get(id), ...(codexTabs.has(id) ? { attentionHooks: new CodexProvider().attentionHooks } : {}) }),
     push: (sid, v) => { pushed.push([sid, v]) },
   })
   beginHelperHooks(TAB)
@@ -120,10 +119,13 @@ describe.each(ROUTES)('a question Codex asks: $name', (route) => {
     expect(took()).toEqual([false])
   })
 
-  it('every other PreToolUse clears, as before', () => {
+  it('another call beside it leaves it: the question names its own call, whose end clears it', () => {
     route.send(TAB, raw('PreToolUse', ASK, 'call_q'))
     route.send(TAB, raw('PreToolUse', 'shell', 'call_s'))
-    expect(took()).toEqual([true, false])
+    route.send(TAB, raw('PostToolUse', 'shell', 'call_s'))
+    expect(took()).toEqual([true])
+    route.send(TAB, raw('PostToolUse', ASK, 'call_q'))
+    expect(took()).toEqual([false])
   })
 
   it('an approval form beside it works as before: the question never ends the wait for the approval', () => {
@@ -166,14 +168,96 @@ describe('the wiring in src/main/index.ts hands the attention source the session
     expect(at).toBeGreaterThanOrEqual(0)
     const codex = new CodexProvider()
     const claude = new ClaudeProvider()
-    const wired = runCut<{ questionTools: (id: string) => readonly string[] | undefined }>(block(MAIN_INDEX, at + 'startAttentionSource('.length), {
+    const wired = runCut<{ assistantOf: (id: string) => { questionTools?: readonly string[] } | undefined }>(block(MAIN_INDEX, at + 'startAttentionSource('.length), {
       providerOfSession: (id: string) => ({ live: 'codex', other: 'claude' } as Record<string, string>)[id] ?? null,
       gatewayTokenProvider: (id: string) => (id === 'unseen' ? 'codex' : null),
       tryGetProvider: (id: string) => ({ codex, claude } as Record<string, unknown>)[id] ?? null,
     })
-    expect(wired.questionTools('live')).toEqual([ASK])
-    expect(wired.questionTools('unseen')).toEqual([ASK])
-    expect(wired.questionTools('other')).toBeUndefined()
-    expect(wired.questionTools('shell')).toBeUndefined()
+    expect(wired.assistantOf('live')?.questionTools).toEqual([ASK])
+    expect(wired.assistantOf('unseen')?.questionTools).toEqual([ASK])
+    expect(wired.assistantOf('other')).toBe(claude)
+    expect(wired.assistantOf('shell')).toBeUndefined()
+  })
+})
+
+// #861, the case the owner met: the main agent's turn has ended, a workflow's
+// agents run on, ONE of them asks permission and the others go on calling
+// tools. Needs you comes at once and stays until that question is answered, by
+// each way an event reaches the app, for each assistant.
+const { CLAUDE_HOOK_KEEP } = await import('../../../src/main/providers/claude/remote-launch')
+const { keepFields, KEEP_LIST_MAX } = await import('../../../src/main/remote-helper/session-files')
+const { TASKS_MAY_BE_CUT } = await import('../../../src/main/attention-source')
+
+/** A Claude Code tab on another machine: its launch's kept fields (no Codex shapes). */
+const claudeOtherMachine: Route = {
+  name: otherMachine.name,
+  send: (tab, payload) => { helperHookEvent(tab, { kind: String(payload.hook_event_name), payload: keepFields(payload, CLAUDE_HOOK_KEEP) }, { remote: true }) },
+}
+const ASSISTANT_ROUTES: Array<[assistant: string, codex: boolean, routes: Route[]]> = [
+  ['Claude Code', false, [gateway, helperHere, claudeOtherMachine]],
+  ['Codex', true, ROUTES],
+]
+
+describe.each(ASSISTANT_ROUTES)('one agent of a workflow asks while the others work: %s', (_assistant, codex, routes) => {
+  beforeEach(() => { if (codex) codexTabs.add(TAB) })
+
+  it.each(routes)('$name', (route) => {
+    const by = (event: string, agent: string | undefined, tool?: string, callId?: string, more: Record<string, unknown> = {}): void => {
+      const payload = raw(event, tool, callId)
+      if (!codex) delete payload.turn_id
+      route.send(TAB, { ...payload, ...(agent ? { agent_id: agent } : {}), ...more })
+    }
+    by('Stop', undefined, undefined, undefined, { background_tasks: [{ id: 'w', type: 'workflow', status: 'running', description: 'private words' }] })
+    expect(took()).toEqual([])
+    by('PreToolUse', 'w1', 'Bash', 'c1')
+    by('PermissionRequest', 'w1', 'Bash')
+    expect(took()).toEqual([false, true])
+    for (const [agent, n] of [['w2', 0], ['w3', 1], ['w2', 2]] as const) {
+      by('PreToolUse', agent, 'Read', `r${n}`)
+      by('PostToolUse', agent, 'Read', `r${n}`)
+    }
+    by('SubagentStop', 'w2')
+    by('SubagentStop', 'w3')
+    // The main agent finishing a turn of its own, with agents still at work, leaves it too.
+    by('Stop', undefined, undefined, undefined, { background_tasks: [{ id: 'w', type: 'workflow', status: 'running' }] })
+    expect(took()).toEqual([])
+    by('PostToolUse', 'w1', 'Bash', 'c1')
+    expect(took()).toEqual([false])
+  })
+
+})
+
+// Only Claude Code lists what still runs at a turn's end.
+describe('a turn that ends with no agent left takes the question of one that is gone (Claude Code)', () => {
+  it.each([gateway, helperHere, claudeOtherMachine])('$name', (route) => {
+    const by = (event: string, more: Record<string, unknown>): void => {
+      const payload = raw(event, 'Bash')
+      delete payload.turn_id
+      route.send(TAB, { ...payload, ...more })
+    }
+    by('PermissionRequest', { agent_id: 'w1' })
+    expect(took()).toEqual([true])
+    by('Stop', { background_tasks: [{ id: 'w', type: 'subagent', status: 'running' }] })
+    expect(took()).toEqual([])
+    by('Stop', { background_tasks: [{ id: 's', type: 'shell', status: 'running' }] })
+    expect(took()).toEqual([false])
+  })
+
+  it('a list as long as the cut of another machine\'s event may hide an agent: the question stays', () => {
+    expect(TASKS_MAY_BE_CUT).toBe(KEEP_LIST_MAX)
+    const shells = Array.from({ length: KEEP_LIST_MAX }, (_, i) => ({ id: `s${i}`, type: 'shell', status: 'running' }))
+    for (const route of [gateway, claudeOtherMachine]) {
+      const by = (event: string, more: Record<string, unknown>): void => {
+        const payload = raw(event, 'Bash')
+        delete payload.turn_id
+        route.send(TAB, { ...payload, ...more })
+      }
+      by('PermissionRequest', { agent_id: 'w1' })
+      took()
+      by('Stop', { background_tasks: [...shells, { id: 'w', type: 'subagent', status: 'running' }] })
+      expect(took(), route.name).toEqual([])
+      by('SubagentStop', { agent_id: 'w1' })
+      expect(took(), route.name).toEqual([false])
+    }
   })
 })

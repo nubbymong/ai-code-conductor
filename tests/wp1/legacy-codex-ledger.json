@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "5df591a0651c564c2e3d983bc26920ba72aab7258d3e692911426f083219b27c",
-  "manifestHead": "3385f795c0cc1f94632a80c3e9f19b940c26c9fb",
+  "manifestPathDigest": "27ba453ff96859a074aa38192babb1f3be3a3b459daad66fb925777a5ac2e0d1",
+  "manifestHead": "430c88144823a531f58b3da5aa6589b15b465974",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -2563,6 +2563,8 @@
       "category": "OTHER",
       "disposition": "replace",
       "evidence": "comment-level mention only, no Codex code path; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md) (WP1.33); WP2 PR 3 P3.10: (row 47) a Codex session's hook events drive its attention dot as Claude's Notification events do: an approval request raises it, a turn's end raises it after Claude's 60 s idle wait unless a prompt or tool came meanwhile (and only while the tab is still a Codex session), a prompt or tool clears it; the provider comes from main's PTY record, not the payload; Claude sessions unchanged (WP1.68); tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 round 1 (ADR-009 pass 1, spec, quality and VM findings) (WP1.68): an approval's own PreToolUse, landing second, never clears its raise (V1); the idle mark dropped with its run (Q1) and fed to the notification rules as Claude's idle_prompt is (S5); tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 round 2 (the round 1 re-review and the VM re-check) (WP1.68): an approval that came before its own call takes that call's tool_use_id, and another call of the turn clears nothing while it waits; one that came after its own call takes nothing (R3); tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 round 3 (the round 2 re-review and VM re-check) (WP1.68): an open call counts as the approval's own only when its PreToolUse came within 3 s before the request, so a previous call's late PostToolUse or a stale open call no longer clears a real raise (F1); tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 rounds 3b and 4 (the hook wrapper and the picker resolve their helpers from fixed locations; the hook folders prepared asynchronously and read back; approval pairing; the Watchdog episode) (WP1.68): an approval request after its own call's PreToolUse keeps that call, so another call's PostToolUse leaves the dot up; tests/unit/main/attention-source-codex.test.ts",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.42 (ASK42, #861) (WP1.68): one rule for every assistant, with what only Codex needs declared by its package (SessionProvider.attentionHooks), so the file no longer names Codex; tests/unit/main/attention-rule.test.ts, tests/unit/main/attention-source-codex.test.ts",
       "note": ""
     },
     {
@@ -2755,17 +2757,6 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.10 round 4 module (src/main/codex-hook-folders.ts): when the Codex hook folders are prepared: after first paint and when Codex is switched on, only while Codex is on, and before a local Codex launch, which waits for them at most 5 s (WP1.68); tests/unit/main/codex-hook-folders.test.ts, tests/unit/main/pty-spawn-provider-off.test.ts; WP2 PR 3 P3.10 round 5 (any folder name; names ending in a dot or a space; a failed preparation waits; the launch wait) (WP1.68): a launch before the wiring waits for it within the same bound; tests/unit/main/codex-hook-folders.test.ts; WP2 PR 3 fixer 9 (gate 3, quality item 1, row 63): the header says a launch with nothing wired waits for the wiring within its bound, then resolves false (comment only) (WP1.68); tests/unit/main/codex-hook-folders.test.ts",
       "note": "created by WP2 PR 3 P3.10 round 4"
-    },
-    {
-      "path": "src/main/codex-idle-attention.ts",
-      "predicates": [
-        "P01",
-        "P14"
-      ],
-      "category": "OTHER",
-      "disposition": "added",
-      "evidence": "new WP2 PR 3 P3.10 round 1 module (src/main/codex-idle-attention.ts): what the attention source keeps per Codex session between its hook events, the pending 60 s idle mark and the approval request the dot is raised for, with the call that drops both when the session's run ends, restarts or moves (Q1, V1) (WP1.68); tests/unit/main/attention-source-codex.test.ts, tests/unit/main/pty-codex-hooks.test.ts; WP2 PR 3 P3.10 round 2 (the round 1 re-review and the VM re-check) (WP1.68): the approval's call id and each session's open call (R3); tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 round 3 (the round 2 re-review and VM re-check) (WP1.68): the open call keeps when the gateway received its PreToolUse (F1); tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 rounds 3b and 4 (the hook wrapper and the picker resolve their helpers from fixed locations; the hook folders prepared asynchronously and read back; approval pairing; the Watchdog episode) (WP1.68): the pending approval keeps the paired call's id; tests/unit/main/attention-source-codex.test.ts",
-      "note": "created by WP2 PR 3 P3.10 round 1; a leaf module with no imports"
     },
     {
       "path": "src/main/codex-review-mcp-tool.ts",
@@ -8064,6 +8055,16 @@
       "note": "P13: one case name says the prove-red input is honoured the way the Codex job does; no Codex behaviour is exercised"
     },
     {
+      "path": "tests/integration/claude-question-attention.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new ASK42 test (tests/integration/claude-question-attention.test.ts): the real Claude Code CLI asks and is answered, read by the app's rule; it names the shared terminal reader only (WP1.68); 2.1.3-beta.42 (ASK42, #861) (WP1.68): the screen says an answer no event does",
+      "note": "created by ASK42 (#861)"
+    },
+    {
       "path": "tests/integration/codex-cli-compat-env.test.ts",
       "predicates": [
         "P01",
@@ -8860,14 +8861,37 @@
       "note": ""
     },
     {
-      "path": "tests/unit/main/attention-source-codex.test.ts",
+      "path": "tests/unit/main/attention-rule.test.ts",
       "predicates": [
-        "P01",
+        "P07",
         "P13"
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new WP2 PR 3 P3.10 test (tests/unit/main/attention-source-codex.test.ts): a Codex approval request raises the attention dot, a turn's end raises it after the idle wait unless a prompt or tool came, only while still a Codex session; Claude sessions unchanged (WP1.68); tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 round 1 (ADR-009 pass 1, spec, quality and VM findings) (WP1.68): cases added for the round's fixes; tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 round 2 (the round 1 re-review and the VM re-check) (WP1.68): cases added for the round's fixes; tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 round 3 (the round 2 re-review and VM re-check) (WP1.68): cases added for the round's fixes; tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 rounds 3b and 4 (the hook wrapper and the picker resolve their helpers from fixed locations; the hook folders prepared asynchronously and read back; approval pairing; the Watchdog episode) (WP1.68): cases for the paired call; tests/unit/main/attention-source-codex.test.ts",
+      "evidence": "new ASK42 test (tests/unit/main/attention-rule.test.ts): a question holds Needs you until it is answered, the same table of events for both assistants (WP1.68); 2.1.3-beta.42 (ASK42, #861) (WP1.68): one rule for every assistant, with what only Codex needs declared by its package",
+      "note": "created by ASK42 (#861)"
+    },
+    {
+      "path": "tests/unit/main/attention-screen.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new ASK42 test (tests/unit/main/attention-screen.test.ts): a question ends once the session's screen no longer shows it, the same rows for both assistants and each package's reading (WP1.68); 2.1.3-beta.42 (ASK42, #861) (WP1.68): the screen says an answer no event does",
+      "note": "created by ASK42 (#861)"
+    },
+    {
+      "path": "tests/unit/main/attention-source-codex.test.ts",
+      "predicates": [
+        "P01",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new WP2 PR 3 P3.10 test (tests/unit/main/attention-source-codex.test.ts): a Codex approval request raises the attention dot, a turn's end raises it after the idle wait unless a prompt or tool came, only while still a Codex session; Claude sessions unchanged (WP1.68); tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 round 1 (ADR-009 pass 1, spec, quality and VM findings) (WP1.68): cases added for the round's fixes; tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 round 2 (the round 1 re-review and the VM re-check) (WP1.68): cases added for the round's fixes; tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 round 3 (the round 2 re-review and VM re-check) (WP1.68): cases added for the round's fixes; tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 rounds 3b and 4 (the hook wrapper and the picker resolve their helpers from fixed locations; the hook folders prepared asynchronously and read back; approval pairing; the Watchdog episode) (WP1.68): cases for the paired call; tests/unit/main/attention-source-codex.test.ts; 2.1.3-beta.42 (ASK42, #861) (WP1.68): one rule for every assistant, with what only Codex needs declared by its package: its rows go through the provider's facts; tests/unit/main/attention-source-codex.test.ts",
       "note": "created by WP2 PR 3 P3.10"
     },
     {
@@ -9223,6 +9247,18 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.11 round 1 test (tests/unit/main/codex-extra-args-launch.test.ts): through the real pty:spawn handler, a Codex launch whose extra arguments the rule refuses starts without them with one log line, and one the rule takes reaches the launch unchanged (WP1.68, WP1.42)",
       "note": "created by WP2 PR 3 P3.11 round 1; fake ipcMain, pty-manager faked, nothing spawns"
+    },
+    {
+      "path": "tests/unit/main/codex-folder-question.test.ts",
+      "predicates": [
+        "P01",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new ASK42 test (tests/unit/main/codex-folder-question.test.ts): Codex's question about its folder, read on the screen before any hook (WP1.68); 2.1.3-beta.42 (ASK42, #861) (WP1.68): one rule for every assistant, with what only Codex needs declared by its package",
+      "note": "created by ASK42 (#861)"
     },
     {
       "path": "tests/unit/main/codex-guidance.test.ts",

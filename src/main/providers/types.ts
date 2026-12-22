@@ -481,8 +481,9 @@ export interface RemoteLaunch {
    *  events are named by, as a held session on this computer declares them
    *  (SessionProvider.heldHookKinds; Codex: its six). The holder takes them
    *  in the launch (`hookKinds`, to a holder that takes them) and the tab's
-   *  connections report only events of them. Absent: the nine Claude Code's
-   *  settings file injects (session-helper/protocol.ts HELPER_HOOK_KINDS). */
+   *  connections report only events of them. Absent: the fifteen Claude Code's
+   *  settings file injects (session-helper/protocol.ts HELPER_HOOK_KINDS; a
+   *  holder of helper 0.4.0 or older takes the first nine). */
   readonly hookKinds?: readonly string[]
   /** 2.1.3-beta.42 (PARI42 PR 6, D45): the launch's `files` include the four files of a plugin under the four flat names
    *  canvas/canvas-plugin-text.ts gives them (PLUGIN_FLAT_NAMES), and its argument names the plugin's folder in the session's own:
@@ -1229,6 +1230,24 @@ export interface ProviderStatusStream {
   subscribe(sessionId: string, sink: StatusStreamSink): { stop(): void }
 }
 
+/** #861: how a CLI's hooks differ for the one rule that says when a session
+ *  waits on the user (attention-source.ts). Each is left out where it does not
+ *  hold. */
+export interface AttentionHookTraits {
+  /** Its approval hooks are not waited for: a request may come before its own
+   *  call's PreToolUse, and its other calls run on beside a waiting approval.
+   *  A PreToolUse of the same turn and tool that began this close before the
+   *  request is the call's own. */
+  readonly ownCallWindowMs?: number
+  /** It has no notification for a finished turn that waits for the next prompt:
+   *  the app marks the session this long after the turn ends. */
+  readonly waitingMarkAfterTurnMs?: number
+  /** A prompt event of its main agent only ever comes from its user, whom a
+   *  question on the screen does not let type: a prompt then answers every
+   *  question, a sub-agent's too. */
+  readonly promptIsAlwaysTheUsers?: boolean
+}
+
 export interface SessionProvider {
   readonly id: ProviderId
   readonly displayName: string
@@ -1326,8 +1345,13 @@ export interface SessionProvider {
    *  request_user_input). The start of such a call raises Needs you
    *  (attention-source.ts); its end, or the next prompt, clears it. Absent: a
    *  CLI that tells of a question another way (Claude Code, by its
-   *  Notification). */
+   *  PermissionRequest and its Notification). */
   readonly questionTools?: readonly string[]
+  /** Optional -- #861: what the one rule for Needs you must know of this CLI's
+   *  hooks, where it differs. Absent: its hooks are waited for, it says for
+   *  itself when a finished turn waits, and it may send a prompt event by
+   *  itself. */
+  readonly attentionHooks?: AttentionHookTraits
   /**
    * Optional -- copy the provider's resume-picker script into
    * `<resourcesDir>/scripts/`. Both providers implement this in P4. The
@@ -1459,6 +1483,17 @@ export interface HeldScreenRows {
   lines: ReadonlyArray<{ text: string; typed: string; inverse?: string; width?: number; end?: number }>
 }
 
+/** #861: what a run's screen says of a question, by the reading of the CLI
+ *  that runs it. */
+export interface ScreenQuestionReading {
+  /** A question is up, none is, or (null) the screen does not say. */
+  shows: 'question' | 'none' | null
+  /** The question shown is one no hook of the CLI tells of. */
+  unhooked?: true
+  /** The CLI's composer is on the screen. */
+  composer?: true
+}
+
 /** WP2 PR 4, P4.1: main's own pane of a session's run (bounded, headless, fed
  *  the run's output from its first byte) and the submit primitive, the one
  *  door through which main types a text into the session's composer. Every
@@ -1502,6 +1537,18 @@ export interface SessionRunScreen {
   /** The run ended or the session went: a submission still waiting reports
    *  the session gone and types nothing more. */
   close(sessionId: string): void
+  /** #861: whether the run's screen shows a question of this CLI now, by the
+   *  package's own reading of it; null when there is no reading. `held`: the
+   *  read of the holder's screen where a session helper holds the run (a
+   *  package that reads its own run screen takes none). Never rejects. Absent:
+   *  the package reads no screen for this, and a question ends by its events
+   *  alone. */
+  readQuestion?(sessionId: string, held?: () => Promise<HeldScreenRows>): Promise<ScreenQuestionReading | null>
+  /** #861: for a CLI that can ask before its first hook: told of each run
+   *  opened (`open` true) and ended (false), so its screen is read from the
+   *  start. One sink for every run; absent: its questions all come after a
+   *  hook. */
+  onRun?(sink: (sessionId: string, open: boolean) => void): void
   /** Whether main reads this session's screen now: through its pane, through
    *  its holder, or (a held run before its first byte) through whichever its
    *  first byte decides. */

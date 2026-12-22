@@ -468,11 +468,15 @@ export function readStatusFrame(m: unknown, size: number): StatusFrame | null {
 
 // ── hook events (section 15, capability `hooks`) ──────────────────────────────
 
-/** The nine hook events the app injects into a Claude Code session
+/** The hook events the app injects into a Claude Code session
  *  (src/main/hooks/session-hooks-writer.ts MVP_EVENTS): the kinds a holder
- *  passes on for a launch that declares none (`hookKinds`, from 2.1.3-beta.18). */
+ *  passes on for a launch that declares none (`hookKinds`, from 2.1.3-beta.18).
+ *  A holder of helper 0.4.0 or older takes the first nine (#861 added the last
+ *  six): it refuses the others and its hook mode says nothing, so a tab it
+ *  holds keeps those nine. */
 export const HELPER_HOOK_KINDS = [
   'PreToolUse', 'PostToolUse', 'Notification', 'SessionStart', 'Stop', 'UserPromptSubmit', 'SubagentStart', 'SubagentStop', 'StopFailure',
+  'PermissionRequest', 'PermissionDenied', 'PostToolUseFailure', 'Elicitation', 'ElicitationResult', 'Interrupt',
 ] as const
 /** The most hook kinds a launch declares (`hookKinds`, from 2.1.3-beta.18;
  *  helper/src/request.rs MAX_HOOK_KINDS). */
@@ -587,7 +591,7 @@ const EVENT_COUNTS = ['spent', 'held', 'refused'] as const
  * whole number when given, and the message (`size` bytes as it came) within
  * HOOK_EVENT_JSON_MAX. Null otherwise. `kinds` (2.1.3-beta.18): the kinds the
  * session takes, the `hookKinds` its launch declared, as its holder takes
- * them; the nine (HELPER_HOOK_KINDS) for a session whose launch declared none.
+ * them; the defaults (HELPER_HOOK_KINDS) for a session whose launch declared none.
  * `counts` (2.1.3-beta.31): the connection acked INBOX_CAP, so `spent`,
  * `held` and `refused` may ride the event, each a whole number when given; on
  * any other connection an event that carries one of them is refused. An

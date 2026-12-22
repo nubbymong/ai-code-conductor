@@ -652,6 +652,11 @@ mod tests {
         assert_eq!(hook_output("Stop", &[]), None);
         assert_eq!(hook_output("PreToolUse", &offer), None);
         assert_eq!(hook_output("SubagentStop", &offer), None);
+        // #861: an event whose answer could decide a permission or a question
+        // prints nothing, whatever the holder offers.
+        for kind in ["PermissionRequest", "PermissionDenied", "Elicitation", "ElicitationResult"] {
+            assert_eq!(hook_output(kind, &offer), None, "{kind}");
+        }
     }
 
     #[test]

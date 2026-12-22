@@ -14,7 +14,7 @@
 // there is no `submit`, and no Ask member (Ask Conductor runs on Codex).
 // Each member types only through the run its door hands it (RunScreenTyping,
 // the module's write port), never through the PTY manager.
-import type { HeldScreenRows, RunScreenClipboardResult, RunScreenTyping, SessionRunScreen } from '../types'
+import type { HeldScreenRows, RunScreenClipboardResult, RunScreenTyping, ScreenQuestionReading, SessionRunScreen } from '../types'
 import type { PromptButtonResult } from '../../../shared/types'
 import { claudeImagePlaceholders, claudePromptImages, claudeScreenWhyLog, claudeWhyOfTag, claudeWhyTag, readClaudeScreenWhy, type ClaudeNotReadyWhy } from '../../../shared/claude-screen'
 import { logInfo } from '../../debug-logger'
@@ -114,6 +114,31 @@ async function readPromptOnce(sessionId: string, typing: RunScreenTyping): Promi
   if (answer.ok) return { up: true, why: null, rows: 0, footerRows: 0 }
   const tagged = claudeWhyOfTag(answer.reason)
   return { up: false, why: tagged?.why ?? null, rows: tagged?.rows ?? 0, footerRows: tagged?.footerRows ?? 0 }
+}
+
+/** #861: what a screen of the session says of a question: none where its prompt
+ *  is up (ready, or busy with a turn), one where a question's or a picker's
+ *  words or rows are, else nothing; null where no screen was read. */
+function questionReading(up: boolean, why: ClaudeNotReadyWhy | null): ScreenQuestionReading | null {
+  if (up) return { shows: 'none', composer: true }
+  if (why === 'no-rows') return null
+  return { shows: why !== null && QUESTION_WHYS.has(why) ? 'question' : null }
+}
+
+/** #861: that reading of this session's screen now: its holder's where a helper
+ *  holds the run (a cut one shows only its bottom rows, so says nothing), else
+ *  its terminal view's, asked as every other read of its prompt is. */
+async function readClaudeQuestion(sessionId: string, held?: () => Promise<HeldScreenRows>): Promise<ScreenQuestionReading | null> {
+  if (held) {
+    try {
+      const screen = await held()
+      if (screen.cut) return null
+      const r = readClaudeScreenWhy(screen.lines)
+      return questionReading(r.screen === 'ready' || r.screen === 'busy', r.why)
+    } catch { return null }
+  }
+  const answer = await askClaudePrompt(sessionId, 'read', '', `question-${randomId()}`)
+  return answer ? questionReading(answer.ok, claudeWhyOfTag(answer.reason)?.why ?? null) : null
 }
 
 /** The refusal for a reading that is not up (null: nothing answered), and
@@ -680,6 +705,7 @@ export const CLAUDE_RUN_SCREEN: SessionRunScreen & Required<PromptRefusalReader>
   resize: () => {},
   close: (sessionId) => { lastRetry.delete(sessionId) },
   has: () => false,
+  readQuestion: (sessionId, held) => readClaudeQuestion(sessionId, held),
   retry: (sessionId, text, opts, typing) => retryClaudeLine(sessionId, text, opts, typing),
   prompt: (sessionId, text, opts, typing) => sendClaudePrompt(sessionId, text, opts, typing),
   // L16.4: the door's "Type it only" reads the

@@ -88,7 +88,7 @@ export const TURN_END_GRACE_MS = 3000
 /** The hook events that say a turn is on, and that say it ended. Every
  *  assistant's hooks speak these names (HOOK_EVENT_KINDS). */
 const TURN_ON_EVENTS: ReadonlySet<string> = new Set(['UserPromptSubmit', 'PreToolUse'])
-const TURN_END_EVENTS: ReadonlySet<string> = new Set(['Stop', 'StopFailure'])
+const TURN_END_EVENTS: ReadonlySet<string> = new Set(['Stop', 'StopFailure', 'Interrupt'])
 /** The events that, with an agent's id, say that agent ended. */
 const AGENT_END_EVENTS: ReadonlySet<string> = new Set(['SubagentStop', ...TURN_END_EVENTS])
 

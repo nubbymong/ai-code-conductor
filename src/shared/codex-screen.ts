@@ -1062,6 +1062,36 @@ export function codexSandboxScreen(lines: ScreenLine[] | null | undefined): Code
   return null
 }
 
+/** The words of Codex's questions about the folder it was started in: a new
+ *  folder (0.153.4, 0.155.1; 0.157.1's "Trust this folder?"), and from 0.179.0
+ *  the "Folder access" screen it shows at every start in a folder its user said
+ *  no to. As recorded on the real CLI. */
+const FOLDER_QUESTION_RE = /^\s*Folder access\s*$|Do you trust the contents of this directory\?|Trust this folder\?/
+/** The first choice of each, with the selection mark or without it. */
+const FOLDER_CHOICE_RE = /^\s*(?:[\u203a\u00bb]\s*)?1\. (?:Open restricted|Yes, continue|Trust and continue)\s*$/
+const FOLDER_KEYS_RE = /\benter (?:to )?continue\b/i
+
+/** #861: whether the live screen is one of Codex's questions about its folder,
+ *  which waits for a key before the conversation starts and so before any hook.
+ *  All three of its words, its first choice and its key hint as the bottom rows
+ *  (two, where a narrow terminal wraps it): a reply that only quotes the screen
+ *  has the composer and the footer under it. */
+export function codexFolderQuestion(lines: ScreenLine[] | null | undefined): boolean {
+  const rows = (lines ?? []).filter(nonBlank).map((l) => l.text)
+  return rows.some((t) => FOLDER_QUESTION_RE.test(t)) && rows.some((t) => FOLDER_CHOICE_RE.test(t)) && FOLDER_KEYS_RE.test(rows.slice(-2).map((t) => t.trim()).join(' '))
+}
+
+/** #861: what the live screen says of a question, for a tab's Needs you mark.
+ *  A question of its folder is one no hook of Codex tells of. 'composer': the
+ *  composer is on screen, so the questions of a start are behind the run. */
+export function codexQuestionReading(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null): { shows: 'question' | 'none' | null; unhooked?: true; composer?: true } {
+  if (codexFolderQuestion(lines)) return { shows: 'question', unhooked: true }
+  const { screen } = readCodexScreen(lines, models)
+  if (screen === 'ready' || screen === 'busy') return { shows: 'none', composer: true }
+  if (screen === 'unrecognised') return { shows: null, composer: true }
+  return { shows: screen === 'blocked' ? 'question' : null }
+}
+
 /** The index of the composer row: the last row with the prompt glyph. */
 function composerIndex(lines: ScreenLine[]): number {
   for (let i = lines.length - 1; i >= 0; i--) if (COMPOSER_RE.test(lines[i].text)) return i

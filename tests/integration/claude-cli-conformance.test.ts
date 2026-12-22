@@ -52,7 +52,7 @@
 //      writes the helper's hook mode for a Claude Code at HOOK_ARGS_MIN_CLAUDE or
 //      later (the larger of 2.1.139 and the oldest the app has proved)
 //      (helper-hook-commands.ts helperHookEntry), is started by the CLI itself
-//      with no shell: the nine entries the app writes, the program a copy of
+//      with no shell: the entries the app writes, the program a copy of
 //      this process's node in a folder whose name holds a space, an accent, an
 //      apostrophe, $ and %, one tool call against the stand-in model
 //      (helper/probes/p20-model-stand-in.cjs, no sign-in, no network), and a

@@ -88,7 +88,7 @@ describe('a raise for the session last looked at, while a page tab is in front (
 
   it('its tab and its card read the same rule: marked unless it is the active session with the sessions view in front', () => {
     const src = (f: string) => readFileSync(join(process.cwd(), f), 'utf8')
-    expect(src('src/renderer/components/TabBar.tsx')).toContain("const needsAttention = session.needsAttention && !(activeSessionId === session.id && activeView === 'sessions')")
-    expect(src('src/renderer/components/Sidebar.tsx')).toContain("needsAttention={!!session.needsAttention && !(activeSessionId === session.id && currentView === 'sessions')}")
+    expect(src('src/renderer/components/TabBar.tsx')).toContain("const needsAttention = attentionShown(session, activeSessionId === session.id && activeView === 'sessions')")
+    expect(src('src/renderer/components/Sidebar.tsx')).toContain("needsAttention={attentionShown(session, activeSessionId === session.id && currentView === 'sessions')}")
   })
 })

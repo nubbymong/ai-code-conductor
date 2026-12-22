@@ -237,6 +237,12 @@ function typingFor(sessionId: string, run: IPty | undefined): RunScreenTyping {
   }
 }
 
+/** #861: the read of a session's run's holder's screen now, as its doors are
+ *  handed it; undefined where no session helper holds the run. Reads only. */
+export function heldScreenFor(sessionId: string): (() => Promise<HeldScreenRows>) | undefined {
+  return typingFor(sessionId, port().run(sessionId)).heldScreen
+}
+
 /** 2.1.3-beta.25: the run, when it takes writes owed to
  *  its session through a close, a Restart or a quit (a tab through the
  *  session helper on its machine: the remote helper's RemoteHelperPty), read

@@ -1806,7 +1806,13 @@
       "UserPromptSubmit",
       "SubagentStart",
       "SubagentStop",
-      "StopFailure"
+      "StopFailure",
+      "PermissionRequest",
+      "PermissionDenied",
+      "PostToolUseFailure",
+      "Elicitation",
+      "ElicitationResult",
+      "Interrupt"
     ],
     "limits": {
       "payload_bytes": 65280,
@@ -1904,7 +1910,7 @@
       "invalid": [
         {
           "name": "an unknown kind",
-          "json": "{\"t\":\"hook.event\",\"id\":2,\"kind\":\"PermissionRequest\",\"payload\":{\"hook_event_name\":\"PermissionRequest\"}}",
+          "json": "{\"t\":\"hook.event\",\"id\":2,\"kind\":\"PreCompact\",\"payload\":{\"hook_event_name\":\"PreCompact\"}}",
           "error": "bad-field"
         },
         {
@@ -2021,10 +2027,10 @@
     },
     "largest": {
       "_doc": "The largest hook event: a payload of limits.payload_bytes, built as {\"hook_event_name\":<kind>,\"prompt\":\"x...\"} (the longest kind), sent as an event with seq and lost of 2^53 - 1. The event is event_bytes of JSON, within the 64 KiB a frame holds once the session is launched; a payload one byte larger is too-large.",
-      "kind": "UserPromptSubmit",
+      "kind": "PostToolUseFailure",
       "seq": 9007199254740991,
       "lost": 9007199254740991,
-      "event_bytes": 65377
+      "event_bytes": 65379
     }
   },
   "mcp": {
@@ -3020,14 +3026,14 @@
           "error": "bad-field"
         },
         {
-          "name": "a PermissionRequest event in a session whose launch declared none (the nine)",
+          "name": "a PreCompact event in a session whose launch declared none (the app's own)",
           "acked": [
             "core",
             "local",
             "hooks"
           ],
           "declared": null,
-          "json": "{\"t\":\"hook.event\",\"id\":2,\"kind\":\"PermissionRequest\",\"payload\":{\"hook_event_name\":\"PermissionRequest\"}}",
+          "json": "{\"t\":\"hook.event\",\"id\":2,\"kind\":\"PreCompact\",\"payload\":{\"hook_event_name\":\"PreCompact\"}}",
           "error": "bad-field"
         },
         {

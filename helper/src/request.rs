@@ -31,8 +31,8 @@
 //! 65,280 bytes that names none of its members twice and whose
 //! `hook_event_name` is that kind. The kinds a session takes come with its
 //! launch (from 2.1.3-beta.18): the plain words its `term.launch` declared in
-//! `hookKinds`, or, when it declared none (and before a launch), the nine the
-//! app injects into a Claude Code session. The holder only numbers an event
+//! `hookKinds`, or, when it declared none (and before a launch), those the app
+//! injects into a Claude Code session. The holder only numbers an event
 //! and passes it on.
 //!
 //! `status.set` is allowed only once `status` is acked (from 2.1.3-beta.18):
@@ -74,16 +74,18 @@ pub const MAX_TERM_CELLS: u64 = 1000;
 /// The largest integer a JavaScript number holds exactly: request ids and offsets.
 pub const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 /// The hook events a holder takes when its launch declared none
-/// (`hookKinds`), and before a launch: the nine the app injects into a
+/// (`hookKinds`), and before a launch: the fifteen the app injects into a
 /// Claude Code session (src/main/hooks/session-hooks-writer.ts, MVP_EVENTS).
-pub const HOOK_KINDS: [&str; 9] = ["PreToolUse", "PostToolUse", "Notification", "SessionStart", "Stop", "UserPromptSubmit", "SubagentStart", "SubagentStop", "StopFailure"];
+/// The last six are what Needs you is read from (helper 0.5.0); a holder from
+/// before takes the first nine and refuses the others.
+pub const HOOK_KINDS: [&str; 15] = ["PreToolUse", "PostToolUse", "Notification", "SessionStart", "Stop", "UserPromptSubmit", "SubagentStart", "SubagentStop", "StopFailure", "PermissionRequest", "PermissionDenied", "PostToolUseFailure", "Elicitation", "ElicitationResult", "Interrupt"];
 /// The most hook kinds a launch may declare (`hookKinds`).
 pub const MAX_HOOK_KINDS: usize = 16;
 /// The longest hook kind, in characters (each an ASCII letter or digit).
 pub const MAX_HOOK_KIND_CHARS: usize = 64;
 /// The most a hook event's payload may be, as compact JSON: 64 KiB less 256
-/// bytes, the room the `event` around it needs (at most 105 bytes with the
-/// longest of the nine kinds, `seq` and `lost`; 153 with a kind a launch
+/// bytes, the room the `event` around it needs (at most 107 bytes with the
+/// longest of the app's own kinds, `seq` and `lost`; 153 with a kind a launch
 /// declared of 64 characters). So every `event` a holder sends fits the
 /// 64 KiB a frame holds once launched, and a `hook.event` over the limit is
 /// `too-large`, not a frame over it, after a launch as before.
@@ -150,7 +152,7 @@ pub struct Launch {
     pub line: Option<String>,
     /// Windows only: which ConPTY the terminal runs on.
     pub conpty: Conpty,
-    /// The hook kinds the session takes (`hookKinds`); None: the nine.
+    /// The hook kinds the session takes (`hookKinds`); None: the app's own.
     pub hook_kinds: Option<Vec<String>>,
     /// The app's own process id (`appPid`, from 2.1.3-beta.24): a clock
     /// holder does not run out while that process runs
@@ -523,7 +525,7 @@ pub fn plain_word(s: &str) -> bool {
 
 /// True when a session takes hook events of `kind`: one of those its launch
 /// declared (`declared`), or, when it declared none (None, and before a
-/// launch), one of the nine (`HOOK_KINDS`).
+/// launch), one of the app's own (`HOOK_KINDS`).
 pub fn takes_kind(declared: Option<&[String]>, kind: &str) -> bool {
     match declared {
         Some(kinds) => kinds.iter().any(|k| k == kind),
@@ -635,7 +637,7 @@ fn parse_hook_event(v: &Value, id: u64, declared: Option<&[String]>) -> Result<R
     let re = Some(id);
     let kind = match v.get("kind").and_then(Value::as_str) {
         Some(k) if plain_word(k) && takes_kind(declared, k) => k.to_string(),
-        _ => return refuse(CODE_BAD_FIELD, re, "kind must be a hook event this session takes: one its launch declared, or one of the nine the app injects when it declared none"),
+        _ => return refuse(CODE_BAD_FIELD, re, "kind must be a hook event this session takes: one its launch declared, or one of those the app injects when it declared none"),
     };
     let payload = match v.get("payload") {
         Some(p) if matches!(p, Value::Obj(_)) => p,
@@ -712,7 +714,7 @@ fn parse_tool(v: &Value, t: &str, fields: &[&str]) -> Result<Request, Refusal> {
 
 /// Check one control message, allowed what the connection's ack allowed, as
 /// a holder whose launch declared no hook kinds reads it (and one not yet
-/// launched): a `hook.event` of one of the nine.
+/// launched): a `hook.event` of one of the app's own kinds.
 pub fn parse_allowed(v: &Value, allowed: Allowed) -> Result<Request, Refusal> {
     parse_in_session(v, allowed, None)
 }
@@ -1217,7 +1219,7 @@ mod tests {
     #[test]
     fn a_hook_event_that_breaks_its_schema_is_refused_with_the_right_code() {
         let code = |text: &str| hook(text).unwrap_err().code;
-        for bad_kind in ["\"PermissionRequest\"", "\"stop\"", "\"\"", "1", "null"] {
+        for bad_kind in ["\"PreCompact\"", "\"stop\"", "\"\"", "1", "null"] {
             assert_eq!(code(&format!("{{\"t\":\"hook.event\",\"id\":2,\"kind\":{bad_kind},\"payload\":{{}}}}")), CODE_BAD_FIELD, "kind {bad_kind}");
         }
         for bad_payload in ["[]", "\"x\"", "null", "1"] {
@@ -1367,8 +1369,8 @@ mod tests {
     }
 
     /// Six kinds a launch may declare for a CLI other than Claude Code: the
-    /// six section 5 of the 2.1.3-beta.18 plan declares for a held session,
-    /// PermissionRequest (not one of the nine) among them. The helper names no CLI.
+    /// six section 5 of the 2.1.3-beta.18 plan declares for a held session.
+    /// The helper names no CLI.
     const DECLARED_SIX: [&str; 6] = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PermissionRequest", "Stop"];
 
     fn declared_kinds(text: &str) -> Result<Option<Vec<String>>, &'static str> {
@@ -1384,7 +1386,7 @@ mod tests {
         let p = format!("[\"{PROGRAM}\"]");
         let with = |kinds: &str| launch_with(&p, &format!("\"hookKinds\":{kinds}"));
         let words = |kinds: &[&str]| kinds.iter().map(|k| format!("\"{k}\"")).collect::<Vec<_>>().join(",");
-        // None declared: the nine, as before. Six declared; none at all.
+        // None declared: the app's own. Six declared; none at all.
         assert_eq!(declared_kinds(&launch(&p, "{}")), Ok(None));
         let six: Vec<String> = DECLARED_SIX.iter().map(|k| k.to_string()).collect();
         assert_eq!(declared_kinds(&with(&format!("[{}]", words(&DECLARED_SIX)))), Ok(Some(six)));
@@ -1436,12 +1438,12 @@ mod tests {
         for kind in ["Notification", "SubagentStop", "stop", "permissionrequest"] {
             assert_eq!(taken(kind, Some(six.as_slice())), Err((CODE_BAD_FIELD, Some(2))), "{kind}");
         }
-        // One that declared none, or no launch yet: the nine, as before.
+        // One that declared none, or no launch yet: the app's own.
         for kind in HOOK_KINDS {
             assert_eq!(taken(kind, None), Ok(()), "{kind}");
         }
-        assert_eq!(taken("PermissionRequest", None), Err((CODE_BAD_FIELD, Some(2))));
-        assert_eq!(parse_allowed(&event("PermissionRequest"), HOOKS).unwrap_err().code, CODE_BAD_FIELD);
+        assert_eq!(taken("PreCompact", None), Err((CODE_BAD_FIELD, Some(2))));
+        assert_eq!(parse_allowed(&event("PreCompact"), HOOKS).unwrap_err().code, CODE_BAD_FIELD);
         // An empty list takes nothing.
         let none: Vec<String> = Vec::new();
         assert_eq!(taken("Stop", Some(none.as_slice())), Err((CODE_BAD_FIELD, Some(2))));

@@ -2719,6 +2719,34 @@
         {
           "content": {
             "hooks": {
+              "Elicitation": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "ElicitationResult": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
               "Notification": [
                 {
                   "hooks": [
@@ -2733,7 +2761,49 @@
                   "matcher": ""
                 }
               ],
+              "PermissionDenied": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "PermissionRequest": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
               "PostToolUse": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "PostToolUseFailure": [
                 {
                   "hooks": [
                     {
@@ -2989,6 +3059,34 @@
         {
           "content": {
             "hooks": {
+              "Elicitation": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "ElicitationResult": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
               "Notification": [
                 {
                   "hooks": [
@@ -3003,7 +3101,49 @@
                   "matcher": ""
                 }
               ],
+              "PermissionDenied": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "PermissionRequest": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
               "PostToolUse": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "PostToolUseFailure": [
                 {
                   "hooks": [
                     {
@@ -3255,6 +3395,34 @@
         {
           "content": {
             "hooks": {
+              "Elicitation": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "ElicitationResult": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
               "Notification": [
                 {
                   "hooks": [
@@ -3269,7 +3437,49 @@
                   "matcher": ""
                 }
               ],
+              "PermissionDenied": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "PermissionRequest": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
               "PostToolUse": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "PostToolUseFailure": [
                 {
                   "hooks": [
                     {
@@ -3701,6 +3911,34 @@
         {
           "content": {
             "hooks": {
+              "Elicitation": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "ElicitationResult": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
               "Notification": [
                 {
                   "hooks": [
@@ -3715,7 +3953,49 @@
                   "matcher": ""
                 }
               ],
+              "PermissionDenied": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "PermissionRequest": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
               "PostToolUse": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "PostToolUseFailure": [
                 {
                   "hooks": [
                     {
@@ -3946,6 +4226,34 @@
         {
           "content": {
             "hooks": {
+              "Elicitation": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "ElicitationResult": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
               "Notification": [
                 {
                   "hooks": [
@@ -3960,7 +4268,49 @@
                   "matcher": ""
                 }
               ],
+              "PermissionDenied": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "PermissionRequest": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
               "PostToolUse": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "PostToolUseFailure": [
                 {
                   "hooks": [
                     {
@@ -4502,6 +4852,34 @@
         {
           "content": {
             "hooks": {
+              "Elicitation": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "ElicitationResult": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
               "Notification": [
                 {
                   "hooks": [
@@ -4516,7 +4894,49 @@
                   "matcher": ""
                 }
               ],
+              "PermissionDenied": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "PermissionRequest": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
               "PostToolUse": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "PostToolUseFailure": [
                 {
                   "hooks": [
                     {
@@ -4724,6 +5144,34 @@
         {
           "content": {
             "hooks": {
+              "Elicitation": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "ElicitationResult": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
               "Notification": [
                 {
                   "hooks": [
@@ -4738,7 +5186,49 @@
                   "matcher": ""
                 }
               ],
+              "PermissionDenied": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "PermissionRequest": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
               "PostToolUse": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "PostToolUseFailure": [
                 {
                   "hooks": [
                     {

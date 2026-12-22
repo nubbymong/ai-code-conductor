@@ -300,7 +300,7 @@ const pmExport = <F>(shape: string): F => (pm as unknown as Record<string, F>)[n
 const reviewUsage = await import(/* @vite-ignore */ `../../../src/main/${SECOND}-review-usage`) as Record<string, (...a: unknown[]) => unknown>
 const guidance = await import(/* @vite-ignore */ `../../../src/main/canvas/${SECOND}-guidance`) as Record<string, (...a: unknown[]) => unknown>
 const secondScreen = await import(/* @vite-ignore */ `../../../src/main/providers/${SECOND}/session-screen`) as Record<string, (...a: unknown[]) => unknown>
-const idle = await import(/* @vite-ignore */ `../../../src/main/${SECOND}-idle-attention`) as Record<string, Map<string, unknown>>
+const idle = await import(/* @vite-ignore */ `../../../src/main/attention-state`) as Record<string, Map<string, unknown>>
 const logBinders = await import(/* @vite-ignore */ `../../../src/main/logging/${SECOND}-log-binder`) as Record<string, (...a: unknown[]) => unknown>
 const { heldRows, RELEASE_ROWS } = await import('../../../src/main/sessions/release-table')
 const { routeAttentionEvent } = await import('../../../src/main/attention-source')
@@ -429,9 +429,9 @@ const NEIGHBOURS: Record<string, Neighbour> = {
   'carry armed': { store: 'sessions/carried-journals.ts:305', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).armed },
   // A kill's cleanup and the session's end (pty-manager.ts cleanupSessionResources, T3)
   'status file': { store: 'the status file on disk (session-signals/status-file.ts cleanupStatusFile, from pty-manager.ts)', klass: 'run', how: 'state', read: (id) => fs.existsSync(statusFile(id)), fixed: 'statusFile' },
-  'second idle marks': { store: '<second>-idle-attention.ts:13 (its clear, the release table\'s idleMarks row)', klass: 'run', how: 'state', read: (id) => idle[named('{w}IdleMarks')].has(id), held: 'idleMarks' },
-  'second pending approvals': { store: '<second>-idle-attention.ts:27', klass: 'run', how: 'state', read: (id) => idle[named('{w}PendingApprovals')].has(id), held: 'idleMarks' },
-  'second open calls': { store: '<second>-idle-attention.ts:38', klass: 'run', how: 'state', read: (id) => idle[named('{w}OpenCalls')].has(id), held: 'idleMarks' },
+  'attention idle marks': { store: 'attention-state.ts:13 (its clear, the release table\'s idleMarks row)', klass: 'run', how: 'state', read: (id) => idle.idleMarks.has(id), held: 'idleMarks' },
+  'attention pending questions': { store: 'attention-state.ts:27', klass: 'run', how: 'state', read: (id) => idle.pendingQuestions.has(id), held: 'idleMarks' },
+  'attention open calls': { store: 'attention-state.ts:38', klass: 'run', how: 'state', read: (id) => idle.openCalls.has(id), held: 'idleMarks' },
   'telemetry watcher': { store: 'the launch\'s telemetry watcher (ingestSessionTelemetry, stood in): its stop (sessions/launch-bindings.ts unbindLaunchRegistrations)', klass: 'run', how: 'call', read: (id) => h.telemetryOpen.has(id) },
   'log binder run': { store: 'logging/<second>-log-binder.ts:103 (stood in): its endRun (launch-bindings.ts:778 at a kill, pty-manager.ts:6810 at the end)', klass: 'run', how: 'call', read: (id) => h.logBinderOpen.has(id) },
   // The session's end (T5)
@@ -807,11 +807,11 @@ function seedNeighbours(id: string, kind: Kind, ending: string): string[] {
   // The attention source's marks for a turn, through its own door (attention-source.ts routeAttentionEvent, from the hook
   // stream; S2.9: its door says what the tab holds). A turn's end arms the idle mark and ends the approval and its call,
   // and an approval or a call stops a pending mark, so a tab holds one or the other: the idle mark at every other ending,
-  // the approval with its open call at the rest. Its timer is an hour long, as the mark this seed set by hand had.
-  const attention = { [named('is{W}Session')]: () => true, push: () => {}, setTimer: (cb: () => void) => setTimeout(cb, 3_600_000) }
+  // the open call with its approval at the rest (#861: a call's start answers an approval, so the call comes first). Its timer is an hour long, as the mark this seed set by hand had.
+  const attention = { assistantOf: () => ({ attentionHooks: { waitingMarkAfterTurnMs: 60_000 } }), push: () => {}, setTimer: (cb: () => void) => setTimeout(cb, 3_600_000) }
   const turn = (event: string): void => { routeAttentionEvent({ event, sessionId: id, ts: Date.now(), payload: {} } as never, attention as never) }
-  if (ENDINGS.indexOf(ending as Ending) % 2 === 0) take('second idle marks', () => { turn('Stop') })
-  else { take('second pending approvals', () => { turn('PermissionRequest') }); take('second open calls', () => { turn('PreToolUse') }) }
+  if (ENDINGS.indexOf(ending as Ending) % 2 === 0) take('attention idle marks', () => { turn('Stop') })
+  else { take('attention open calls', () => { turn('PreToolUse') }); take('attention pending questions', () => { turn('PermissionRequest') }) }
   // The transcript binder's run of the session (its registerRun, gated on the log supervisor, which is off here). For the
   // Switch to another kind (P4.1x) it is stood in as a logged run's registration is made, with its claim (S2.6 H1:
   // pty-manager.ts takes the binder's run as a key), so the old run's stale exit lets it go; the endings that respawn the
@@ -1452,7 +1452,7 @@ describe('the neighbours this file does not read', () => {
 describe('S2.9: each door alone says what the tab holds (a dropped hold line fails here, whatever the other doors do)', () => {
   let n = 0
   const fresh = (): string => `ledgerdoor${String(++n).padStart(14, '0')}`
-  const attention = { [named('is{W}Session')]: () => true, push: () => {}, setTimer: (cb: () => void) => setTimeout(cb, 3_600_000) }
+  const attention = { assistantOf: () => ({ attentionHooks: { waitingMarkAfterTurnMs: 60_000 } }), push: () => {}, setTimer: (cb: () => void) => setTimeout(cb, 3_600_000) }
   const turn = (id: string, event: string): void => { routeAttentionEvent({ event, sessionId: id, ts: Date.now(), payload: {} } as never, attention as never) }
   const DOORS: Array<[row: string, fact: string, door: string, take: (id: string) => void]> = [
     ['pastes', 'input pasteQueues', 'pasteEnvelope', (id) => { pasteEnvelope(id, 'x'.repeat(40)) }],
@@ -1460,9 +1460,9 @@ describe('S2.9: each door alone says what the tab holds (a dropped hold line fai
     ['backgroundContext', 'background depthBySession', 'noteSubagentStart', (id) => { noteSubagentStart(id) }],
     ['backgroundContext', 'background toolDepthBySession', 'noteBackgroundToolStart', (id) => { noteBackgroundToolStart(id) }],
     ['backgroundContext', 'background namesAgentsBySession', 'an event that names its agent', (id) => { isBackgroundContext(id, undefined, { agentId: 'ledger-agent' }) }],
-    ['idleMarks', 'second pending approvals', 'an approval request', (id) => { turn(id, 'PermissionRequest') }],
-    ['idleMarks', 'second open calls', 'a tool call', (id) => { turn(id, 'PreToolUse') }],
-    ['idleMarks', 'second idle marks', 'a turn\'s end', (id) => { turn(id, 'Stop') }],
+    ['idleMarks', 'attention pending questions', 'an approval request', (id) => { turn(id, 'PermissionRequest') }],
+    ['idleMarks', 'attention open calls', 'a tool call', (id) => { turn(id, 'PreToolUse') }],
+    ['idleMarks', 'attention idle marks', 'a turn\'s end', (id) => { turn(id, 'Stop') }],
     ['keptRead', 'status localReads', 'a status that carries the windows the script read', (id) => { deliverStatus({ sessionId: id, usageBuckets: [{ key: 'weekly_scoped:Ledger', label: 'Ledger', group: 'weekly', percent: 9, resetsAt: '', severity: 'normal' }] } as never, null) }],
     ['effort', 'effort lastBySession', 'a turn\'s effort', (id) => { emitEffort({ event: 'UserPromptSubmit', sessionId: id, payload: { effort: { level: 'high' } } } as never) }],
     ['browserView', 'browser views', 'openWebview for an open tab', (id) => { openSession(id); void openWebview(paneWindow, id, 'https://example.com/', { x: 0, y: 0, width: 100, height: 100 }) }],

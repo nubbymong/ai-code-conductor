@@ -6,15 +6,17 @@ import { logWarn } from '../debug-logger'
 import { posixCanonicalLocalSettingsRootSync, GitPointerChangedError } from '../git-local-settings-root'
 import { decodeSettingsText } from '../settings-text'
 import { stripSpoofableText } from '../../shared/safe-text'
-import { concatHookMaps, helperHooksBlockFor, type HelperHookTarget } from './helper-hook-commands'
+import { claudeHookKinds, concatHookMaps, helperHooksBlockFor, type HelperHookTarget } from './helper-hook-commands'
 import { writeSessionTokenFile, isTokenFileNotReady, TOKEN_FILE_NOT_READY } from './session-token-files'
 
 // Injected hook events. SubagentStart/SubagentStop bracket subagent and
 // dynamic-workflow-agent execution so the status strip can pin its model +
 // effort pills to the main window (see background-context.ts). StopFailure
 // (#235) is the session watchdog's authoritative overload/server-error
-// signal — see src/main/watchdog/watchdog-manager.ts. PreCompact remains
-// unused for now.
+// signal — see src/main/watchdog/watchdog-manager.ts. PermissionRequest,
+// PermissionDenied, PostToolUseFailure, Elicitation, ElicitationResult and
+// Interrupt are what Needs you is read from (#861, attention-source.ts); an event a CLI is too
+// old for is left out (claudeHookKinds). PreCompact remains unused for now.
 export const MVP_EVENTS: HookEventKind[] = [
   'PreToolUse',
   'PostToolUse',
@@ -25,6 +27,12 @@ export const MVP_EVENTS: HookEventKind[] = [
   'SubagentStart',
   'SubagentStop',
   'StopFailure',
+  'PermissionRequest',
+  'PermissionDenied',
+  'PostToolUseFailure',
+  'Elicitation',
+  'ElicitationResult',
+  'Interrupt',
 ]
 
 export interface InjectArgs {
@@ -39,6 +47,9 @@ export interface InjectArgs {
   /** Test-only override for the user-settings home dir. Defaults to
    *  os.homedir(); production callers omit it. */
   homeDir?: string
+  /** The Claude Code version this session runs, null or absent when it is not
+   *  known: an event it is too old for is left out (claudeHookKinds). */
+  claudeVersion?: string | null
 }
 
 export interface RemoveArgs {
@@ -48,9 +59,10 @@ export interface RemoveArgs {
 /**
  * Build the `hooks` block for a Claude Code settings file. Returns the
  * object literal shape that goes under the `hooks` key of settings.json —
- * one array entry per MVP event kind, each pointing at the session's
- * gateway endpoint with the per-session secret in an X-CCC-Hook-Token
- * header.
+ * one array entry per MVP event kind the CLI has (claudeHookKinds), each
+ * pointing at the session's gateway endpoint with the per-session secret in an
+ * X-CCC-Hook-Token header. No entry has an `onFailure` block, so a gateway
+ * that does not answer never blocks a tool.
  *
  * Exported so the SSH path can embed the same shape in its remote setup
  * script literal without re-implementing the endpoint/headers format.
@@ -59,7 +71,12 @@ export function buildHooksBlock(
   sessionId: string,
   port: number,
   secret: string,
+  claudeVersion?: string | null,
 ): Record<string, unknown[]> {
+  return gatewayBlock(sessionId, port, secret, claudeHookKinds(MVP_EVENTS, claudeVersion))
+}
+
+function gatewayBlock(sessionId: string, port: number, secret: string, kinds: readonly string[]): Record<string, unknown[]> {
   const endpoint = `http://localhost:${port}/hook/${sessionId}`
   const headers = { 'X-CCC-Hook-Token': secret }
   const hooks: Record<string, unknown[]> = {}
@@ -68,7 +85,7 @@ export function buildHooksBlock(
   // Empty matcher matches every tool for the event. A flat
   // `[{ type, url, headers }]` was the earlier schema and is rejected by
   // newer Claude Code builds with "hooks: Expected array, but received undefined".
-  for (const kind of MVP_EVENTS) {
+  for (const kind of kinds) {
     hooks[kind] = [
       {
         matcher: '',
@@ -103,7 +120,7 @@ export { HELPER_HOOK_TIMEOUT_SECS, concatHookMaps, helperHookCommand, helperStat
  * shell; null, absent or older: the command string, as before.
  */
 export function buildHelperHooksBlock(target: HelperHookTarget, claudeVersion?: string | null): Record<string, unknown[]> | null {
-  return helperHooksBlockFor(target, MVP_EVENTS, claudeVersion)
+  return helperHooksBlockFor(target, claudeHookKinds(MVP_EVENTS, claudeVersion), claudeVersion)
 }
 
 /** What switchHooksToHelper did. */
@@ -145,7 +162,7 @@ function gatewayHooksIn(hooks: Record<string, unknown[]>, sessionId: string): { 
  * writeLocalSessionSettings and injectHooks), so always before the holder
  * answers term.launched. Once the session's holder has launched it and before
  * the launch line reaches it,
- * this swaps the app's own entries of the nine events, PreToolUse included
+ * this swaps the app's own entries of the events it asks for, PreToolUse included
  * (2.1.3-beta.14), for the hook mode and keeps every hook the session
  * inherited as it was. No gateway URL or token is left in the file. A file
  * switched already holds no gateway hooks, so a second switch leaves it as it
@@ -171,7 +188,9 @@ export function switchHooksToHelper(a: { settingsPath: string; sessionId: string
   if (!gw) return 'no-gateway-hooks'
   const helper = buildHelperHooksBlock(a.target, a.claudeVersion)
   if (!helper) return 'unsafe-path'
-  const own = buildHooksBlock(a.sessionId, gw.port, gw.secret)
+  // The app's gateway entries this file holds: the version it was written for
+  // decides which events those are.
+  const own = heldOf(hooks, gatewayBlock(a.sessionId, gw.port, gw.secret, MVP_EVENTS))
   // The app's hooks last, as injectHooks puts them.
   settings.hooks = concatHookMaps(withoutEntries(hooks, own), helper)
   if (!writeJson(a.settingsPath, settings, true, a.sessionId)) return 'not-written'
@@ -183,6 +202,11 @@ export function switchHooksToHelper(a: { settingsPath: string; sessionId: string
     return writeJson(a.settingsPath, now, true, a.sessionId)
   })
   return 'switched'
+}
+
+/** The events of `block` whose entry `hooks` holds, byte for byte. */
+function heldOf(hooks: Record<string, unknown[]>, block: Record<string, unknown[]>): Record<string, unknown[]> {
+  return Object.fromEntries(Object.entries(block).filter(([event, arr]) => (hooks[event] ?? []).some((entry) => JSON.stringify(entry) === JSON.stringify(arr[0]))))
 }
 
 /** `hooks` with each event's entry of `block` (its first, byte for byte) left
@@ -433,7 +457,7 @@ export function resolveInheritedHooks(cwd: string, homeDir: string = os.homedir(
 export function injectHooks(a: InjectArgs): void {
   const settings = readJsonSafe(a.settingsPath)
   const inherited = resolveInheritedHooks(a.cwd, a.homeDir)
-  const ccc = buildHooksBlock(a.sessionId, a.port, a.secret)
+  const ccc = buildHooksBlock(a.sessionId, a.port, a.secret, a.claudeVersion)
   // CCC hooks last so inherited hooks keep their natural order; CCC's http
   // entries are unique (per-session URL) so dedupe never drops them.
   settings.hooks = concatHookMaps(inherited, ccc)

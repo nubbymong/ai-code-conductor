@@ -394,11 +394,11 @@ describe('session helper protocol: hook events (capability hooks, section 15)', 
     expect(HELPER_HOOK_KINDS).toHaveLength(MVP_EVENTS.length)
   })
 
-  it("the caps, the nine kinds and the payload limit are the helper's", () => {
+  it("the caps, the app's kinds and the payload limit are the helper's", () => {
     expect(HOOKS_CAP).toBe('hooks')
     expect(H.caps).toEqual(['core', 'local', HOOKS_CAP])
     expect([...HELPER_HOOK_KINDS]).toEqual(H.kinds)
-    // The kinds the app injects into a session's settings are the same nine.
+    // The kinds the app injects into a session's settings are the same.
     expect(MVP_EVENTS).toEqual(H.kinds)
     expect(HOOK_PAYLOAD_MAX).toBe(H.limits.payload_bytes)
     expect(HOOK_EVENT_JSON_MAX).toBe(64 * 1024)
@@ -662,14 +662,17 @@ describe('session helper protocol: the hook kinds a launch declares (hookKinds, 
     expect(validHookKinds('Stop')).toBe(false)
   })
 
-  it("an event is read when its kind is one its session takes: the launch's kinds when given, the nine otherwise", () => {
+  it("an event is read when its kind is one its session takes: the launch's kinds when given, the app's own otherwise", () => {
     const six = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PermissionRequest', 'Stop']
     const ev = (kind: string) => ({ t: 'event', seq: 1, kind, payload: { hook_event_name: kind } })
     const size = (m: unknown) => Buffer.byteLength(JSON.stringify(m), 'utf8')
     const permission = ev('PermissionRequest')
     expect(readEventFrame(permission, size(permission), six)).toEqual({ seq: 1, kind: 'PermissionRequest', payload: { hook_event_name: 'PermissionRequest' } })
-    expect(readEventFrame(permission, size(permission))).toBeNull()
-    expect(readEventFrame(permission, size(permission), HELPER_HOOK_KINDS)).toBeNull()
+    const compact = ev('PreCompact')
+    expect(readEventFrame(compact, size(compact))).toBeNull()
+    expect(readEventFrame(compact, size(compact), HELPER_HOOK_KINDS)).toBeNull()
+    // #861: the app's own kinds include a permission request.
+    expect(readEventFrame(permission, size(permission))).not.toBeNull()
     const notification = ev('Notification')
     expect(readEventFrame(notification, size(notification))).not.toBeNull()
     expect(readEventFrame(notification, size(notification), six)).toBeNull()

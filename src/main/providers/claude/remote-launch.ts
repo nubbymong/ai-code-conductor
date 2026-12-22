@@ -11,7 +11,7 @@
 // status mode) and the hooks: the host's own first (its user settings, then the session
 // folder's project and local settings, then the checkout root's local
 // settings, the files Claude Code itself reads, which core reads on the host
-// first: hostReads), then the helper's hook mode for the nine events the app
+// first: hostReads), then the helper's hook mode for the events the app
 // takes, identical entries dropped, because a --settings `hooks` key replaces
 // the hooks Claude Code would otherwise apply. mcp.json gives the `conductor`
 // tool server as the helper's relay, when the app serves its tools. The CLI
@@ -53,7 +53,7 @@
 // chord-to-bytes table (./clipboard-paste.ts), so a host picks at most a chord
 // from that table, never raw bytes. A configDir outside the home folder is not
 // read: Ctrl+V, as when there is no file.
-import { concatHookMaps, helperHooksBlockFor, helperStatusCommand, hostHookLauncher, type HookLauncher } from '../../hooks/helper-hook-commands'
+import { claudeHookKinds, concatHookMaps, helperHooksBlockFor, helperStatusCommand, hostHookLauncher, type HookLauncher } from '../../hooks/helper-hook-commands'
 import { CANVAS_TOOL_PERMISSIONS, sessionSettings } from '../../hooks/session-settings'
 import { pluginFlatFiles } from '../../canvas/canvas-plugin-text'
 import { HELPER_HOOK_KINDS } from '../../session-helper/protocol'
@@ -371,7 +371,7 @@ export function hooksOfSettingsText(text: string | null): Record<string, unknown
 /** The session's settings file: the host user's own settings (the `home`
  *  read, ~/.claude/settings.json) less mcpServers (the usual SSH setup, deleted
  *  in 2.1.3-beta.40, copied them the same way), then over them the status line, the helper's status mode, and the hooks,
- *  the host's own (in `reads`' order) then the helper's hook mode for the nine
+ *  the host's own (in `reads`' order) then the helper's hook mode for the events
  *  events, identical entries dropped. Claude Code reads some keys differently
  *  by source: a top-level effortLevel in the user's own settings is a
  *  legacy effort it applies to some models only, while in a --settings file it
@@ -381,7 +381,7 @@ export function hooksOfSettingsText(text: string | null): Record<string, unknown
  *  safely: the tab then starts nothing and says why. `claudeVersion`
  *  (2.1.3-beta.40, OPT40 PR 8): the host's Claude Code version as its record
  *  says it (never a question to the host), null or absent when it does not:
- *  at HOOK_ARGS_MIN_CLAUDE or later the nine hook entries start the helper from a program
+ *  at HOOK_ARGS_MIN_CLAUDE or later the app's hook entries start the helper from a program
  *  and its arguments with no shell (helperHookEntry), otherwise the command
  *  string; the status line is the command string either way. `account` (2.1.3-beta.20
  *  section 3.1.7): the tab runs in an account's own folder, so the user's
@@ -399,8 +399,8 @@ export function hooksOfSettingsText(text: string | null): Record<string, unknown
 export function claudeRemoteSettings(helper: RemoteHelperCommands, reads: readonly RemoteHostFile[], account = false, claudeVersion?: string | null, app: ClaudeRemoteSettingsApp = {}): Record<string, unknown> {
   const target = { helperPath: helper.helperPath, store: helper.store, sid: helper.sid, launcher: claudeRemoteHookLauncher(helper) }
   const statusCommand = helperStatusCommand(target)
-  // The nine events the app takes, as buildHelperHooksBlock gives a held session on this computer.
-  const own = helperHooksBlockFor(target, HELPER_HOOK_KINDS, claudeVersion)
+  // The events the app takes, as buildHelperHooksBlock gives a held session on this computer.
+  const own = helperHooksBlockFor(target, claudeHookKinds(HELPER_HOOK_KINDS, claudeVersion), claudeVersion)
   if (statusCommand === null || own === null) throw new Error('the session helper\'s path on the host cannot be put in a status line or hook command safely')
   // Only the settings files' hooks (2.1.3-beta.21: the keybindings read is no settings file).
   const settingsReads = reads.filter((r) => CLAUDE_HOST_READS.some((s) => s.from === r.from && s.path === r.path))
@@ -497,11 +497,14 @@ export const CLAUDE_STATUS_KEEP: readonly string[] = [
  * name; the transcript path and agent id as display text, which the canvas
  * marker queue and the background-context rule compare; the effort level the
  * status strip shows; a StopFailure's error words, which the Watchdog reads;
- * a SessionStart's source. Prompts, tool inputs and results are dropped.
+ * a SessionStart's source; and for Needs you (#861) a call's id and the kinds
+ * of the background work a turn's end lists, never what it does. Prompts, tool
+ * inputs and results are dropped.
  */
 export const CLAUDE_HOOK_KEEP: readonly string[] = [
   'hook_event_name', 'session_id', 'message', 'notification_type', 'tool_name',
   'transcript_path', 'agent_id', 'effort.level', 'error', 'reason', 'error_type', 'source',
+  'tool_use_id', 'background_tasks[].type',
 ]
 
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)

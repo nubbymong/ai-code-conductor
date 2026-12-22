@@ -30,6 +30,8 @@
  *     decides what a feed does: one that reads no screen does nothing, one
  *     that reads its holder's screen parses nothing);
  *  7. the send.
+ * With step 6, one call of the registered screen watch (question-watch.ts,
+ * #861): a look at whether the session is watched; its read happens later.
  *
  * A feed's throw (step 5 or 6) is the feed's own: the chunk still reaches the
  * window. The bytes sent, their order and their timing are each caller's as
@@ -64,6 +66,14 @@ export type SessionOutputWatchdogFeed = (sessionId: string, data: string) => voi
  *  The integrity monitor's module loads nothing, so it is read directly.
  *  Until a feed is registered nothing is fed, as with no Watchdog. */
 let watchdogFeed: SessionOutputWatchdogFeed | null = null
+
+/** Registered by question-watch.ts as it loads, so this module loads nothing
+ *  more (#861): told of each chunk a session's terminal shows. */
+let screenWatch: ((sessionId: string) => void) | null = null
+
+export function setSessionOutputScreenWatch(watch: ((sessionId: string) => void) | null): void {
+  screenWatch = watch
+}
 
 /** Registers the Watchdog's feed, and gives back the one it replaces (so a
  *  test can put it back). */
@@ -154,6 +164,7 @@ export function emitSessionOutput(
     if (route.screen) {
       try { route.screen.feed(sessionId, data) } catch { /* the package's own; the chunk still goes */ }
     }
+    try { screenWatch?.(sessionId) } catch { /* the watch's own; the chunk still goes */ }
   }
   win.webContents.send(ptyDataChannel(sessionId), data)
   return data

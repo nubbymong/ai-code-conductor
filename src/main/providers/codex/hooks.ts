@@ -63,6 +63,19 @@ export type CodexHookEvent = typeof CODEX_HOOK_EVENTS[number]
  *  wait for the answer and is not here. */
 export const CODEX_QUESTION_TOOLS: readonly string[] = Object.freeze(['request_user_input'])
 
+/** #861: Codex does not wait for the app's hooks (they run async), and fires
+ *  PreToolUse and PermissionRequest for one call at the same moment, so an
+ *  approval's request may come first, and its other calls run on beside a
+ *  waiting one. A PreToolUse this close before the request is the call's own
+ *  (VM timings: a shell command's pair within 13 ms in either order, an
+ *  apply_patch's PreToolUse 131 to 2156 ms before; the model's next call about
+ *  7 s after the previous one). */
+export const CODEX_OWN_PRE_WINDOW_MS = 3000
+
+/** #861: Codex says nothing of its own when a finished turn waits for the next
+ *  prompt, so the app marks it after the wait Claude Code's idle_prompt makes. */
+export const CODEX_IDLE_ATTENTION_MS = 60_000
+
 /** Seconds Codex gives one hook run before it stops it. */
 export const CODEX_HOOK_TIMEOUT_SEC = 10
 /** The forwarder, and its Windows wrapper, in `<resourcesDir>/scripts/`. */

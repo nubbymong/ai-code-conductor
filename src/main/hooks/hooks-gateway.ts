@@ -488,9 +488,10 @@ export class HooksGateway {
     const reply = sidForReply && parsedBody ? await this.replyFor(sidForReply, parsedBody) : null
 
     // Every event, PreToolUse and PermissionRequest included, is ingested and
-    // answered at once with an empty `{}` (no decision): the CLI's own prompt
-    // decides every permission, and the app answers none (ADR-030's parity
-    // row "Permission answers from the app").
+    // answered at once with no decision (an empty `{}`, and no body at all for
+    // the events whose answer could decide, below): the CLI's own prompt decides
+    // every permission, and the app answers none (ADR-030's parity row
+    // "Permission answers from the app").
     const result = await this._handleRequestForTest({
       remoteAddress: req.socket.remoteAddress,
       url: req.url,
@@ -533,6 +534,12 @@ export class HooksGateway {
     }
 
     res.statusCode = result.status
+    // #861: the answer to one of these could decide what the user is asked, so
+    // it has no body at all: nothing the app says can allow, deny or answer.
+    if (result.status === 200 && parsedBody && DECIDING_EVENTS.has(eventNameOf(parsedBody) ?? '')) {
+      res.end()
+      return
+    }
     res.setHeader('content-type', 'application/json')
     res.end(result.body)
   }
@@ -656,9 +663,7 @@ export class HooksGateway {
     // Accept Claude Code's real `hook_event_name` as well as the spec'd `event`.
     // Without this the gateway silently drops EVERY live hook (CC sends
     // `hook_event_name`), which is why the events feed + tray appeared dead.
-    const eventName = typeof parsed.hook_event_name === 'string'
-      ? (parsed.hook_event_name as string)
-      : typeof parsed.event === 'string' ? (parsed.event as string) : undefined
+    const eventName = eventNameOf(parsed)
     if (eventName === undefined) return
     const entry = feedEntryOf(sid, eventName, parsed)
     this._eventsTotal++
@@ -674,6 +679,19 @@ export class HooksGateway {
       /* webContents destroyed — spec §Error handling says drop silently */
     }
   }
+}
+
+/** Of the events #861 added, those whose hook answer a CLI acts on as a
+ *  decision: a permission (PermissionRequest), a denied call to try again
+ *  (PermissionDenied) and an MCP server's question (Elicitation,
+ *  ElicitationResult). They are answered with no body at all. Other
+ *  events' answers can decide too (PreToolUse's, say) and get '{}', which
+ *  decides nothing. The app answers none. */
+const DECIDING_EVENTS: ReadonlySet<string> = new Set(['PermissionRequest', 'PermissionDenied', 'Elicitation', 'ElicitationResult'])
+
+/** The event a hook's body names: Claude Code's `hook_event_name`, else `event`. */
+function eventNameOf(parsed: Record<string, unknown>): string | undefined {
+  return typeof parsed.hook_event_name === 'string' ? parsed.hook_event_name : typeof parsed.event === 'string' ? parsed.event : undefined
 }
 
 function isLoopback(a: string | undefined): boolean {

@@ -984,7 +984,7 @@ export interface ElectronAPI {
     killSwitch: (p: unknown) => Promise<unknown>
     onLedgerEvent: (cb: (r: unknown) => void) => () => void
     rendererReady: () => Promise<unknown>
-    onAttention: (cb: (p: { sessionId: string; needsAttention: boolean }) => void) => () => void
+    onAttention: (cb: (p: { sessionId: string; needsAttention: boolean; question?: boolean }) => void) => () => void
   }
   setup: {
     isComplete: () => Promise<boolean>
@@ -2096,7 +2096,7 @@ const electronAPI: ElectronAPI = {
     killSwitch: (p: unknown) => ipcRenderer.invoke(IPC.CHANNELS_KILL_SWITCH, p),
     onLedgerEvent: (cb: (r: unknown) => void) => onChannel(IPC.CHANNELS_LEDGER_EVENT, cb),
     rendererReady: () => ipcRenderer.invoke(IPC.CHANNELS_RENDERER_READY),
-    onAttention: (cb: (p: { sessionId: string; needsAttention: boolean }) => void) =>
+    onAttention: (cb: (p: { sessionId: string; needsAttention: boolean; question?: boolean }) => void) =>
       onChannel(IPC.CHANNELS_ATTENTION, cb),
   },
 }
