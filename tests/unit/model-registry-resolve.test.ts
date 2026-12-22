@@ -594,7 +594,8 @@ describe('resolveModelInfo: a dated id, and a version written with a dot', () =>
     expect(resolveModelInfo(reg, 'gpt-5.5')).toMatchObject({ id: 'gpt-5.5', matchKind: 'exact' })
     expect(resolveModelInfo(reg, 'gpt-5.5-20260101')).toMatchObject({ id: 'gpt-5.5', matchKind: 'prefix' })
     expect(resolveModelInfo(reg, 'azure/gpt-5.5').known).toBe(false)
-    // Opus 5.5 and Sonnet 5.5 behind a gateway's name: the newest, as before.
+    // Opus 5.5 and Sonnet 5.5 behind a gateway's name: their own entries, by
+    // their own patterns.
     expect(resolveModelInfo(reg, 'anthropic/claude-opus-5.5')).toMatchObject({ id: 'claude-opus-5-5', matchKind: 'pattern' })
     expect(resolveModelInfo(reg, 'anthropic/claude-sonnet-5.5')).toMatchObject({ id: 'claude-sonnet-5-5', matchKind: 'pattern' })
   })

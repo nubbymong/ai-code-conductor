@@ -438,13 +438,13 @@ describe('a fetched file is held to a strict shape', () => {
   // inside the date. The rules take such an id.)
   it.each([
     ['its id is a shipped id written with a dot', { id: 'claude-opus-4.7', patterns: [], family: 'opus', label: 'Opus 4.7' }, 'claude-opus-4-7'],
-    ['its id is the newest shipped id of its family written with a dot', { id: 'claude-opus-5.5', patterns: [], family: 'opus', label: 'Opus 5.5' }, 'claude-opus-5-5'],
+    ['its id is the newest shipped id of its family written with a dot', { id: 'claude-opus-5.6', patterns: [], family: 'opus', label: 'Opus 5.6' }, 'claude-opus-5-6'],
     ['its id is a shipped dated id written with a dot', { id: 'claude-opus-4.7-20260101', patterns: [], family: 'opus', label: 'Opus 4.7 (dated)' }, 'claude-opus-4-7'],
     ['its id is a shipped id written with a dot, one that starts with another shipped id', { id: 'claude-fable-5.2', patterns: [], family: 'fable', label: 'Fable 5.2' }, 'claude-fable-5-2'],
     ['its id is that shipped id\'s dated id written with a dot', { id: 'claude-fable-5.2-20260101', patterns: [], family: 'fable', label: 'Fable 5.2 (dated)' }, 'claude-fable-5-2'],
     ['an alias is a shipped id written with a dot, on a model whose id is not its start', { id: 'claude-opus-6', patterns: ['opus-6'], aliases: ['claude-opus-4.7'], family: 'opus', label: 'Opus 6' }, 'claude-opus-4-7'],
     ['an alias is a shipped id written with a dot, and starts with the new id', { id: 'claude-opus-4.', patterns: [], aliases: ['claude-opus-4.7'], family: 'opus', label: 'Opus 4' }, 'claude-opus-4-7'],
-    ['an alias is the newest shipped id of its family written with a dot, and starts with the new id', { id: 'claude-opus-5.', patterns: [], aliases: ['claude-opus-5.5'], family: 'opus', label: 'Opus 5' }, 'claude-opus-5-5'],
+    ['an alias is the newest shipped id of its family written with a dot, and starts with the new id', { id: 'claude-opus-5.', patterns: [], aliases: ['claude-opus-5.6'], family: 'opus', label: 'Opus 5' }, 'claude-opus-5-6'],
     ['an alias is a shipped dated id written with a dot, and starts with the new id', { id: 'claude-opus-4.7-2026', patterns: [], aliases: ['claude-opus-4.7-20260101'], family: 'opus', label: 'Opus 4.7 2026' }, 'claude-opus-4-7'],
     ['an alias is a shipped [1m] name written with a dot, and starts with the new id', { id: 'claude-opus-4.', patterns: [], aliases: ['claude-opus-4.7[1m]'], family: 'opus', label: 'Opus 4' }, 'claude-opus-4-7'],
     // The alias starts with the new id, and so does the shipped id once both
