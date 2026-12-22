@@ -1254,15 +1254,19 @@ describe('Codex 0.179.0: a footer on three rows and more, as run 51115403201 rec
 
   // A draft's rows stand above the footer: the footer is the last footer-shaped row and what follows it.
   it('a draft whose last row looks like a folder, or like the footer itself, stays the draft', () => {
-    for (const looks of ['  /private/var/folders/', `  GPT-5.5 high ${DOT} /tmp/ccc-vitest-`]) {
+    // Between the two rules (Linux, macOS), and without them (Windows).
+    const looking: ReadonlyArray<readonly [string, boolean]> = [['  /private/var/folders/', true], [`  GPT-5.5 high ${DOT} /tmp/ccc-vitest-`, false]]
+    for (const [looks, between] of looking) {
       for (const footer of [MAC_50.footer, [sized(50)(`${HEAD_OF('medium')} /tmp/work`)]]) {
-        const screen = [ruleAt(50), sized(50)(`${P} p11 note`), sized(50)(looks), ruleAt(50), ...footer, underRow(50, '', COUNT_1)]
+        const rules = between ? [ruleAt(50)] : []
+        const screen = [...rules, sized(50)(`${P} p11 note`), sized(50)(looks), ...rules, ...footer, underRow(50, '', COUNT_1)]
         const text = `p11 note ${looks.trim()}`
         expect(codexComposerDraft(screen), looks).toBe(text.replace(/\s+/g, ''))
         expect(codexComposerRows(screen), looks).toBe(2)
         expect(codexTextTyped(screen, text, null, AT_REST), looks).toBe(true)
         expect(codexTextTyped(screen, 'p11 note', null, AT_REST), looks).toBe(false)
-        expect(codexFooterReading(screen), looks).toEqual({ model: 'GPT-5.5', level: 'medium', planMode: false })
+        // A draft of two rows: the screen is not read as ready, as before, so no footer reading either.
+        expect(readCodexScreen(screen).screen, looks).toBe('unrecognised')
       }
     }
   })
@@ -1282,7 +1286,7 @@ describe('Codex 0.179.0: a footer on three rows and more, as run 51115403201 rec
     refused('between row one and row two', 50, [one, popup, two, three])
     refused('after row three', 50, [one, two, three, popup])
     // Titled, so the word wrap alone would take it: the popup row is what refuses it.
-    const titled = [`${HEAD_OF('medium')} /tmp/a`, `  ${DOT} ${'t'.repeat(40)}`].map(sized(50))
+    const titled = [`${HEAD_OF('medium')} /tmp/a ${DOT} ${'t'.repeat(18)}`, `  ${'u'.repeat(46)}`].map(sized(50))
     expect(readCodexScreen([...ruled(50), ...titled, sized(50)('  tail-of-the-title'), underRow(50, AGENTS_ONLY, COUNT_1)]).screen).toBe('ready')
     refused('a popup row where the title wraps', 50, [...titled, popup])
   })

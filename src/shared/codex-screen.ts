@@ -674,6 +674,8 @@ function underFooterRowOf(row: ScreenLine, footerRow: ScreenLine): UnderFooterRo
 }
 /** #436: the footer's title after its folder, a second " . " and a word. */
 const TITLE_AFTER_FOLDER_RE = new RegExp(` ${MIDDLE_DOT} \\S`)
+/** The same on a further row of the footer, where the dot may start the row. */
+const TITLE_ON_ROW_RE = new RegExp(`(?:^| )${MIDDLE_DOT} \\S`)
 /** 2.1.3-beta.19 section 4: Codex 0.170.0 and 0.172.0
  *  add the thread's title to the footer once a prompt is sent ("<model>
  *  <effort> . <folder> . <title>"), and where that does not fit across the
@@ -732,10 +734,13 @@ const TITLE_AFTER_FOLDER_RE = new RegExp(` ${MIDDLE_DOT} \\S`)
  *  the folder fills row one and the dot starts row two, so `first` is the
  *  footer with no title begun, at the pane's edge (the dot, with the space
  *  the wrap took, would have passed the row's last cell).
- *  Not recorded, so still refused: a footer wrapped onto three rows or more
- *  (a folder longer than one row, which Codex cuts at the row's edge, or a
- *  title that does not fit after the folder on row two), a wrap at a space
- *  inside the folder (it reads the same as a cut Codex never makes, between
+ *  2.1.3-beta.42 (#845): and onto three rows or more, as the job recorded it
+ *  on 0.179.0 in a pane of 50 and of 40 columns: `rows` are the footer's
+ *  rows, its first as above and each further one what the rules above put
+ *  under the row before it (footerRowFollows), at the footer's indent; once
+ *  the title has begun, the rule for the rows after it is the title's.
+ *  Not recorded, so still refused: a part longer than a row, which Codex cuts
+ *  at the row's edge, a wrap at a space inside the folder (it reads the same as a cut Codex never makes, between
  *  two letters), a wrap after that dot (the title whole on row two), a cut
  *  beside a character
  *  past ASCII that is not a letter to Codex (the break table lists the
@@ -745,26 +750,35 @@ const TITLE_AFTER_FOLDER_RE = new RegExp(` ${MIDDLE_DOT} \\S`)
  *  holding any character past ASCII may be cut where the reader does not
  *  expect), a row that holds two spaces in a row, and a row whose width the
  *  reader does not know. */
-function footerWrapped(first: ScreenLine, second: ScreenLine, footer: RegExp): boolean {
+function footerWrapped(rows: readonly ScreenLine[], footer: RegExp): boolean {
+  const first = rows[0]
   const start = footer.exec(first.text)
   const noFolder = start ? false : footerNoFolderRe(footer)?.test(first.text) === true
   if (!start && !noFolder) return false
-  const titled = start !== null && TITLE_AFTER_FOLDER_RE.test(first.text.slice(start[0].length))
-  if (first.width === undefined || first.end === undefined) return false
+  let titled = start !== null && TITLE_AFTER_FOLDER_RE.test(first.text.slice(start[0].length))
   const indent = /^ */.exec(first.text)?.[0] ?? ''
-  if (!second.text.startsWith(indent)) return false
-  const rowOne = first.text.slice(indent.length)
-  const rowTwo = second.text.slice(indent.length)
-  if (rowTwo === '' || rowTwo.startsWith(' ') || rowOne.includes('  ') || rowTwo.includes('  ')) return false
-  if (ANY_FOOTER_RE.test(second.text) || POPUP_ROW_RE.test(second.text) || underFooterRowOf(second, first) !== null) return false
-  // Row two's first word, with the space the wrap took, would not have fitted.
-  const wordWrapped = first.end + 1 + [...rowTwo.split(' ')[0]].length > first.width
+  for (let k = 1; k < rows.length; k++) {
+    if (!footerRowFollows(rows[k - 1], rows[k], indent, titled, noFolder && k === 1)) return false
+    titled ||= TITLE_ON_ROW_RE.test(rows[k].text.slice(indent.length))
+  }
+  return true
+}
+/** Whether Codex's wrap put `next` under `row` in its footer. `titled`: the thread's title has begun.
+ *  `bare`: `row` is the footer's first row with the dot and nothing after it. */
+function footerRowFollows(row: ScreenLine, next: ScreenLine, indent: string, titled: boolean, bare: boolean): boolean {
+  if (row.width === undefined || row.end === undefined || !next.text.startsWith(indent)) return false
+  const one = row.text.slice(indent.length)
+  const two = next.text.slice(indent.length)
+  if (two === '' || two.startsWith(' ') || one.includes('  ') || two.includes('  ')) return false
+  if (ANY_FOOTER_RE.test(next.text) || POPUP_ROW_RE.test(next.text) || underFooterRowOf(next, row) !== null) return false
+  // The next row's first word, with the space the wrap took, would not have fitted.
+  const wordWrapped = row.end + 1 + [...two.split(' ')[0]].length > row.width
   if (titled) return wordWrapped
-  if (noFolder) return first.end + 1 + [...partFrom(rowTwo, 0)].length > first.width
+  if (bare) return row.end + 1 + [...partFrom(two, 0)].length > row.width
   // Between the folder and the title, before its dot.
-  if (rowTwo.startsWith(`${MIDDLE_DOT} `)) return wordWrapped
-  const part = folderCutPart(rowOne, rowTwo)
-  return part !== null && first.end + [...part].length > first.width
+  if (two.startsWith(`${MIDDLE_DOT} `)) return wordWrapped
+  const part = folderCutPart(one, two)
+  return part !== null && row.end + [...part].length > row.width
 }
 /** #582: a letter or a digit, as Rust's char::is_alphanumeric reads one. */
 const ALNUM_RE = /^[\p{L}\p{N}]$/u
@@ -832,17 +846,20 @@ function folderCutPart(one: string, two: string): string | null {
   if (!breaksAfter(text, one.length - 1)) return null
   return partFrom(text, one.length)
 }
-/** `rows` less the second row of Codex's footer wrapped onto two rows at its
- *  end (footerWrapped), so a reader takes the footer's first row as the
- *  footer; and whether it was. Review round 4 (#582): where that first row
- *  holds no folder (it moved whole onto row two), the readers take the two
+/** `rows` less the further rows of Codex's footer wrapped onto more rows at
+ *  their end (footerWrapped), so a reader takes the footer's first row as the
+ *  footer; and whether it was. That row is the last one shaped like a footer:
+ *  a draft's rows stand above it. Review round 4 (#582): where it holds no
+ *  folder (the folder moved whole onto row two), the readers take those two
  *  rows joined at the space the wrap took, the footer they are. */
 function lessWrap(rows: ScreenLine[], footer: RegExp): { rows: ScreenLine[]; wrapped: boolean } {
-  const n = rows.length
-  if (n < 2 || !footerWrapped(rows[n - 2], rows[n - 1], footer)) return { rows, wrapped: false }
-  const first = rows[n - 2]
-  const head = footer.test(first.text) ? first : { ...first, text: `${first.text} ${rows[n - 1].text.trimStart()}` }
-  return { rows: [...rows.slice(0, n - 2), head], wrapped: true }
+  const noFolder = footerNoFolderRe(footer)
+  let at = rows.length - 2
+  while (at >= 0 && !footer.test(rows[at].text) && noFolder?.test(rows[at].text) !== true) at--
+  if (at < 0 || !footerWrapped(rows.slice(at), footer)) return { rows, wrapped: false }
+  const first = rows[at]
+  const head = footer.test(first.text) ? first : { ...first, text: `${first.text} ${rows[at + 1].text.trimStart()}` }
+  return { rows: [...rows.slice(0, at), head], wrapped: true }
 }
 /** The rows under the composer row `i` of `shown`, less one row Codex draws
  *  under its footer when it is the last row, at the indent of the row above
@@ -1268,8 +1285,8 @@ export function codexPastedContentShown(lines: ScreenLine[] | null | undefined, 
  *  tall holds a text that cannot be confirmed on screen. 2.1.3-beta.12 C3:
  *  one of Codex's rows under the footer, as the last row, is not counted,
  *  whatever the composer's height (HINT_ROWS; since 2.1.3-beta.17 C7 the
- *  warning row too), nor (#436) the second row of a footer Codex wraps onto
- *  two rows as recorded. */
+ *  warning row too), nor (#436) the further rows of a footer Codex wraps as
+ *  recorded. */
 export function codexComposerRows(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null): number | null {
   if (!lines || lines.length === 0) return null
   const shown = shownRows(lines)
