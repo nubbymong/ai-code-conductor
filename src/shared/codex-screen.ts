@@ -518,7 +518,12 @@ export function createCodexTitleWatch(now: () => number = () => Date.now()): Cod
     read(title) {
       const seen = typeof title === 'string' ? title : null
       // A change the output showed was timed when the output set it; only one it never showed is timed from here.
-      if (lastRead !== undefined && seen !== lastRead && seen !== lastSet) { setAt = now(); spins = undefined }
+      // The run's first read has no earlier title to differ from, so it stamps nothing; a title on it that the output
+      // did not set ends the count all the same (#859).
+      if (seen !== lastRead && seen !== lastSet) {
+        if (lastRead !== undefined) setAt = now()
+        spins = undefined
+      }
       lastRead = seen
       return standing(seen)
     },
