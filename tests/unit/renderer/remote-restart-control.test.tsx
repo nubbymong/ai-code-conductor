@@ -474,13 +474,37 @@ describe('the one Restart of a tab on another machine (2.1.3-beta.34)', () => {
     await act(async () => { press('restart-warning-tell') })
     await settle()
     const submit = (window as any).electronAPI.pty.submitPrompt
-    expect(submit).toHaveBeenCalledWith({ sessionId: 'rs1', text: 'Restarting soon: stop background agents, write a resume prompt, then say ready.' })
+    expect(submit).toHaveBeenCalledWith({ sessionId: 'rs1', text: 'Restarting soon: stop background agents, write a resume prompt, then say ready.' }, expect.any(Function))
     expect(warning()).toBeNull()
     expect(document.activeElement).toBe(control())
     expect(control().textContent).toBe(`Told${DOT}Restart`)
     expect(killSessionPty).not.toHaveBeenCalled()
     act(() => { control().click() })
     expect(document.body.querySelector('[data-testid="restart-warning-tell"]')!.textContent).toBe('Tell again')
+  })
+})
+
+describe('a heads-up that waits for a turn to end (2.1.3-beta.42, #853)', () => {
+  const telling = () => {
+    const drop = vi.fn()
+    ;(window as any).electronAPI.pty.submitPrompt = vi.fn((_a: unknown, onWaiting: (d: () => void) => void) => { onWaiting(drop); return new Promise(() => {}) })
+    return drop
+  }
+
+  it.each(['restart-warning-cancel', 'restart-warning-restart'])('is taken back by %s of the warning opened again', async (button) => {
+    const drop = telling()
+    screen = BUSY_SCREEN
+    renderWith(makeSession())
+    act(() => { control().click() })
+    await act(async () => { press('restart-warning-tell') })
+    await settle()
+    expect(notice()?.text).toMatch(/^Waiting for /)
+    expect(drop).not.toHaveBeenCalled()
+    act(() => { control().click() })
+    await act(async () => { press(button) })
+    await settle()
+    expect(drop).toHaveBeenCalledTimes(1)
+    expect(notice()?.text ?? '').not.toMatch(/^Waiting for /)
   })
 })
 

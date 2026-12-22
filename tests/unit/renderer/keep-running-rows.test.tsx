@@ -350,10 +350,29 @@ describe('Tell session', () => {
     click(part('a', 'tell'))
     await act(async () => { await Promise.resolve() })
     expect(calls.submit).toHaveBeenCalledTimes(1)
-    expect(calls.submit).toHaveBeenCalledWith({ sessionId: 'a', text: CLOSING_TEXT })
+    expect(calls.submit).toHaveBeenCalledWith({ sessionId: 'a', text: CLOSING_TEXT }, expect.any(Function))
     for (const f of [calls.gracefulExit, calls.allowClose, calls.cancelClose, on.keep, on.all, on.cancel]) expect(f).not.toHaveBeenCalled()
     // Still there, still live: the dialog stays until the user closes it.
     expect(rows()).toHaveLength(1)
+  })
+
+  it('a heads-up that waits for a turn to end says so in its row, and a dialog that closes takes it back (#853)', async () => {
+    const drop = vi.fn()
+    calls.submit.mockImplementation((_a: unknown, onWaiting: (d: () => void) => void) => { onWaiting(drop); return new Promise(() => {}) })
+    show('a', S.BUSY)
+    await open('close', [A, B])
+    click(part('a', 'tell'))
+    await act(async () => { await Promise.resolve() })
+    expect(rowOf('a').textContent).toMatch(/Waiting for /)
+    // Pressed again while it waits: nothing more is typed, and it is not said to be told.
+    click(part('a', 'tell'))
+    await act(async () => { await Promise.resolve() })
+    expect(calls.submit).toHaveBeenCalledTimes(1)
+    expect(part('a', 'tell').textContent).toBe(RESTART_WORDS.tell)
+    expect(drop).not.toHaveBeenCalled()
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    expect(drop).toHaveBeenCalledTimes(1)
   })
 
   it('the closing text is the approved Restart sentence with one word changed', () => {
@@ -601,7 +620,7 @@ describe('only sessions the close would end are rows', () => {
     await open('update', [A])
     click(part('a', 'tell'))
     await act(async () => { await Promise.resolve() })
-    expect(calls.submit).toHaveBeenCalledWith({ sessionId: 'a', text: CLOSING_TEXT })
+    expect(calls.submit).toHaveBeenCalledWith({ sessionId: 'a', text: CLOSING_TEXT }, expect.any(Function))
   })
 
   it('more than 8 tabs: the rows first, then today\'s counts', async () => {

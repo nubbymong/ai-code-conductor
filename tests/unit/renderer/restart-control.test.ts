@@ -35,7 +35,7 @@ import {
   RESTART_WORDS, hasReconnect, restartFace, restartTabKind, stateChipWords, tellWords, waitingUpdate, warningChips, warningFocus,
   type WaitingUpdate,
 } from '../../../src/renderer/lib/restartControl'
-import { defaultRestartDeps, runRestart, tellSession, UPDATED_MS, type RestartRunDeps, type RestartRunInput } from '../../../src/renderer/lib/restartRun'
+import { defaultRestartDeps, dropWaitingTell, runRestart, tellSession, UPDATED_MS, type RestartRunDeps, type RestartRunInput } from '../../../src/renderer/lib/restartRun'
 import { useTabLinkStore } from '../../../src/renderer/stores/tabLinkStore'
 
 const UPDATE: WaitingUpdate = { name: 'Tool', version: '1.4.0', installs: true }
@@ -387,7 +387,7 @@ describe('Tell session', () => {
     const setTold = vi.fn(); const notify = vi.fn()
     const submit = vi.fn(async () => ({ outcome: 'sent' as const }))
     expect(await tellSession('s1', 'Tool', 'run-1', { setTold, notify }, submit)).toBe(true)
-    expect(submit).toHaveBeenCalledWith({ sessionId: 's1', text: tellWords('Tool') })
+    expect(submit).toHaveBeenCalledWith({ sessionId: 's1', text: tellWords('Tool') }, expect.any(Function))
     expect(setTold).toHaveBeenCalledWith('s1', 'run-1')
   })
 
@@ -438,5 +438,48 @@ describe('a tab under tmux: the End its Restart sends', () => {
     } finally {
       ;(window as unknown as { electronAPI: unknown }).electronAPI = before
     }
+  })
+})
+
+describe('Tell session while the heads-up waits for a turn to end (2.1.3-beta.42, #853)', () => {
+  /** A door that says it waits, and is answered when the test says. */
+  function waitingDoor() {
+    const drop = vi.fn()
+    let answer!: (r: any) => void
+    const submit = vi.fn((_a: unknown, onWaiting?: (drop: () => void) => void) => {
+      onWaiting!(drop)
+      return new Promise<any>((r) => { answer = r })
+    })
+    return { drop, submit, answer: (r: unknown) => answer(r) }
+  }
+
+  it('says so on the tab until it went', async () => {
+    const d = waitingDoor()
+    const setTold = vi.fn(); const notify = vi.fn(); const resolve = vi.fn()
+    const told = tellSession('s9', 'Tool', 'run-1', { setTold, notify, resolve }, d.submit)
+    expect(notify).toHaveBeenCalledWith('s9', expect.objectContaining({ text: expect.stringMatching(/^Waiting for /), tone: 'info', ms: null, run: 'run-1' }))
+    // A second press while it waits types nothing more and marks nothing.
+    expect(await tellSession('s9', 'Tool', 'run-1', { setTold, notify, resolve }, d.submit)).toBe(false)
+    expect(d.submit).toHaveBeenCalledTimes(1)
+    expect(setTold).not.toHaveBeenCalled()
+    d.answer({ outcome: 'sent' })
+    expect(await told).toBe(true)
+    expect(setTold).toHaveBeenCalledWith('s9', 'run-1')
+    expect(resolve).toHaveBeenCalledWith('s9', expect.any(String))
+    expect(d.drop).not.toHaveBeenCalled()
+  })
+
+  it('dropped while it waits: taken back, and nothing more is said of it', async () => {
+    const d = waitingDoor()
+    const setTold = vi.fn(); const notify = vi.fn(); const resolve = vi.fn()
+    const told = tellSession('s8', null, 'run-1', { setTold, notify, resolve }, d.submit)
+    dropWaitingTell('s8')
+    dropWaitingTell('s8')
+    expect(d.drop).toHaveBeenCalledTimes(1)
+    expect(resolve).toHaveBeenCalledTimes(1)
+    d.answer({ outcome: 'not-sent', reason: 'session-gone' })
+    expect(await told).toBe(false)
+    expect(setTold).not.toHaveBeenCalled()
+    expect(notify).toHaveBeenCalledTimes(1)
   })
 })

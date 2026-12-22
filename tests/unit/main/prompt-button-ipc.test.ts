@@ -18,13 +18,16 @@ const h = vi.hoisted(() => ({
   readThrows: false,
   exposed: {} as Record<string, any>,
   invoke: vi.fn(async () => undefined),
+  on: new Map<string, (...a: unknown[]) => unknown>(),
+  send: vi.fn(),
+  hears: new Map<string, (...a: unknown[]) => unknown>(),
 }))
 vi.mock('electron', () => ({
-  ipcMain: { handle: (ch: string, fn: (...a: unknown[]) => unknown) => { h.handlers.set(ch, fn) }, on: vi.fn() },
+  ipcMain: { handle: (ch: string, fn: (...a: unknown[]) => unknown) => { h.handlers.set(ch, fn) }, on: (ch: string, fn: (...a: unknown[]) => unknown) => { h.on.set(ch, fn) } },
   BrowserWindow: class {},
   app: { getVersion: () => '9.9.9-test' },
   contextBridge: { exposeInMainWorld: (name: string, api: unknown) => { h.exposed[name] = api } },
-  ipcRenderer: { invoke: h.invoke, send: vi.fn(), on: vi.fn(), removeListener: vi.fn(), once: vi.fn(), off: vi.fn(), sendSync: vi.fn() },
+  ipcRenderer: { invoke: h.invoke, send: h.send, on: (ch: string, fn: (...a: unknown[]) => unknown) => { h.hears.set(ch, fn) }, removeListener: vi.fn(), once: vi.fn(), off: vi.fn(), sendSync: vi.fn() },
 }))
 vi.mock('../../../src/main/pty-manager', () => ({
   spawnPty: vi.fn(), writePty: vi.fn(), resizePty: vi.fn(), killPty: vi.fn(), getSshFlow: vi.fn(), endSshRemote: vi.fn(),
@@ -179,5 +182,44 @@ describe('the preload bridge', () => {
     await api.pty.submitPrompt({ sessionId: SID, text: 'explain this' })
     expect(h.invoke).toHaveBeenCalledTimes(1)
     expect(h.invoke).toHaveBeenCalledWith(IPC.PTY_SUBMIT_PROMPT, { sessionId: SID, text: 'explain this' })
+  })
+})
+
+describe('a waiting text taken back (2.1.3-beta.42, #853)', () => {
+  it('[host] the app\'s window takes back the call it numbered, and only while it runs', async () => {
+    let wanted: (() => boolean) | undefined
+    let answer!: (r: unknown) => void
+    vi.mocked(sessionInput.submitPrompt).mockImplementationOnce(((_s: string, _t: string, _m: string, _w: () => void, stillWanted: () => boolean) => {
+      wanted = stillWanted
+      return new Promise((r) => { answer = r })
+    }) as never)
+    const call = submit(fromApp, { sessionId: SID, text: 'closing soon', waitId: 7 }) as Promise<unknown>
+    const take = h.on.get(IPC.PTY_SUBMIT_DROP)!
+    expect(wanted!()).toBe(true)
+    take({ sender: {}, senderFrame: mainFrame }, 7)
+    take(fromApp, 'seven')
+    take(fromApp, 8)
+    expect(wanted!()).toBe(true)
+    take(fromApp, 7)
+    expect(wanted!()).toBe(false)
+    answer({ outcome: 'not-sent', reason: 'session-gone' })
+    expect(await call).toEqual({ outcome: 'not-sent', reason: 'session-gone' })
+  })
+
+  it('[host] the preload hands the waiting caller the way to take its text back', async () => {
+    await import('../../../src/preload/index')
+    const api = h.exposed.electronAPI as { pty: { submitPrompt: (a: object, w: (drop: () => void) => void) => Promise<unknown> } }
+    let drop: (() => void) | undefined
+    let done!: () => void
+    h.invoke.mockClear()
+    h.invoke.mockImplementationOnce((() => new Promise<void>((r) => { done = r })) as never)
+    const call = api.pty.submitPrompt({ sessionId: SID, text: 'closing soon' }, (d) => { drop = d })
+    const waitId = (h.invoke.mock.calls[0] as unknown as [string, { waitId: number }])[1].waitId
+    h.hears.get(IPC.PTY_SUBMIT_WAITING)!({}, waitId)
+    h.send.mockClear()
+    drop!()
+    expect(h.send).toHaveBeenCalledWith(IPC.PTY_SUBMIT_DROP, waitId)
+    done()
+    await call
   })
 })

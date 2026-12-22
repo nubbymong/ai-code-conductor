@@ -5,14 +5,14 @@
 import { describe, it, expect, beforeAll, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
-  prompts: [] as Array<{ text: string; onWaiting?: () => void; answer: (r: unknown) => void }>,
+  prompts: [] as Array<{ text: string; onWaiting?: () => void; stillWanted?: () => boolean; answer: (r: unknown) => void }>,
 }))
 
 vi.mock('../../../src/main/providers', () => ({
   getProvider: () => ({
     runScreen: {
-      prompt: (_id: string, text: string, opts: { onWaiting?: () => void }) =>
-        new Promise((answer) => { h.prompts.push({ text, onWaiting: opts.onWaiting, answer }) }),
+      prompt: (_id: string, text: string, opts: { onWaiting?: () => void; stillWanted?: () => boolean }) =>
+        new Promise((answer) => { h.prompts.push({ text, onWaiting: opts.onWaiting, stillWanted: opts.stillWanted, answer }) }),
     },
   }),
 }))
@@ -63,5 +63,29 @@ describe('a press while one waits for the turn', () => {
     expect(h.prompts.length).toBe(2)
     h.prompts[1]!.answer({ outcome: 'sent' })
     expect(await two).toEqual({ outcome: 'sent' })
+  })
+})
+
+describe('a text its caller takes back while it waits', () => {
+  it('the run screen is told, the same text is a new press, and one not yet typed is never typed', async () => {
+    h.prompts.length = 0
+    let wanted = true
+    const one = input.submitPrompt('s-back', 'closing soon', 'send', () => {}, () => wanted)
+    await after(0)
+    h.prompts[0]!.onWaiting!()
+    expect(h.prompts[0]!.stillWanted!()).toBe(true)
+    let queued = true
+    const behind = input.submitPrompt('s-back', 'and this', 'send', () => {}, () => queued)
+    queued = false
+    wanted = false
+    expect(h.prompts[0]!.stillWanted!()).toBe(false)
+    const again = input.submitPrompt('s-back', 'closing soon', 'send')
+    h.prompts[0]!.answer({ outcome: 'not-sent', reason: 'session-gone' })
+    await one
+    expect(await behind).toEqual({ outcome: 'not-sent', reason: 'session-gone' })
+    await after(0)
+    expect(h.prompts.map((p) => p.text)).toEqual(['closing soon', 'closing soon'])
+    h.prompts[1]!.answer({ outcome: 'sent' })
+    expect(await again).toEqual({ outcome: 'sent' })
   })
 })

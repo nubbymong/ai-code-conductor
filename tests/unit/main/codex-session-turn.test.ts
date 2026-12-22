@@ -248,3 +248,13 @@ describe('an answer that says the text was written (2.1.3-beta.42, #853)', () =>
     expect(resendIdsOf(tallyBroadcast([result], [SID]))).toEqual([])
   }, 20_000)
 })
+
+describe('the prompt door and a text taken back (2.1.3-beta.42, #853)', () => {
+  it('the caller\'s "still wanted" goes with the text to the one that types it', async () => {
+    const seen: Array<{ stillWanted?: () => boolean }> = []
+    const own = codexDoorMembers({ has: () => true, submit: async (_id, _t, o) => { seen.push(o as never); return { delivered: true } }, submitClipboard: undefined })
+    const stillWanted = (): boolean => false
+    await own.prompt('s', 'carry on', { readyWaitMs: 1, maxCodePoints: 8_000, enterDelayMs: 1, stillWanted }, typing)
+    expect(seen[0]!.stillWanted).toBe(stillWanted)
+  })
+})
