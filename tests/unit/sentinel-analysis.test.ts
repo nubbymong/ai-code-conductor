@@ -283,7 +283,7 @@ describe('the analysis of a Codex update (P3.9)', () => {
     // breaks the launch. 2.1.3-beta.39 (SENT39): and every key the app passes is
     // on that list, which its CI proves, so the deprecation itself is not a break.
     expect(p).toContain('-m <model>, -c key=value overrides (from 0.175.0 Codex takes -c only for keys on its frozen legacy-field list; every key the Conductor passes is on that list:')
-    expect(p).toMatch(/its CI proves each one loads, so the deprecation of -c and --config is NOT a break, but a release that drops one of these keys from the list, or stops taking -c, is\), --sandbox, --ask-for-approval and the resume subcommand/)
+    expect(p).toMatch(/its CI proves each one loads, so the deprecation of -c and --config is NOT a break, but a release that drops one of these keys from the list, or stops taking -c, is\), --sandbox, --ask-for-approval and the resume subcommand, and from 0\.156\.0 --no-daemon/)
     // 2.1.3-beta.35 (CXSB): the Windows sandbox key, the MXC check, the setup marker and the setup screens.
     expect(p).toContain('on Windows the windows.sandbox=mxc|elevated|unelevated key, the MXC check `codex sandbox --permission-profile`, the .sandbox/setup_marker.json version and the sandbox setup screens')
     expect(p).toContain('3. Session files: the rollout JSONL files under CODEX_HOME/sessions')
