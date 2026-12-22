@@ -7,7 +7,9 @@
  *   read     ready = the spawn answered, its link is live and, for a session that runs a CLI, its first output has come; or it cannot start by
  *            rule (Not started). A tab whose last start reached nothing is unreached; a start that opened a question for the user is an ask.
  *   wouldAsk what a first click on the tab would ask the user, read from the same rules the view uses (shouldGateAccountChoice, the launch step):
- *            such a tab is kept and its start is not begun, so no pile of dialogs waits under the cover.
+ *            such a tab is kept and its start is not begun, so no pile of dialogs waits under the cover. A sign-in question main has open for the
+ *            tab's machine (its password, a key's passphrase) is one too. A password or a sudo password that ssh asks for in the terminal itself is
+ *            not something the app is told of, so it is not read here.
  *
  * It tests no assistant by name: the account question is the view's own predicate (sessionLaunch), the sign-in question is the launch step's (launchAccount).
  */
@@ -17,6 +19,7 @@ import { useSessionStore } from '../stores/sessionStore'
 import { useTabLinkStore, isStartAwaited } from '../stores/tabLinkStore'
 import { useAccountGateStore } from '../stores/accountGateStore'
 import { useLaunchAckStore } from '../stores/launchAckStore'
+import { useRemoteSignInStore } from '../stores/remoteSignInStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { useLogsStore } from '../stores/useLogsStore'
@@ -31,6 +34,8 @@ import { resolveLaunchAccount, launchStep, providerOffForLaunch } from '../utils
 export const ASK_WORDS = Object.freeze({
   account: 'Choose account',
   signIn: 'Confirm sign-in',
+  password: 'Password sign-in',
+  passphrase: 'Key passphrase',
 })
 
 /** Tabs whose first output has been heard in this run of the app (a CLI that says nothing is not back). */
@@ -60,10 +65,23 @@ export function machineKeyOf(id: string): string | null {
   return `${s.sshConfig.host.trim().toLowerCase()}:${s.sshConfig.port}`
 }
 
+/** The word of a sign-in question main has open for this tab's machine (main names the machine `user@host:port`), or null. One whose wait has run
+ *  out is over, whether or not it was ever drawn. */
+function openSignInWord(s: ReturnType<typeof sessionOf>): string | null {
+  if (!s?.sshConfig) return null
+  const machine = `${s.sshConfig.username}@${s.sshConfig.host}:${s.sshConfig.port}`.toLowerCase()
+  const now = Date.now()
+  const ask = useRemoteSignInStore.getState().asks.find((a) => a.machine.toLowerCase() === machine && a.arrivedAt + a.waitMs > now)
+  if (!ask) return null
+  return ask.kind === 'password' ? ASK_WORDS.password : ASK_WORDS.passphrase
+}
+
 /** What a first click on this tab would ask the user, as the view that starts it would ask it; null when it asks nothing. */
 export function wouldAskTab(id: string): string | null {
   const s = sessionOf(id)
   if (!s) return null
+  const signIn = openSignInWord(s)
+  if (signIn) return signIn
   const gate = useAccountGateStore.getState()
   const snapshot = useProviderAccountsStore.getState().snapshot
   // The account choice: the view's own rule (a resumed session on its own account was marked predetermined and asks nothing).
@@ -93,6 +111,15 @@ export function readTab(id: string): Reading {
   if (!s) return 'gone'
   if (useAccountGateStore.getState().isPending(id)) return { asks: ASK_WORDS.account }
   if (useLaunchAckStore.getState().isPending(id)) return { asks: ASK_WORDS.signIn }
+  const start = readStart(id, s)
+  if (start !== 'pending') return start
+  // Not back, and its machine waits for the user's answer: that is what it waits for.
+  const signIn = openSignInWord(s)
+  return signIn ? { asks: signIn } : 'pending'
+}
+
+/** Where the tab's own start stands. */
+function readStart(id: string, s: NonNullable<ReturnType<typeof sessionOf>>): 'pending' | 'ready' | 'unreached' {
   const nothing = useTabLinkStore.getState().nothing[id]
   if (nothing === 'unreached') return 'unreached'
   // Not started by rule (its provider is off, a refusal, Not now): settled, and counted as ready.
@@ -126,6 +153,7 @@ function watchTabs(ids: readonly string[], fn: () => void): () => void {
   offs.push(useTabLinkStore.subscribe(fn))
   offs.push(useAccountGateStore.subscribe(fn))
   offs.push(useLaunchAckStore.subscribe(fn))
+  offs.push(useRemoteSignInStore.subscribe(fn))
   offs.push(onSpawned(fn))
   offs.push(onShownSize(fn))
   return () => { for (const off of offs) off() }

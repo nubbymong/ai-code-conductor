@@ -137,7 +137,7 @@ describe('what the stores say of a tab (readTab)', () => {
     useAccountGateStore.setState({ queue: [] } as never)
     useLaunchAckStore.setState({ queue: [queue('b')] } as never)
     expect(app.readTab('b')).toEqual({ asks: app.ASK_WORDS.signIn })
-    expect(app.ASK_WORDS).toEqual({ account: 'Choose account', signIn: 'Confirm sign-in' })
+    expect(app.ASK_WORDS).toEqual({ account: 'Choose account', signIn: 'Confirm sign-in', password: 'Password sign-in', passphrase: 'Key passphrase' })
   })
 })
 

@@ -13,18 +13,19 @@
 // arrived, as main's is from when it was sent: one queued behind another is
 // not left open after main stopped waiting.
 //
-// Mounted once at the app root.
+// Mounted once at the app root. Under the Restoring cover (2.1.3-beta.42, #825)
+// it is held (`suppressed`): a box drawn behind the cover could not be seen, and
+// would take the keys. The questions wait in remoteSignInStore, where the restore
+// run reads them; a wait that runs out meanwhile ends as any other does.
 import React, { useEffect, useRef, useState } from 'react'
-import { remoteSignInText, signInAnswerProblem, type RemoteSignInAsk } from '../../shared/remote-sign-in'
+import { remoteSignInText, signInAnswerProblem } from '../../shared/remote-sign-in'
+import { useRemoteSignInStore, type QueuedSignIn } from '../stores/remoteSignInStore'
 import {
   DialogOverlay, DialogPanel, DialogHeader, DialogBody, DialogFooter, DialogButton,
   DIALOG_INPUT_CLASS, DIALOG_INPUT_STYLE, DIALOG_LABEL_CLASS, DIALOG_LABEL_STYLE, DIALOG_HINT_CLASS, DIALOG_HINT_STYLE, useDialogEscape,
 } from './ui/Dialog'
 
-/** A question as it waits in the queue: when it arrived (Date.now). */
-type Queued = RemoteSignInAsk & { arrivedAt: number }
-
-function Question({ ask, onDone }: { ask: Queued; onDone: () => void }) {
+function Question({ ask, onDone }: { ask: QueuedSignIn; onDone: (id: string) => void }) {
   const [value, setValue] = useState('')
   const [keep, setKeep] = useState(false)
   const sent = useRef(false)
@@ -36,14 +37,14 @@ function Question({ ask, onDone }: { ask: Queued; onDone: () => void }) {
     const remote = window.electronAPI?.machines?.remote
     void Promise.resolve(remote?.signInAnswer?.({ id: ask.id, answer, keep: answer !== null && keep })).catch(() => { /* main's wait ends it */ })
     setValue('')
-    onDone()
+    onDone(ask.id)
   }
   const cancel = () => send(null)
   useDialogEscape(cancel)
   // Main stops waiting its wait after it sent the question, wherever it was
   // in the queue: the question goes then (at once, when that has passed).
   useEffect(() => {
-    const t = setTimeout(() => { sent.current = true; setValue(''); onDone() }, Math.max(0, ask.arrivedAt + ask.waitMs - Date.now()))
+    const t = setTimeout(() => { sent.current = true; setValue(''); onDone(ask.id) }, Math.max(0, ask.arrivedAt + ask.waitMs - Date.now()))
     return () => clearTimeout(t)
   }, [ask.id, ask.arrivedAt, ask.waitMs, onDone])
   const canSend = value !== '' && problem === null
@@ -86,15 +87,14 @@ function Question({ ask, onDone }: { ask: Queued; onDone: () => void }) {
   )
 }
 
-export default function RemoteSignInDialog() {
-  const [asks, setAsks] = useState<Queued[]>([])
+export default function RemoteSignInDialog({ suppressed = false }: { suppressed?: boolean }) {
+  const head = useRemoteSignInStore((s) => s.asks[0] ?? null)
   useEffect(() => {
     const on = window.electronAPI?.machines?.remote?.onSignInAsk
     if (typeof on !== 'function') return
-    return on((a) => { const arrivedAt = Date.now(); setAsks((q) => [...q, { ...a, arrivedAt }]) })
+    const off = on((a) => useRemoteSignInStore.getState().add({ ...a, arrivedAt: Date.now() }))
+    return () => { off?.(); useRemoteSignInStore.getState().clear() }
   }, [])
-  const head = asks[0] ?? null
-  const done = React.useCallback(() => setAsks((q) => q.slice(1)), [])
-  if (!head) return null
-  return <Question key={head.id} ask={head} onDone={done} />
+  if (!head || suppressed) return null
+  return <Question key={head.id} ask={head} onDone={useRemoteSignInStore.getState().drop} />
 }

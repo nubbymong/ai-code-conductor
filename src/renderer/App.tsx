@@ -1960,7 +1960,7 @@ export default function App() {
             placement and suppression as the account gate beside it. */}
         <HostSignInNotice suppressed={launchDialogsHeld(turnGate, splashUp)} />
         {/* 2.1.3-beta.26: a key passphrase or a password the session helper's ssh asks for. */}
-        <RemoteSignInDialog />
+        <RemoteSignInDialog suppressed={turnGate === 'restoring'} />
         {/* 2.1.3-beta.34: the app's state for Ask Conductor's read-only app_state tool, while it runs on Claude Code. */}
         <AskAppStatePublisher />
         {/* WP2: the per-launch confirm for an unverified sign-in (a
