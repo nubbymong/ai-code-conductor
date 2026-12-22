@@ -383,14 +383,21 @@ describe('app knowledge and tips after P3.15', () => {
     const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
     expect(all).not.toContain("does not reach this computer's clipboard yet")
     expect(all).toContain('A program in a terminal can also copy for you, by sending the text to the terminal (OSC 52).')
-    expect(all).toContain('only from the tab in front of its focused window, and only within two seconds of your own mouse release or right press there, or of Ctrl+C, Ctrl+Insert or, in a Codex session, Ctrl+O: text only, at most 100,000 bytes')
+    expect(all).toContain('only from the tab in front of its focused window, and only within two seconds of your own click or right press there that the program is given, or of Ctrl+C or, in a Codex session, Ctrl+O: text only, at most 100,000 bytes')
+    expect(all).toContain('A program is given your clicks only while it uses the mouse, and never a press with Shift (Option on a Mac), which selects in the app, nor a right-click the app takes for its own menu or copy.')
     expect(all).toContain('It never lets a program read your clipboard.')
+    expect(all).toContain('a tab on another machine then says Copy not taken, once')
+    // What telling Codex it is reached over the network also changes, where a
+    // user can meet it.
+    expect(all).toContain('a sign-in Codex asks for from inside that tab (a company gateway\'s, say) shows a code to approve in a browser anywhere, rather than opening a browser on that machine')
     expect(PROGRAM_COPY_GESTURE_MS).toBe(2_000)
     expect(PROGRAM_COPY_MAX_BYTES).toBe(100_000)
   })
   it('the known issues for the copies still not taken on another machine, with Shift and drag as the way', () => {
     const issues = body('known-issues').split('\n\n')
-    const typed = issues.find((x) => x.startsWith('A copy made by a typed command, such as /copy, in a session on another machine is not taken'))
+    const typed = issues.find((x) => x.startsWith('A copy made without a click or a copy key, in a session on another machine, may not be taken'))
+    expect(typed).toContain('a typed command such as /copy, Enter on a selection, or a key in Codex\'s status card or copy picker')
+    expect(typed).toContain('The tab says Copy not taken, once.')
     expect(typed).toMatch(/Workaround: select with Shift and drag \(Option and drag on a Mac\), then right-click: the app copies the selection itself\./)
     const shell = issues.find((x) => x.startsWith('A program in a Terminal only tab on a Linux or Mac machine may not know that it is reached over the network'))
     expect(shell).toMatch(/Workaround: select with Shift and drag \(Option and drag on a Mac\), then right-click; or run export SSH_TTY=\$\(tty\) in the tab before you start the program\./)
