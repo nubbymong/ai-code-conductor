@@ -294,7 +294,10 @@ describe('Codex attention: an approval pairs only with a PreToolUse close to it 
     routeAttentionEvent(preId('b1', 1004), h3.opts)
     routeAttentionEvent(preId('b2', 1100), h3.opts)
     expect(h3.pushed).toEqual([['c', true]])
+    // These events carry no input, so either may be the request's own call.
     routeAttentionEvent(postId('b1', 5000), h3.opts)
+    expect(h3.pushed).toEqual([['c', true]])
+    routeAttentionEvent(postId('b2', 5100), h3.opts)
     expect(h3.pushed).toEqual([['c', true], ['c', false]])
   })
 

@@ -13,6 +13,7 @@ import { routeAttentionEvent, noteScreenQuestion, _resetAttentionSourceForTest, 
 import { walkCleanup } from '../../../src/main/sessions/release-table'
 import { ClaudeProvider } from '../../../src/main/providers/claude'
 import { CodexProvider } from '../../../src/main/providers/codex'
+import { CODEX_OWN_PRE_WINDOW_MS } from '../../../src/main/providers/codex/hooks'
 import type { HookEvent } from '../../../src/shared/hook-types'
 
 const SID = 'ask-1'
@@ -404,6 +405,42 @@ describe('what only one CLI needs, declared by its package', () => {
     s.said()
     screenShows(s, 'none')
     expect(s.said(), 'it was the asker: the screen says so').toEqual(['off'])
+  })
+
+  // With no input no PreToolUse is ever certain: each one of that agent, turn
+  // and tool inside the package's window may be the request's own.
+  const at = (e: HookEvent, ts: number): HookEvent => ({ ...e, ts })
+
+  it.each([
+    ['another call starts before the request\'s own', () => [request(), pre('B'), pre('A')], ['B']],
+    ['a call is open before the request and one more starts after it', () => [pre('B'), request(), pre('C'), pre('A')], ['B', 'C']],
+  ])('Codex, no input: %s: the mark goes with the last of them', (_what, order, others) => {
+    const s = session(codex)
+    s.send(...order())
+    s.said()
+    s.send(...others.map(post))
+    expect(s.said()).toEqual([])
+    s.send(post('A'))
+    expect(s.said()).toEqual(['off'])
+  })
+
+  it('Codex, no input: those joined so far end inside the window, on a question the screen has shown: the screen says', () => {
+    const s = session(codex)
+    s.send(request(), pre('B'))
+    screenShows(s, 'question')
+    s.said()
+    s.send(post('B'))
+    expect(s.said(), 'its own may still be to come').toEqual([])
+    s.send(pre('A'), at(post('A'), 20_000))
+    expect(s.said()).toEqual(['off'])
+  })
+
+  it('Codex, no input: a PreToolUse after the window is a later call\'s, and joins nothing', () => {
+    const s = session(codex)
+    s.send(at(request(), 1_000), at(pre('A'), 1_010), at(pre('D'), 1_001 + CODEX_OWN_PRE_WINDOW_MS))
+    s.said()
+    s.send(at(post('A'), 20_000))
+    expect(s.said()).toEqual(['off'])
   })
 
   it('a finished turn is marked after a wait only for a CLI that says nothing of its own', () => {
