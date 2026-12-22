@@ -106,7 +106,7 @@ describe('whether a picked conversation may have had full access last', () => {
 describe('the picker forwards the app\'s flags unchanged', () => {
   it('[host] every Codex it starts, the fallback included, gets the forwarded flags as they came', () => {
     expect(launch).toContain('const forwarded = getForwardedArgs()')
-    expect(launch).toContain('const words = lib.mayHaveFullAccess(rollout) ? lib.resumeWords(process.env) : []')
+    expect(launch).toContain('const words = resumeUuid && lib.mayHaveFullAccess(rollout) ? lib.resumeWords(process.env) : []')
     expect(launch).toContain('run(lib.buildResumeArgs(resumeUuid, forwarded, words))')
     expect(script).toContain('launchCodex(id, conv.sourceCwd, conv.file)')
     expect(launch).toContain('run(forwarded)')

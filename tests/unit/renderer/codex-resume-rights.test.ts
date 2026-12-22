@@ -13,6 +13,7 @@ import { useSessionStore, NEW_RUN_CLEARED, type Session } from '../../../src/ren
 import { buildSessionState, restoreSavedSessions, closeDeclinedTabs } from '../../../src/renderer/session-persistence'
 import { buildLaunchSession } from '../../../src/renderer/hooks/useLaunchConfig'
 import { useRemoteMachines, type RemoteMachines } from '../../../src/renderer/components/machines/useRemoteMachines'
+import { useStatuslineSubscription } from '../../../src/renderer/hooks/useStatuslineSubscription'
 import { useDetachedRemotesStore } from '../../../src/renderer/stores/detachedRemotesStore'
 import { useSettingsStore } from '../../../src/renderer/stores/settingsStore'
 import { buildDetachedRemote } from '../../../src/renderer/utils/detachedRemotes'
@@ -71,6 +72,44 @@ describe('what a start asks for the conversation it resumes', () => {
     }
     // A record with no options of its own gets none added.
     expect(rights({}, true).request).toEqual({})
+  })
+})
+
+describe('a pick that was given the resume words', () => {
+  const on = (sessionType: 'local' | 'ssh', preset: Opts['permissionsPreset'], fullAccessGiven?: boolean) => ({ ...record(preset, fullAccessGiven), sessionType })
+
+  it('on another machine, where every pick on Default takes them, leaves a yes before the start', () => {
+    const first = rights(on('ssh', 'default'), true)
+    expect(first.keep).toEqual({ fullAccessGiven: true })
+    // A later Restart of the tab, without the list, asks again.
+    expect(asked({ ...on('ssh', 'default'), ...first.keep })).toBe('standard')
+  })
+
+  it('on this computer is decided by the list, pick by pick, so the start leaves the record as it was', () => {
+    expect(rights(on('local', 'default'), true).keep).toEqual({ fullAccessGiven: false })
+    for (const preset of NAMED) expect(rights(on('ssh', preset), true).keep, preset).toEqual({ fullAccessGiven: preset === 'unrestricted' })
+  })
+
+  it('a Restart of a tab on Default whose user chose full access in Codex asks nothing', () => {
+    for (const sessionType of ['local', 'ssh'] as const) expect(asked(on(sessionType, 'default', false)), sessionType).toBeUndefined()
+  })
+
+  it('is kept by the tab when the list says so, and by nothing else', () => {
+    let toWindow: ((p: unknown) => void) | null = null
+    ;(window as unknown as { electronAPI: unknown }).electronAPI = { statusline: { onUpdate: (fn: (p: unknown) => void) => { toWindow = fn; return () => { toWindow = null } } } }
+    useSessionStore.setState({ sessions: [{ id: 'codex-1', provider: 'codex', sessionType: 'local', codexOptions: { permissionsPreset: 'default' } } as unknown as Session] })
+    const Host = () => { useStatuslineSubscription('codex-1'); return null }
+    const root = createRoot(document.createElement('div'))
+    act(() => { root.render(React.createElement(Host)) })
+    for (const other of [false, 'yes', 1]) {
+      act(() => { toWindow!({ sessionId: 'codex-1', fullAccessGiven: other }) })
+      expect(useSessionStore.getState().sessions[0].fullAccessGiven, String(other)).toBeUndefined()
+    }
+    act(() => { toWindow!({ sessionId: 'codex-1', fullAccessGiven: true }) })
+    expect(useSessionStore.getState().sessions[0].fullAccessGiven).toBe(true)
+    // So its Restart asks for Standard.
+    expect(asked(useSessionStore.getState().sessions[0])).toBe('standard')
+    act(() => { root.unmount() })
   })
 })
 

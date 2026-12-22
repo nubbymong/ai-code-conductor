@@ -19,6 +19,12 @@ describe('the bucket checker keeps the time fields of a window', () => {
   })
 })
 
+describe('what the resume list says a tab was given is main\'s alone', () => {
+  it('a payload a host or a file sends has it dropped', () => {
+    expect(sanitiseStatusPayload({ sessionId: 's1', model: 'm', fullAccessGiven: true })).toEqual({ sessionId: 's1', model: 'm' })
+  })
+})
+
 describe('the time of an extra usage reading is main\'s alone', () => {
   it('a payload a host or a file sends has it dropped, as the mark of a time not known is', () => {
     expect(sanitiseStatusPayload({ sessionId: 's1', model: 'm', rateLimitExtraAt: 5, windowsTimeUnknown: true })).toEqual({ sessionId: 's1', model: 'm' })
