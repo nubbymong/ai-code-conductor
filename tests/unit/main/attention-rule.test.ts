@@ -219,18 +219,18 @@ describe.each(ASSISTANTS)('one rule for a question: %s', (_name, facts, turn) =>
     expect(s.said()).toEqual(['off'])
   })
 
-  it('Esc at another agent\'s permission question (an interrupt, permission_denied) answers the one on screen', () => {
+  // Which dialog was on the screen is not guessed from the order they came in:
+  // the screen says what is answered (attention-screen.test.ts).
+  it('an interrupt at another agent\'s question ends neither: it names none of them', () => {
     const s = session(facts)
     s.send(...asks('c1', 'a1'), ...asks('c2', 'a2'))
     s.said()
     s.send(ev('Interrupt', { payload: { reason: 'permission_denied' }, turn }))
     expect(s.said()).toEqual([])
     s.send(ran('c2', 'a2'))
+    expect(s.said(), 'the other agent\'s question may still be on the screen').toEqual([])
+    s.send(ran('c1', 'a1'))
     expect(s.said()).toEqual(['off'])
-    s.send(...asks('c3', 'a1'))
-    s.said()
-    s.send(ev('Interrupt', { payload: { reason: 'stop' }, turn }))
-    expect(s.said()).toEqual([])
   })
 
   it('a question of an MCP server: its Elicitation raises, its ElicitationResult clears, its notification repeats', () => {
