@@ -26,7 +26,7 @@ const { markSpawned, clearSpawned } = await import('../../../src/renderer/ptyTra
 const tab = (id: string, over: Record<string, unknown> = {}) => ({
   id, label: id, workingDirectory: 'C:/work', color: '#89B4FA', status: 'idle', createdAt: 1, sessionType: 'local', provider: 'claude', ...over,
 })
-const IDS = ['a', 'b', 'c', 'd', 'e']
+const IDS = ['a', 'b', 'c', 'd', 'e', 'live', 'rest1', 'rest2']
 const setTabs = (...tabs: Array<ReturnType<typeof tab>>) => useSessionStore.setState({ sessions: tabs as never, activeSessionId: tabs[0]?.id ?? null })
 
 beforeEach(() => {
@@ -167,5 +167,23 @@ describe('the run\'s one runner', () => {
   it('is one runner for the app, with no view until a run begins', () => {
     expect(app.restoreRunner.view()).toBeNull()
     expect(app.restoreRunner.busy()).toBe(false)
+  })
+
+  it('the second run after a crash (the live tab on screen is not one of its own): its tabs are begun at once, at the live tab\'s size', async () => {
+    vi.useFakeTimers()
+    try {
+      setTabs(tab('live', { shellOnly: true }), tab('rest1', { shellOnly: true }), tab('rest2', { shellOnly: true }))
+      markSpawned('live')
+      noteShownSize('live', 120, 30)
+      const ended = app.restoreRunner.run({ ids: ['rest1', 'rest2'], front: 'live' })
+      expect(useStartNowStore.getState().ids).toEqual({ rest1: true, rest2: true })
+      expect([lastShownSize('rest1'), lastShownSize('rest2')]).toEqual([{ cols: 120, rows: 30 }, { cols: 120, rows: 30 }])
+      markSpawned('rest1')
+      markSpawned('rest2')
+      await expect(ended).resolves.toMatchObject({ total: 2, ready: 2, kept: 0 })
+    } finally {
+      app.restoreRunner.release()
+      vi.useRealTimers()
+    }
   })
 })

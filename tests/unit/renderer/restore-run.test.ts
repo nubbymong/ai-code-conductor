@@ -142,11 +142,23 @@ describe('the order: the front tab first and alone, then the rest in tab order, 
     expect(e.starts.map((s) => s.id)).toEqual(['t1', 't3', 't4'])
   })
 
-  it('a front tab that is not among the ids falls to the first', () => {
+  it('a tab in front that is not one of the run\'s own (a tab already back, as in the second run after a crash): nothing waits for it, the run\'s tabs start at once, three at a time, at its size', () => {
     const e = env()
-    void e.runner.run({ ids: ids(3), front: 'zzz' })
-    e.setFront(SIZE, 't1')
-    expect(e.starts.map((s) => s.id)).toEqual(['t2', 't3'])
+    e.setFront(SIZE, 'live1')
+    void e.runner.run({ ids: ids(5, 'b'), front: 'live1' })
+    expect(e.starts.map((s) => [s.id, s.size])).toEqual([['b1', SIZE], ['b2', SIZE], ['b3', SIZE]])
+    e.say('b1', 'ready')
+    expect(e.starts.map((s) => s.id)).toEqual(['b1', 'b2', 'b3', 'b4'])
+  })
+
+  it('and no tab of it is taken for the front one: none is kept before its own 10 s, and a machine is asked of its first tab, not marked silent unasked', () => {
+    const e = env()
+    e.machines.b1 = 'm1'; e.machines.b3 = 'm1'
+    void e.runner.run({ ids: ids(3, 'b'), front: 'live1' })
+    expect(e.starts.map((s) => s.id), 'b1 asks the machine, b3 waits for its answer').toEqual(['b1', 'b2'])
+    expect(e.runner.view()?.kept).toBe(0)
+    e.say('b1', 'ready')
+    expect(e.starts.map((s) => s.id)).toEqual(['b1', 'b2', 'b3'])
   })
 
   it('a tab already ready by rule (its provider is off: Not started) counts at once and takes no place', () => {
