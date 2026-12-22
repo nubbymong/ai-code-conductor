@@ -70,6 +70,12 @@ describe('the restoring turn', () => {
     expect(APP).toContain("<RemoteSignInDialog suppressed={turnGate === 'restoring'} />")
   })
 
+  it('whether the notes run stays ahead is the value read when it was armed, not the machines page plan of this render', () => {
+    expect(APP).toContain('const { whatsNewOnly, notesRunAhead, setWhatsNewOnly } = useNotesRunArm()')
+    expect(APP).toContain('machinesPageDue: notesRunAhead })')
+    expect(APP).not.toContain('upgradeMoveDue')
+  })
+
   it('app:ready says restoring while the run is under way (or its restore has not landed), and nothing once it has ended', () => {
     expect(APP).toContain('restoring: restoreRunOn && (restoreView === null || restoreView.running) })')
   })

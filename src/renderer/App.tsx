@@ -111,7 +111,7 @@ import { RestoringCover } from './components/RestoringCover'
 import { restoreRunner, useRestoreView } from './lib/restore-run-app'
 import { coverHoldMs, type RestoreView } from './lib/restore-run'
 import { setRestoreCoverUp } from './stores/restoreCoverStore'
-import { upgradeMoveDue } from './stores/upgradeMoveStore'
+import { useNotesRunArm } from './hooks/useNotesRunArm'
 import UpdateHandoverNotice from './components/UpdateHandoverNotice'
 import GitHubPanel from './components/github/GitHubPanel'
 import OnboardingModal from './components/github/onboarding/OnboardingModal'
@@ -187,8 +187,9 @@ export default function App() {
   const [closeDialog, setCloseDialog] = useState<'close' | 'update' | null>(null)
   /** Run the harness purely to deliver release notes: the user has already
    *  completed the flow, but has not seen the notes for the build now running.
-   *  Armed once in postConfigInit, cleared when the harness completes. */
-  const [whatsNewOnly, setWhatsNewOnly] = useState(false)
+   *  Armed once in postConfigInit, cleared when the harness completes. Whether
+   *  it stays ahead of the restored sessions is read once, when it is armed. */
+  const { whatsNewOnly, notesRunAhead, setWhatsNewOnly } = useNotesRunArm()
   /** The version the user had seen the notes for, from the meta loaded at
    *  boot, BEFORE this launch stamps lastRunVersion (O2): What's New diffs
    *  from it. Read after that stamp, the #369 clamp has nothing to clamp
@@ -1574,7 +1575,7 @@ export default function App() {
   // page. 2.1.3-beta.42 (#825): the Codex page and the release notes are two
   // runs (the page first, ahead of the sessions; the notes after them), and a
   // notes run that carries an upgrade's machines page stays ahead whole.
-  const harness = harnessRun({ fullFlowDue: deriveOnboarding(onboardingMeta, {}).due, whatsNewOnly, codexSetupHandOff, machinesPageDue: upgradeMoveDue() })
+  const harness = harnessRun({ fullFlowDue: deriveOnboarding(onboardingMeta, {}).due, whatsNewOnly, codexSetupHandOff, machinesPageDue: notesRunAhead })
   const onboardingDue = harness.due
   const bootGateState = {
     configLoaded,
