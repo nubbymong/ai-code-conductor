@@ -112,12 +112,6 @@ export const CODEX_NOTE_MS = 6000
 // its native model select went in 2.1.3-beta.38 for the Model and Effort
 // controls every harness has: strip/ModelEffortControls.tsx.)
 
-/** 2.1.3-beta.42 (#852): the pill's rows are the one list's
- *  (src/shared/types.ts). 'default' gives Codex no permission flag, which a
- *  conversation already there does not take from config.toml, so its note
- *  says for whom it is. */
-const FOR_NEW_CONVERSATIONS = 'For new conversations'
-
 /** How often the shown live Codex session's footer is read. */
 const FOOTER_READ_MS = 1000
 
@@ -172,13 +166,11 @@ function PermissionsPresetDropdown({ footer, live, launched, goesOnAsStandard, v
   const truthful = known && launched === 'plan' && value === 'plan'
   const planShown = truthful && footer ? footer.planMode : null
   const label = (p: CodexPermissionsPreset): string => (p === 'plan' && truthful && planShown !== true ? 'read-only (Plan mode off)' : p)
-  // 'default' is not something a Restart applies to the conversation that is
-  // there (Codex gives it back its own permissions), so the note says that.
-  const note = value === 'default' ? FOR_NEW_CONVERSATIONS : RESTART_TO_APPLY
   const planTitle = truthful ? (planShown === true ? "In Codex's Plan mode (read-only)" : 'Read-only; Codex is not in Plan mode: type /plan to plan, /permissions to change what it may do') : 'Permissions'
-  // #852: leaving Unrestricted, a conversation that is resumed goes on as Standard.
-  const title = value === 'default' && goesOnAsStandard ? `Permissions. ${FOR_NEW_CONVERSATIONS}; this conversation goes on as Standard`
-    : pendingRestart ? `${planTitle}. ${note}` : planTitle
+  // #852: where the app gave the tab full access, the conversation it resumes
+  // on Default goes on as Standard.
+  const title = value === 'default' && goesOnAsStandard ? 'Permissions. This conversation restarts as Standard'
+    : pendingRestart ? `${planTitle}. ${RESTART_TO_APPLY}` : planTitle
   return (
     <>
       <select
@@ -192,7 +184,7 @@ function PermissionsPresetDropdown({ footer, live, launched, goesOnAsStandard, v
       >
         {CODEX_PERMISSION_PRESETS.map((p) => (<option key={p} value={p}>{label(p)}</option>))}
       </select>
-      {pendingRestart && <PillNote text={note} />}
+      {pendingRestart && <PillNote text={RESTART_TO_APPLY} />}
     </>
   )
 }

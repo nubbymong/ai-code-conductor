@@ -176,9 +176,9 @@ const codexModelControl: SessionModelControl = {
 // (src/shared/types.ts): the Record holds it to the list, a name without a row
 // or a row without a name is a type error.
 const CODEX_PRESET_ROWS: Record<CodexPermissionsPreset, Omit<PermissionChoice, 'value'>> = {
-  default: { label: 'Default', hint: "Codex's own settings (config.toml), for new conversations" },
+  default: { label: 'Default', hint: "Codex's own settings (config.toml)" },
   'read-only': { label: 'Read-only', hint: 'Safe browsing -- no file writes' },
-  standard: { label: 'Standard', hint: 'Recommended -- workspace writes, prompts on tool use' },
+  standard: { label: 'Standard', hint: 'Workspace writes, prompts on tool use' },
   // Codex has no launch flag for Plan mode: the session starts read-only and
   // Codex's own /plan is typed into its first ready prompt.
   plan: { label: 'Plan mode', hint: 'Starts read-only in Codex Plan mode -- plans first; /permissions lets it write' },

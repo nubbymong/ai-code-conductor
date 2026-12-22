@@ -187,8 +187,10 @@ export interface TerminalOptions {
  *  restored-session floor, the session dialog and the strip import it, and
  *  tests/unit/architecture/codex-preset-list.test.ts fails on a second one.
  *  'default' gives Codex no permission flag, so its own settings
- *  (config.toml) decide for a new conversation and a conversation that is
- *  there keeps its own; every other name says at the launch what it is. */
+ *  (config.toml) decide for a new conversation; a conversation that is there
+ *  keeps how it asks and full access if it was given that, and from 0.160.0
+ *  takes its sandbox from config.toml again. Every other name says at the
+ *  launch what it is. */
 export const CODEX_PERMISSION_PRESETS = ['default', 'read-only', 'standard', 'plan', 'approve-for-me', 'auto', 'unrestricted'] as const
 export type CodexPermissionsPreset = typeof CODEX_PERMISSION_PRESETS[number]
 
@@ -202,10 +204,11 @@ export interface CodexOptions {
    *  CODEX_EFFORTS (sanitize-restored-spawn-options.ts). */
   reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra'
   permissionsPreset: CodexPermissionsPreset
-  /** 2.1.3-beta.42 (#852): on a start's request only, never saved. A conversation
-   *  keeps its own permissions, so a tab that leaves Unrestricted for Default asks
-   *  that a conversation this start resumes go on as Standard; a conversation the
-   *  start begins follows Codex's own settings as any Default one does. */
+  /** 2.1.3-beta.42 (#852): on a start's request only, never saved. A resumed
+   *  conversation keeps full access if it was given that, so a tab the app gave
+   *  full access asks on Default that a conversation this start resumes go on as
+   *  Standard; a conversation the start begins follows Codex's own settings as
+   *  any Default one does. */
   resumePermissions?: 'standard'
   /** P3.11 (row 62): the extraArgs field for Codex. Each word is one launch
    *  argument, after every flag the app sets. One rule (codexExtraArgsProblem,

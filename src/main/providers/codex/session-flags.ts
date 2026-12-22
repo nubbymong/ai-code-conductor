@@ -234,8 +234,9 @@ export interface CodexLaunchSandbox {
  *  npm launcher's cmd.exe line, the resume list, a held launch, another
  *  machine) carries the same words from this one place. 2.1.3-beta.42
  *  (#852): 'default' gives no sandbox, approval policy or reviewer, so
- *  Codex's own settings (config.toml) decide for a new conversation and a
- *  conversation already there keeps its own. */
+ *  Codex's own settings (config.toml) decide for a new conversation; a
+ *  conversation already there keeps how it asks, and full access if it was
+ *  given that, and from 0.160.0 takes its sandbox from config.toml again. */
 export function codexLeadingFlags(co: Pick<CodexOptions, 'model' | 'reasoningEffort' | 'permissionsPreset'>, sandbox?: CodexLaunchSandbox | null): string[] {
   const flags: string[] = []
   if (co.model) flags.push('-m', co.model)
@@ -254,8 +255,8 @@ export function codexLeadingFlags(co: Pick<CodexOptions, 'model' | 'reasoningEff
 
 /** 2.1.3-beta.42 (#852): the permission words a start gives a conversation it
  *  RESUMES, where the start is on Default and the window asked for Standard
- *  there (CodexOptions.resumePermissions: the tab leaves Unrestricted, and a
- *  resumed conversation keeps its own permissions). They go right after the
+ *  there (CodexOptions.resumePermissions: the app gave the tab full access, and
+ *  a resumed conversation keeps that). They go right after the
  *  `resume` words. None for any other start, and none on a conversation the
  *  start begins. */
 export function codexResumeRights(co: Pick<CodexOptions, 'permissionsPreset' | 'resumePermissions'>): string[] {
