@@ -53,6 +53,11 @@ export const IPC = {
   // renderer's navigator.clipboard.readText(), and retried for Windows
   // delayed-render. Used by the terminal paste keybinding.
   CLIPBOARD_READ_TEXT: 'clipboard:readText',
+  // 2.1.3-beta.42 (#854, ADR-069): renderer -> main, the text a program in a
+  // terminal sent for the clipboard (OSC 52), taken by the window's rule
+  // (shared/program-clipboard.ts). Main checks the text's shape again, writes
+  // it for the app's own window alone, and logs none of it.
+  CLIPBOARD_WRITE_PROGRAM_COPY: 'clipboard:writeProgramCopy',
   // ADR-032 (plan 2.1.3-beta.21 phase 2): renderer -> main, PasteKeyPress ->
   // PasteKeyResult. The image paste key (or the text paste chord with no text
   // on the clipboard) was pressed in a session, focused or not. No clipboard
@@ -463,6 +468,7 @@ export const IPC = {
   PROVIDER_ACCOUNTS_RECONCILE_SIGN_IN: 'providerAccounts:reconcileSignIn',
   PROVIDER_ACCOUNTS_RESOLVE_CONFLICT: 'providerAccounts:resolveConflict',
   PROVIDER_ACCOUNTS_SET_REVIEWER_DEFAULT: 'providerAccounts:setReviewerDefault',
+  PROVIDER_ACCOUNTS_SET_SETTINGS_CHOICE: 'providerAccounts:setSettingsChoice',
   // Usage track MP3: allowance views, provider-neutral. The stream sends each
   // account's view on the caller's private reply channel
   // (PROVIDER_USAGE_RESULT_PREFIX + 24 hex) as it is ready; nothing for a

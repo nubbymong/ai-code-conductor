@@ -46,7 +46,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import * as notices from '../../../src/renderer/components/settings/AccountIsolationNotice'
 import {
-  AccountIsolationNotice, ISOLATION_DID_NOT_START, ISOLATION_STARTED_UNCHECKED, ISOLATION_WHAT_TO_DO,
+  AccountIsolationNotice, ISOLATION_DID_NOT_START, ISOLATION_STARTED_UNCHECKED, ISOLATION_WHAT_TO_DO, ISOLATION_SETTINGS_NOT_ADDED,
 } from '../../../src/renderer/components/settings/AccountIsolationNotice'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -381,5 +381,40 @@ describe('what this module exports, a screen draws', () => {
     }
     const details = fs.readFileSync(path.join(RENDERER, 'components', 'accounts', 'bar', 'AccountDetails.tsx'), 'utf8')
     expect(details).toContain('<AccountIsolationNotice profileId={item.account.id} />')
+  })
+})
+
+describe('what a start could not bring from the user\'s own settings (ADR-068)', () => {
+  const refused = warning('settings-copy-refused')
+  const leftOut = warning('settings-entry-left-out')
+
+  it('says that settings were not added, not that the session went unchecked', async () => {
+    for (const findings of [[refused], [leftOut], [refused, leftOut]]) {
+      mockApi([report(P1, 1, findings)])
+      await mount()
+      expect(container.querySelector('[data-testid="account-isolation-lead"]')?.textContent).toBe(ISOLATION_SETTINGS_NOT_ADDED)
+      act(() => root.unmount()); container.remove()
+    }
+  })
+
+  it('keeps one line for each place: two of one kind with other words are both drawn, in their order, and two alike once', async () => {
+    const at = (where: string) => ({ ...refused, detail: `D ${where}` })
+    mockApi([report(P1, 1, [at('on studio'), at('on this computer'), at('on studio')])])
+    await mount()
+    await toggle()
+    expect(shown()).toEqual([
+      'T settings-copy-refused. D on studio A settings-copy-refused',
+      'T settings-copy-refused. D on this computer A settings-copy-refused',
+    ])
+  })
+
+  it('beside another unchecked thing, or a refusal, the stronger line stands', async () => {
+    mockApi([report(P1, 1, [refused, warning('project-settings-not-scanned')])])
+    await mount()
+    expect(container.querySelector('[data-testid="account-isolation-lead"]')?.textContent).toBe(ISOLATION_STARTED_UNCHECKED)
+    act(() => root.unmount()); container.remove()
+    mockApi([report(P1, 1, [blocked('settings-copy-refused')])])
+    await mount()
+    expect(container.querySelector('[data-testid="account-isolation-lead"]')?.textContent).toBe(ISOLATION_DID_NOT_START)
   })
 })

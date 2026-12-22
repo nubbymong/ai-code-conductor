@@ -37,6 +37,7 @@
 // placeholder; the sentence handed to the primitive without `takeBack: false`;
 // the `typed` case put back, in whichever argument position.
 import { describe, it, expect, vi } from 'vitest'
+import { PASTE_MAY_BE_SENT_WHY } from '../../../src/shared/picture-words'
 
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
@@ -348,13 +349,10 @@ describe('the key through a press (a tab on another machine)', () => {
 // can put a second copy of a picture that IS at the prompt). That is true when the prompt was read to the end of the
 // wait and showed no picture. It is not true when the app could not read the prompt then (a read that failed, a turn
 // running over it, text in it): the picture may be at the prompt, which is what Claude Code's door says in that case
-// (shared/clipboard-paste.ts PASTE_MAY_BE_SENT_WHY). Nothing else changes: the key only, no sentence, no take-back.
+// (shared/picture-words.ts PASTE_MAY_BE_SENT_WHY). Nothing else changes: the key only, no sentence, no take-back.
 describe('the key was pressed and no placeholder was seen: what the answer says about the picture', () => {
-  const MAY_BE_SENT = 'may-be-sent'
+  const MAY_BE_SENT = PASTE_MAY_BE_SENT_WHY
 
-  it('the door\'s word is the one the hint reads (the Codex package spells it itself: it imports no module that reaches Claude Code\'s)', async () => {
-    expect((await import('../../../src/shared/clipboard-paste')).PASTE_MAY_BE_SENT_WHY).toBe(MAY_BE_SENT)
-  })
   /** The simulated composer, read normally until the key is written, and then through `after`. */
   function readAfterKey(s: ReturnType<typeof sim>, after: (read: () => Line[]) => Line[]): Deps {
     return { ...s.deps, readScreen: () => (s.writes.length === 0 ? s.deps.readScreen() : after(() => s.deps.readScreen())) }

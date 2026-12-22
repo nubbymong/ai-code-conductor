@@ -17,6 +17,11 @@
  * out, and nothing else changes: the screen, the modes and the colours are as
  * the whole replay leaves them.
  *
+ * Each OSC 52 goes too (#854, ADR-069): a write to the clipboard, which the tab
+ * of the app that ran before took or did not then. Shown again it would reach a
+ * tab that may take it, or that says Copy not taken for a copy long gone. It is
+ * not counted among the queries.
+ *
  * A query is what the tab's terminal (xterm.js 6.0.0) reads as one, read with
  * replay-tail.ts's parser (its states, and the hooks it tells), wherever it
  * stands:
@@ -47,8 +52,9 @@
  * ends.
  *
  * The text comes in pieces. A sequence a piece ends in the middle of is held
- * until it is whole while it may still be a query: a CSI, an ESC and what
- * follows it, an OSC whose number may still be 4, 10, 11 or 12, a DCS string
+ * until it is whole while it may still be one to take out: a CSI, an ESC and
+ * what follows it, an OSC whose number may still be 4, 10, 11, 12 or 52 (a
+ * clipboard one), a DCS string
  * before its final byte or one that is DECRQSS. One that cannot be (an OSC 8
  * link, a DCS image, an APC string) is passed on as it comes, so nothing long
  * is held for nothing. `flush` gives back what is held, as it is: the replay
@@ -116,6 +122,16 @@ function colourAsks(text: string): string[] | null {
   return null
 }
 
+/** An OSC's text is a clipboard one: its number, read as the tab reads it, is 52. */
+function isClipboard(text: string): boolean {
+  return /^0*52(;|$)/.test(text)
+}
+
+/** An OSC's text so far may still be a clipboard one. */
+function mayBeClipboard(soFar: string): boolean {
+  return /^0*5?$/.test(soFar) || isClipboard(soFar)
+}
+
 /** An OSC's text so far may still be 4, 10, 11 or 12. */
 function mayBeColour(soFar: string): boolean {
   const semi = soFar.indexOf(';')
@@ -149,7 +165,10 @@ class Queries extends Reader {
     const seq = this.seq
     if (seq >= 0) {
       if (this.state === ESC || this.state === CSI) return seq
-      if (this.state === OSC && mayBeColour(this.oscText(seq, this.text.length))) return seq
+      if (this.state === OSC) {
+        const soFar = this.oscText(seq, this.text.length)
+        if (mayBeColour(soFar) || mayBeClipboard(soFar)) return seq
+      }
       if (this.state === STRING && this.dcs && (!this.hooked || this.decrqss)) return seq
     }
     this.seq = -1
@@ -191,21 +210,24 @@ class Queries extends Reader {
     const byEsc = this.text.charCodeAt(i) === 0x1b
     const to = byEsc ? i : i + 1
     if (this.state === OSC) {
-      const sets = colourAsks(this.oscText(seq, i))?.map((s) => `\x1b]${s}`)
+      const text = this.oscText(seq, i)
+      if (isClipboard(text)) { this.take(seq, to, '', false); return }
+      const sets = colourAsks(text)?.map((s) => `\x1b]${s}`)
       if (sets) this.take(seq, to, sets.join(ST) + (sets.length > 0 && !byEsc ? ST : ''))
     } else if (this.decrqss) this.take(seq, to, '')
   }
 
-  /** The query from `seq` to `to` (not included) goes: its stand-in, the C0 controls carried out in it, then `rest`. */
-  private take(seq: number, to: number, rest: string): void {
-    this.put(seq, to, (this.text.charCodeAt(seq) === 0x1b ? ST : CAN) + this.inner + rest)
+  /** The query from `seq` to `to` (not included) goes: its stand-in, the C0 controls carried out in it, then `rest`.
+   *  `query` false for what goes and is not one (a clipboard write). */
+  private take(seq: number, to: number, rest: string, query = true): void {
+    this.put(seq, to, (this.text.charCodeAt(seq) === 0x1b ? ST : CAN) + this.inner + rest, query)
   }
 
-  private put(from: number, to: number, text: string): void {
+  private put(from: number, to: number, text: string, query = true): void {
     // An edit inside this one (an ENQ in the query) is part of it now.
     while (this.edits.length > 0 && this.edits[this.edits.length - 1][0] >= from) this.edits.pop()
     this.edits.push([from, to, text])
-    this.count++
+    if (query) this.count++
   }
 
   /** An OSC's text as the tab reads it: from after its introducer (ESC, the C0 controls carried out after it, `]`; or U+009D) to `end`, without the C0 controls the tab drops inside it. */

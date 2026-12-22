@@ -14,6 +14,7 @@ import type { AccountsResult, AccountsSnapshot, AccountView, ProviderId, Provide
 import { defaultAccountName, isCalendarDay, type AccountDashboardFields } from '../shared/account-types'
 import { getConfigDir } from './config-manager'
 import { atomicWriteFileSync } from './atomic-write'
+import { bringSettingsAtStart } from './account-settings'
 import { noteRegistryReading } from './usage/usage-history'
 import type { ThrowawayMark } from './account-profiles'
 import {
@@ -128,6 +129,8 @@ export function initProviderAccounts(opts: {
     randomHex: () => randomBytes(16).toString('hex'),
     reconcileLegacy: (id) => reconcileLegacyAccountStore(id),
     log: (m) => logInfo(m),
+    // The user's own settings of a program, into an account the app added (account-settings.ts; ADR-068).
+    bringSettings: bringSettingsAtStart,
     // An npm install command says when Node.js is not found (owner decision
     // D3), and a check the user asked for brings PATH up to date first (D4).
     nodeToolsFound: () => nodeToolsFound(),

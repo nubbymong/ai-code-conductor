@@ -85,6 +85,7 @@ const CHANNELS: Array<[string, unknown]> = [
   [IPC.PROVIDER_ACCOUNTS_RESOLVE_CONFLICT, { identityId: IDN, field: 'friendlyName', providerId: 'claude', legacyId: 'profile-a1', keep: 'registry' }],
   [IPC.PROVIDER_ACCOUNTS_SET_REVIEWER_DEFAULT, { providerId: 'codex', accountId: ACC }],
   [IPC.PROVIDER_ACCOUNTS_SET_REVIEWER_DEFAULT, { providerId: 'codex', accountId: null }],
+  [IPC.PROVIDER_ACCOUNTS_SET_SETTINGS_CHOICE, { accountId: ACC, choice: 'tools', on: false }],
   [IPC.PROVIDER_ACCOUNTS_USAGE_ONE, { accountId: ACC }],
   [IPC.PROVIDER_ACCOUNTS_USAGE_STREAM, { providerId: 'codex', channel: USAGE_CH }],
 ]
@@ -212,6 +213,11 @@ describe('the Accounts IPC boundary (WP1.42)', () => {
       [IPC.PROVIDER_ACCOUNTS_SET_REVIEWER_DEFAULT, { providerId: 'codex', accountId: IDN }],
       [IPC.PROVIDER_ACCOUNTS_SET_REVIEWER_DEFAULT, { providerId: 'gemini', accountId: ACC }],
       [IPC.PROVIDER_ACCOUNTS_SET_REVIEWER_DEFAULT, { providerId: 'codex', accountId: ACC, kind: 'review' }],
+      // One account's settings choice: its id, a plain choice id and on or off.
+      [IPC.PROVIDER_ACCOUNTS_SET_SETTINGS_CHOICE, { accountId: IDN, choice: 'tools', on: false }],
+      [IPC.PROVIDER_ACCOUNTS_SET_SETTINGS_CHOICE, { accountId: ACC, choice: '../x', on: false }],
+      [IPC.PROVIDER_ACCOUNTS_SET_SETTINGS_CHOICE, { accountId: ACC, choice: 'tools' }],
+      [IPC.PROVIDER_ACCOUNTS_SET_SETTINGS_CHOICE, { accountId: ACC, choice: 'tools', on: false, providerId: 'codex' }],
       [IPC.PROVIDER_ACCOUNTS_RECONCILE_SIGN_IN, { accountId: ACC, acknowledge: true }],
       // Usage (MP3): an account id of the right kind; a stream names a known
       // provider and a private reply channel of exactly the preload's shape.

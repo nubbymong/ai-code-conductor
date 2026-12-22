@@ -133,7 +133,7 @@ describe('pty:submitPrompt takes no image path, on an unpackaged run with CCC_E2
 
 describe('no channel hands the renderer a saved picture\'s path', () => {
   it('[host] clipboard:saveImage is not registered; the clipboard text read still is', () => {
-    registerClipboardHandlers()
+    registerClipboardHandlers(() => null)
     expect(h.handlers.has('clipboard:saveImage')).toBe(false)
     expect(h.handlers.has(IPC.CLIPBOARD_READ_TEXT)).toBe(true)
     expect(Object.values(IPC)).not.toContain('clipboard:saveImage')

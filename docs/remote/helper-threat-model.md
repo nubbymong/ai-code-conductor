@@ -49,7 +49,7 @@ the two share one home folder (3.4). Each claim holds from its step in 2.1.
 | Host folders per device id; clean-up and removal only behind this install's marker, another install's folder read-only to the app; sessions `elsewhere` or `unknown` never ended or removed by the app, an `unmanaged` or `orphaned` one only on the user's explicit end, shown by the CLI's stopped state (protocol 7); removal reads a session as dead only on positive proof | fixed scripts, app | R2; states R6, R9 |
 | Fixed ssh options, minimal environment and per-connection pins; on a terminal `-e none` and the environment first, the rest later | app | R2 (execs), R6 (side channel); terminal R2, R10 |
 | Saved ssh passwords only through askpass, under its release rules | app | R2 (execs), R10 (terminal) |
-| Host home recorded once; no host text is pasted or typed into a terminal (ADR-032, from 2.1.3-beta.21; before it, the only pasted host text was a checked upload path); remote terminal: no clipboard read or write in answer to anything the host sends (the user's own Alt+V or Snap is 3.3's ADR-032 row), links `http` or `https` only, on a click | app | R2; ADR-032 rows from 2.1.3-beta.21 |
+| Host home recorded once; no host text is pasted or typed into a terminal (ADR-032, from 2.1.3-beta.21; before it, the only pasted host text was a checked upload path); remote terminal: never a clipboard read in answer to anything the host sends, and a clipboard write only within every limit of ADR-069, from 2.1.3-beta.42 (before it, none); the user's own Alt+V or Snap is 3.3's ADR-032 row; links `http` or `https` only, on a click | app | R2; ADR-032 rows from 2.1.3-beta.21; ADR-069 from 2.1.3-beta.42 |
 | Remote allow-list: tools list filtered, argument rules, no local render roots, inline canvas content under the egress-confined policy, remote-session flag | app (Conductor server) | R2 (route before R8), R8 (side channel) |
 | Browser tools for a remote session: `http` and `https` only, filtering proxy, throwaway context | app | R8 (refused before) |
 | Device records under a MAC, the only store of host-key pins; consent re-checked against pin and hash | app | R2 (pins), R3 (records) |
@@ -106,7 +106,7 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   install also checks that ~/.aicc and the device folder are private and that
   the device folder carries this install's owner marker; install makes them
   when they are missing, checks that they are private, and checks the marker
-  when the device folder is already there. No Claude token, and no address, port or credential of the app's computer, goes to the host. From 2.1.3-beta.18 a remote session's own settings.json and mcp.json go to `~/.aicc/<did>/sessions/<sid>/` (0700, files 0600) by the fixed `files` script, contents on standard input; besides the host user's own `~/.claude/settings.json` keys (less `mcpServers`, written back to that host only, as the usual SSH session file carries them), they name the helper's status, hook and relay modes, its store and the session id only, and go at the session's end (`unsession`) or at the next Check (`sweep`). The host settings files a launch reads first (`reads`) are printed as hex and parsed in the app as data, never run. Until the security round, a tab through the helper has the tool set an SSH tab has today, served through its holder with no credential.
+  when the device folder is already there. No Claude token, and no address, port or credential of the app's computer, goes to the host. From 2.1.3-beta.18 a remote session's own settings.json and mcp.json go to `~/.aicc/<did>/sessions/<sid>/` (0700, files 0600) by the fixed `files` script, contents on standard input; besides the host user's own `~/.claude/settings.json` keys (less `mcpServers`, written back to that host only, as the usual SSH session file carries them), they name the helper's status, hook and relay modes, its store and the session id only, and go at the session's end (`unsession`) or at the next Check (`sweep`). The host settings files a launch reads first (`reads`) are printed as hex and parsed in the app as data, never run. From 2.1.3-beta.42, where a program's settings file in an added account is its own (Codex's config.toml), that file under the account's folder is read the same way, and the `account` script takes one more value, `settings held` (`any`, `-` for no file, or the SHA-256 of the bytes read): it writes or removes the file only while it still holds them, never through a link, and otherwise answers `settings changed` and writes nothing (what is promised about a write that lands between that look and the move: ADR-068, rule 5). Until the security round, a tab through the helper has the tool set an SSH tab has today, served through its holder with no credential.
   No value a host reported is put on a command line. Remove also takes away
   the holders' run folder, /tmp/aicc-<uid>, when it is the user's and empty
   (rmdir only). A machine's first connection takes an unknown host key
@@ -256,8 +256,15 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   a hello naming another `sid` fails. Host text has control and format characters
   removed wherever it is shown.
 - **The terminal view.** Not parsed (from R11). For a remote terminal the app
-  neither reads nor writes the local clipboard in answer to anything the host
-  sends (no OSC 52); the user's own Alt+V or Snap is ADR-032's row (below). The
+  never reads the local clipboard in answer to anything the host sends. From
+  2.1.3-beta.42 it writes it for an OSC 52 the host sends that passes every
+  limit of ADR-069, and for nothing else: a write, never a query; the `c`
+  selection alone; text only, at most 100,000 bytes, control characters other
+  than tab and newline removed; from the tab in front of a focused window; and
+  within two seconds of the user's own click or right press that the program
+  is given, or of a copy key the terminal gives it. What those limits do not
+  stop is said in ADR-069. The user's own Alt+V or Snap is ADR-032's row
+  (below). The
   app cleans window titles. Links open only on a click, only `http` or `https`
   after normalisation, through one checked open path, showing the real target
   when an OSC 8 link's text differs (tested with `file:` and UNC links).

@@ -40,7 +40,10 @@
  * sign-out and Remove's sign-outs each take one provider's accounts
  * (`RemoteAccounts`), its files and keys, and only the folders it `owns`.
  */
+import { createHash } from 'crypto'
 import type { RemoteAccounts, RemoteHostFile, RemoteHostRead } from '../providers/types'
+import { mergeAccountSettings, type SettingsFileRead, type SettingsMerge } from '../account-settings'
+import { underHostHome } from '../../shared/account-folder'
 import type { ProviderId } from '../../shared/providers/ids'
 import type { HostAccountSignIn, HostAccountsState, HostAdoptResult, HostLaunchRefusal, HostMachineAccounts, HostSignInFacts, HostSignInState } from '../../shared/host-accounts'
 import { HOST_ACCOUNTS_FOLDER, NOT_HELD_ACCOUNT, folderOfStart, hostAccountNamer, joinNames, sentenceStart } from '../../shared/host-accounts'
@@ -63,8 +66,9 @@ export interface HostAccountsContext {
 }
 
 /** One of this computer's accounts, as the provider package lists it
- *  (`stopped`: RemoteAccounts.profiles). */
-export type HostProfile = { id: string; accountEmail?: string; name?: string; stopped?: true }
+ *  (`stopped`: RemoteAccounts.profiles; `settingsLeftOut`: the parts of the
+ *  user's own settings this account has turned off). */
+export type HostProfile = { id: string; accountEmail?: string; name?: string; stopped?: true; settingsLeftOut?: readonly string[] }
 
 /** What one read found: the machine's own sign-in (null: none), each
  *  account folder's there that holds this install's marker, by profile id,
@@ -512,12 +516,43 @@ export function userSettingsReadOf(via: Pick<RemoteAccounts, 'settings' | 'links
   return via?.settings ? { from: 'home', path: `${via.links.home}/${via.settings.file}` } : null
 }
 
+/** The read such a start asks too where the account's file is the program's own (a part that is not `whole`): that
+ *  account's settings file there, composed with the user's (accountSettingsMergeOf); null otherwise. */
+export function accountSettingsReadOf(via: Pick<RemoteAccounts, 'settings'> | undefined, m: Pick<RemoteMachineRecord, 'home' | 'flavour'>, configDir: string): RemoteHostRead | null {
+  const part = via?.settings
+  if (!part || part.whole) return null
+  const folder = underHostHome(m.home, configDir, hostFlavour(m) === 'windows')
+  return folder === null ? null : { from: 'home', path: `${folder}/${part.file}` }
+}
+
+/** For a program's own account file: the user's file and the account's as a start read them there, composed by this
+ *  computer's own rule (account-settings.ts) with the account's switches (`leftOut`). `held`: what the account's file
+ *  must still be when the new one goes over it (`account`'s value): the SHA-256 of the bytes read, never of their
+ *  decoded text, or `-` for none. Null: no such part, or a read not made. */
+export function accountSettingsMergeOf(via: Pick<RemoteAccounts, 'settings' | 'links'>, m: Pick<RemoteMachineRecord, 'home' | 'flavour'>, profileId: string, reads: readonly RemoteHostFile[], leftOut: readonly string[]): { merge: SettingsMerge; held: string } | null {
+  const part = via.settings
+  const found = (want: RemoteHostRead | null): RemoteHostFile | undefined => reads.find((r) => r.from === want?.from && r.path === want.path)
+  const user = found(userSettingsReadOf(via))
+  const account = found(accountSettingsReadOf(via, m, accountFolder(m, profileId)))
+  if (!part || !user || !account) return null
+  const asRead = (f: RemoteHostFile): SettingsFileRead =>
+    f.skipped === undefined ? { bytes: f.bytes ?? null } : f.skipped === 'size' ? { tooLarge: HOST_READ_MAX } : { failed: f.skipped }
+  const merge = mergeAccountSettings(part, (file) => asRead(file === 'user' ? user : account), leftOut)
+  return { merge, held: account.bytes ? createHash('sha256').update(account.bytes).digest('hex') : '-' }
+}
+
 /** What an added account's settings file is to hold on a machine, from a start's host reads: the part's composition of
  *  the user's own file, where the account's file is the app's copy (`whole`); null: none. */
 export function accountSettingsText(via: Pick<RemoteAccounts, 'settings' | 'links'>, reads: readonly RemoteHostFile[]): string | null {
   const want = userSettingsReadOf(via)
   if (!want || !via.settings?.whole) return null
-  return via.settings.compose(reads.find((r) => r.from === want.from && r.path === want.path)?.content ?? null, null).text
+  const content = reads.find((r) => r.from === want.from && r.path === want.path)?.content ?? null
+  try {
+    return via.settings.compose(content, null).text
+  } catch {
+    // Fixed words only: a parser's message can hold text of the file.
+    throw new Error('your own settings could not be read, so no copy was made')
+  }
 }
 
 /** The settings copy as `account` takes it: `keep`, `0` (none) or its size,
@@ -537,14 +572,16 @@ export function settingsInput(settings: string | null | 'keep'): { value: string
  * the CLI's own folder (the provider's links) and its settings copy. Never
  * throws.
  */
-export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts, profileId: string, mode: 'make' | 'refresh' | 'adopt', settings: string | null | 'keep'): Promise<{ ok: true; own: string[]; adopted?: 'old' | 'elsewhere' } | { ok: false; why: string; gone?: true; refused?: string; reach?: ReachState; missed?: SignInMissed }> {
+export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts, profileId: string, mode: 'make' | 'refresh' | 'adopt', settings: string | null | 'keep', held?: string): Promise<{ ok: true; own: string[]; adopted?: 'old' | 'elsewhere'; settingsChanged?: true } | { ok: false; why: string; gone?: true; refused?: string; reach?: ReachState; missed?: SignInMissed }> {
   try {
-    // The account's settings file is the app's copy where the program's part says so (`whole`, ADR-068); any other is
-    // the program's own, and is left as it is.
-    const { value, stdin } = settingsInput(via.settings?.whole ? settings : 'keep')
+    // The account's settings file is the app's copy where the program's part says so (`whole`, ADR-068): written or
+    // removed whatever it holds. Any other is the program's own: written only with text composed from it, over the file
+    // it was read as (`held`), so a null there does nothing.
+    const whole = via.settings?.whole === true
+    const { value, stdin } = settingsInput(whole ? settings : typeof settings === 'string' && held !== undefined ? settings : 'keep')
     const name = via.settings?.file ?? KEPT_SETTINGS_NAME
     const nonce = newNonce()
-    const values = [nonce, m.did, ctx.installId, profileId, mode, via.links.home, via.links.folders.join(','), via.links.files.join(','), name, value]
+    const values = [nonce, m.did, ctx.installId, profileId, mode, via.links.home, via.links.folders.join(','), via.links.files.join(','), name, value, !whole && value !== 'keep' ? held! : 'any']
     // 2.1.3-beta.30 (lane L8 part 2, step L8.1): on a Windows machine the
     // settings copy's bytes are the loaded script's last value (base64url,
     // `-` for none), since its standard input is its own text.
@@ -566,11 +603,13 @@ export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMa
     for (const n of own) ctx.log(`[remote-helper] ${profileId}: its folder on ${m.host} keeps its own ${stripSpoofableText(n, 128)}, not ${windows && via.links.files.includes(n) ? 'a copy of the one in' : 'a link to'} ~/${via.links.home}`)
     // Round 2 (R1): its marker rewritten as this install's: one of the builds before the install id was in it, or (Adopt) another install's.
     const adopted = result.values.get('adopted')
+    // The settings file there is not the one it was composed from, so nothing was written.
+    const changed = result.values.get('settings') === 'changed' ? { settingsChanged: true as const } : {}
     if (adopted === 'old' || adopted === 'elsewhere') {
       ctx.log(`[remote-helper] ${profileId}: its folder on ${m.host} is marked as this install's now (it had ${adopted === 'old' ? 'the marker of an earlier build' : "another install's marker"})`)
-      return { ok: true, own, adopted }
+      return { ok: true, own, adopted, ...changed }
     }
-    return { ok: true, own }
+    return { ok: true, own, ...changed }
   } catch (err) {
     return { ok: false, why: (err as Error).message }
   }

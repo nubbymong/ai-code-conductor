@@ -873,14 +873,17 @@
   {
    "id": "N6",
    "what": "The user's own CLI settings in an account the app added",
-   "state": "missing",
-   "issues": [
-    846
-   ],
-   "closes": "SETC42 PR 4",
-   "why": "Claude Code: the same on both sides (the account's settings file is the app's copy of the user's own, one part, settings.compose, here and on a machine). Codex takes none of the user's own config.toml into an added account, here or on a machine, and the contract names the gap at every place. The part of #846 that brings it here closes this computer's side and the part after it the machine's; between the two it is missing on a machine only. Mend when built: the same part on the accounts of the remote launch.",
-   "gaps": [
-    "codex|settings|helperThere|userSettings"
+   "state": "same",
+   "why": "One part for each program, the same object here and on a machine: the account's settings file is brought from the user's own file of that computer at each start on an added account, a copy for Claude Code and, for Codex, composed with the account's own config.toml by the one merge, with the choices of the account record."
+  },
+  {
+   "id": "N9",
+   "what": "What Codex is told about where it runs, so what it copies reaches this computer",
+   "state": "different",
+   "natural": true,
+   "why": "Natural, by reason: a program on this computer puts its copy on this computer's clipboard itself, and one on a machine can only send it to the terminal (OSC 52), from where the app takes it (ADR-069). Codex does that where it knows it is reached over the network, which it reads from SSH_TTY. The session helper starts it on a Linux or macOS machine with no SSH variable, so the remote launch sets it (src/main/providers/codex/over-ssh-env.ts); a local start does not. Codex then also does the rest of what it does over SSH (ADR-069 lists it). The app's side, taking what a program sends, is one rule for every assistant and place.",
+   "scans": [
+    "B:codex:env:SSH_TTY"
    ]
   },
   {

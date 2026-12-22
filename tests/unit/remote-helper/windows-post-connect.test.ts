@@ -153,7 +153,15 @@ describe('a Terminal only tab\'s post-connect command on a Windows machine', () 
       for (const k of Object.values(SUDO_ENV)) expect(spec.env, k).not.toHaveProperty(k)
       expect(checkLaunch(spec, 'windows')).toBeNull()
     }
-    expect(POWERSHELL_PLAIN_SCRIPT).toBe('$aicc_post_connect = $env:AICC_POST_CONNECT; Remove-Item -LiteralPath Env:AICC_POST_CONNECT; try { Invoke-Expression $aicc_post_connect } finally { Remove-Variable -Name aicc_post_connect -Scope Global -ErrorAction SilentlyContinue }')
+    // The command goes from the environment variable straight to Invoke-Expression: no variable of the
+    // shell holds it, so a Ctrl-C that stops it leaves none behind.
+    // The `try` stays: an error that stops a statement stops the rest of the command.
+    expect(POWERSHELL_PLAIN_SCRIPT).toBe('try { Invoke-Expression (& { $env:AICC_POST_CONNECT; Remove-Item -LiteralPath Env:AICC_POST_CONNECT }) } finally { }')
+  })
+
+  it('no Windows PowerShell script keeps the command in a variable of the shell', () => {
+    const cli = decode(remoteLaunchSpec(WINDOWS_PS, CLI, TERMINAL, '~', 100, 30, undefined, { command: 'conda activate dev', name: 'Claude Code' }).argv[3])
+    for (const script of [POWERSHELL_PLAIN_SCRIPT, POWERSHELL_STEP_SCRIPT, cli]) expect(script).not.toContain('aicc_post_connect')
   })
 
   it('PowerShell 7 or Git Bash as the ssh shell, its program not kept, runs none: a sentence that says to press Check (the route reads the shell first, readShell)', () => {
@@ -334,10 +342,8 @@ describe('a CLI tab\'s post-connect command on a Windows machine whose ssh shell
     expect(spec.argv.slice(0, 3)).toEqual([PS, '-NoExit', '-EncodedCommand'])
     const script = decode(spec.argv[3])
     expect(script.split('\n')).toEqual([
-      '$aicc_post_connect = $env:AICC_POST_CONNECT; Remove-Item -LiteralPath Env:AICC_POST_CONNECT',
       '$aicc_failed = $true',
-      'try { Invoke-Expression ($aicc_post_connect + [char]10 + \'$global:aicc_failed = -not $?\') } catch { Write-Host $_ }',
-      'Remove-Variable -Name aicc_post_connect -Scope Global -ErrorAction SilentlyContinue',
+      'try { Invoke-Expression ((& { $env:AICC_POST_CONNECT; Remove-Item -LiteralPath Env:AICC_POST_CONNECT }) + [char]10 + \'$global:aicc_failed = -not $?\') } catch { Write-Host $_ }',
       'if ($aicc_failed) { Write-Host \'\'; Write-Host \'[The post-connect command failed, so Claude Code was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again. If the command can fail for a harmless reason, end it with ; $null in the config\'\'s After connecting, run, and Claude Code starts anyway.]\' }',
       // Lane L7 part 2f's fix round: a folder that is there but cannot be entered is refused as one that is not there.
       'elseif (-not (Test-Path -LiteralPath \'C:\\Users\\ops\\o\'\'k (x86)\' -PathType Container) -or -not $(try { [IO.Directory]::SetCurrentDirectory(\'C:\\Users\\ops\\o\'\'k (x86)\'); $true } catch { $false })) { Write-Host \'\'; Write-Host \'[The session\'\'s folder could not be opened, so Claude Code was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.]\' }',
@@ -386,7 +392,7 @@ describe('a CLI tab\'s post-connect command on a Windows machine whose ssh shell
       '$aicc_start.WaitForExit()',
       'exit $aicc_start.ExitCode',
     ].join('; ')
-    expect(decode(spec.argv[3]).split('\n')[6]).toBe(`else { Set-Location -LiteralPath 'C:\\Users\\ops\\work'; Remove-Variable -Name aicc_failed -Scope Global -ErrorAction SilentlyContinue; ${start} }`)
+    expect(decode(spec.argv[3]).split('\n')[4]).toBe(`else { Set-Location -LiteralPath 'C:\\Users\\ops\\work'; Remove-Variable -Name aicc_failed -Scope Global -ErrorAction SilentlyContinue; ${start} }`)
     expect(decode(spec.argv[3])).not.toContain(`& '${SHIM}'`)
     expect(checkLaunch(spec, 'windows')).toBeNull()
     for (const a of ['50%', 'say "hi"', 'a\nb']) expect(() => remoteLaunchSpec(WINDOWS_PS, { ...CLI, program: SHIM, args: [a] }, TERMINAL, '~', 100, 30, undefined, pre), JSON.stringify(a)).toThrow(/holds a character cmd\.exe would act on/)
@@ -941,12 +947,10 @@ describe('CPC39: a container config\'s command, run on a Windows machine as a st
         expect(checkLaunch(spec, 'windows')).toBeNull()
       }
     }
-    // PS_TAKE_COMMAND, the failure flag set, the command run with its last step's success read after it (as powershellCliScript reads it), the variable removed, then the status.
+    // The failure flag set, the command taken and run with its last step's success read after it (as powershellCliScript reads it), then the status.
     expect(POWERSHELL_STEP_SCRIPT.split('\n')).toEqual([
-      '$aicc_post_connect = $env:AICC_POST_CONNECT; Remove-Item -LiteralPath Env:AICC_POST_CONNECT',
       '$aicc_failed = $true',
-      'try { Invoke-Expression ($aicc_post_connect + [char]10 + \'$global:aicc_failed = -not $?\') } catch { Write-Host $_ }',
-      'Remove-Variable -Name aicc_post_connect -Scope Global -ErrorAction SilentlyContinue',
+      'try { Invoke-Expression ((& { $env:AICC_POST_CONNECT; Remove-Item -LiteralPath Env:AICC_POST_CONNECT }) + [char]10 + \'$global:aicc_failed = -not $?\') } catch { Write-Host $_ }',
       'if ($aicc_failed) { exit 1 } else { exit 0 }',
     ])
     expect(POWERSHELL_STEP_SCRIPT).not.toMatch(/Set-Location|NoExit|Start-Process/)

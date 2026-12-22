@@ -31,7 +31,7 @@
 import {
   beginAccountSetup, abandonAccountSetup, commitAccountSetup, markSetupCredentialsWritten, markSetupDiscarding, createIdentity, updateIdentity,
   createGroup, renameGroup, deleteGroup, linkAccountIdentity, unlinkAccountIdentity, setAccountLifecycle, restoreArchivedAccount, setProviderDefault,
-  recordAuthCheck, readingHeldByAnotherAccount, recordAccountPlan, reconcileAccountSignIn, resolveIdentityConflict, setReviewerDefault, chooseReviewerAccount, chooseSessionAccount,
+  recordAuthCheck, readingHeldByAnotherAccount, recordAccountPlan, reconcileAccountSignIn, resolveIdentityConflict, setReviewerDefault, setAccountSettingsChoice, chooseReviewerAccount, chooseSessionAccount,
   recordProviderMigration, resolveLaunchBinding, findAccount, findRealm, findIdentity, isLegacyLinked,
   beginAccountReauth, rebindAccountRealm, releaseReauthAsSetup, settleSupersededRealm, decideReauth, unsettledSupersededRealms, reauthJournalOf,
   earlierManagedRealms,
@@ -44,10 +44,10 @@ import type {
   CapabilityKey, CapabilityPlatform, ScopedCapabilityKey, ProviderPreference, SignInMethod, AccountsSnapshot, AccountsFailure,
   AccountsFailureCode, AccountsResult, AccountView, ProviderInstallationView, CapabilityView, PendingSetupView, ExternalDefaultView,
   SetupIdentityChoice, IdentityPatch, RegistryModeView, InstallRecipeView, CredentialClass, PathHintView,
-  ResolveConflictRequest, SetReviewerDefaultRequest, ReviewerChoice, ReviewRefusalView, ReviewReadinessView, ProviderLaunchRefusal,
+  ResolveConflictRequest, SetReviewerDefaultRequest, SetSettingsChoiceRequest, ReviewerChoice, ReviewRefusalView, ReviewReadinessView, ProviderLaunchRefusal,
   ProviderAccountUsageView, ProviderUsageStreamResult, AuthRealm, SignInAgainResult, SignInPhase, ProviderAccount, ProviderUsageAllowance,
 } from '../../../shared/providers'
-import type { ProviderPackage, DiscoveryResult, AuthCredentialKind, AuthOperationResult, AuthLoginInput, InstallRecipe, InstalledCli, ExternalDefaultRealmSpec, RealmRef, TabUsageSession, UsageReading, UsageReadOutcome, ModelCatalogueResult, ProviderAccountFolders } from './package'
+import type { ProviderPackage, DiscoveryResult, AuthCredentialKind, AuthOperationResult, AuthLoginInput, InstallRecipe, InstalledCli, ExternalDefaultRealmSpec, RealmRef, TabUsageSession, UsageReading, UsageReadOutcome, ModelCatalogueResult, ProviderAccountFolders, ProviderSettingsPart, SettingsChoice } from './package'
 import type { AccountRegistryStore, StoreResult } from './account-registry-store'
 import type { ConsumerLeaseRegistry, AccountLease, LaunchLeaseKind } from './consumer-leases'
 import { LAUNCH_LEASE_KINDS } from './consumer-leases'
@@ -93,6 +93,10 @@ export interface AccountsServiceDeps {
    *  throw counts as in use (fail closed). */
   legacyRecordInUse?: (providerId: ProviderId, legacyId: string) => boolean
   log?: (message: string) => void
+  /** Brings the user's own settings of the program into an account before a program starts in it here (ADR-068):
+   *  main's one reader and writer of that file. `leftOut`: the choices the user turned off for the account. Absent:
+   *  nothing is brought. */
+  bringSettings?(o: { part: ProviderSettingsPart; userHome: string; home: string; providerAccountId: string; displayName: string; leftOut: readonly string[] }): void
   /** Usage track MP8: the fresh reads' clock and pacing. Absent: the
    *  shipped values (tests shorten them). */
   usageReads?: { now?: () => number; gapMs?: number; reuseMs?: number; retryFloorMs?: number; settleMaxMs?: number; accountFolderRetryMs?: readonly number[] }
@@ -686,6 +690,8 @@ export class AccountsService {
       if (legacyId !== undefined) view.legacyId = legacyId
       const refusal = doc ? this.reviewRefusalOf(doc, a, memo) : undefined
       if (refusal) view.reviewRefusal = refusal
+      const offered = this.settingsChoicesOf(a, external)
+      if (offered.length > 0) view.settingsChoices = offered.map((c) => ({ id: c.id, label: c.label, help: c.help, on: !(a.settingsLeftOut ?? []).includes(c.id) }))
       return view
     })
     const pendingSetups: PendingSetupView[] = (doc?.journals ?? []).map((j) => ({
@@ -2435,6 +2441,26 @@ export class AccountsService {
     return { ok: true }
   }
 
+  /** The groups of the user's own settings an account may leave out, as its program's settings part offers them
+   *  (ADR-068). None for the user's own sign-in (its settings are the user's own) or a closed account. */
+  private settingsChoicesOf(a: ProviderAccount, external: boolean): readonly SettingsChoice[] {
+    if (external || a.lifecycle === 'archived') return []
+    return this.pkg(a.providerId)?.settings?.choices ?? []
+  }
+
+  /** The user's answer for one group of their own settings in one account. It takes effect at the account's next
+   *  start, wherever that is. */
+  async setSettingsChoice(input: SetSettingsChoiceRequest): Promise<AccountsResult> {
+    const ready = this.ready()
+    if ('ok' in ready) return ready
+    const a = findAccount(ready.doc, input.accountId)
+    if (!a) return failure('not-found')
+    const external = findRealm(ready.doc, a.authRealmId)?.ownership === 'external-default'
+    if (!this.settingsChoicesOf(a, external).some((c) => c.id === input.choice)) return failure('unsupported', 'This account has no such setting.')
+    const r = await ready.store.mutate((d, t) => setAccountSettingsChoice(d, input.accountId, input.choice, input.on, t))
+    return this.fromStore(r) ?? { ok: true }
+  }
+
   /** Why this account cannot host its provider's reviewer invocations here
    *  (the package's platform rule), as the surface shows it, or undefined.
    *  A rule that could not tell refuses (`unknown`): nothing is offered on a
@@ -3862,6 +3888,17 @@ export class AccountsService {
       env = realmEnvForProvider(p.id, prep.baseEnv, prep.realmEnv)
     } catch {
       return release(failure('internal', 'The launch environment could not be prepared.'))
+    }
+    // ADR-068: the user's own settings reach an account the app added before a
+    // program starts in it here: a session or an agent. A review takes none of
+    // them, the user's own home is never written, and a failure never stops a
+    // launch.
+    if (p.settings && this.deps.bringSettings && prep.userHome && !external && input.remote !== true && (input.kind === 'session' || input.kind === 'background')) {
+      try {
+        this.deps.bringSettings({ part: p.settings, userHome: prep.userHome, home: prep.home, providerAccountId: chosen.accountId, displayName: p.displayName, leftOut: a?.settingsLeftOut ?? [] })
+      } catch {
+        this.deps.log?.('[accounts] the user\'s own settings could not be brought into the account; the launch goes on')
+      }
     }
     // ADR-025: a launch on this computer starts the executable on the main
     // thread, which on Windows holds for seconds at a new program's first

@@ -51,7 +51,7 @@ function fakeActions(over: Partial<AccountsPageActions> = {}): AccountsPageActio
   return {
     setSort: vi.fn(), setProvider: vi.fn(), addAccount: vi.fn(), signInAgain: vi.fn(),
     setActive: vi.fn(async () => OK), rename: vi.fn(async () => null), recolour: vi.fn(async () => null),
-    makeReviewer: vi.fn(async () => OK), makeDefault: vi.fn(async () => OK), checkSignIn: vi.fn(async () => OK),
+    makeReviewer: vi.fn(async () => OK), setSettingsChoice: vi.fn(async () => OK), makeDefault: vi.fn(async () => OK), checkSignIn: vi.fn(async () => OK),
     signOut: vi.fn(async () => OK), remove: vi.fn(async () => OK), setAuthMethod: vi.fn(async () => OK),
     webSignIn: vi.fn(async () => OK), webSignOut: vi.fn(async () => OK), openArtifacts: vi.fn(async () => OK),
     openTokenomics: vi.fn(), openAccountsSettings: vi.fn(), reload: vi.fn(),
@@ -270,6 +270,16 @@ describe("a Claude Code account's isolation notice", () => {
     expect(managedLaunchReports).toHaveBeenCalledWith(pid('w0rk'))
     expect(anyNotice(container)).toBeNull()
     expect(container.textContent).not.toContain('did not check the settings copy')
+  })
+})
+
+describe('every other account\'s notice (ADR-068)', () => {
+  it('an account of the list the app keeps asks by its own id, and draws the line under Running', async () => {
+    const id = rid(1)
+    managedLaunchReports.mockImplementation(async (asked: string) => (asked === id ? [{ kind: 'launch', at: NOW, preflight: { findings: [{ id: 'settings-copy-refused', severity: 'warning', title: 'Your own settings were not added', detail: 'Line 3 could not be read.', action: 'Check that line, then restart the session.' }] } }] : []))
+    await draw({ ...ownerSeed(), initialOpen: registryKey(1) })
+    expect(managedLaunchReports).toHaveBeenCalledWith(id)
+    expect(one(`account-isolation-notice-${id}`, one('accounts-bar-running')!)).not.toBeNull()
   })
 })
 

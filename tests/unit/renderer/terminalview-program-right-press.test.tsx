@@ -27,6 +27,8 @@ const H = vi.hoisted(() => {
     selection: '',
     /** The link under the pointer, as the hover control reports it. */
     link: null as string | null,
+    /** The toasts the view raised, by tab. */
+    notices: [] as Array<[string, any]>,
   }
   class MockTerminal {
     static last: any = null
@@ -76,9 +78,19 @@ const H = vi.hoisted(() => {
       el.appendChild(xterm)
       this.element = xterm
       this.screen = screen
+      // As the real xterm gives a key to the program (onKey): not Ctrl+Insert,
+      // nor a Ctrl+Shift chord (xterm-keys-given-to-program.test.ts).
+      xterm.addEventListener('keydown', (e) => {
+        const k = e as KeyboardEvent
+        if (k.ctrlKey && (k.shiftKey || k.key === 'Insert')) return
+        this.keyOut?.({ key: k.key, domEvent: k })
+      })
     }
+    keyOut: ((e: { key: string; domEvent: KeyboardEvent }) => void) | null = null
+    onKey(cb: (e: { key: string; domEvent: KeyboardEvent }) => void) { this.keyOut = cb; return { dispose() {} } }
     loadAddon() {}
-    onData() { return { dispose() {} } }
+    dataOut: ((data: string) => void) | null = null
+    onData(cb: (data: string) => void) { this.dataOut = cb; return { dispose() {} } }
     onScroll() { return { dispose() {} } }
     attachCustomKeyEventHandler() {}
     attachCustomWheelEventHandler() {}
@@ -93,7 +105,7 @@ const H = vi.hoisted(() => {
   const sessionState = {
     sessions: [{ id: 's-1', label: 'one', workingDirectory: '/', color: '#89b4fa', sessionType: 'local', provider: 'codex', model: '', launchedCliVersion: undefined as string | undefined }],
     activeSessionId: 's-1',
-    updateSession: () => {},
+    updateSession: (id: string, patch: Record<string, unknown>) => { Object.assign(sessionState.sessions.find((s) => s.id === id) ?? {}, patch) },
   }
   return { MockTerminal, sessionState, state, SCREEN }
 })
@@ -123,7 +135,6 @@ vi.mock('../../../src/renderer/components/terminal/staleGlyphRepaint', () => ({
   WHEEL_ACTIVE_MS: 100,
 }))
 vi.mock('../../../src/renderer/components/terminal/terminalTheme', () => ({ getTerminalTheme: () => ({ background: '#000000' }) }))
-vi.mock('../../../src/renderer/components/terminal/terminalKeybindings', () => ({ installTerminalKeybindings: () => () => {} }))
 vi.mock('../../../src/renderer/components/terminal/repaintRegistry', () => ({
   registerRepainter: () => () => {},
   requestResync: () => {},
@@ -170,7 +181,7 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
   }
 })
 vi.mock('../../../src/renderer/stores/pasteHintStore', () => {
-  const st = { show: () => {} }
+  const st = { show: () => {}, notify: (id: string, notice: unknown) => { H.state.notices.push([id, notice]) } }
   return { usePasteHintStore: Object.assign((sel: any) => sel(st), { getState: () => st }) }
 })
 vi.mock('../../../src/renderer/utils/inputDiagnostics', () => ({ installInputDiagnostics: () => () => {}, describeBytes: () => '' }))
@@ -193,7 +204,7 @@ vi.mock('../../../src/renderer/hooks/useCursorLayerVisibility', () => ({ useCurs
     onExit: vi.fn(() => () => {}),
   },
   inputDebug: { enabled: vi.fn(async () => false), log: vi.fn() },
-  clipboard: { readText: vi.fn(async () => 'hello') },
+  clipboard: { readText: vi.fn(async () => 'hello'), writeProgramCopy: vi.fn(async () => true) },
   ssh: { onSessionInfo: vi.fn(() => () => {}), onFlowState: vi.fn(() => () => {}) },
 }
 
@@ -239,7 +250,7 @@ const ROWS = ['the answer is here', 'second line of it', '', '> Ask Codex', ...A
 /** The first word of the first row, selected as Codex draws a selection. */
 const SELECTED: Array<[number, number, number]> = [[0, 0, 3]]
 
-interface Tab { platform?: string; version?: string; provider?: 'claude' | 'codex'; ssh?: boolean; lit?: Array<[number, number, number]>; tracking?: string }
+interface Tab { platform?: string; version?: string; provider?: 'claude' | 'codex'; ssh?: boolean; lit?: Array<[number, number, number]>; tracking?: string; shellOnly?: boolean }
 
 const mount = async (tab: Tab = {}) => {
   const provider = tab.provider ?? 'codex'
@@ -250,9 +261,10 @@ const mount = async (tab: Tab = {}) => {
   H.state.tracking = tab.tracking ?? 'any'
   H.state.selection = ''
   H.state.link = null
-  Object.assign(H.sessionState.sessions[0], { provider, launchedCliVersion: tab.version, sessionType: tab.ssh ? 'ssh' : 'local' })
+  H.state.notices = []
+  Object.assign(H.sessionState.sessions[0], { provider, launchedCliVersion: tab.version, sessionType: tab.ssh ? 'ssh' : 'local', programCopyHinted: undefined })
   const ssh = tab.ssh ? { host: 'box', port: 22, username: 'someone', remotePath: '/w' } : undefined
-  viewProps = { sessionId: 's-1', isActive: true, provider, ssh }
+  viewProps = { sessionId: 's-1', isActive: true, provider, ssh, shellOnly: tab.shellOnly }
   act(() => { root.render(React.createElement(TerminalView as any, viewProps)) })
   await settleMount()
   const term = H.MockTerminal.last
@@ -447,6 +459,22 @@ describe('a program that only copies (macOS, and a version before the paste)', (
 })
 
 describe('a session on another machine', () => {
+  // The window the user right clicks in has the focus, as a taken copy needs.
+  beforeEach(() => { vi.spyOn(document, 'hasFocus').mockReturnValue(true) })
+  afterEach(() => { vi.mocked(document.hasFocus).mockRestore() })
+
+  it.each<[string, () => string]>([
+    ['another selection', () => 'p;aGVsbG8='],
+    ['more than the app takes', () => `c;${Buffer.from('a'.repeat(100_001)).toString('base64')}`],
+  ])('the menu opens when the write on the press was not taken (%s)', async (_what, data) => {
+    const term = await mount({ ssh: true, lit: SELECTED })
+    await rightClick(term, { after: () => { setTimeout(() => term.osc[52](data()), 60) } })
+    await pass(900)
+    expect(menuOpen()).toBe(false)
+    await pass(200)
+    expect(menuOpen()).toBe(true)
+  })
+
   it('no menu when the program wrote a clipboard on the press', async () => {
     const term = await mount({ ssh: true, lit: SELECTED })
     const { reachedProgram } = await rightClick(term, { after: () => { setTimeout(() => term.osc[52]('c;aGVsbG8='), 60) } })
@@ -466,9 +494,20 @@ describe('a session on another machine', () => {
     expect(menuOpen()).toBe(true)
   })
 
-  it('the handler never takes the write for itself', async () => {
+  // A write counts as the sign of a copy only where main wrote it.
+  it('the menu opens when main refused the write on the press', async () => {
+    vi.mocked((window as any).electronAPI.clipboard.writeProgramCopy).mockImplementationOnce(async () => false)
+    const term = await mount({ ssh: true, lit: SELECTED })
+    await rightClick(term, { after: () => { setTimeout(() => term.osc[52]('c;aGVsbG8='), 60) } })
+    await pass(900)
+    expect(menuOpen()).toBe(false)
+    await pass(200)
+    expect(menuOpen()).toBe(true)
+  })
+
+  it('the app takes the write itself, by its one rule (the copy cases below)', async () => {
     const term = await mount({ ssh: true })
-    expect(term.osc[52]('c;aGVsbG8=')).toBe(false)
+    expect(term.osc[52]('c;aGVsbG8=')).toBe(true)
   })
 })
 
@@ -532,12 +571,11 @@ describe('everything else is as before', () => {
     expect(menuOpen()).toBe(true)
   })
 
-  it('a Claude Code tab opens the menu, watches no clipboard write and keeps nothing from the program', async () => {
+  it('a Claude Code tab opens the menu at once and keeps nothing from the program', async () => {
     const term = await mount({ provider: 'claude', version: '0.160.0' })
     const { reachedProgram } = await rightClick(term, { shiftKey: true })
     expect(reachedProgram).toBe(true)
     expect(menuOpen()).toBe(true)
-    expect(term.osc[52]).toBeUndefined()
   })
 
   it('a program that does not track the mouse is pasted into on the input line, as before', async () => {
@@ -558,5 +596,305 @@ describe('everything else is as before', () => {
       await vi.advanceTimersByTimeAsync(0)
     })
     expect(menuOpen()).toBe(true)
+  })
+})
+
+// #854 (ADR-069): a copy a program makes, on this computer or another machine,
+// reaches this computer's clipboard (OSC 52), by the one rule of
+// shared/program-clipboard.ts. Each limit has a case that fails without it.
+describe('a copy a program sends to the terminal', () => {
+  const b64 = (text: string): string => Buffer.from(text).toString('base64')
+  const written = () => vi.mocked((window as any).electronAPI.clipboard.writeProgramCopy)
+  const hinted = () => H.state.notices.filter(([, n]) => n.origin === 'program-copy')
+
+  beforeEach(() => {
+    written().mockClear()
+    written().mockImplementation(async () => true)
+    vi.mocked((window as any).electronAPI.pty.write).mockClear()
+    vi.mocked((window as any).electronAPI.clipboard.readText).mockClear()
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+  })
+  afterEach(() => { vi.mocked(document.hasFocus).mockRestore() })
+
+  const press = (term: any, button = 0) => act(() => { term.screen.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button, clientX: 200, clientY: H.SCREEN.top + 10 })) })
+  const release = (target: EventTarget, button = 0) => act(() => { target.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, button })) })
+  const click = async (term: any) => { await press(term); await release(term.screen) }
+  const keyDown = (term: any, key: string, over: Partial<KeyboardEventInit> = { ctrlKey: true }) => act(() => { term.screen.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key, ...over })) })
+  /** The program sends `data` of an OSC 52; true where the app took the sequence. */
+  const sends = async (term: any, data: string): Promise<boolean> => {
+    let handled = false
+    await act(async () => { handled = term.osc[52](data); for (let i = 0; i < 3; i++) await vi.advanceTimersByTimeAsync(0) })
+    return handled
+  }
+  const copies = (term: any, text: string) => sends(term, `c;${b64(text)}`)
+
+  it.each<[string, Tab]>([
+    ['a plain terminal', { shellOnly: true }],
+    ['Claude Code', { provider: 'claude' }],
+    ['Codex here', { version: '0.160.0' }],
+    ['Codex on another machine', { ssh: true }],
+    ['a plain terminal on another machine', { shellOnly: true, ssh: true }],
+  ])('%s: a write just after a mouse release in the tab reaches the clipboard, whole', async (_what, tab) => {
+    const term = await mount(tab)
+    await click(term)
+    await pass(1500)
+    expect(await copies(term, 'from the program\nsecond line')).toBe(true)
+    expect(written().mock.calls).toEqual([['from the program\nsecond line']])
+    expect(hinted()).toEqual([])
+  })
+
+  it('control characters other than tab and newline are taken out of it', async () => {
+    const term = await mount()
+    await click(term)
+    await copies(term, 'ls\u001b[201~\r\n\techo\u0007')
+    expect(written().mock.calls).toEqual([['ls[201~\n\techo']])
+  })
+
+  it('a right press is a gesture, before its release', async () => {
+    const term = await mount({ ssh: true })
+    await press(term, 2)
+    await pass(100)
+    await copies(term, 'x')
+    expect(written()).toHaveBeenCalledTimes(1)
+  })
+
+  it('a release outside the tab of a press that began in it is a gesture (a drag past its edge)', async () => {
+    const term = await mount()
+    await press(term)
+    await release(document.body)
+    await copies(term, 'x')
+    expect(written()).toHaveBeenCalledTimes(1)
+  })
+
+  it('a release in the tab of a press that began elsewhere is not', async () => {
+    const term = await mount()
+    await release(term.screen)
+    await copies(term, 'x')
+    expect(written()).not.toHaveBeenCalled()
+  })
+
+  it.each<[string, Tab, string]>([
+    ['Ctrl+C', { ssh: true }, 'c'],
+    ['Ctrl+C in a plain terminal', { shellOnly: true, ssh: true }, 'c'],
+    ['Codex\'s own copy key, Ctrl+O', { ssh: true }, 'o'],
+  ])('%s is a copy key', async (_what, tab, key) => {
+    const term = await mount(tab)
+    await keyDown(term, key)
+    await copies(term, 'x')
+    expect(written()).toHaveBeenCalledTimes(1)
+  })
+
+  it.each<[string, Tab, string, Partial<KeyboardEventInit>]>([
+    ['Ctrl+O where the assistant declares no such key', { provider: 'claude' }, 'o', { ctrlKey: true }],
+    ['Ctrl+O in a plain terminal', { shellOnly: true }, 'o', { ctrlKey: true }],
+    ['Ctrl+Insert', { ssh: true }, 'Insert', { ctrlKey: true }],
+    ['a plain letter', {}, 'c', {}],
+    ['Enter', {}, 'Enter', {}],
+    ['AltGr (Ctrl+Alt)', {}, 'c', { ctrlKey: true, altKey: true }],
+  ])('%s is not', async (_what, tab, key, over) => {
+    const term = await mount(tab)
+    await keyDown(term, key, over)
+    await copies(term, 'x')
+    expect(written()).not.toHaveBeenCalled()
+  })
+
+  // The rule of which input counts: what the program in the tab is given.
+  const mouse = (target: EventTarget, type: 'mousedown' | 'mouseup', over: MouseEventInit = {}) =>
+    act(() => { target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: 200, clientY: H.SCREEN.top + 10, ...over })) })
+  const pressAndRelease = async (target: EventTarget, over: MouseEventInit = {}) => {
+    await mouse(target, 'mousedown', over)
+    await mouse(target, 'mouseup', over)
+  }
+  const chord = async (term: any, key: string, over: KeyboardEventInit) => {
+    await keyDown(term, key, over)
+    await pass(0)
+  }
+  const INPUTS: Array<{ what: string; counts: boolean; tab: Tab; input: (term: any) => Promise<void> }> = [
+    { what: 'a click', counts: true, tab: { ssh: true }, input: (term) => pressAndRelease(term.screen) },
+    { what: 'a middle click', counts: true, tab: { ssh: true }, input: (term) => pressAndRelease(term.screen, { button: 1 }) },
+    { what: 'a press with Shift held, on a Mac', counts: true, tab: { ssh: true, platform: 'darwin' }, input: (term) => pressAndRelease(term.screen, { shiftKey: true }) },
+    { what: 'a press with Alt held, not on a Mac', counts: true, tab: { ssh: true }, input: (term) => pressAndRelease(term.screen, { altKey: true }) },
+    { what: 'a press with Shift held', counts: false, tab: { ssh: true }, input: (term) => pressAndRelease(term.screen, { shiftKey: true }) },
+    { what: 'a press with Option held, on a Mac', counts: false, tab: { ssh: true, platform: 'darwin' }, input: (term) => pressAndRelease(term.screen, { altKey: true }) },
+    { what: 'a click while the program does not use the mouse', counts: false, tab: { ssh: true, tracking: 'none' }, input: (term) => pressAndRelease(term.screen) },
+    { what: 'a right press while the program does not use the mouse', counts: false, tab: { ssh: true, tracking: 'none' }, input: (term) => pressAndRelease(term.screen, { button: 2 }) },
+    { what: 'a right press with nothing selected in a Claude Code tab, which opens the app\'s menu too', counts: true, tab: { ssh: true, provider: 'claude' }, input: (term) => pressAndRelease(term.screen, { button: 2 }) },
+    { what: 'a right press on a selection of the app', counts: false, tab: { ssh: true, provider: 'claude' }, input: async (term) => { H.state.selection = 'picked text'; await pressAndRelease(term.screen, { button: 2 }) } },
+    { what: 'a right press with Shift, which opens the app\'s menu', counts: false, tab: { ssh: true, platform: 'darwin', provider: 'claude' }, input: (term) => pressAndRelease(term.screen, { button: 2, shiftKey: true }) },
+    { what: 'a press with Ctrl on a selection, on a Mac (the menu gesture)', counts: false, tab: { ssh: true, platform: 'darwin' }, input: async (term) => { H.state.selection = 'picked text'; await pressAndRelease(term.screen, { ctrlKey: true }) } },
+    { what: 'a press on the frame around the terminal', counts: false, tab: { ssh: true }, input: (term) => pressAndRelease(term.host) },
+    { what: 'a side button', counts: false, tab: { ssh: true }, input: (term) => pressAndRelease(term.screen, { button: 3 }) },
+    { what: 'Ctrl+Shift+C on a selection of the app', counts: false, tab: { ssh: true }, input: async (term) => { H.state.selection = 'picked text'; await chord(term, 'C', { ctrlKey: true, shiftKey: true }); expect(copied).toEqual(['picked text']) } },
+    { what: 'Ctrl+Insert', counts: false, tab: { ssh: true }, input: async (term) => { H.state.selection = 'picked text'; await chord(term, 'Insert', { ctrlKey: true }) } },
+  ]
+
+  it.each(INPUTS)('which input counts, row %#', async (row) => {
+    const term = await mount(row.tab)
+    await row.input(term)
+    await copies(term, 'from the program')
+    expect(written().mock.calls.length, row.what).toBe(row.counts ? 1 : 0)
+  })
+
+  // One press, one release: nothing is left waiting to count a later one.
+  it('a release counts once: a later release elsewhere is none of this tab\'s', async () => {
+    const term = await mount({ ssh: true })
+    await click(term)
+    await pass(2001)
+    await release(document.body)
+    await copies(term, 'x')
+    expect(written()).not.toHaveBeenCalled()
+  })
+
+  it('a release that never came is not waited for once the window has lost the focus', async () => {
+    const term = await mount({ ssh: true })
+    await press(term)
+    await act(async () => { window.dispatchEvent(new FocusEvent('blur')) })
+    await pass(60_000)
+    await release(document.body)
+    await copies(term, 'x')
+    expect(written()).not.toHaveBeenCalled()
+  })
+
+  it('nor once another press begins in the tab', async () => {
+    const term = await mount({ ssh: true })
+    await press(term)
+    await pass(60_000)
+    await mouse(term.screen, 'mousedown', { shiftKey: true })
+    await mouse(term.screen, 'mouseup', { shiftKey: true })
+    await copies(term, 'x')
+    expect(written()).not.toHaveBeenCalled()
+  })
+
+  it('nor once another press begins anywhere else in the window', async () => {
+    const term = await mount({ ssh: true })
+    await press(term)
+    await pass(60_000)
+    await mouse(document.body, 'mousedown')
+    await mouse(document.body, 'mouseup')
+    await copies(term, 'x')
+    expect(written()).not.toHaveBeenCalled()
+  })
+
+  it('what is copied goes to no log', async () => {
+    const consoles = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}))
+    vi.mocked((window as any).electronAPI.inputDebug.log).mockClear()
+    try {
+      const term = await mount({ ssh: true })
+      await click(term)
+      await copies(term, 'the secret of the program')
+      await pass(2001)
+      await copies(term, 'a second secret, dropped')
+      expect(written()).toHaveBeenCalledTimes(1)
+      const logged = JSON.stringify([...consoles.map((c) => c.mock.calls), vi.mocked((window as any).electronAPI.inputDebug.log).mock.calls])
+      expect(logged).not.toContain('secret')
+    } finally {
+      consoles.forEach((c) => c.mockRestore())
+    }
+  })
+
+  it('a copy key pressed outside the tab is not a gesture', async () => {
+    const term = await mount({ ssh: true })
+    act(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'c', ctrlKey: true })) })
+    await copies(term, 'x')
+    expect(written()).not.toHaveBeenCalled()
+  })
+
+  it('with no gesture it is dropped, and the tab says so once', async () => {
+    const term = await mount({ ssh: true })
+    expect(await copies(term, 'planted')).toBe(true)
+    await copies(term, 'planted again')
+    expect(written()).not.toHaveBeenCalled()
+    expect(hinted()).toHaveLength(1)
+    expect(hinted()[0][0]).toBe('s-1')
+    expect(hinted()[0][1]).toMatchObject({ text: 'Copy not taken', tone: 'info', untilSeen: true })
+    expect(JSON.stringify(hinted())).not.toContain('planted')
+  })
+
+  it('nothing the output brings about is a gesture: the terminal\'s own reports', async () => {
+    const term = await mount()
+    await act(async () => { term.dataOut('\u001b[I'); term.dataOut('\u001b[12;5R') })
+    await copies(term, 'x')
+    expect(written()).not.toHaveBeenCalled()
+  })
+
+  it('more than two seconds after the gesture it is dropped', async () => {
+    const term = await mount({ ssh: true })
+    await click(term)
+    await pass(2001)
+    await copies(term, 'late')
+    expect(written()).not.toHaveBeenCalled()
+    expect(hinted()).toHaveLength(1)
+  })
+
+  it('a tab that is no longer in front takes nothing', async () => {
+    const term = await mount({ ssh: true })
+    await click(term)
+    leaveTab()
+    await copies(term, 'x')
+    expect(written()).not.toHaveBeenCalled()
+    expect(hinted()).toHaveLength(1)
+  })
+
+  it('nor does a window that does not have the focus', async () => {
+    const term = await mount({ ssh: true })
+    await click(term)
+    vi.mocked(document.hasFocus).mockReturnValue(false)
+    await copies(term, 'x')
+    expect(written()).not.toHaveBeenCalled()
+  })
+
+  it('a query is answered with nothing: no write, no answer, no read, no hint', async () => {
+    const term = await mount({ ssh: true })
+    await click(term)
+    vi.mocked((window as any).electronAPI.pty.write).mockClear()
+    expect(await sends(term, 'c;?')).toBe(true)
+    await pass(100)
+    expect(written()).not.toHaveBeenCalled()
+    expect((window as any).electronAPI.pty.write).not.toHaveBeenCalled()
+    expect((window as any).electronAPI.clipboard.readText).not.toHaveBeenCalled()
+    expect((navigator.clipboard as any).readText).not.toHaveBeenCalled()
+    expect(hinted()).toEqual([])
+  })
+
+  it.each([
+    ['another selection', () => `p;${Buffer.from('x').toString('base64')}`],
+    ['more than 100,000 bytes', () => `c;${Buffer.from('a'.repeat(100_001)).toString('base64')}`],
+    ['no text', () => `c;${Buffer.from([0xff, 0xfe]).toString('base64')}`],
+  ])('a write of %s is dropped, even just after a gesture', async (_what, data) => {
+    const term = await mount({ ssh: true })
+    await click(term)
+    await sends(term, data())
+    expect(written()).not.toHaveBeenCalled()
+    expect(hinted()).toHaveLength(1)
+  })
+
+  it('a write main refused says so too', async () => {
+    written().mockImplementation(async () => false)
+    const term = await mount({ ssh: true })
+    await click(term)
+    await copies(term, 'x')
+    expect(hinted()).toHaveLength(1)
+  })
+
+  // A program on this computer has the clipboard itself, so a copy it also
+  // writes to the terminal is not lost: nothing is said of it there.
+  it.each<[string, Tab]>([
+    ['Codex', { version: '0.160.0' }],
+    ['Claude Code', { provider: 'claude' }],
+    ['a plain terminal', { shellOnly: true }],
+  ])('in a tab on this computer (%s) a write not taken is dropped without a word', async (_what, tab) => {
+    const term = await mount(tab)
+    expect(await copies(term, 'no gesture')).toBe(true)
+    await click(term)
+    await sends(term, 'p;eA==')
+    await pass(2001)
+    await copies(term, 'late')
+    expect(written()).not.toHaveBeenCalled()
+    written().mockImplementation(async () => false)
+    await click(term)
+    await copies(term, 'main said no')
+    expect(written()).toHaveBeenCalledTimes(1)
+    expect(hinted()).toEqual([])
+    expect(H.sessionState.sessions[0]).not.toMatchObject({ programCopyHinted: true })
   })
 })

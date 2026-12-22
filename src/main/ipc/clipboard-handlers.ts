@@ -3,12 +3,23 @@
  * diagnostics stream. Lifted out of `index.ts` (2.1.1) as a pure move; called
  * from inside the once-guarded registerMainWindowIpc() block, never per window.
  */
-import { ipcMain } from 'electron'
+import { clipboard, ipcMain, type BrowserWindow } from 'electron'
 import { readClipboardTextWithRetry } from '../clipboard-text'
 import { logInfo } from '../debug-logger'
 import { IPC } from '../../shared/ipc-channels'
+import { isProgramCopyText } from '../../shared/program-clipboard'
+import { appWindowSender } from './trusted-sender'
 
-export function registerClipboardHandlers(): void {
+export function registerClipboardHandlers(getWindow: () => BrowserWindow | null): void {
+  const fromApp = appWindowSender(getWindow)
+  // #854 (ADR-069): a program's copy, taken by the window's rule. For the app's
+  // own window alone, the text's shape checked again, and none of it logged.
+  ipcMain.handle(IPC.CLIPBOARD_WRITE_PROGRAM_COPY, (e, text: unknown): boolean => {
+    if (!fromApp(e) || !isProgramCopyText(text)) return false
+    clipboard.writeText(text)
+    return true
+  })
+
   // Clipboard TEXT read for the terminal paste keybinding (#145). Deliberately
   // main-process: navigator.clipboard.readText() requires the document to be
   // focused, which is exactly the condition that fails when an external tool
