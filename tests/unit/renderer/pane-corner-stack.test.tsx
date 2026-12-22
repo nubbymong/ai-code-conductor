@@ -170,7 +170,7 @@ describe('what draws at the corner', () => {
     // Both cards in the host take the CARD classes, none a positioned class of their own.
     expect((choice.match(/className=\{CARD\}/g) ?? []).length).toBe(2)
     const notice = read('src/renderer/components/UpdateHandoverNotice.tsx')
-    const cls = notice.match(/data-tone=\{n\.tone\}\n\s+className="([^"]*)"/)
+    const cls = notice.match(/data-tone="warning"\n\s+className="([^"]*)"/)
     expect(cls).not.toBeNull()
     expect(cls![1]).not.toMatch(/\babsolute\b|\btop-|\bright-|\bz-30\b/)
     expect(cls![1]).toContain('max-w-full')
