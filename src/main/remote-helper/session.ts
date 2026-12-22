@@ -3287,7 +3287,7 @@ export class RemoteDriver implements HelperPtyDriver {
       classify: (err) => classifyAttach(err, true),
       gone: () => new GoneError(`no session helper on ${this.o.machine.host} holds this tab's session`),
       spent: (why) => this.lastTryError ?? new Error(why),
-      final: (how, cause) => (cause instanceof FinalError ? cause : new FinalError(cause instanceof Error ? cause.message : `it stopped the tries (${how})`, false, how, (cause as { missed?: SignInMissed } | undefined)?.missed)),
+      final: (how, cause) => (cause instanceof FinalError ? cause : new FinalError(cause instanceof Error ? cause.message : `it stopped the tries (${how})`, false, how)),
       ...(hooks?.slowed ? { slowed: hooks.slowed } : {}),
       // A start that waited stays at a final answer too: Needs Check, and a press goes on from there.
       stays: true,
@@ -3403,7 +3403,7 @@ export class RemoteDriver implements HelperPtyDriver {
       classify: (err) => classifyAttach(err, kept),
       gone: () => new GoneError(`no holder runs for this tab on ${this.o.machine.host} any more`),
       spent: (why) => this.lastTryError ?? new Error(why),
-      final: (how, cause) => (cause instanceof FinalError ? cause : new FinalError(cause instanceof Error ? cause.message : `it stopped the tries (${how})`, false, how, (cause as { missed?: SignInMissed } | undefined)?.missed)),
+      final: (how, cause) => (cause instanceof FinalError ? cause : new FinalError(cause instanceof Error ? cause.message : `it stopped the tries (${how})`, false, how)),
       ...(hooks?.slowed ? { slowed: hooks.slowed } : {}),
       discard: (c) => c.close(),
       // A kept tab does not end at a final answer: its terminal stays, with no tries, and a press goes on through the owner.
