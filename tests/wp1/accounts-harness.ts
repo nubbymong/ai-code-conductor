@@ -173,7 +173,7 @@ export interface HarnessOpts {
   /** The fresh usage reads' clock and pacing (MP8). Absent: the shipped values. */
   usageReads?: AccountsServiceDeps['usageReads']
   /** Whether the registry's load has run (MP9). Absent: never settled. */
-  registrySettled?: () => boolean
+  registrySettled?: () => boolean
   bringSettings?: AccountsServiceDeps['bringSettings']
   /** Wraps the Codex package's sign-in operations as the service sees them
    *  (P3.3: a provider that reports a subject). Absent: Codex's own. */
