@@ -808,6 +808,14 @@
    "why": "Found by the recheck of PARI42 PR 4, not in the comparison of 20 December: a local start looks for the transcript first, and when it is gone it begins a new conversation and says Conversation not found with Pick one (src/main/providers/claude/local-launch.ts). A start on a machine would need a look at the machine before it, and there is none: with an id the tab knows, the launch carries --resume and that id (claudeRemoteResume, src/main/providers/claude/remote-launch.ts), so it counts as carrying on and says no word (src/main/remote-helper/conversation-word.ts), and for Claude Code the CLI finds no conversation under the id and ends (the package's own note on claudeRemoteConversation). The way out is Restart and pick a conversation, offered on a tab on a machine for both assistants (D28, D40). Left to a later change, which looks at the machine before the start."
   },
   {
+   "id": "N8",
+   "what": "A pick from the Codex conversation list on Default always goes on as Standard on a machine",
+   "state": "different",
+   "issues": [852],
+   "closes": "later",
+   "why": "Found by the second round of CTRL42 PR 3, not in the comparison of 20 December: on this computer the list is the app's own, reads the conversation picked, and gives Codex the words that resume it on Standard only where it last had full access or cannot be read (scripts/codex-resume-picker.js). On a machine the list is Codex's own and the words are on the line before the pick, so every pick on Default goes on as Standard (src/renderer/providers/codex/index.ts codexConversationRights). It is the careful side. Ending it needs the machine's record of the conversation read before the start."
+  },
+  {
    "id": "S1",
    "what": "Model name, context figures, auto-compact level, and Claude cost, duration and lines",
    "state": "same",
@@ -1086,7 +1094,8 @@
     "D47",
     "D48",
     "D84",
-    "N1"
+    "N1",
+    "N8"
    ],
    "why": "A start is built by one function here and by another there, so the settings, permissions, variables and flags each gives, and every name scan B finds, fall under this kind; it is the same only when the two builders give the same."
   },
@@ -2713,7 +2722,7 @@
    "file": "src/renderer/providers/codex/index.ts",
    "in": "codexConversationRights",
    "asks": "sessionType === 'ssh'",
-   "entry": "K14",
+   "entry": "N8",
    "why": "What the tab keeps of a pick given the resume words: on another machine the list is Codex's own and the words go before the pick, so every pick on Default takes them; on this computer the list decides for each conversation and its mark says so."
   },
   {
