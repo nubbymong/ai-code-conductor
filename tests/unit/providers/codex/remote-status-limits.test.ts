@@ -118,6 +118,23 @@ describe('the age of a machine\'s report is its own, never the frame\'s (PARI42 
     expect(l).not.toHaveProperty('machineTimeUnknown')
   })
 
+  // The pair is read from the newest line with limits, which need not be the line the counts and `at` come from: the helper says
+  // that line's time in `limits.at`, and the app dates the pair by it, in either order.
+  it.each([
+    ['the limits line older than the count', TEN_HOURS, 1_000],
+    ['the limits line newer than the count', 1_000, TEN_HOURS],
+  ])('the pair is dated by its own line: %s', (_name, limitsAge, countAge) => {
+    const l = line({ reports: undefined, limits: { id: 'codex', at: iso(HOST - limitsAge), primary: { used: 12, minutes: 300, resets: RESET } }, at: iso(HOST - countAge) })
+    expect(l.rateLimitCurrent).toBe(12)
+    expect(l.rateLimitsAt).toBe(NOW - limitsAge)
+  })
+
+  it('a limits line whose own time does not read is of a time not known, never the count\'s', () => {
+    const l = line({ reports: undefined, limits: { id: 'codex', at: 'just now', primary: { used: 12, minutes: 300, resets: RESET } }, at: iso(HOST) })
+    expect(l.machineTimeUnknown).toBe(true)
+    expect(l).not.toHaveProperty('rateLimitsAt')
+  })
+
   it('the same clock dates a status of a holder with no reports', () => {
     const l = line({ reports: undefined, limits: { id: 'codex', primary: { used: 12, minutes: 300, resets: RESET } }, at: iso(HOST - TEN_HOURS) })
     expect(l.rateLimitsAt).toBe(NOW - TEN_HOURS)

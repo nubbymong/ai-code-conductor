@@ -1095,13 +1095,36 @@ mod tests {
             concat!(
                 r#"{"model":"gpt-5.5","effort":"high","window":200000,"#,
                 r#""tokens":{"input":12000,"cached":4000,"output":3000,"reasoning":1000,"total":15000},"last":{"input":9000,"output":1000},"#,
-                r#""limits":{"id":"codex","plan":"plus","primary":{"used":12.4,"minutes":300,"resets":1764640000},"secondary":{"used":40.6,"minutes":10080,"resets":1765000000}},"#,
+                r#""limits":{"id":"codex","plan":"plus","primary":{"used":12.4,"minutes":300,"resets":1764640000},"secondary":{"used":40.6,"minutes":10080,"resets":1765000000},"at":"2026-12-02T01:00:00.000Z"},"#,
                 r#""at":"2026-12-02T01:00:00.000Z"}"#
             )
         );
         let text = status.to_json();
         for never in ["/home", "secret", "answer", "id_rsa", "work", "session_meta"] {
             assert!(!text.contains(never), "{never} left the file");
+        }
+    }
+
+    /// The limits are read from the newest line with them, which need not be
+    /// the line the counts and `at` come from: they carry that line's time,
+    /// in either order.
+    #[test]
+    fn the_limits_carry_the_time_of_their_own_line() {
+        let count = |at: &str, counts: bool, used: Option<u32>| {
+            let info = if counts { r#"{"total_token_usage":{"input_tokens":1,"total_tokens":2}}"# } else { "null" };
+            let rl = used.map_or("null".to_string(), |u| format!(r#"{{"limit_id":"codex","primary":{{"used_percent":{u}}}}}"#));
+            format!(r#"{{"timestamp":"{at}","type":"event_msg","payload":{{"type":"token_count","info":{info},"rate_limits":{rl}}}}}"#)
+        };
+        let older = "2026-12-02T00:00:00.000Z";
+        let newer = "2026-12-02T03:00:00.000Z";
+        for (lines, limits_at, count_at) in [
+            // The limits line older than the count line, then newer than it.
+            (vec![count(older, true, Some(12)), count(newer, true, None)], older, newer),
+            (vec![count(older, true, None), count(newer, false, Some(34))], newer, older),
+        ] {
+            let status = status_from_tail(&file_of(&lines)).expect("a status");
+            assert_eq!(status.get("limits").and_then(|l| l.get("at")).and_then(Value::as_str), Some(limits_at), "{}", status.to_json());
+            assert_eq!(status.get("at").and_then(Value::as_str), Some(count_at), "{}", status.to_json());
         }
     }
 
