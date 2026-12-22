@@ -52,7 +52,8 @@ export function readProgramCopy(data: string): ProgramCopy {
   try {
     const bytes = Uint8Array.from(atob(payload), (c) => c.charCodeAt(0))
     if (bytes.length > PROGRAM_COPY_MAX_BYTES) return REFUSED
-    decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    // ignoreBOM: a leading byte order mark is part of what was copied.
+    decoded = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
   } catch {
     return REFUSED
   }
