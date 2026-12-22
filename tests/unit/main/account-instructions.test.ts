@@ -502,24 +502,29 @@ describe('at a start: the account\'s line', () => {
     }])
     expect(logged.join('\n')).not.toContain('could not be written')
     expect(logged.join('\n')).not.toContain('secret-path')
-    // The same one step earlier: the copy cannot be read just then, so it cannot be taken out.
+    // The copy cannot be read just then, with yours gone: the account may have made it its own since, so the app cannot
+    // tell, and does not say that its copy was not removed.
     const open = fs.openSync
     const unread = vi.spyOn(fs, 'openSync').mockImplementation(((file: fs.PathLike, ...rest: unknown[]) => {
       if (String(file) === copy()) throw Object.assign(new Error('EBUSY: secret-path'), { code: 'EBUSY' })
       return (open as (...a: unknown[]) => number)(file, ...rest)
     }) as typeof fs.openSync)
     try {
-      expect(run()).toEqual({ file: 'account', why: 'not-removed' })
+      expect(run()).toEqual({ file: 'account', why: 'not-checked' })
       at()
     } finally {
       unread.mockRestore()
     }
-    expect(ids()).toEqual(['instructions-copy-left'])
+    expect(accountSettingsFindingsFor('acct-1')!.findings).toEqual([{
+      id: 'instructions-copy-unchecked', severity: 'warning', title: 'Old instructions could not be checked',
+      detail: 'Your own Prog instructions are gone. This account\'s Prog instructions on this computer could not be read, so the app could not tell whether its copy is still there. If it is, Prog still follows it.',
+      action: 'Restart the session to try again.',
+    }])
     expect(logged.join('\n')).not.toContain('secret-path')
-    // The next start takes it out, and the line with it.
-    at()
+    // The next run takes it out, and the line with it, a run that takes no settings too.
+    bringSettingsAtStart({ part, userHome: userDir, home, providerAccountId: 'acct-1', displayName: 'Prog', leftOut: [], settings: false })
     expect(held()).toBeNull()
-    expect(accountSettingsFindingsFor('acct-1')).toBeNull()
+    expect(ids()).toEqual([])
   })
 
   it('a run that takes no settings, and takes the old copy out, takes its line away too', () => {
