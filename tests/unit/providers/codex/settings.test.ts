@@ -734,6 +734,14 @@ describe('a tool the account switched off for itself stays off when it comes bac
     expect(tool(merged(USER, out.text!))).toEqual(BACK)
   })
 
+  it('comes back as the user\'s own where the user\'s file switches it off too, and the next start writes nothing', () => {
+    const off = lines('[mcp_servers.m]', 'command = "run"', 'args = ["a"]', 'enabled = false')
+    const back = merged(off, merged(USER, account(), ['tools']))
+    expect(tool(back)).toEqual(BACK)
+    expect(mine(back)).toHaveProperty(['mcp_servers.m.enabled'])
+    expect(merged(off, back)).toBe(back)
+  })
+
   it('runs again once the account takes that line out, and stays so', () => {
     const back = merged(USER, merged(USER, account(), ['tools']))
     const on = merged(USER, changed(back, 'enabled = false\n', ''))
