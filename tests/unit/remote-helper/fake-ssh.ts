@@ -140,6 +140,9 @@ export interface FakeHost {
    *  the askpass's variables): an answer ends that ssh there (a Permission
    *  denied), null lets the host answer as `answer` says. */
   signIn?: (call: ExecCall) => Promise<FakeAnswer | null>
+  /** The same for a bridge's own ssh, before the launcher says anything: an
+   *  answer ends that ssh there, null lets the bridge run as `bridge` says. */
+  bridgeSignIn?: (call: ExecCall) => Promise<FakeAnswer | null>
 }
 
 export class FakeSsh implements SshRunner {
@@ -165,7 +168,7 @@ export class FakeSsh implements SshRunner {
     this.calls.push(call)
     if (script === 'bridge') {
       const nonce = values[0]
-      setImmediate(() => {
+      const run = (): void => {
         const cut = this.host.bridgeCut?.(call)
         if (cut) { if (cut.stderr) child.stderr.write(cut.stderr); child.finish(cut.code, cut.signal ?? null); return }
         const refused = this.host.bridgeRefused?.(call)
@@ -198,6 +201,17 @@ export class FakeSsh implements SshRunner {
         child.stdin.on('end', () => end.end())
         // ssh gone: the bridge's socket closes, so the holder sees its connection end.
         child.on('close', () => end.end())
+      }
+      setImmediate(() => {
+        const signIn = this.host.bridgeSignIn
+        if (!signIn) { run(); return }
+        void signIn(call).then((refused) => {
+          // Ended meanwhile (a password question cancelled): that ssh says nothing more.
+          if (child.exitCode !== null || child.signalCode !== null) return
+          if (!refused) { run(); return }
+          if (refused.stderr) child.stderr.write(refused.stderr)
+          child.finish(refused.code ?? 0)
+        })
       })
       return child as unknown as ChildProcess
     }

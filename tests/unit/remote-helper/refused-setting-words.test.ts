@@ -7,14 +7,18 @@
  * machine.
  */
 import { describe, it, expect, afterEach } from 'vitest'
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { CLAUDE_REMOTE_ACCOUNTS } from '../../../src/main/providers/claude/remote-launch'
-import { RemoteHelperPty, remoteLaunchSpec, type RemoteSessionOptions } from '../../../src/main/remote-helper/session'
+import { RemoteHelperPty, remoteLaunchSpec, remoteSessionId, type RemoteSessionOptions } from '../../../src/main/remote-helper/session'
 import { ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, type AskpassDeps } from '../../../src/main/remote-helper/askpass'
 import type { BundledHostHelper } from '../../../src/main/remote-helper/manifest'
 import { FakeSsh, result, type ExecCall, type FakeAnswer, type FakeHost } from './fake-ssh'
 import { FakeWindowsSsh } from './fake-ssh-windows'
 import { testReach } from './reach-fixtures'
+import { FakeHolder } from '../main/session-helper-fake-holder'
 
 const SHA = 'a'.repeat(64)
 const HELPER: BundledHostHelper = { id: 'linux-x64', path: 'linux-x64/aicc-helper', file: '/x/linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, size: 4096, folder: `0.1.0-${SHA.slice(0, 12)}` }
@@ -182,6 +186,36 @@ async function noteAsked(machine: RemoteMachineRecord, broker: AskpassBroker, pr
   return out.replace(/\r\n/g, ' ')
 }
 
+/** A Mac tab whose hold signs in and answers with its holder's record, and whose bridge's own ssh is then refused the sign-in.
+ *  `asks`: that ssh put a password question to the askpass first. */
+async function noteAtTheBridge(broker: AskpassBroker, asks: boolean): Promise<{ note: string; scripts: string[] }> {
+  const store = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-bridge-'))
+  const holder = new FakeHolder(remoteSessionId('tab-bridge'), 'tab-bridge', store)
+  const record = { ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` }
+  const ssh = new FakeSsh({
+    answer: (c) => (c.script === 'hold' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify(record)}\n` } : { stdout: result(c.values[0], {}) }),
+    bridgeSignIn: async (c) => {
+      const token = c.env?.[ASKPASS_TOKEN_ENV]
+      if (asks && token) await broker.answer(`AICC-ASKPASS 1 ${token} ${Buffer.from(`dev@${MAC.host}'s password: `, 'utf8').toString('hex')}`)
+      return { code: 255, stderr: `dev@${MAC.host}: Permission denied (publickey,password).\r\n` }
+    },
+  })
+  ssh.signIn = broker
+  const spec = remoteLaunchSpec(MAC, { program: MAC.claudePath!, args: [], env: {} }, {}, '~', 100, 30)
+  const pty = new RemoteHelperPty({ appPtyId: 'tab-bridge', machine: MAC, installId: 'f'.repeat(32), runner: ssh, spec, log: () => {}, reach: testReach({ runner: ssh, machine: MAC, installId: 'f'.repeat(32), quickMs: [10, 10] }), sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
+  let out = ''
+  pty.onData((d) => { out += d })
+  let exit: number | null = null
+  pty.onExit((e) => { exit = e.exitCode })
+  const start = Date.now()
+  while (exit === null) {
+    if (Date.now() - start > 4000) throw new Error(`no exit: ${out}`)
+    await new Promise((r) => setTimeout(r, 10))
+  }
+  fs.rmSync(store, { recursive: true, force: true })
+  return { note: out.replace(/\r\n/g, ' '), scripts: ssh.scripts() }
+}
+
 describe('a setting is named only where the machine refused something', () => {
   const password = (host: string) => `dev@${host}'s password: `
   const PASSPHRASE = "Enter passphrase for key '/home/u/.ssh/id_ed25519': "
@@ -238,6 +272,18 @@ describe('a setting is named only where the machine refused something', () => {
     const note = await noteAsked(WIN, askpass({ host: WIN.host, typed: 'wrong' }), PASSPHRASE)
     expect(note).toContain(ASKPASS_TEXT.passphraseRefused)
     expect(note).toContain(KEY)
+  })
+
+  it('the hold signed in and the bridge\'s own password question was cancelled: nothing is named', async () => {
+    const { note, scripts } = await noteAtTheBridge(askpass({ host: MAC.host, typed: null }), true)
+    expect(scripts.slice(0, 2), 'the hold answered before the bridge was refused').toEqual(['hold', 'bridge'])
+    expect(note).toContain(ASKPASS_TEXT.cancelled)
+    noSetting(note)
+  })
+
+  it('the hold signed in and the bridge was refused the key with nothing asked: Remote Login is named', async () => {
+    const { note } = await noteAtTheBridge(askpass({ host: MAC.host, typed: null }), false)
+    expect(note).toContain(LOGIN)
   })
 
   it('a saved password a Mac refused still names Remote Login, which also says who may sign in', async () => {
