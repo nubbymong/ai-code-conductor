@@ -1,9 +1,10 @@
 /**
  * 2.1.3-beta.42 (lane MACP41, stage 9, #814): where a machine whose record already knows its system refuses a connection, the
- * words of the refusal (a tab's note that started nothing, and a Check's answer) name the setting no Check can read and its
- * place, as something to check. A machine whose system is not known yet, a Linux machine and a refusal of another kind say the
- * built words alone. The record's own last Check detail is not changed. PURE: the real RemoteMachines and the real tab start
- * over a fake ssh; nothing reaches a machine.
+ * note of a tab that started nothing names the setting no Check can read and its place, as something to check. A machine whose
+ * system is not known yet, a Linux machine and a refusal of another kind say the built words alone. A Check's answer names no
+ * setting: the only surface that draws it is the Machines page's toast, one cut line that goes in 4 s and takes no hover, so a
+ * setting named there reaches nobody. PURE: the real RemoteMachines and the real tab start over a fake ssh; nothing reaches a
+ * machine.
  */
 import { describe, it, expect } from 'vitest'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
@@ -101,7 +102,7 @@ describe('a tab that started nothing on a machine that refused the connection', 
 })
 
 describe('a Check of a machine that refused the connection', () => {
-  it('a Mac: the answer names Remote Login; the record keeps the built words', async () => {
+  it('a Mac: the answer and the record say the built words alone', async () => {
     let down = false
     const ssh = new FakeSsh(macHost(() => down))
     const m = new RemoteMachines({ runner: ssh, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [MAC_HELPER] }), readFile: async () => Buffer.alloc(4096, 7), inUse: () => 0, log: () => {} })
@@ -112,8 +113,8 @@ describe('a Check of a machine that refused the connection', () => {
     down = true
     const r = await m.check(did)
     expect(r.ok).toBe(false)
-    expect(r.message).toContain(` did not pass its check: mac.lan could not be reached: it refused the connection. ${LOGIN}.`)
-    expect(r.message?.endsWith(`${LOGIN}.`)).toBe(true)
+    expect(r.message?.endsWith(' did not pass its check: mac.lan could not be reached: it refused the connection.')).toBe(true)
+    expect(r.message).not.toContain('Remote Login')
     expect(m.list()[0].check.detail).toBe('mac.lan could not be reached: it refused the connection.')
   })
 
