@@ -522,30 +522,22 @@ export function bringAccountInstructions(part: ProviderSettingsPart, userDir: st
  *  settings' lines and nothing of either file. */
 export function accountInstructionsFindings(refused: AccountInstructionsRefusal | null, displayName: string): PreflightFinding[] {
   if (!refused) return []
-  if (refused.why === 'not-removed') {
-    return [{
-      id: 'instructions-copy-left',
-      severity: 'warning',
-      title: 'Old instructions were not removed',
-      detail: `Your own ${displayName} instructions are gone. The app could not take its copy out of this account on this computer. ${displayName} still follows it there.`,
-      action: 'Restart the session to try again.',
-    }]
+  const { why } = refused
+  const line = (id: string, title: string, detail: string, action: string): PreflightFinding[] => [{ id, severity: 'warning', title, detail, action }]
+  if (why === 'not-removed') {
+    return line('instructions-copy-left', 'Old instructions were not removed',
+      `Your own ${displayName} instructions are gone. The app could not take its copy out of this account on this computer. ${displayName} still follows it there.`,
+      'Restart the session to try again.')
   }
   const whose = `${refused.file === 'user' ? 'Your own' : 'This account\'s'} ${displayName} instructions on this computer`
-  const { why } = refused
   const detail = why === 'too-large' ? `${whose} are larger than ${MAX_SHARED_SETTINGS_BYTES / 1024} KB, so nothing from them was added at this start.`
     : why === 'not-written' ? `The app could not write your own ${displayName} instructions into this account on this computer.`
     : refused.file === 'user' ? `${whose} could not be read, so nothing from them was added at this start.`
     : `${whose} could not be read, so your own were not added.`
-  return [{
-    id: 'instructions-copy-refused',
-    severity: 'warning',
-    title: 'Your own instructions were not added',
-    detail,
-    action: why === 'too-large' ? 'Make the file smaller, then restart the session.'
+  return line('instructions-copy-refused', 'Your own instructions were not added', detail,
+    why === 'too-large' ? 'Make the file smaller, then restart the session.'
       : why === 'not-written' ? 'Restart the session to try again.'
-      : 'Check the file, then restart the session.',
-  }]
+      : 'Check the file, then restart the session.')
 }
 
 /** The accounts service's writer: brings the user's own instructions, and with `settings` the user's own settings, into
