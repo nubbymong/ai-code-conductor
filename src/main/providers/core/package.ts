@@ -761,6 +761,8 @@ export interface ComposedSettings {
   readonly brought?: readonly string[]
   /** Entries of the user's file that the program can not load a file with, by name only: left out, and the user is told. */
   readonly unloadable?: readonly string[]
+  /** Entries taken out of the account's file together with settings the account had made on them, by name only. */
+  readonly tookOwn?: readonly string[]
 }
 
 /** A group of the user's settings that the user may leave out of one account: the id the app keeps, and the words. */

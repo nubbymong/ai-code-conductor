@@ -264,7 +264,8 @@ function offered(statements: TomlStatement[], accountLeaves: Leaf[], off: readon
 // The app's line
 // ---------------------------------------------------------------------------
 
-/** `out`: the account took the key out of its file. */
+/** `out`: the account took the key out of its file. The hash `off` marks a tool's `enabled = false` of the account's
+ *  own that went with the tool, so the tool comes back switched off. */
 type Mark = { hash: string; out: boolean }
 
 /** What the app's line says. No line, two of them or one that does not read: nothing. */
@@ -274,8 +275,8 @@ function readMarks(lines: readonly string[]): Map<string, Mark> {
   try {
     const parsed: unknown = JSON.parse(lines[0].slice(lines[0].indexOf('{')))
     for (const [key, v] of Object.entries(parsed as Record<string, unknown>)) {
-      const m = typeof v === 'string' ? /^(-?)([0-9a-f]{16})$/.exec(v) : null
-      if (m) out.set(key, { out: m[1] === '-', hash: m[2] })
+      const m = typeof v === 'string' ? /^(-?)([0-9a-f]{16}|off)$/.exec(v) : null
+      if (m) out.set(key, { out: m[1] === '-' || m[2] === 'off', hash: m[2] })
     }
   } catch { /* none */ }
   return out
@@ -358,7 +359,7 @@ function removal(src: string, s: { start: number; end: number }): Edit {
 /** A new key: the whole statement of the user's, or one value of an inline table of theirs. */
 interface Item { path: Path; raw: string }
 
-interface Merge { text: string; brought: string[]; own: string[] }
+interface Merge { text: string; brought: string[]; own: string[]; tookOwn: string[] }
 
 /** `claimed`: what of the user's file would be carried with every choice on, which is what says whose a key is. */
 function merge(account: string, statements: TomlStatement[], comments: { start: number; end: number; text: string }[], user: Offered, claimed: Map<string, Leaf>,
@@ -378,6 +379,8 @@ function merge(account: string, statements: TomlStatement[], comments: { start: 
   const followed = new Set<string>()
   const own = new Set<string>()
   for (const l of leaves) if (!app.has(l.name) && user.carried.has(l.name)) own.add(said(l.path))
+  /** The switches of tools the account had turned off, kept while the tool is away from its file. */
+  const offKept = new Set([...marks].filter(([name, m]) => m.hash === 'off' && !held.has(name)).map(([name]) => name))
   /** A key of the user's the account never held: not one it took out, and not one of keys it sets itself. */
   const isNew = (l: Leaf): boolean => !held.has(l.name) && !marks.has(l.name) && !taken(l.path)
 
@@ -423,11 +426,15 @@ function merge(account: string, statements: TomlStatement[], comments: { start: 
     own.add(said(l.path))
     return false
   })
+  // A tool the account switched off comes back switched off.
+  const back = [...offKept].map((name) => ({ name, path: pathOfName(name) }))
+    .filter(({ path }) => adds.some((l) => groupOf(l.path) === `server ${path[1]}`))
   const items: Item[] = []
   const done = new Set<KeyStatement>()
   for (const l of adds) {
     if (done.has(l.stmt)) continue
-    const whole = l.stmt.value.type === 'table' && leavesOf(l.stmt).every((x) => adds.some((w) => w.name === x.name)) && !overlaps(l.stmt.path)
+    const whole = l.stmt.value.type === 'table' && leavesOf(l.stmt).every((x) => adds.some((w) => w.name === x.name)) && !overlaps(l.stmt.path) &&
+      !back.some(({ path }) => under(path, l.stmt.path))
     if (whole) {
       done.add(l.stmt)
       items.push({ path: l.stmt.path, raw: bare(l.stmt.raw) })
@@ -437,13 +444,25 @@ function merge(account: string, statements: TomlStatement[], comments: { start: 
       brought.push(x.name)
     }
   }
+  for (const { name, path } of back) {
+    items.push({ path, raw: 'false' })
+    offKept.delete(name)
+    own.add(said(path))
+  }
 
   // A server the app takes out leaves nothing of its entry behind, or Codex could not load the file.
   const emptied = new Set(removed.filter((s) => serverOf(s.path) !== null && !runs.has(s.path[1])).map((s) => s.path[1]))
+  // What is left of such an entry is the account's own settings of the tool: they go with it, and only that it was
+  // switched off is kept.
+  const tookOwn = new Set<string>()
   for (const s of kept) {
     if (serverOf(s.path) === null || !emptied.has(s.path[1])) continue
     removed.push(s)
-    for (const l of leavesOf(s)) followed.delete(l.name)
+    tookOwn.add(said(s.path))
+    for (const l of leavesOf(s)) {
+      followed.delete(l.name)
+      if (l.path.length === 3 && l.path[2] === 'enabled' && l.value.type === 'boolean' && !l.value.value) offKept.add(l.name)
+    }
   }
   for (const s of removed) edits.push(removal(account, s))
 
@@ -527,8 +546,9 @@ function merge(account: string, statements: TomlStatement[], comments: { start: 
   for (const l of user.all.values()) {
     const mark = marks.get(l.name)
     if (followed.has(l.name)) line[l.name] = hashOf(user.carried.get(l.name)!.value)
-    else if (mark && !held.has(l.name)) line[l.name] = `-${mark.hash}`
+    else if (mark && mark.hash !== 'off' && !held.has(l.name)) line[l.name] = `-${mark.hash}`
   }
+  for (const name of offKept) line[name] = 'off'
   // A key the account took out stays marked while the user's file has a key of its group, so the group stays the
   // account's own: without the mark a tool moved from a command to an address would come back at the second start.
   const used = new Set([...user.all.values()].map((l) => groupOf(l.path)))
@@ -543,7 +563,7 @@ function merge(account: string, statements: TomlStatement[], comments: { start: 
   }
 
   verify(text, account, still.filter((s) => !rewritten.has(s)), followed, user.carried)
-  return { text: text.trimEnd() === account.trimEnd() ? account : text, brought, own: [...own] }
+  return { text: text.trimEnd() === account.trimEnd() ? account : text, brought, own: [...own], tookOwn: [...tookOwn] }
 }
 
 /** The merged text must read, hold every statement of the account's the rules left, byte for byte, and each key that
@@ -591,6 +611,7 @@ function compose(user: string | null, account: string | null, off: readonly stri
     leftOut: offer.leftOut,
     own: result.own,
     brought: [...new Set(result.brought.map((n) => said(offer.all.get(n)!.path)))],
+    ...(result.tookOwn.length ? { tookOwn: result.tookOwn } : {}),
     ...(offer.unloadable.length ? { unloadable: offer.unloadable } : {}),
   }
 }

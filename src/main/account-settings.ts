@@ -272,7 +272,9 @@ function keepAccountFile(part: ProviderSettingsPart, userDir: string, home: stri
     lists.filter(([, names]) => names.length).map(([what, names]) => `${what} ${names.join(', ')}`).join('; ')
   const kept = named([['left out', composed.leftOut], ['could not be loaded:', composed.unloadable ?? []], ['kept the account\'s own', composed.own]])
   if (wrote) {
-    logInfo(`[profiles] ${part.file} of ${account} updated: ${[named([['brought', composed.brought ?? []]]), kept].filter(Boolean).join('; ') || 'keys taken out'}`)
+    const changed = named([['brought', composed.brought ?? []],
+      ['went with this account\'s own settings (one switched off stays off when it returns):', composed.tookOwn ?? []]])
+    logInfo(`[profiles] ${part.file} of ${account} updated: ${[changed, kept].filter(Boolean).join('; ') || 'keys taken out'}`)
   } else if (kept && kept !== loggedKept.get(dest)) logInfo(`[profiles] ${part.file} of ${account}: ${kept}`)
   loggedKept.set(dest, kept)
   // Recorded after the write, so a report never claims what is not on disk.

@@ -116,6 +116,10 @@ a key is, is decided as if every choice were on: a choice turned off takes out
 what equals the user's even where the app's line was lost, also an equal entry
 somebody typed into A.
 
+A tool that goes, because its choice is turned off or U drops it, takes A's own
+settings of it along (the log names it), and one A had switched off (`enabled =
+false`) comes back switched off: R keeps that one fact.
+
 Keys the program takes as one decision are taken or left whole. The account
 always wins, and it is said. A file that cannot be read changes nothing, the tab
 starts, and it is said once with the line number. Values are copied as written
