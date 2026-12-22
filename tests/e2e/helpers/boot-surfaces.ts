@@ -6,6 +6,9 @@
  * it asks the page which of these stands and presses that one's own button, as a click in the page, which sends no input event. These are the
  * surfaces an Escape press closed. The others a start can meet (the Resume card, the onboarding pages, the "Do you use Codex?" page) do not
  * close on Escape and are left standing, as before.
+ *
+ * Only what stands when the shell has drawn is closed. A surface that comes up later is not (the GitHub sidebar notice is armed a moment
+ * after the other gates clear): a spec whose seed leaves one has to close it by its own button.
  */
 import type { Page } from '@playwright/test'
 import { bounded, READING_LIMIT_MS } from './launch-stall'
@@ -50,7 +53,8 @@ export function closeStandingSurface(surfaces: readonly BootSurface[]): string |
 const ROUNDS = 10
 const SETTLE_MS = 150
 
-/** Closes what stands over the shell, one surface at a time, and answers what it pressed. With nothing standing it reads once and goes on. */
+/** Closes what stands over the shell, one surface at a time, and answers what it pressed. With nothing standing it reads once and goes on: a
+ *  surface that comes up after that read is not met. */
 export async function closeBootSurfaces(page: Pick<Page, 'evaluate' | 'waitForTimeout'>): Promise<string[]> {
   const closed: string[] = []
   for (let i = 0; i < ROUNDS; i++) {

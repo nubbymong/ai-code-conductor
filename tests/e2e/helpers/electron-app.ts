@@ -383,7 +383,8 @@ export async function launchIsolatedApp(opts?: {
     // didn't fully suppress, so its backdrop can't intercept clicks in tests.
     // By its own button (boot-surfaces.ts), and nothing when none stands: a
     // start presses no key (#840: on Windows runners a press at times got no
-    // answer, and the start failed with nothing to close).
+    // answer, and the start failed with nothing to close). Only what stands
+    // now is closed, not a surface that comes up later.
     const closed = await closeBootSurfaces(page)
     if (closed.length) console.log(`[e2e] first-run surfaces closed: ${closed.join(', ')}`)
     // The stall study's presses (pressEscape). Each is raced against 10 s

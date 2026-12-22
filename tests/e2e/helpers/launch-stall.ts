@@ -2,9 +2,10 @@
  * A launch step that does not answer, named and read (2.1.3-beta.37, lane
  * STALLDIAG).
  *
- * launchIsolatedApp (electron-app.ts) presses Escape three times once the
- * app's shell has drawn, and Playwright sends a key press with no limit of
- * its own. In CI run 49049037190 (Remote helper e2e, windows-x64, the direct
+ * launchIsolatedApp (electron-app.ts) pressed Escape three times once the
+ * app's shell had drawn (since 2.1.3-beta.42, #840, only the stall study asks
+ * for the presses: pressEscape), and Playwright sends a key press with no
+ * limit of its own. In CI run 49049037190 (Remote helper e2e, windows-x64, the direct
  * start held by the session helper) a start stopped there, found by
  * elimination: about 7.5 minutes with no answer, then the test's own 480 s
  * limit, and nothing kept to say why. Its cause is not known.
