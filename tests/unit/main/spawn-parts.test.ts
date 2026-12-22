@@ -338,7 +338,9 @@ describe('a local launch\'s characterisation record', () => {
     // what the builder is asked for (the shared part and the part), never what it
     // builds, so every line is the same and the file is not edited. Line endings
     // are normalised (a checkout may hold either).
+    // 2.1.3-beta.42 (#847): the record was edited once, on purpose, for a change of what a launch does: three
+    // take-overs name how the mode's reading begins, and a kept session's description carries when its run began.
     const text = readFileSync(resolve(ROOT, 'tests', 'fixtures', 'local-launch-characterisation.json'), 'utf8').replace(/\r\n/g, '\n')
-    expect(createHash('sha256').update(text).digest('hex')).toBe('84c7917efb1b140ef4e7f2f9ca89290b9729a07bfcf30c052ac2629c8f20486c')
+    expect(createHash('sha256').update(text).digest('hex')).toBe('ad787f89419c7790c9227d869f733416f27c1f8c8e34f2ea4562ebed4509de00')
   })
 })
