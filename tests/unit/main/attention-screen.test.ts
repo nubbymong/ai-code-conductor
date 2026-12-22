@@ -397,6 +397,24 @@ describe.each(ASSISTANTS)('a question ends once the screen no longer shows it: %
     expect(s.marked()).toBe(false)
   })
 
+  it('the reads a key brings do not use up that one more: an answer drawn during the last of them is read', async () => {
+    const s = session(facts)
+    s.takes(400)
+    s.shows(Q)
+    s.send(...asks('c1'))
+    /** The terminal draws ten times a second, for so long. */
+    const busy = async (ms: number): Promise<void> => { for (let t = 0; t < ms; t += 100) { draw(); await later(100) } }
+    await busy(3_000)
+    const before = s.reads()
+    s.key('\r')
+    for (let i = 0; i < 50 && s.reads() < before + 3; i++) await busy(100)
+    expect(s.reads(), 'the third read after the key is out').toBe(before + 3)
+    // It shows the question; the answered screen is drawn while it is out.
+    s.shows(GONE)
+    await busy(3_000)
+    expect(s.marked()).toBe(false)
+  })
+
   it('an event that comes while the screen is being read is followed by a read at the next output', async () => {
     const s = session(facts)
     s.shows(Q)

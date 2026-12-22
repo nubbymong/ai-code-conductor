@@ -450,6 +450,14 @@ describe('what only one CLI needs, declared by its package', () => {
     expect(s.said()).toEqual([])
   })
 
+  it('Codex, no input: a call of another tool inside the window is not taken for the asker, so it holds no mark', () => {
+    const s = session(codex)
+    s.send(request(), pre('A'), ev('PreToolUse', { tool: 'apply_patch', call: 'P', turn: TURN }))
+    s.said()
+    s.send(post('A'))
+    expect(s.said()).toEqual(['off'])
+  })
+
   it('a finished turn is marked after a wait only for a CLI that says nothing of its own', () => {
     const c = session(claude)
     c.send(ev('Stop'))
