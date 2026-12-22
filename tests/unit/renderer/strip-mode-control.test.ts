@@ -215,6 +215,11 @@ describe("Codex's mode control: what the tab keeps once the record says it (#847
     expect(observed({ rights: { conv: rights({ reviewer: 'assistant' }) } }, standard)).toEqual(kept('approve-for-me'))
   })
 
+  it('an Approve for me the earlier report said too is not kept over a Standard with no pick on record', () => {
+    const reviewed = { rights: { conv: rights({ reviewer: 'assistant' }) } }
+    expect(observed(reviewed, reviewed)).toBeNull()
+  })
+
   // A /permissions typed before this run's first record line was read is a change all the same: it is told from the
   // mode the run was started with.
   it('with no reading before it, a mode that may do less than the start\'s and the kept one is kept', () => {
