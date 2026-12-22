@@ -124,6 +124,9 @@ describe('the pages a user reads are true of this release', () => {
     expect(privacy).toContain('| The machines you add, over SSH, and one ping')
     expect(privacy).toContain("On a machine you added, the app writes in its own folders there")
     expect(body('privacy')).not.toContain('Everything stays on your machine')
+    // On another machine the override file is not used, and on Windows both folders are chosen in Setup.
+    expect(privacy).toContain('not an `AGENTS.override.md` there')
+    expect(privacy).toContain('you choose in Setup on Windows, or at first run on a Mac or Linux')
   })
 
   it('the README and the User Guide say the same of your own settings', () => {

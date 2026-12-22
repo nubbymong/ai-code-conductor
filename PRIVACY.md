@@ -61,11 +61,11 @@ to, and none of it ever reaches the developer of this app.
 ## What the app stores, and where
 
 Apart from what a machine you added holds (below), it is all on your own
-computer: ordinary files in the data and resources folders you choose at first
-run (and can change later in Settings), and in the app's own folder in your
-user's application data, which holds the in-app browser's sign-ins and caches
-and this computer's record of each machine you added. On Windows a registry key
-keeps the app's settings.
+computer: ordinary files in the data and resources folders you choose in Setup
+on Windows, or at first run on a Mac or Linux (and can change later in
+Settings), and in the app's own folder in your user's application data, which
+holds the in-app browser's sign-ins and caches and this computer's record of
+each machine you added. On Windows a registry key keeps the app's settings.
 
 - your saved session configurations, command buttons, and app settings
 - the list of your Claude and Codex accounts: the names, colours and groups
@@ -218,8 +218,8 @@ The Tokenomics cost index is separate and is not affected by that switch.
   reads that machine's `config.toml` and the account's over SSH, combines them
   in memory on this computer and writes the result back into the account's
   folder there, keeping no copy of either file here. That machine's `AGENTS.md`
-  is not read here: the account's folder there links to it, or on a Windows
-  machine holds a copy of it.
+  is not read here: the account's folder there links to that file, not an
+  `AGENTS.override.md` there, or on a Windows machine holds a copy of it.
 - **Insights for a Codex account.** A report on a Codex account reads that
   account's own conversation files (its sessions folder) on this computer, counts
   its sessions itself, and sends a summary of them (the figures, the previous
