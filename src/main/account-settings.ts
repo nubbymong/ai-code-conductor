@@ -457,7 +457,8 @@ export function bringAccountInstructions(part: ProviderSettingsPart, userDir: st
     if (code(e) === 'EISDIR') held = 'own'
     else {
       const why = `this account's ${decl.file} could not be read (${code(e)}), so it was left as it is`
-      return wanted ? refuse('account', 'unreadable', why) : skip(why)
+      // With nothing to bring, a copy the app has a record of is one it could not take out.
+      return wanted ? refuse('account', 'unreadable', why) : recorded ? refuse('account', 'not-removed', why) : skip(why)
     }
   }
   const wantedHash = wanted ? sha256(wanted) : null
