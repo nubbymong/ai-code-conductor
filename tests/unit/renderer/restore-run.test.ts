@@ -3,7 +3,7 @@
  * one cover. A plain object with its clock, its readings and its starter given to it, so every case here runs on a fake clock with a fake starter and
  * no React: nothing waits for real.
  *
- *   - the tab that was in front first and alone, until it has its size; then the rest in tab order, three under way at a time (never more, in all)
+ *   - the tab that was in front first and alone, until it has its size; then the rest in tab order, three under way at a time in the run
  *   - 10 s for a session, 30 s for the cover; a session that does not come in time is kept with a word and is never cancelled
  *   - a machine that is silent is asked once: its first tab settles it, and its other tabs are kept at once
  *   - a session whose first click would ask the user something is kept, and its start is not begun
