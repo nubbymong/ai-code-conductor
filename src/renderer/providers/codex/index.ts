@@ -203,7 +203,9 @@ const codexConfigForm: ConfigForm<TerminalConfig> = {
     loggingEnabled: 'session-logs',
   } satisfies Record<keyof Opts, string>,
   permissions: CODEX_PRESETS,
-  defaultPermission: 'standard',
+  // 2.1.3-beta.42 (#852): a new session leaves the permissions to Codex's own
+  // settings; a config already saved keeps what it says (read below).
+  defaultPermission: 'default',
   hasAccount: true,
   read: (config, registry) => {
     // An edit reopens what is stored ('' is Default), a new config starts on
@@ -214,7 +216,8 @@ const codexConfigForm: ConfigForm<TerminalConfig> = {
     return {
       model,
       effort: codexEffortSupported(registry, model, saved) ? saved : '',
-      permission: o?.permissionsPreset ?? 'standard',
+      // A saved config without the field still reads Standard.
+      permission: o?.permissionsPreset ?? (config ? 'standard' : 'default'),
       extraArgs: o?.extraArgs ?? '',
       logging: o?.loggingEnabled !== false,
       autoMemory: true,

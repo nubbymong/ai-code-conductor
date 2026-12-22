@@ -17,10 +17,11 @@
  *
  * P4.9 (row 67): a session launch stands in for Codex's TUI, so a spec can
  * start, restart and stop Codex tabs without a real Codex. The app's session
- * argv carries `--sandbox` and starts with a flag (a fresh launch) or with
- * `resume` (a resumed one); no CLI operation the app runs does
- * (cli-runner.ts), and a Cloud Agent's `exec` run starts with `exec`. Such a
- * launch is recorded in `launches.jsonl` beside the fake (its argv,
+ * argv starts with a flag (a fresh launch) or with `resume` (a resumed one)
+ * and names no subcommand; every CLI operation the app runs names one, or is
+ * `--version` (cli-runner.ts), and a Cloud Agent's `exec` run starts with
+ * `exec`. A new session on Default carries no --sandbox (2.1.3-beta.42), so
+ * that flag does not tell a session launch apart. Such a launch is recorded in `launches.jsonl` beside the fake (its argv,
  * CODEX_HOME, working folder and pid; helpers/codex-mode.ts reads it), prints
  * one ready line, and stays up until `/exit` and Enter, Ctrl+C or the end of
  * its input. A session runs in the app's own environment, not the
@@ -49,7 +50,8 @@ function fakeScript(version: string): string {
     "const argv = process.argv.slice(2)",
     "const a = argv.join(' ')",
     // P4.9: a session launch (see the header): recorded, then up until told to quit.
-    "if ((argv[0] === 'resume' || /^-/.test(argv[0] || '')) && argv.includes('--sandbox')) {",
+    "const OPERATIONS = ['exec', 'login', 'logout', 'app-server', 'debug', 'sandbox', 'features', 'review', 'mcp']",
+    "if (argv[0] === 'resume' || (/^-/.test(argv[0] || '') && argv[0] !== '--version' && !argv.some((w) => OPERATIONS.includes(w)))) {",
     "  if (process.env.OPENAI_API_KEY || process.env.CODEX_API_KEY) { process.stderr.write('LEAK' + NL); process.exit(9) }",
     "  fs.appendFileSync(path.join(__dirname, 'launches.jsonl'), JSON.stringify({ argv, codexHome: process.env.CODEX_HOME || null, cwd: process.cwd(), pid: process.pid, tty: !!process.stdin.isTTY, at: Date.now() }) + NL)",
     '  const CRLF = String.fromCharCode(13, 10)',
