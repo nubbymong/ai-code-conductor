@@ -1313,7 +1313,8 @@ describe('Codex 0.179.0: a footer on three rows and more, as run 51115403201 rec
 // begun, such a row must never read as more title: the screen would read ready and empty over it.
 const ELLIPSIS = String.fromCharCode(0x2026)
 /** Codex's own rows that begin at the footer's indent: the side conversation, a paste on its way, the hints after a
- *  key (interrupt, queue, quit, edit, agents, shortcuts) and the history search. */
+ *  key (interrupt, queue, quit, edit, agents, shortcuts), the history search, and the hints of the conversation
+ *  label (footer.rs side_conversation_context_line: to switch, to cycle, to stop & leave). */
 const CODEX_OWN_ROWS = [
   `Side from main thread ${DOT} ctrl + c to close`,
   `Side from main ${DOT} ctrl+c to stop & leave`,
@@ -1340,6 +1341,9 @@ const CODEX_OWN_ROWS = [
   `ctrl+q to queue message ${DOT} esc to interrupt`,
   'f7 for shortcuts',
   'reverse-i-search: p11',
+  `alt+s to switch ${DOT} ctrl+c to close`,
+  `alt+s to cycle ${DOT} ctrl + c to close`,
+  'ctrl+c to stop & leave',
 ]
 /** A footer at `width` with the title begun on row one, on two rows or three, its last row ending at cell `end`,
  *  cut with an ellipsis or whole. Each row after the first is one word that would not have fitted above it. */
@@ -1430,6 +1434,10 @@ describe('a row of Codex\'s own under a wrapped footer is never more title (#845
     const alike = [
       'Side effects of the last change', 'Paste the pending rows into it', 'notes about the Side from main bug', 'notes about ctrl+x to interrupt',
       'notes for side panels and more', 'docs for agents and their tools', 'when to queue messages for later',
+      // Codex's row goes on with a middle dot after "to switch" and "to cycle".
+      'fails to switch', 'when to cycle', 'when to stop & leave it',
+      // Not listed: these words stand last on Codex's row, and a title's last row can end with them too.
+      'fails to close', 'chats to archive',
     ]
     for (const words of alike) {
       expect(readCodexScreen(at(words)), words).toEqual({ screen: 'ready', text: '' })
