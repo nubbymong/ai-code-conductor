@@ -70,6 +70,19 @@ const until = async (ok: () => boolean, ms = 2_000) => {
 const types = (text: string) => [...text.matchAll(/^event: (\S+)$/gm)].map((m) => m[1])
 
 describe('the model stand-in holds a turn', () => {
+  it('does not take a request that lists only apply_patch for the turn: it is answered, and the turn after it is held', async () => {
+    // Codex 0.179.0 makes such a request beside its turn, and it can arrive first (run 51041524150).
+    const { stand, url } = await start(true)
+    const side = await ask(url, 'hold-side-1', [{ type: 'custom', name: 'apply_patch' }])
+    expect(types(await side.text()).at(-1)).toBe('response.completed')
+    expect(stand.held('hold-side-1')).toBe(false)
+    const turn = collect(await ask(url, 'hold-side-1'))
+    await until(() => turn.text().includes('response.created'))
+    expect(stand.held('hold-side-1')).toBe(true)
+    expect(stand.release('hold-side-1')).toBe(true)
+    await turn.finished
+  })
+
   it('answers a run it does not hold at once, as before', async () => {
     const { url, events } = await start()
     const res = await ask(url, 'say-hello-1')
