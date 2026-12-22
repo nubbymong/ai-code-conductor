@@ -102,9 +102,11 @@ on it.
 
 ## Amendment, 22 December 2026 (2.1.3-beta.42, #845)
 
-Codex 0.179.0 warns at startup about a `-c` key the app passes. The key still
-applies, so nothing is broken, and Sentinel said nothing: the prompt asked for
-severe breaks only and the list silenced the line. Four rules now read so:
+Codex 0.179.0 warns at startup about `-c` keys the app passes
+(model_reasoning_effort, and approvals_reviewer for a named permissions choice).
+The keys still apply, so nothing is broken, and Sentinel said nothing: the prompt
+asked for severe breaks only and the list silenced the line. Four rules now read
+so:
 
 - The reply holds two lists. A change that breaks is a warning, as above. A
   deprecation of something the app passes or reads that still works is one mild
