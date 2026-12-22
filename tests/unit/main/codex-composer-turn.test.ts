@@ -379,10 +379,10 @@ describe('a text that waits for the turn to end', () => {
     expect(s.sent).toEqual([{ text: long, inTurn: true }])
   })
 
-  it('a question that comes up after that Backspace gets no paste', async () => {
+  it('a question that comes up after that Backspace gets no paste, and nothing of the text is said to be there', async () => {
     const long = `carry on ${'abcdefghij '.repeat(110).trimEnd()}`
     const s = codex({ questionAt: 1 })
-    expect(await take(s, long, { paste: true })).toEqual({ delivered: false, reason: 'prompt-on-screen', typed: true })
+    expect(await take(s, long, { paste: true })).toEqual({ delivered: false, reason: 'prompt-on-screen' })
     expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY])
     expect(s.answered).toBe(false)
   })
