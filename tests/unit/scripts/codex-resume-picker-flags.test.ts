@@ -6,7 +6,7 @@
 // skills folder), so the picker has nothing to take out for another folder.
 // Read from the scripts' text: nothing is started. The library's own
 // functions are run on rollout files of the test's own.
-import { describe, it, expect, afterAll } from 'vitest'
+import { describe, it, expect, afterAll, vi } from 'vitest'
 import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
@@ -89,6 +89,28 @@ describe('whether a picked conversation may have had full access last', () => {
     const filler = { type: 'response_item', payload: { text: 'x'.repeat(1024 * 1024) } }
     expect(await mayHave(file(meta, turn(WORKSPACE), filler, filler))).toBe(false)
     expect(await mayHave(file(meta, turn(WORKSPACE), filler, filler, filler, filler, filler))).toBe(true)
+  })
+
+  it('[host] reads all it asked for when the drive gives it in parts, and says yes when it cannot', async () => {
+    const realFs = require('fs') as typeof import('fs')
+    const realOpen = realFs.promises.open
+    const first = JSON.stringify(turn(WORKSPACE)) + '\n'
+    // Each read gives at most the first line's length.
+    let most = first.length
+    const spy = vi.spyOn(realFs.promises, 'open').mockImplementation((async (...args: Parameters<typeof realOpen>) => {
+      const handle = await realOpen.apply(realFs.promises, args)
+      const read = handle.read.bind(handle) as (b: Buffer, o: number, l: number, p: number) => Promise<{ bytesRead: number; buffer: Buffer }>
+      handle.read = ((b: Buffer, o: number, l: number, p: number) => (most > 0 ? read(b, o, Math.min(l, most), p) : Promise.resolve({ bytesRead: 0, buffer: b }))) as never
+      return handle
+    }) as typeof realOpen)
+    try {
+      expect(await mayHave(file(turn(WORKSPACE), turn(FULL)))).toBe(true)
+      expect(await mayHave(file(turn(FULL), turn(WORKSPACE)))).toBe(false)
+      most = 0
+      expect(await mayHave(file(turn(WORKSPACE)))).toBe(true)
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   it('[host] a listed conversation says which file it is', () => {

@@ -162,6 +162,13 @@ describe('the record is saved with the tab', () => {
     expect(back).not.toHaveProperty('fullAccessGiven')
   })
 
+  it('a preset the run was started with is brought back only where it is one of the choices', async () => {
+    for (const other of ['nonsense', 'Unrestricted', 1, {}, '']) {
+      expect(await restore({ launchedCodexPreset: other }), JSON.stringify(other)).not.toHaveProperty('launchedCodexPreset')
+    }
+    for (const preset of ['default', ...NAMED]) expect((await restore({ launchedCodexPreset: preset })).launchedCodexPreset).toBe(preset)
+  })
+
   it('the preset the run was started with is saved and brought back, for a session that is kept', async () => {
     useSessionStore.setState({ sessions: [tab({ launchedCodexPreset: 'unrestricted' })], activeSessionId: 'codex-1', isRestoring: false })
     expect(buildSessionState().sessions[0].launchedCodexPreset).toBe('unrestricted')
