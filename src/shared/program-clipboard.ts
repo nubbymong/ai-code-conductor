@@ -74,11 +74,13 @@ export function programCopyAllowed(at: { tabInFront: boolean; windowFocused: boo
   return at.sinceGestureMs >= 0 && at.sinceGestureMs <= PROGRAM_COPY_GESTURE_MS
 }
 
-/** The keys, held with Ctrl, that every program in a terminal may copy on. */
-const COPY_CTRL_KEYS: readonly string[] = ['c', 'insert']
+/** The keys, held with Ctrl, that every program in a terminal may copy on.
+ *  Ctrl+Insert is not one: a terminal keeps it for its own copy. */
+const COPY_CTRL_KEYS: readonly string[] = ['c']
 
-/** Is this key press a copy key: Ctrl+C, Ctrl+Insert, or one the assistant's
- *  package declares (`own`, lowercase names held with Ctrl)? */
+/** Is this key press a copy key: Ctrl+C, or one the assistant's package
+ *  declares (`own`, lowercase names held with Ctrl)? The caller asks for a key
+ *  the terminal gave the program. */
 export function isProgramCopyKey(e: { key: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean }, own?: readonly string[]): boolean {
   if (!e.ctrlKey || e.metaKey || e.altKey) return false
   const key = e.key.toLowerCase()

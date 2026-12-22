@@ -267,24 +267,3 @@ describe('installTerminalKeybindings — copy behaviour', () => {
     h.dispose()
   })
 })
-
-// #854 (ADR-069): the user's own copy key is read here.
-describe('installTerminalKeybindings: onKey', () => {
-  it('is told each key while the terminal is the active one, and consumes nothing', () => {
-    const onKey = vi.fn()
-    const h = harness({ onKey })
-    h.textarea.dispatchEvent(chord({ key: 'c', ctrlKey: true }))
-    h.textarea.dispatchEvent(chord({ key: 'o', ctrlKey: true }))
-    expect(onKey.mock.calls.map(([e]) => e.key)).toEqual(['c', 'o'])
-    expect(h.xtermSaw).toEqual(['c', 'o'])
-    h.dispose()
-  })
-
-  it('is told nothing while the terminal is not the active one', () => {
-    const onKey = vi.fn()
-    const h = harness({ onKey, isActive: () => false })
-    h.textarea.dispatchEvent(chord({ key: 'c', ctrlKey: true }))
-    expect(onKey).not.toHaveBeenCalled()
-    h.dispose()
-  })
-})

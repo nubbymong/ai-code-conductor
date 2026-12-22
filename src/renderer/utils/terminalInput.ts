@@ -137,6 +137,23 @@ export function pressIsTheApps(
   return e.button === 2 && press !== 'nothing' && isMouseTracking(term) && (e.shiftKey || !!term.getSelection())
 }
 
+/** Is this press one the program in the terminal is given, and the app keeps
+ *  nothing of? Given as xterm decides it: the program uses the mouse now, the
+ *  button is one it reports, and the select key is not held. The app keeps the
+ *  right button's press for its own menu (Shift) or copy (a selection of its
+ *  own), and a Mac's Ctrl+click on a selection. Only such a press, and its
+ *  release, can be followed by the program's copy (ADR-069). */
+export function pressGoesToProgram(
+  e: PointerGestureLike & { button: number; shiftKey: boolean; altKey: boolean },
+  term: { getSelection: () => string; modes?: { mouseTrackingMode?: string } },
+  platform?: string,
+): boolean {
+  if (e.button > 2 || !isMouseTracking(term)) return false
+  if (selectKey(platform) === 'Option' ? e.altKey : e.shiftKey) return false
+  if (e.button === 2 && (e.shiftKey || !!term.getSelection())) return false
+  return !mouseDownKeepsSelection(e, term, platform)
+}
+
 /** An OSC 52 that writes a clipboard (`<selection>;<base64>`), not one that
  *  asks for it. The data is never decoded, kept or logged. */
 export function isClipboardWrite(data: string): boolean {

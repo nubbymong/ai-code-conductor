@@ -62,7 +62,7 @@ import { createSpawnExitHold, processExitLine, type SpawnExitHold, type SpawnOut
 import { useProviderAccountsStore, providerView, accountDisplayName } from '../stores/providerAccountsStore'
 import { useLaunchAckStore, consumeLaunchAcknowledgement } from '../stores/launchAckStore'
 import { stripCursorSequences } from '../utils/terminalFormatting'
-import { isControlReportOnly, resolveContextMenuIntent, contextMenuClickRow, mouseDownKeepsSelection, blindPasteNeedsMenu, sanitizeClipboardForPaste, sanitizePasteIntoTerminal, isMouseTracking, isOrdinaryEditable, programPress, pressIsTheApps, isClipboardWrite, hasHighlight, watchProgramCopy, PROGRAM_COPY_WAIT_MS, selectKey, type ProgramPress, type PressScreen } from '../utils/terminalInput'
+import { isControlReportOnly, resolveContextMenuIntent, contextMenuClickRow, mouseDownKeepsSelection, blindPasteNeedsMenu, sanitizeClipboardForPaste, sanitizePasteIntoTerminal, isMouseTracking, isOrdinaryEditable, programPress, pressIsTheApps, isClipboardWrite, hasHighlight, watchProgramCopy, PROGRAM_COPY_WAIT_MS, selectKey, pressGoesToProgram, type ProgramPress, type PressScreen } from '../utils/terminalInput'
 import { tryGetRendererProvider } from '../providers/core'
 import { readProgramCopy, programCopyAllowed, isProgramCopyKey } from '../../shared/program-clipboard'
 import TerminalContextMenu from './TerminalContextMenu'
@@ -796,11 +796,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     let clipboardWrites = 0
     // #854 (ADR-069): a program's copy reaches this computer's clipboard by one
     // rule for every terminal (shared/program-clipboard.ts).
-    /** The keys the tab's assistant says it copies on, besides Ctrl+C and Ctrl+Insert. */
+    /** The keys the tab's assistant says it copies on, besides Ctrl+C. */
     const copyKeys = !shellOnly && provider ? tryGetRendererProvider(provider)?.copyKeys : undefined
-    /** When the user's own mouse release, right press or copy key in this tab
-     *  last was. Taken from DOM input events alone, which no output of a
-     *  program can make. */
+    /** When the user's own mouse release, right press or copy key in this tab,
+     *  given to the program, last was. Set by input events alone (the DOM's and
+     *  xterm's onKey), which no output of a program can make. */
     let gestureAt: number | null = null
     const noteGesture = (): void => { gestureAt = performance.now() }
     let handleGestureDown: ((e: MouseEvent) => void) | null = null
@@ -1075,6 +1075,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         takeProgramCopy(data)
         return true
       })
+      // #854 (ADR-069): a copy key is the user's gesture where the terminal
+      // gives it to the program: xterm's onKey, which hears no chord the app
+      // claims for itself and none it sends nothing for.
+      term.onKey?.(({ domEvent }) => { if (isProgramCopyKey(domEvent, copyKeys)) noteGesture() })
       // A local Codex session runs on the console host the
       // app ships (main's bundled-conpty.ts), not the one built into Windows.
       consoleRepaint = consoleRepaintApplies({ platform: window.electronPlatform, shipsOwnConsole: provider === 'codex' && !shellOnly })
@@ -2494,9 +2498,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // delayed-render, with the renderer API as a fallback if IPC is unavailable.
         readText: readClipboardText,
         writeText: (text) => navigator.clipboard.writeText(text),
-        // #854 (ADR-069): a copy key pressed in this terminal is the user's
-        // own gesture for a program's copy.
-        onKey: (e) => { if (e.target instanceof Node && container.contains(e.target) && isProgramCopyKey(e, copyKeys)) noteGesture() },
         // Never fail silently — a silent no-op is what let #145 go unnoticed.
         onNothingToPaste: () => {
           usePasteHintStore.getState().show(sessionId, 'Nothing to paste — clipboard has no text')
@@ -2635,9 +2636,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
 
       // #854: the user's own gestures in this tab, for a program's copy
       // (programCopyAllowed): a right press and the release of a press begun
-      // here (wherever it lands: a drag may end outside). A copy key is read
-      // with the terminal's keybindings, below.
+      // here (wherever it lands: a drag may end outside), for a press the
+      // program is given alone (pressGoesToProgram). A copy key is read from
+      // xterm's onKey, above.
       handleGestureDown = (e: MouseEvent) => {
+        if (!term || !term.element?.contains(e.target as Node) || !pressGoesToProgram(e, term, window.electronPlatform)) return
         if (e.button === 2) noteGesture()
         window.addEventListener('mouseup', noteGesture, { capture: true, once: true })
       }
