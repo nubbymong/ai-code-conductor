@@ -54,6 +54,8 @@ const h = vi.hoisted(() => ({
   profileDir: {} as Record<string, string>,
   profiles: [] as Array<{ id: string; name?: string; accountEmail: string; isPrimary?: boolean }>,
   ptys: [] as FakePty[],
+  /** The step before the terminal starts (the first-start warm-up) waits for this. */
+  beforeSpawn: null as Promise<void> | null,
 }))
 
 vi.mock('../../../src/main/provider-launch-gate', () => ({ providerLaunchRefusal: () => null, providerProbeRefusal: () => null }))
@@ -102,7 +104,7 @@ vi.mock('../../../src/main/claude-headless', () => ({
 }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 vi.mock('../../../src/main/first-start-warmup', () => ({
-  warmFirstStart: async () => ({ outcome: 'ran', exitCode: 0, timedOut: false }),
+  warmFirstStart: async () => { await h.beforeSpawn; return { outcome: 'ran', exitCode: 0, timedOut: false } },
 }))
 
 import type { IPty } from 'node-pty'
@@ -266,6 +268,7 @@ beforeEach(() => {
   h.profileDir = {}
   h.profiles = []
   h.ptys.length = 0
+  h.beforeSpawn = null
   vi.mocked(spawnRunPty).mockClear()
   vi.mocked(logError).mockClear()
   helperLogs.length = 0
@@ -594,5 +597,13 @@ describe.runIf(onWindows)('with the agent sessions\' switch on: the report\'s te
     expect(r?.error).toContain('The session helper lost this report\'s terminal. Run the report again.')
     expect(r?.error).toContain(HELPER_SENTENCES.runLost)
     expect(helperLogs.some((l) => l.includes(sid) && l.includes('could not be attached again'))).toBe(true)
+  })
+
+  it('the report is waited for by its start, however long the steps before its terminal take', async () => {
+    await helperOn(true)
+    // Longer than a poll's own 1 s, the same every time.
+    h.beforeSpawn = new Promise<void>((r) => { realSetTimeout(r, 1500) })
+    const { w } = await reportThroughHelper()
+    expect(w.term).toBeInstanceOf(HelperPty)
   })
 })
