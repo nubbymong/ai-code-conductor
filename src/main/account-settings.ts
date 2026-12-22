@@ -543,10 +543,11 @@ export function accountInstructionsFindings(refused: AccountInstructionsRefusal 
 /** The accounts service's writer: brings the user's own instructions, and with `settings` the user's own settings, into
  *  an account before a program starts in it, and keeps what could not be done as that account's lines. */
 export function bringSettingsAtStart(o: { part: ProviderSettingsPart; userHome: string; home: string; providerAccountId: string; displayName: string; leftOut: readonly string[]; settings: boolean }): void {
-  // The instructions first: they never throw, so a settings file that cannot be written does not stop them.
+  // The instructions first, and their line kept before the settings are tried: they never throw, and the settings' write can.
   const instructions = accountInstructionsFindings(bringAccountInstructions(o.part, o.userHome, o.home), o.displayName)
+  recordAccountSettingsFindings(o.providerAccountId, instructions, '', INSTRUCTIONS_LINES)
   // A run that takes no settings speaks of the instructions only: the settings' lines stay as the last start left them.
-  if (!o.settings) return recordAccountSettingsFindings(o.providerAccountId, instructions, '', INSTRUCTIONS_LINES)
+  if (!o.settings) return
   const settings = accountSettingsFindings(bringAccountSettings(o.part, o.userHome, o.home, o.leftOut), o.displayName)
   recordAccountSettingsFindings(o.providerAccountId, [...settings, ...instructions])
 }
