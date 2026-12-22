@@ -18,7 +18,11 @@
   read nothing and typed nothing. It now reads both from the first row, and a
   footer of any number of rows where each follows the one above by Codex's
   own wrap. The unit tests hold the recorded rows. A part of a folder longer
-  than a whole row is still not read.
+  than a whole row is still not read. Under a wrapped footer Codex draws rows of
+  its own (the side conversation, a paste on its way, a key's hint): none is
+  taken for more of the thread's title, and nothing under a row cut with an
+  ellipsis is taken for the footer. A title that itself begins a row with such
+  words is refused too.
 - The last spinner title (#859). One spinner title that follows the title at
   rest, with no other for 2 s, is no turn; two or more, or one whose
   predecessor the app never saw, keep 15 s. A wait for a ready prompt that
@@ -34,7 +38,9 @@
   now taken as ready. A question on screen is still read from the screen,
   never from the title, and a turn's own busy row still holds it back.
 - ADR-049 is amended (the routes read, and what lifts the warning).
-- CI, all three on b381c1833 (only this fragment changed after it):
+- CI, all three on b381c1833. After it come this fragment, merges of the
+  integration branch, and the refusal of Codex's own rows above, which the unit
+  tests hold; CI runs that on the merged tip:
   run 51133018485, the gate with 0.179.0, green on Windows, macOS and Linux.
   Read, not gates: run 51147282629 (prove red), red as meant, both new cases
   named on every Codex job; run 51147287735 (0.180.0-alpha.21), the launch
