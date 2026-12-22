@@ -327,6 +327,14 @@ const BLOCKING_RE = [
   // 2.1.3-beta.42 (#853, #851): the question Codex asks before it gives full
   // access (its /permissions list, and a permissions line for full access).
   /Enable full access\?/i,
+  // 2.1.3-beta.42 (#853, #851): Codex's question with choices (its header
+  // while one is unanswered, its key hint row, with or without its note field
+  // open) and the step that asks before a turn's answers are sent unanswered,
+  // as the conformance job recorded them on 0.179.0. Each as a whole row, so a
+  // reply that only speaks of them is none.
+  /^\s*Question \d{1,3}\/\d{1,3} \(\d{1,3} unanswered\)\s*$/i,
+  /^\s*(?:tab to add notes \| )?enter to submit answer(?: \| esc to interrupt)?\s*$/i,
+  /^\s*Submit with unanswered questions\?\s*$/i,
   // WP2 PR 4, P4.1 (the PR 4 VM probes PB2 and PB4, both versions): Codex's
   // MCP approval form ('Allow the <server> MCP server to run tool "<name>"?'),
   // which takes a digit as its answer at once, and the title of its sandbox

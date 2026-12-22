@@ -117,6 +117,13 @@ export const TURN_ENTER = `${String.fromCharCode(27)}[3~${ENTER}`
  *  overlay's input delay), so a key this soon after that read cannot answer
  *  one that came up since. */
 export const TURN_HOLD_MS = 700
+/** #853: the same where Codex reads a text as keys (Windows). The rule's own
+ *  waits between a read and the next key are at most 250 ms (one poll, or the
+ *  wait before Enter), so this leaves as much again for a read and a late
+ *  timer. Measured on the windows-2025 jobs of run 51023702031: a one-line
+ *  text went from the held turn to sent in 0.83 to 1.24 s, 750 ms of it the
+ *  rule's waits. */
+export const TURN_HOLD_KEYS_MS = 500
 /** The question Codex asks as a command for full access runs: the command ran. */
 const FULL_ACCESS_RE = /Enable full access\?/i
 /** Ctrl+U: the only take-back key (PB9). It clears the composer's line the
@@ -723,7 +730,8 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     const shot = await read()
     if (!shot.lines || readyState(shot, models) === 'blocked') return false
     const held = codexComposerText(shot.lines)
-    if (held === '') return true
+    // No composer on screen is not a clear one.
+    if (held === '') { const now = readyState(shot, models, true); return now === 'ready' || now === 'turn' }
     if (held !== '/') return false
     deps.write(TAKE_BACK_JOIN_KEY)
     const until = deps.now() + SUBMIT_CLEAR_VERIFY_MS
@@ -744,10 +752,15 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     const written = `${TAKE_BACK_JOIN_KEY}${PASTE_START}${body}${PASTE_END}`
     const own = [body, kept.text, `${PASTE_START}${body}${PASTE_END}`.split(String.fromCharCode(27)).join('')]
 
-    // "/" first.
-    deps.write('/')
+    const holdMs = deps.textReadsAsKeys === true ? TURN_HOLD_KEYS_MS : TURN_HOLD_MS
+
+    // "/" first. Each clock runs from the start of the read or write it
+    // belongs to: a slow one counts against it.
     let unseenAt = deps.now()
+    deps.write('/')
     let until = unseenAt + SUBMIT_EXACT_CONFIRM_MS
+    /** When the read that showed the "/" began. */
+    let slashAt = unseenAt
     for (;;) {
       await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
       if (!deps.live()) return notDelivered('session-gone')
@@ -761,7 +774,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
         log('Codex shows Plan mode; the "/" is taken back')
         return (await removeSlash()) ? 'later' : notDelivered('not-drawn')
       }
-      if (codexCommandTyped(shot.lines, '/', models, shot.title, turn)) break
+      if (codexCommandTyped(shot.lines, '/', models, shot.title, turn)) { slashAt = from; break }
       if (shot.lines) {
         const held = codexComposerText(shot.lines)
         if (held !== '' && held !== '/') {
@@ -772,7 +785,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       }
       if (deps.now() >= until) break
     }
-    if (deps.now() - unseenAt > TURN_HOLD_MS || deps.now() >= until || !wanted()) {
+    if (deps.now() - unseenAt > holdMs || deps.now() >= until || !wanted()) {
       log('the "/" was not shown in time; taken back')
       const clear = await removeSlash()
       if (!wanted()) return withdrawn()
@@ -781,13 +794,23 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
 
     // Then Backspace and the text as one paste; a long text's Backspace first
     // (TURN_ONE_WRITE_BYTES), its paste once the "/" is read gone.
-    if (Buffer.byteLength(written) <= TURN_ONE_WRITE_BYTES) deps.write(written)
-    else {
+    let wroteAt: number
+    /** How long after the last read before it the text went, for the log. */
+    let textAfter: number
+    if (Buffer.byteLength(written) <= TURN_ONE_WRITE_BYTES) {
+      wroteAt = deps.now()
+      textAfter = wroteAt - unseenAt
+      deps.write(written)
+    } else {
+      // The paste goes only after a read that shows the composer itself with
+      // the "/" gone, and soon enough after the last one that showed it.
+      let stillAt = slashAt
+      const goneBy = deps.now() + holdMs
       deps.write(TAKE_BACK_JOIN_KEY)
-      const goneBy = deps.now() + TURN_HOLD_MS
       for (;;) {
         await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
         if (!deps.live()) return notDelivered('session-gone')
+        const from = deps.now()
         const shot = await read()
         if (readyState(shot, models) === 'blocked') {
           log('a question came up before the text; no further key sent')
@@ -797,15 +820,22 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
           log('Codex shows Plan mode; no text typed')
           return (await removeSlash()) ? 'later' : notDelivered('not-drawn')
         }
-        if (shot.lines && codexComposerText(shot.lines) === '') break
+        const gone = readyState(shot, models, true)
+        if (gone === 'ready' || gone === 'turn') break
+        if (shot.lines && codexComposerText(shot.lines) === '/') stillAt = from
         if (deps.now() >= goneBy) {
           log('the "/" was not shown gone in time; no text typed')
           return (await removeSlash()) ? 'later' : notDelivered('not-drawn')
         }
       }
+      if (deps.now() - stillAt > holdMs) {
+        log('the screen was read too long ago; no text typed')
+        return (await removeSlash()) ? 'later' : notDelivered('not-drawn')
+      }
+      wroteAt = deps.now()
+      textAfter = wroteAt - stillAt
       deps.write(written.slice(TAKE_BACK_JOIN_KEY.length))
     }
-    const wroteAt = deps.now()
     unseenAt = wroteAt
     until = wroteAt + (folded ? SUBMIT_FOLDED_CONFIRM_MS : SUBMIT_EXACT_CONFIRM_MS)
     let tallest = 0
@@ -851,7 +881,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       }
       if (deps.now() >= until) break
     }
-    if (!sent || deps.now() - unseenAt > TURN_HOLD_MS) {
+    if (!sent || deps.now() - unseenAt > holdMs) {
       log('the text was not shown in time; no Enter')
       const back = await takeBackText({ wroteAt, own, entered: false, tallest, turn: true, shown: wasShown })
       return back.cleared ? 'later' : { ...back.answer, typed: true } as ComposerSubmitResult
@@ -859,6 +889,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
 
     // Then Delete and Enter. Delivered only once the composer reads without
     // the text (a command: or its own picker or full-access question).
+    log(`typed into a turn: the text went ${textAfter} ms and its Enter ${deps.now() - unseenAt} ms after the read before (the clock is ${holdMs} ms)`)
     deps.write(TURN_ENTER)
     if ('leftOut' in sent) log(`the composer dropped ${sent.leftOut} character(s) outside the BMP from the paste; the rest was sent without them`)
     const enteredAt = deps.now()
