@@ -40,7 +40,7 @@ const { MACHINE_ACTIONS } = await import('../../../src/shared/machine-reason-wor
 const { GO_TO_SESSION_EVENT } = await import('../../../src/renderer/lib/goToSession')
 composeRendererProviders()
 
-const CLOSING_TEXT = 'Closing soon: stop background agents, write a resume prompt, then say ready.'
+const CLOSING_TEXT = 'Closing soon: stop background agents and commands, write a resume prompt, then say ready.'
 const POINTER = String.fromCharCode(0x276f)
 const RULE = S.plain(String.fromCharCode(0x2500).repeat(100))
 const readyWith = (...footer: string[]) => [S.plain(`${POINTER} add a hello script`), S.plain(''), RULE, S.plain(POINTER), RULE, ...footer.map(S.plain), S.plain('')]

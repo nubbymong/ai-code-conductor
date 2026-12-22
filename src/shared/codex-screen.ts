@@ -1291,3 +1291,56 @@ export function codexModelLine(slug: string | null, level: string | null, offere
   if (!isCodexModelId(slug) || !offered.slugs.includes(slug)) return null
   return levelOk ? `/model ${slug} --reasoning=${level}` : `/model ${slug}`
 }
+
+// ── background terminals (#857) ─────────────────────────────────────────────
+// The commands Codex keeps running in the background. Codex says their number
+// on a line of its own (codex-rs tui/src/bottom_pane/unified_exec_footer.rs,
+// the same at rust-v0.153.4, 0.155.1, 0.177.1 and 0.179.0),
+// "N background terminal(s) running . /ps to view . /stop to close", wholly dim:
+// while nothing runs, a row above the composer, two cells in and cut at the
+// pane's width; while a turn runs, in the status row after its elapsed time.
+
+const BACKGROUND_WORDS = 'background terminal'
+const BULLET = String.fromCharCode(0x2022)
+const BACKGROUND_IDLE_RE = new RegExp(`^  ([1-9]\\d{0,3}) ${BACKGROUND_WORDS}`)
+/** The status row: its header from the first cell, the elapsed time Codex
+ *  writes (with the interrupt key where it has one), then the summary. */
+const BACKGROUND_STATUS_RE = new RegExp(`^\\S.*\\((?:\\d{1,4}h \\d\\dm \\d\\ds|\\d{1,4}m \\d\\ds|\\d{1,2}s)(?: ${BULLET} [^()]{1,40} to interrupt)?\\) ${MIDDLE_DOT} ([1-9]\\d{0,3}) ${BACKGROUND_WORDS}`)
+/** The rows Codex may draw between that line and its composer: the previews of
+ *  what waits to be sent and their wrapped rows, approvals and questions
+ *  waiting, the status row's details and tip, attached images. Any other row
+ *  is the conversation, and the search stops there. */
+const BACKGROUND_BETWEEN_RE = new RegExp(`^(?:${BULLET} (?:Messages to be submitted|Queued follow-up inputs)| {2}(?:${String.fromCharCode(0x21b3)} |${String.fromCharCode(0x2514)} |! |\\? |\\[Image #\\d)| {4}| {2}(?:.*\\s)?immediately\\)$)`)
+/** How far above the composer the line is looked for. */
+const BACKGROUND_ROWS_ABOVE = 24
+
+/** The number one row says, or 0. Somebody's words (not dim) say none. */
+function backgroundRowCount(row: ScreenLine): number {
+  if (row.typed.includes(BACKGROUND_WORDS)) return 0
+  const status = BACKGROUND_STATUS_RE.exec(row.text)
+  if (status) return Number(status[1])
+  const idle = BACKGROUND_IDLE_RE.exec(row.text)
+  if (!idle) return 0
+  const n = Number(idle[1])
+  const full = `  ${n} ${BACKGROUND_WORDS}${n === 1 ? '' : 's'} running ${MIDDLE_DOT} /ps to view ${MIDDLE_DOT} /stop to close`
+  // The whole line, or its start cut at the pane's edge.
+  if (!full.startsWith(row.text)) return 0
+  if (row.text.length < full.length && row.width !== undefined && row.text.length < row.width - 1) return 0
+  return n
+}
+
+/** #857: how many commands Codex keeps running in the background, as its own
+ *  line above its composer says it; 0 when it says none, when the composer is
+ *  not on the screen, or when a narrow pane leaves no number to trust. */
+export function codexBackgroundTerminals(lines: readonly ScreenLine[] | null | undefined): number {
+  if (!lines) return 0
+  const rows = shownRows([...lines])
+  const composer = composerIndex(rows)
+  for (let k = composer - 1; k >= 0 && k >= composer - BACKGROUND_ROWS_ABOVE; k--) {
+    const row = codexRowLessStaleCells(rows[k])
+    const n = backgroundRowCount(row)
+    if (n > 0) return n
+    if (!BACKGROUND_BETWEEN_RE.test(row.text)) break
+  }
+  return 0
+}

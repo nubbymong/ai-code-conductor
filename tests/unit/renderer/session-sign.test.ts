@@ -9,7 +9,8 @@
  *   working    = the turn on the screen (Claude Code's busy rule, Codex's busy rule and its title spinner) where the
  *                screen reads; output moving where it does not (no view, a batch not yet parsed); true when the Watchdog's
  *                sub-flow flag is set and the footer reads no count
- *   background = the descriptor's backgroundTasksOnScreen (Claude Code's footer count), else 0 (Codex has no rule)
+ *   background = the descriptor's backgroundTasksOnScreen (Claude Code's footer count, Codex's background terminals
+ *                line, #857), else 0 (a harness with no rule)
  * A Terminal only, sign-in, install or not-started tab is nothing (never listed); an ended process is `ended`.
  *
  * Mutants this must catch: a reader built on session.status; Codex given a count; output moving counted while the

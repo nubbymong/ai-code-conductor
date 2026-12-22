@@ -97,8 +97,8 @@ describe('the warning', () => {
   })
 
   it('Tell session\'s words', () => {
-    expect(tellWords(null)).toBe('Restarting soon: stop background agents, write a resume prompt, then say ready.')
-    expect(tellWords('Tool')).toBe('Restarting soon to apply the Tool update: stop background agents, write a resume prompt, then say ready.')
+    expect(tellWords(null)).toBe('Restarting soon: stop background agents and commands, write a resume prompt, then say ready.')
+    expect(tellWords('Tool')).toBe('Restarting soon to apply the Tool update: stop background agents and commands, write a resume prompt, then say ready.')
   })
 })
 

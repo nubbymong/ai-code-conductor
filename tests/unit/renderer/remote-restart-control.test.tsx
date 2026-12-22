@@ -474,7 +474,7 @@ describe('the one Restart of a tab on another machine (2.1.3-beta.34)', () => {
     await act(async () => { press('restart-warning-tell') })
     await settle()
     const submit = (window as any).electronAPI.pty.submitPrompt
-    expect(submit).toHaveBeenCalledWith({ sessionId: 'rs1', text: 'Restarting soon: stop background agents, write a resume prompt, then say ready.' })
+    expect(submit).toHaveBeenCalledWith({ sessionId: 'rs1', text: 'Restarting soon: stop background agents and commands, write a resume prompt, then say ready.' })
     expect(warning()).toBeNull()
     expect(document.activeElement).toBe(control())
     expect(control().textContent).toBe(`Told${DOT}Restart`)

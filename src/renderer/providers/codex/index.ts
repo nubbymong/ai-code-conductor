@@ -7,7 +7,7 @@ import type { TerminalConfig } from '../../stores/configStore'
 import { codexEffortSupported, codexNewConfigModel } from '../../codex-models'
 import { codexExtraArgsProblem } from '../../../shared/extra-args'
 import { buildEffortRows, buildModelPickerRows, codexModelShown, type ModelRegistry } from '../../../shared/model-registry'
-import { codexModelLine, codexTurnOnScreen, CODEX_MODEL_LINE_MIN_VERSION } from '../../../shared/codex-screen'
+import { codexBackgroundTerminals, codexModelLine, codexTurnOnScreen, CODEX_MODEL_LINE_MIN_VERSION } from '../../../shared/codex-screen'
 import { compareVersions } from '../../../shared/version-order'
 import { DEFAULT_CHOICE, NOT_OFFERED, type LevelChoice, type ModelChoice, type ModelReading, type ModelSent } from '../../../shared/providers/model-control'
 import {
@@ -287,8 +287,10 @@ export const codexDescriptor: RendererProviderDescriptor = {
     home: '~/.codex',
     endItThere: 'in your ChatGPT account settings on chatgpt.com',
   },
-  // QWARN40: a turn running on its screen or its title's spinner, which the close dialog lists and the Restart warning says; no background count (Codex draws none).
+  // QWARN40: a turn running on its screen or its title's spinner, which the close dialog lists and the Restart warning says.
   turnOnScreen: (lines, title) => codexTurnOnScreen(lines, title),
+  // #857: and the commands it keeps running in the background, by Codex's own line.
+  backgroundTasksOnScreen: codexBackgroundTerminals,
   // #854: Codex draws its own screen and keeps its own selection. A plain right
   // press on a selection copies it (0.156.0 on); with nothing selected it pastes
   // the clipboard into its prompt (0.158.0 on; on by default on Windows and
