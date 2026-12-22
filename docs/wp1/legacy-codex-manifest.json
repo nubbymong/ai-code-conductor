@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-22T15:18:59.977Z",
-  "head": "830ee3004630e8c609cb07f78facfcb11177c2c0",
-  "tree": "9172b99231766c52dc1af67f8eb5956edebdd982",
+  "generatedAt": "2026-12-22T16:30:48.669Z",
+  "head": "6b669a4d64ffe4a6064007cd0af64b931d786102",
+  "tree": "0cc021c46aea9755e8ee0c70b15afcf2041f64f3",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,8 +116,8 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6190,
-  "excludedFileCount": 1138,
+  "trackedFileCount": 6191,
+  "excludedFileCount": 1139,
   "scannedFileCount": 5052,
   "unscopedFileCount": 16,
   "unscoped": [
@@ -5317,7 +5317,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 385
+      "lineCount": 386
     },
     {
       "path": "tests/integration/codex-right-press.test.ts",
