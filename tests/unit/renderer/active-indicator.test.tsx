@@ -198,6 +198,19 @@ describe('activeStore — derivation from pty:data', () => {
     stop()
   })
 
+  it('a session that starts does not push back the check already set', () => {
+    setSessions(['a', 'b', 'c'])
+    setupActiveListeners()
+    opened('a', 'b', 'c')
+    emit('a')                            // silent from here
+    vi.advanceTimersByTime(56_000)
+    emit('b')
+    vi.advanceTimersByTime(4_000)
+    emit('c')
+    vi.advanceTimersByTime(IDLE_AFTER_MS - 60_000)
+    expect(['a', 'b', 'c'].map(isWorking)).toEqual([false, true, true])
+  })
+
   it('only re-renders the store when the active SET changes', () => {
     setSessions(['a'])
     setupActiveListeners()
@@ -583,6 +596,16 @@ describe('activeStore — the end of a turn', () => {
     expect(isWorking('cl')).toBe(false)
   })
 
+  it('an agent too old to count takes no other with it: the end of the turn is still held', () => {
+    emit('cl')
+    hook('cl', 'SubagentStart', 'a1')    // silent for the ten minutes
+    vi.advanceTimersByTime(TEN_MINUTES)
+    hook('cl', 'SubagentStart', 'a2')    // just heard
+    emit('cl')
+    hook('cl', 'Stop')
+    expect(isWorking('cl')).toBe(true)
+  })
+
   // A kept end that no sub-flow flag takes is taken by the one check, once nothing runs behind it.
   it('a kept end is taken within one check of the agent\'s end, not after a minute of silence', () => {
     emit('cl')
@@ -889,6 +912,14 @@ describe('activeStore — a tab that is opening', () => {
     expect(isWorking('s0')).toBe(false)
     vi.advanceTimersByTime(1)
     emit('s0')                                               // output that goes on starts it
+    expect(isWorking('s0')).toBe(true)
+  })
+
+  it('one tab\'s reconnect holds no other tab\'s mark', () => {
+    opened('s0', 's1')
+    link('s1', 'off')
+    link('s1', null)
+    emit('s0')
     expect(isWorking('s0')).toBe(true)
   })
 
