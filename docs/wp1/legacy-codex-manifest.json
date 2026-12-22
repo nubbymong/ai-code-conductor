@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-22T22:58:00.775Z",
-  "head": "fef8d656c3b88c4fccf53c9e4986777f8e0ae3a1",
-  "tree": "382ad47d1859ecc0ab9ba17e7c9420422d7533ae",
+  "generatedAt": "2026-12-22T23:01:51.850Z",
+  "head": "3cd3b571bf3089caa03c28dbfcf6554b3d662372",
+  "tree": "7de105510d3ba70a6a56928bf5aefde07bedd3a0",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1369,
-  "pathDigest": "be41e9549a529397153647e17adf69713a6e5146138a740530425a92644d2f59",
+  "matchedPathCount": 1370,
+  "pathDigest": "65b986062be06de90bc610c1c2ca6592945a394a43a502ade4ef4c1364c132a9",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -271,6 +271,13 @@
         "P12"
       ],
       "lineCount": 154
+    },
+    {
+      "path": "helper/Cargo.toml",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 3
     },
     {
       "path": "helper/README.md",
