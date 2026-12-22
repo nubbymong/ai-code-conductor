@@ -402,7 +402,8 @@ function merge(account: string, statements: TomlStatement[], comments: { start: 
   /** The keys that will stand in the file for the user's. */
   const followed = new Set<string>()
   const own = new Set<string>()
-  for (const l of leaves) if (!app.has(l.name) && user.carried.has(l.name)) own.add(said(l.path))
+  // Asked of every choice on: a key kept in the account with its choice turned off is the account's own too, and named.
+  for (const l of leaves) if (!app.has(l.name) && claimed.has(l.name)) own.add(said(l.path))
   /** The switches of tools the account had turned off, kept while the tool is away from its file. */
   const offKept = new Set([...marks].filter(([name, m]) => m.hash === 'off' && !held.has(name)).map(([name]) => name))
   /** A key of the user's the account never held: not one it took out, and not one of keys it sets itself. */
