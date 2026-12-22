@@ -78,7 +78,7 @@ export function ModeControl({ session, onNote }: { session: Session; onNote: (no
         const waits = (n: string) => { if (take((rec) => control.waiting(rec, pick))) say(n, true) }
         const type = (line: string, next?: string) => send({ kind: 'line', line }, (s) => {
           // With no pill there to say it, the reason is kept with the pick.
-          const unseen = !s.typed && !mounted.current ? s.reason : undefined
+          const unseen = !s.typed && !mounted.current ? s.reason ?? undefined : undefined
           if (!take((rec) => control.answered(rec, pick, s.typed, next !== undefined, unseen))) return
           if (!s.typed) { say(s.reason); return }
           // A second line follows the first where the first was typed, the tab shown or not: the pick is the session's.
