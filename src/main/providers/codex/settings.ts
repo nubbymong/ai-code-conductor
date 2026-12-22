@@ -357,7 +357,8 @@ function merge(account: string, statements: TomlStatement[], comments: { start: 
     const theirs = mine.map((l) => user.carried.get(l.name))
     if (mine.every((l, i) => theirs[i] && same(theirs[i]!.value, l.value))) {
       for (const l of mine) followed.add(l.name)
-    } else if (mine.length === 1 && theirs[0]) {
+    } else if (mine.length === 1 && mine[0].path.length === s.path.length && theirs[0]) {
+      // Only where the statement is the key itself: an inline table with one key is taken out and brought again.
       const raw = bare(theirs[0].raw)
       edits.push({ start: s.end - s.raw.length, end: s.end, text: raw })
       rewritten.set(s, raw)
@@ -532,7 +533,7 @@ function compose(user: string | null, account: string | null, off: readonly stri
     result = merge(body, mine.statements, mine.comments, offer, eol)
   } catch {
     // Fixed words only: a message could hold text of either file.
-    return nothing({ refused: 'the merged settings did not read back as they should, so nothing was written', refusedAt: { file: 'account' } })
+    return nothing({ refused: 'the merged settings did not read back as they should, so nothing was written', refusedAt: { file: 'result' } })
   }
   return {
     text: account === null && !result.text ? null : mark + result.text,

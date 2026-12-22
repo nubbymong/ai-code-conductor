@@ -23,8 +23,8 @@ const MAX_ACCOUNT_SETTINGS_BYTES = 1024 * 1024
 
 /** What the start of a session has to tell the user about their own settings; nothing: null. */
 export interface AccountSettingsOutcome {
-  /** Nothing was brought: which file it was about. */
-  readonly refused?: { readonly file: 'user' | 'account'; readonly why: 'unreadable' | 'too-large'; readonly line?: number }
+  /** Nothing was brought: which file it was about; `result`: neither, the two could not be combined. */
+  readonly refused?: { readonly file: 'user' | 'account' | 'result'; readonly why: 'unreadable' | 'too-large'; readonly line?: number }
   /** Entries of the user's file the program can not load, by name. */
   readonly unloadable?: readonly string[]
 }
@@ -206,7 +206,7 @@ function keepAccountFile(part: ProviderSettingsPart, userDir: string, home: stri
     loggedRefusals.set(dest, why)
     return null
   }
-  const refuse = (file: 'user' | 'account', why: 'unreadable' | 'too-large', words: string, line?: number): AccountSettingsOutcome => {
+  const refuse = (file: 'user' | 'account' | 'result', why: 'unreadable' | 'too-large', words: string, line?: number): AccountSettingsOutcome => {
     skip(words)
     return { refused: { file, why, ...(line !== undefined ? { line } : {}) } }
   }
@@ -278,7 +278,15 @@ function keepAccountFile(part: ProviderSettingsPart, userDir: string, home: stri
 export function accountSettingsFindings(outcome: AccountSettingsOutcome | null, displayName: string): PreflightFinding[] {
   const out: PreflightFinding[] = []
   const r = outcome?.refused
-  if (r) {
+  if (r?.file === 'result') {
+    out.push({
+      id: 'settings-copy-refused',
+      severity: 'warning',
+      title: 'Your own settings were not added',
+      detail: `The app could not combine your own ${displayName} settings with this account's, so this account's file was left as it was.`,
+      action: 'Your files need no change. Please report this fault.',
+    })
+  } else if (r) {
     const whose = r.file === 'user' ? `your own ${displayName} settings` : `this account's ${displayName} settings`
     const then = r.file === 'user' ? 'nothing from them was added at this start' : 'your own settings were not added'
     const max = r.file === 'user' ? MAX_SHARED_SETTINGS_BYTES : MAX_ACCOUNT_SETTINGS_BYTES

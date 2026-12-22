@@ -754,8 +754,9 @@ export interface ComposedSettings {
   readonly own: readonly string[]
   /** Why nothing was taken: one sentence, with the line number where there is one; no path, no content. */
   readonly refused?: string
-  /** With `refused`: which file it was about, and the line where there is one. */
-  readonly refusedAt?: { readonly file: 'user' | 'account'; readonly line?: number }
+  /** With `refused`: which file it was about, and the line where there is one. `result`: both files read, and what
+   *  the composition made of them did not, so nothing in either is the user's to mend. */
+  readonly refusedAt?: { readonly file: 'user' | 'account' | 'result'; readonly line?: number }
   /** The keys this composition put in the account's file or changed there, by name only. */
   readonly brought?: readonly string[]
   /** Entries of the user's file that the program can not load a file with, by name only: left out, and the user is told. */
