@@ -1,6 +1,7 @@
 // sentinel-changelog.ts — Fetch and slice the Claude Code CHANGELOG.md.
 // Fetch pattern mirrors tk-pricing.ts (dynamic https import, same error handling).
 import { compareSemver } from './sentinel-version'
+import { cutNotes } from './sentinel-quote'
 
 /** PR 4 (owner answers, the Sentinel chase): the longest the changelog read
  *  takes in all, as well as the socket's idle limit (a reply that keeps
@@ -46,7 +47,9 @@ export async function fetchChangelog(timeoutMs = 10000): Promise<string | null> 
 
 const MAX_SLICE = 20000                          // prompt-size cap
 
-/** Entries (lastSeen, current]. Heading format: `## <semver>` or `## v<semver>`. Unknown bounds -> head of file, capped. */
+/** Entries (lastSeen, current]. Heading format: `## <semver>` or `## v<semver>`. Unknown bounds -> head of file, capped.
+ *  Entries too long together keep their start and, of the rest, the lines that say a deprecation (cutNotes). The head of
+ *  the file is cut as it was: a newer release's deprecation would be told as this one's. */
 export function sliceChangelog(md: string, lastSeen: string, current: string): string {
   const sections = md.split(/^## /m).slice(1).map((s) => '## ' + s)
   const inRange = sections.filter((s) => {
@@ -54,6 +57,7 @@ export function sliceChangelog(md: string, lastSeen: string, current: string): s
     if (!v) return false
     return compareSemver(v, lastSeen) > 0 && compareSemver(v, current) <= 0
   })
-  const out = inRange.length ? inRange.join('\n') : sections.slice(0, 5).join('\n')
-  return out.slice(0, MAX_SLICE)
+  if (!inRange.length) return sections.slice(0, 5).join('\n').slice(0, MAX_SLICE)
+  const { head, kept } = cutNotes(inRange.join('\n'), MAX_SLICE)
+  return [head, ...kept].join('\n')
 }

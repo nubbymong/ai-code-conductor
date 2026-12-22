@@ -292,7 +292,7 @@ describe('a part whose account file is the program\'s own', () => {
     expect(holds()).toBe(ACCOUNT)
     expect(accountSettingsFindings(outcome, 'Prefs')).toEqual([{
       id: 'settings-copy-refused', severity: 'warning', title: 'Your own settings were not added',
-      detail: 'The app could not combine your own Prefs settings with this account\'s, so this account\'s file was left as it was.',
+      detail: 'The app could not combine your own Prefs settings on this computer with this account\'s, so this account\'s file was left as it was.',
       action: 'Your files need no change. Please report this fault.',
     }])
   })

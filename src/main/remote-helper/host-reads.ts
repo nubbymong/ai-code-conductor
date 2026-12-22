@@ -126,7 +126,7 @@ async function readHostFiles(ctx: HostReadsContext, target: SshTarget, plan: Rem
   // The machine's own script refused: it ANSWERED, so a tab started again over a lost link is not still lost (session.ts launchWithReads reads `answered`).
   if (!result.ok) throw Object.assign(new Error(`the session's settings files on ${host} were not read: ${refusalText(result.refused)}; press Check on the Machines page`), { answered: true as const })
   const answer = hostReadsOf(result, plan.reads)
-  for (const s of answer.skipped) ctx.log(`[remote-helper] ${sid}: ${s.read.from} ${s.read.path} on ${host} was not read (${s.why}), so nothing it sets is in the session's settings`)
+  for (const s of answer.skipped) ctx.log(`[remote-helper] ${sid}: ${s.read.from} ${s.read.path} on ${host} was not read (${s.why})`)
   return answer.files
 }
 

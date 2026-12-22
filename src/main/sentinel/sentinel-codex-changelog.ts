@@ -27,6 +27,7 @@
 // read in full is said to the caller (`cut`), which says it in the panel.
 import { compareVersions } from '../../shared/version-order'
 import { stripSpoofableText } from '../../shared/safe-text'
+import { cutNotes, KEPT_LINES_MAX } from './sentinel-quote'
 
 export const CODEX_RELEASES_HOSTNAME = 'api.github.com'
 /** The path of one release by its tag. */
@@ -82,16 +83,23 @@ function releaseBody(answer: CodexTagAnswer, tag: string, prerelease: boolean): 
   return typeof body === 'string' ? body : body === null ? '' : null
 }
 
-/** The notes as analysis text: each version's share of the total, newest first. */
+/** The notes as analysis text: each version's share of the total, newest first.
+ *  A version longer than its share keeps its start and, of the rest, the lines
+ *  that say a deprecation (2.1.3-beta.42, #845; KEPT_LINES_MAX of them for all
+ *  versions together, newest first). */
 export function assembleCodexNotes(entries: ReadonlyArray<{ version: string; body: string }>, maxChars: number = CODEX_NOTES_MAX_CHARS): { text: string; cutVersions: number } {
   const sorted = [...entries].sort((a, b) => compareVersions(b.version, a.version))
   const share = Math.max(CODEX_NOTES_MIN_PER_VERSION, Math.floor(maxChars / Math.max(1, sorted.length)))
   let cutVersions = 0
+  let lines = KEPT_LINES_MAX
   const sections = sorted.map(({ version, body }) => {
     const clean = cleanReleaseBody(body)
     if (clean.length <= share) return `## ${version}\n${clean}`
     cutVersions++
-    return `## ${version}\n${clean.slice(0, share)}\n[${clean.length - share} more characters of these notes were not included.]`
+    const { head, kept } = cutNotes(clean, share, lines)
+    lines -= kept.length
+    const shown = [head, ...kept].join('\n')
+    return `## ${version}\n${shown}\n[${clean.length - shown.length} more characters of these notes were not included.]`
   })
   return { text: sections.join('\n\n'), cutVersions }
 }

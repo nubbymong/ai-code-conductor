@@ -135,7 +135,9 @@ import { windowsShellName } from '../../shared/remote-machines'
 import type { ProviderId } from '../../shared/providers/ids'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchOptions } from '../providers/types'
 import type { HostAccountNotice, HostLaunchRefusal } from '../../shared/host-accounts'
-import { accountBinding, accountSettingsText, machineAccounts, prepareAccountFolder, readMachineAccountsReach, stoppedAccountText, type HostProfile, type NotePress } from './host-accounts'
+import { accountBinding, accountSettingsMergeOf, accountSettingsText, machineAccounts, prepareAccountFolder, readMachineAccountsReach, stoppedAccountText, type HostProfile, type NotePress } from './host-accounts'
+import { accountSettingsFindings, accountSettingsLine, accountSettingsRefusalNews, type SettingsMerge } from '../account-settings'
+import { recordAccountSettingsFindings } from '../managed-launch-state'
 import { ANCHOR_HELD, holderLabel, type HolderKind, type ScriptName } from './scripts'
 import { listKept, machineHolds, scriptHostOf, untilEnded } from './kept'
 import { afterHashLine, exitText, localSshEnd, markedLines, newNonce, notStartedLogLine, openScriptStream, readHashLine, readScriptResult, reachOf, runScript, sshFailure, type ExecResult, type OpenExec, type SshRunner, type SshTarget } from './ssh-exec'
@@ -2348,6 +2350,8 @@ export class RemoteDriver implements HelperPtyDriver {
   private current: { plan: RemoteLaunchPlan | undefined; spec: LaunchSpec }
   /** Where this start's account read put it: its own folder, or the machine's own sign-in. */
   private boundTo: 'folder' | 'own' | undefined
+  /** The account's switches for the user's own settings, from that read; undefined when this computer's accounts did not read. */
+  private settingsLeftOut: readonly string[] | undefined
   /** The tab started nothing for its account: why, for its note. */
   private accountRefused: AccountRefusal | undefined
   /** Whether this start's read of the machine's accounts was ANSWERED by the machine (HostMachineAccounts.ok). False before
@@ -3021,6 +3025,8 @@ export class RemoteDriver implements HelperPtyDriver {
     // tab still goes on (prepare), as for any refusal here.
     let profiles: readonly HostProfile[] | null
     try { profiles = await a.via.profiles() } catch { profiles = null }
+    // The account's switches for the user's own settings, from this read of this computer's accounts (ADR-068).
+    this.settingsLeftOut = profiles ? profiles.find((p) => p.id === a.profileId)?.settingsLeftOut ?? [] : undefined
     // `accountsAnswered` is false until the read below: an account stopped here is refused with the machine not asked.
     const stopped = stoppedAccountText(profiles, a.profileId, a.aliases, this.press(this.accountsAnswered)) ?? (await this.archivedAccountText(a, profiles))
     if (stopped !== null) return { stopped: true, text: stopped }
@@ -3082,23 +3088,46 @@ export class RemoteDriver implements HelperPtyDriver {
   }
 
   /** The account's own folder brought up to date before a launch on it
-   *  (`account refresh`): its links, and its settings copy made from the
-   *  host user's own settings this start read. A folder that went since the
-   *  read, or one that does not take the refresh, fails the start. */
+   *  (`account refresh`): its links, and its settings file made from the
+   *  host user's own settings this start read: a copy of the app's, or, for a
+   *  program's own file, composed with it and written only over what was
+   *  read. A folder that went since the read, or one that does not take the
+   *  refresh, fails the start. */
   private async refreshAccountFolder(a: RemoteTabAccount, files: readonly RemoteHostFile[]): Promise<void> {
     const m = this.o.machine
-    let content: string | null
-    try {
-      // A program with no settings part, or one whose account file is its own, keeps its own file (prepareAccountFolder).
-      content = accountSettingsText(a.via, files)
-    } catch {
-      // Never the error's message: it can hold text of the user's file.
-      this.o.log(`[remote-helper] ${this.o.appPtyId}: the account's settings copy could not be made from your own settings; it has none`)
-      content = null
+    const part = a.via.settings
+    const own = part && !part.whole && this.settingsLeftOut ? accountSettingsMergeOf(a.via, m, a.profileId, files, this.settingsLeftOut) : null
+    let content: string | null = own && 'text' in own.merge ? own.merge.text : null
+    if (!part || part.whole) {
+      try {
+        // A program with no settings part keeps its own file (prepareAccountFolder).
+        content = accountSettingsText(a.via, files)
+      } catch {
+        // Never the error's message: it can hold text of the user's file.
+        this.o.log(`[remote-helper] ${this.o.appPtyId}: the account's settings copy could not be made from your own settings; it has none`)
+      }
     }
-    const done = await prepareAccountFolder({ runner: this.o.runner, installId: this.o.installId, log: this.o.log }, m, a.via, a.profileId, 'refresh', content)
+    const done = await prepareAccountFolder({ runner: this.o.runner, installId: this.o.installId, log: this.o.log }, m, a.via, a.profileId, 'refresh', content, own?.held)
     // The folder is gone, or the machine's script refused: the machine answered. No route and no answer did not.
     if (!done.ok) this.failWith(done.gone ? `its account's folder on ${m.host} is not there any more; sign it in there again from the Machines page` : done.why, false, done.gone === true || done.refused !== undefined, done.reach, done.missed)
+    else if (part && own) this.noteOwnSettings(a, part.file, own.merge, done.settingsChanged === true)
+  }
+
+  /** What a start did with the account's own settings file on the machine: one log line by names, and the account's line
+   *  on the Accounts page for what could not be brought, as a start on this computer says it (account-settings.ts). */
+  private noteOwnSettings(a: RemoteTabAccount, file: string, merge: SettingsMerge, changed: boolean): void {
+    const m = this.o.machine
+    const of = `${file} of ${a.profileId} on ${m.host}`
+    // As here: by machine and account, and a refusal once.
+    const key = `${m.did}/${a.profileId}`
+    const news = accountSettingsRefusalNews(key, 'refused' in merge ? merge.words : null)
+    let line: string | null
+    if ('refused' in merge) line = news ? `${of}: ${merge.words}` : null
+    else if (changed) line = `${of} was not written: it is not the file the app read (it changed, or it is not a plain file)`
+    else line = accountSettingsLine(key, of, merge.composed, merge.text !== null)
+    if (line) this.o.log(`[remote-helper] ${this.o.appPtyId}: ${line}`)
+    const outcome = 'refused' in merge ? { refused: merge.refused } : merge.outcome
+    recordAccountSettingsFindings(a.profileId, accountSettingsFindings(outcome, this.current.plan?.name ?? 'CLI', machineName(m)), m.did)
   }
 
   /** The session's own files into its folder on the host (the `files` exec).
