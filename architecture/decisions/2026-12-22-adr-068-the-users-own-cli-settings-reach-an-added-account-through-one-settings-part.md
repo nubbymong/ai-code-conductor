@@ -23,7 +23,7 @@ assistant would have had to copy the Claude Code path to do what it does.
 
 ## Decision
 
-1. **One part, four members.** `ProviderPackage.settings` is a
+1. **One part, five members.** `ProviderPackage.settings` is a
    `ProviderSettingsPart`: `file` (the file's name), `accountFolder` (the folder
    of an account's home on this computer that holds it; `''` for the home
    itself), `whole` (true: the account's file is the app's copy; false: it is the
@@ -37,10 +37,23 @@ assistant would have had to copy the Claude Code path to do what it does.
    package's remote launch, so what an account takes is one rule here and there.
    The conformance test holds that it is the same object.
 3. **What each assistant gives.** Claude Code: `settings.json`, `.claude`,
-   `whole`, and its cleaner as it was. Codex: nothing yet. Its claim names the gap
-   `userSettings` at each place. Its fill is `config.toml`, the home itself, not
-   `whole` (the file in an account is Codex's own: it holds trust and what Codex
-   itself writes) and a merge as below.
+   `whole`, its cleaner as it was, and no `choices`. Codex: `config.toml`, the home
+   itself, not `whole` (the file in an account is Codex's own: it holds trust and
+   what Codex itself writes), a merge as below, and one choice, `tools`. Codex has
+   the part on this computer; on a machine its claim still names the gap
+   `userSettings`.
+   - **The fifth member, `choices`,** is the groups of settings the user may turn
+     off for one account: each an id, a label and a help line, in the program's own
+     words. `compose` takes the ids left out. Why a member: the choice is per
+     account and per program, and the page and the reader and writer must handle it
+     without knowing which program it is. The answer is a fact of the account
+     record (`settingsLeftOut`, plain ids; the account list schema is 5), shown as
+     one switch on the account's details, and it counts wherever the account runs.
+     A part with none shows no switch.
+   - **Tool connections** (`mcp_*` root keys) and `notify` are carried, whole with
+     their addresses and tokens, or not at all (owner, 2026-12-22). A server entry
+     with neither a command nor a URL is carried to no account and named on it,
+     since Codex loads no file with one.
 4. **One reader and writer here.** `src/main/account-settings.ts`
    (`bringAccountSettings`) is the only code that reads the user's file and writes
    the account's, with the guards: the two files being one file, the account's
@@ -57,16 +70,22 @@ assistant would have had to copy the Claude Code path to do what it does.
    added account, for every program whose accounts have the part, unless its
    launch reads it already. The `account` script writes what the part composed
    where the file is the app's copy, and keeps the program's own otherwise.
-6. **The checklist gains the item `settings`** (level Full, at each place),
+6. **What an account says.** A start that could not read a file, or left a tool
+   entry out, leaves one line on that account's details (the same channel as the
+   launch reports, asked by the account's id), in fixed words with no content of
+   either file; a later start that brings everything takes it away. The part's
+   `compose` throwing is a refusal in fixed words, here and on a machine: its
+   message is never logged, as a parser's message can hold text of the file.
+7. **The checklist gains the item `settings`** (level Full, at each place),
    "the user's own settings of the program reach an account the app added, less
    what would change who signs in or where its work goes". It is 20 items. A
    package that claims it has the part, composes purely, and one test starts an
    added account and reads the key in its file; a new assistant cannot claim Full
    without saying how its settings are handled.
 
-### The merge rules, for a file the program owns (decided with the part)
+### The merge rules, for a file the program owns
 
-These are built with the assistant that needs them. With U the user's file, A the
+With U the user's file, A the
 account's, R a line the app writes as a comment in A naming each key it brought
 with a short hash of its decoded value:
 
@@ -89,6 +108,14 @@ and the account's own comments, order and line ends stay. No record is kept
 beside the file: a second record can be behind, and is one more file on every
 machine.
 
+Codex's groups, each from Codex's own code: the sandbox and permission keys; the
+two ways of filtering the shell environment; the key bindings; web search; the two
+instruction pairs; model with its effort; the old and new names of one setting; and
+each tool server's connection (how a server is used, such as `enabled` or a tool's
+approval, is its own key). The app's own server names are never carried. The write
+is staged and placed only while the account's file still holds what was read, asked
+before each rename attempt.
+
 ## Why this is not ADR-049 rule 3
 
 Rule 3 keeps the app's own Codex keys (effort, hooks, the tool server and the
@@ -100,16 +127,12 @@ where rule 3 puts them.
 
 ## Consequences
 
-- A third assistant gives four members. On another machine that is enough today
-  for a file that is the app's copy (`whole`): the app asks the read, composes
-  and writes with no line of its own changed. On this computer the part is so far
-  brought in only by the profile home build (`account-profiles.ts`); the call
-  from the accounts service's launch, for every package that has the part, comes
-  with the part of this lane that brings Codex on this computer, and until then
-  another assistant's file does not reach its accounts here or in a held tab. A
-  file the program owns (not `whole`) is written nowhere yet. When those are in,
-  filling the part needs no line of the app changed: if it does, the part is
-  wrong.
+- A third assistant gives five members and needs no line of the app changed: if
+  it does, the part is wrong. The profile home build brings a file that is the
+  app's copy; the accounts service's launch brings the part, for every package
+  that has one, into an added account before a session or an agent starts there
+  (never for a review). A file the program owns (not `whole`) is written on this
+  computer and not yet on a machine.
 - Claude Code's copy is 0600 on macOS and Linux (it had the default rights inside
   a folder that is 0700). That is the one difference this part makes on disk.
 - Codex's gaps are on the closed lists (the conformance test, the parity list's
