@@ -2761,6 +2761,20 @@
                   "matcher": ""
                 }
               ],
+              "PermissionDenied": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
               "PermissionRequest": [
                 {
                   "hooks": [
@@ -3087,6 +3101,20 @@
                   "matcher": ""
                 }
               ],
+              "PermissionDenied": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
               "PermissionRequest": [
                 {
                   "hooks": [
@@ -3396,6 +3424,20 @@
                 }
               ],
               "Notification": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "PermissionDenied": [
                 {
                   "hooks": [
                     {
@@ -3911,6 +3953,20 @@
                   "matcher": ""
                 }
               ],
+              "PermissionDenied": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
               "PermissionRequest": [
                 {
                   "hooks": [
@@ -4199,6 +4255,20 @@
                 }
               ],
               "Notification": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "PermissionDenied": [
                 {
                   "hooks": [
                     {
@@ -4824,6 +4894,20 @@
                   "matcher": ""
                 }
               ],
+              "PermissionDenied": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
               "PermissionRequest": [
                 {
                   "hooks": [
@@ -5089,6 +5173,20 @@
                 }
               ],
               "Notification": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "PermissionDenied": [
                 {
                   "hooks": [
                     {
