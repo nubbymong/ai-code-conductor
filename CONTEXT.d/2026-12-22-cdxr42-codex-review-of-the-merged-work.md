@@ -24,6 +24,3 @@
   `shared/picture-words.ts`).
 - ADR-009: no IPC channel or field, launch line or credential path changes. No
   adversarial pass in this lane; it is held to the one round before stable.
-- Left for later PRs of the plan: a copy made on another machine reaching this
-  computer's clipboard (with its ADR and adversarial pass); Needs you for
-  request_user_input (#855) and background tasks on screen for Codex (#857).
