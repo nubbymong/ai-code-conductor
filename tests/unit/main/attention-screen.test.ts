@@ -12,7 +12,10 @@ vi.mock('../../../src/main/ipc/channel-handlers', () => ({ pushAttention: vi.fn(
 vi.mock('../../../src/main/session-signals/hooks', () => ({ onHookEvent: () => () => {} }))
 
 const { routeAttentionEvent, startAttentionSource, _resetAttentionSourceForTest } = await import('../../../src/main/attention-source')
-const { questionScreenKey, QUESTION_READ_DELAY_MS } = await import('../../../src/main/question-watch')
+const { questionScreenKey, watchKeptScreen, QUESTION_READ_DELAY_MS } = await import('../../../src/main/question-watch')
+const { openSession, markTabClosed } = await import('../../../src/main/sessions/session-directory')
+const { pendingQuestions } = await import('../../../src/main/attention-state')
+const { pushAttention } = await import('../../../src/main/ipc/channel-handlers')
 const { emitSessionOutput } = await import('../../../src/main/session-output')
 const { walkCleanup } = await import('../../../src/main/sessions/release-table')
 const { ClaudeProvider } = await import('../../../src/main/providers/claude')
@@ -791,5 +794,143 @@ describe('the way round the guide gives for a mark with no question on the scree
     const known = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body
     expect(known).toContain('Workaround: with no question on the screen, type a letter in the tab and delete it; the mark goes a few seconds later.')
     expect(known).not.toMatch(/left arrow/i)
+  })
+})
+
+// #871: a session this app did not start (taken over after an update or a crash, or attached to on another machine) may
+// stand at a question that no event of this run will tell of. Its screen is read for one.
+describe.each(ASSISTANTS)('a session this app did not start: %s', (_name, facts, turn) => {
+  const closed = (): void => { walkCleanup(new Proxy({}, { get: () => () => {} }) as never, SID) }
+  function kept() {
+    let reading: ScreenQuestionReading | null = null
+    let reads = 0
+    let mark = false
+    let raised = 0
+    let runs: (sessionId: string, open: boolean) => void = () => {}
+    const opts = {
+      assistantOf: () => facts,
+      push: (_s: string, on: boolean) => { if (on) raised++; mark = on },
+      readScreen: async () => { reads++; return reading },
+      screenRuns: (sink: (sessionId: string, open: boolean) => void) => { runs = sink },
+      setTimer: () => 0 as unknown as ReturnType<typeof setTimeout>,
+      clearTimer: () => {},
+    }
+    // What an earlier case held for this tab is let go of, so each case stands on its own holds.
+    closed()
+    openSession(SID)
+    startAttentionSource(opts)
+    return {
+      send: (...events: HookEvent[]) => { for (const e of events) routeAttentionEvent(e, opts) },
+      shows: (r: ScreenQuestionReading | null) => { reading = r },
+      run: (open: boolean) => runs(SID, open),
+      reads: () => reads,
+      marked: () => mark,
+      raised: () => raised,
+      key: () => questionScreenKey(SID, '\r'),
+    }
+  }
+  const call = (event: string): HookEvent => ev(event, { tool: 'Bash', call: 'c1', turn })
+  const asked = (): HookEvent[] => [call('PreToolUse'), ev('PermissionRequest', { tool: 'Bash', turn })]
+
+  it('a question on its screen raises Needs you once; the screen alone ends it, not a hook event', async () => {
+    const s = kept()
+    s.shows(Q)
+    watchKeptScreen(SID)
+    await drawn()
+    await drawn()
+    await drawn()
+    expect(s.marked()).toBe(true)
+    expect(s.raised()).toBe(1)
+    // Events of the run, none of them of this question.
+    s.send(ev('PreToolUse', { tool: 'Bash', call: 'c9', turn }), ev('PostToolUse', { tool: 'Bash', call: 'c9', turn }), ev('Stop', { turn }))
+    expect(s.marked()).toBe(true)
+    s.shows(GONE)
+    s.key()
+    await drawn()
+    expect(s.marked()).toBe(false)
+  })
+
+  it('the same question told by an event its holder queued is counted once, whichever of the two comes first', async () => {
+    for (const eventFirst of [true, false]) {
+      const s = kept()
+      s.shows(Q)
+      if (eventFirst) s.send(...asked())
+      watchKeptScreen(SID)
+      await drawn()
+      if (!eventFirst) s.send(...asked())
+      await drawn()
+      expect(s.marked(), String(eventFirst)).toBe(true)
+      // One question, the event's: none is left beside it from the screen.
+      expect(pendingQuestions.get(SID)?.map((q) => q.kind), String(eventFirst)).toEqual(['approval'])
+      _resetAttentionSourceForTest()
+    }
+  })
+
+  it('a tab closed while its screen still says nothing leaves no watch', async () => {
+    const s = kept()
+    s.shows(NEITHER)
+    watchKeptScreen(SID)
+    await drawn()
+    expect(s.reads()).toBe(1)
+    closed()
+    s.shows(Q)
+    await drawn()
+    s.key()
+    await drawn()
+    expect([s.reads(), s.marked()]).toEqual([1, false])
+  })
+
+  it('a tab closed while the question is up leaves no watch and no mark', async () => {
+    const s = kept()
+    s.shows(Q)
+    watchKeptScreen(SID)
+    await drawn()
+    expect(s.marked()).toBe(true)
+    closed()
+    expect(pushAttention).toHaveBeenLastCalledWith(SID, false)
+    expect(pendingQuestions.has(SID)).toBe(false)
+    const n = s.reads()
+    await drawn()
+    s.key()
+    await drawn()
+    expect(s.reads()).toBe(n)
+  })
+
+  it('a tab closed before its screen is asked for gets no watch', async () => {
+    const s = kept()
+    markTabClosed(SID)
+    s.shows(Q)
+    watchKeptScreen(SID)
+    await drawn()
+    expect([s.reads(), s.marked()]).toEqual([0, false])
+  })
+
+  it('at its prompt it is read once and left alone', async () => {
+    const s = kept()
+    s.shows(GONE)
+    watchKeptScreen(SID)
+    await drawn()
+    s.key()
+    await drawn()
+    await drawn()
+    expect([s.reads(), s.marked()]).toEqual([1, false])
+  })
+
+  it.each([['says nothing', NEITHER], ['gives no reading', null]] as const)('a screen that %s raises nothing, and is read a few times and then left alone', async (_how, reading) => {
+    const s = kept()
+    s.shows(reading)
+    watchKeptScreen(SID)
+    for (let i = 0; i < 40; i++) await drawn()
+    expect([s.reads(), s.marked()]).toEqual([10, false])
+  })
+
+  it('a session this app starts is not touched: a question on a new run\'s screen is still its hooks\' to tell', async () => {
+    const s = kept()
+    s.shows(Q)
+    s.run(true)
+    await drawn()
+    await drawn()
+    expect(s.marked()).toBe(false)
+    s.run(false)
   })
 })

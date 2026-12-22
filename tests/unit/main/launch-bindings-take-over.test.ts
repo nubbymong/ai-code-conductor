@@ -251,6 +251,7 @@ vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () =
 
 const { spawnPty, killPty, writePty, holdsCodexLaunchLease, getKeptCodexConversation, REMOVED_ACCOUNT_REFUSAL, isCodexPtySession, routeHookTranscriptPath } = await import('../../../src/main/pty-manager')
 const { setKeptTakeOver, holdKeptLaunch, setKeptTabSignals } = await import('../../../src/main/sessions/kept-launches')
+const { setKeptScreenDoor } = await import('../../../src/main/question-watch')
 // B1d: read off the module, as a plain copy of what it exports (the mock
 // throws on a name it does not have), so each case fails on what it checks on
 // the code before it.
@@ -678,6 +679,34 @@ describe('a Codex take-over of a session whose record names no run start', () =>
     expect(h.takenOver).toBeNull()
     expect(launched.status()).toEqual([])
     expect(h.noted).toEqual([])
+  })
+})
+
+// #871: what a kept session's screen shows is asked for once its take-over stands, for either assistant.
+describe('a take-over asks for the session\'s screen to be read', () => {
+  const codex = () => ({ cwd: os.tmpdir(), provider: 'codex', codexOptions: { permissionsPreset: 'read-only' }, codexLaunch: codexLaunch() })
+  afterAll(() => { setKeptScreenDoor(null) })
+
+  it.each([['Claude Code', CLAUDE_SID, () => ({ cwd: os.tmpdir() }), undefined], ['Codex', CODEX_SID, codex, 'acct-b1']] as const)('%s: once, after the take-over stands; a launch of this app asks for none', (_name, sid, options, account) => {
+    const asked: string[] = []
+    setKeptScreenDoor((id) => { asked.push(id) })
+    keepFor(sid, LAUNCH_FOLDER, account ? { account } : {})
+    spawnPty(fakeWin, sid, options() as never)
+    expect(h.takenOver).not.toBeNull()
+    expect(asked).toEqual([sid])
+    killPty(sid)
+    for (const cb of [...kept!.exit]) cb({ exitCode: 0 })
+    setKeptTakeOver(null)
+    spawnPty(fakeWin, sid, options() as never)
+    expect(h.takenOver).toBeNull()
+    expect(asked).toEqual([sid])
+  })
+
+  it('a door that throws does not fail the take-over', () => {
+    setKeptScreenDoor(() => { throw new Error('the stand-in door failed') })
+    keepFor(CLAUDE_SID)
+    expect(() => spawnPty(fakeWin, CLAUDE_SID, { cwd: os.tmpdir() } as never)).not.toThrow()
+    expect(h.takenOver).not.toBeNull()
   })
 })
 
