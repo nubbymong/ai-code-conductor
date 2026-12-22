@@ -262,6 +262,13 @@ describe("Codex's mode control: what the tab keeps once the record says it (#847
     expect(observed({ ...pick, rights: { conv: rights({ sandbox: 'read-only' }) } }, { ...pick, ...standard })).toBeNull()
   })
 
+  it("a new setting that says the pick is the pick's own once its line is typed, not before", () => {
+    const reviewed = { rights: { conv: rights({ reviewer: 'assistant' }) } }
+    const on = (goes: 'typing' | 'turnEnd' | 'typed') => ({ ...kept('read-only'), modePick: { n: 1, mode: 'approve-for-me', goes } })
+    for (const goes of ['typing', 'turnEnd'] as const) expect(observed({ ...on(goes), ...reviewed }, { ...on(goes), ...standard }), goes).toBeNull()
+    expect(observed({ ...on('typed'), ...reviewed }, { ...on('typed'), ...standard })).toEqual({ ...kept('approve-for-me'), modePick: undefined })
+  })
+
   it('an answer to an older pick changes nothing', () => {
     const now = codex({ modePick: { n: 7, mode: 'read-only', goes: 'typing' } })
     for (const typedLine of [true, false]) expect(control().answered(now, 6, typedLine)).toBeNull()

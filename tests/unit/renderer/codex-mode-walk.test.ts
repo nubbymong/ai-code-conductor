@@ -386,4 +386,24 @@ describe("Codex's mode control: the cases a review found (#847)", () => {
     expect(out.kept).toBe('auto')
     expect(out.title).toContain('A restart goes back to Auto')
   })
+
+  // The model holds one report back at most and this takes two, so it is played by hand: on a new conversation a turn
+  // begins, Unrestricted is set in Codex, two picks are refused, and the turn's report arrives while the second is
+  // still being typed.
+  it("W7. a report that arrives while a pick's line is still being typed is not the pick's own", () => {
+    let rec = begin('approve-for-me', false).rec
+    const pick = (id: Preset): number => {
+      const a = control.apply(rec, id)
+      if (a.kind !== 'line') throw new Error(`${id} types a line`)
+      rec = { ...rec, ...a.before }
+      return a.pick
+    }
+    const refuse = (n: number): void => { rec = { ...rec, ...control.answered(rec, n, false) } }
+    refuse(pick('read-only'))
+    const second = pick('approve-for-me')
+    rec = deliver(rec, { conv: OF['approve-for-me'], turn: OF['approve-for-me'] })
+    refuse(second)
+    rec = deliver(rec, { conv: OF.unrestricted, turn: OF['approve-for-me'] })
+    expect(rec.codexOptions!.permissionsPreset).toBe('read-only')
+  })
 })
