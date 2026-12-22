@@ -1129,6 +1129,414 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   }, F6_CASE_MS)
 })
 
+// ── Typing into a working Codex (2.1.3-beta.42, #853 and #851) ────────────
+// Each case starts its own Codex as F6 does (a fresh home, the model stand-in,
+// nothing signed in; approval policy "untrusted" and a read-only sandbox, so
+// Codex asks before a command or a tool runs), has a turn of it held open
+// (the stand-in's hold-<name> and stream-<name> runs), and types into it with
+// the app's own door (submitToCodexComposer, whileWorking 'take'). What the
+// door may type while a turn runs is what these cases prove, on three systems
+// at the minimum, the pinned and the release-candidate versions:
+//   (a) a one-line text is in the next request of the SAME turn, once;
+//   (b) three lines, 1,200 and 8,000 characters the same (where Codex reads a
+//       paste as keys, on Windows, a text with a line break waits for the end
+//       of the turn and goes then, as a turn of its own);
+//   (c) the strip's model lines send no message; the turn under way keeps the
+//       old model and the next one has the new (from Codex 0.164.0);
+//   (d) /permissions :workspace sends no message and the next turn's record
+//       shows it (from 0.164.0);
+//   (f) Delete at the end of a text changes nothing, and Delete and Enter in
+//       one write submit a text, a folded text and a command with its popup;
+//   (g) nine cases: the approval of a command, the approval of a tool and a
+//       question with choices, each coming up before the app's first key,
+//       before its text and before its Enter, right after the app's last read,
+//       so the keys written next really arrive at it. Nothing is answered and
+//       the question is still there.
+// The screens read are kept in turn.json (the reader's unit tests take theirs
+// from there). Prove-red: the cases expect the wrong words, and "approval of a
+// tool, before the Enter" is typed with the Delete left out, so the tool runs.
+const TURN_CASE_MS = 180_000
+const TURN_DEL = `${String.fromCharCode(27)}[3~`
+const TURN_QUESTIONS = {
+  command: /Would you like to run the following command/i,
+  tool: /MCP server to run tool|needs your approval/i,
+  question: /p11 pick one/i,
+} as const
+type TurnAsk = keyof typeof TURN_QUESTIONS
+type TurnEvent = F6Event & { userTexts?: string[]; model?: string | null; effort?: string | null }
+type TurnStandIn = F6StandIn & { release(run: string, call?: TurnAsk | 'plan'): boolean; held(run: string): boolean }
+const turnStandIn = createModelStandIn as unknown as (o: { onEvent: (e: TurnEvent) => void; keepUserTexts: boolean }) => TurnStandIn
+/** Where Codex reads a paste as keys (Windows), only a text with no digit, line break or tab goes while a turn runs. */
+const goesInTurn = (text: string): boolean => process.platform !== 'win32' || !/[0-9\n\r\t]/.test(text)
+
+describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} ${VERSION || '?'})`, () => {
+  const events: TurnEvent[] = []
+  const readings: Array<Record<string, unknown>> = []
+  const screens: Record<string, ScreenLine[]> = {}
+  let stand: TurnStandIn | null = null
+  let base = ''
+  let dirs: Record<string, string> = {}
+  let env: Record<string, string> = {}
+
+  const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+  const record = (r: Record<string, unknown>) => { readings.push(r); note(`turn ${JSON.stringify(r)}`) }
+  async function until(pred: () => boolean, ms: number): Promise<boolean> {
+    const end = Date.now() + ms
+    while (!pred()) {
+      if (Date.now() >= end) return false
+      await sleep(100)
+    }
+    return true
+  }
+  const turnRequests = (run?: string) => events.filter((e) => e.ev === 'request' && e.kind === 'turn' && (run === undefined || e.run === run))
+  const carrying = (text: string) => turnRequests().filter((e) => (e.userTexts ?? []).includes(text))
+  const ran = (file: string) => fs.existsSync(path.join(dirs.work, file))
+
+  /** The conversations' records under CODEX_HOME (sessions/<year>/<month>/<day>). */
+  function rolloutFiles(dir = path.join(dirs.codex, 'sessions'), depth = 0): string[] {
+    if (depth > 4 || !fs.existsSync(dir)) return []
+    return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+      const p = path.join(dir, e.name)
+      return e.isDirectory() ? rolloutFiles(p, depth + 1) : e.name.endsWith('.jsonl') ? [p] : []
+    })
+  }
+
+  interface Tui {
+    screen(): ScreenLine[]
+    shown(): string
+    title(): string | null
+    write(data: string): void
+    alive(): boolean
+    settled(): Promise<boolean>
+    ready(ms: number): Promise<boolean>
+    /** The payloads of this run's turn_context records, in order. */
+    turnContexts(): Array<Record<string, unknown>>
+    stop(): Promise<void>
+  }
+
+  /** The last rows drawn, for a reading. */
+  const lastRows = (t: Tui): string[] => t.shown().split('\n').filter((l) => l.trim() !== '').slice(-12)
+
+  /** One Codex at its ready prompt (the screens before it answered as F6 answers them). */
+  async function launch(): Promise<Tui> {
+    for (const f of ['p11-ran.txt', 'p11-tool-ran.txt']) fs.rmSync(path.join(dirs.work, f), { force: true })
+    const before = new Set(rolloutFiles())
+    // As the app starts it: on Windows with its sandbox named, the daemon off.
+    const args = [...codexWindowsSandboxArgs(process.platform === 'win32' ? 'unelevated' : null), '-c', CODEX_DAEMON_AUTO_START_OFF]
+    const file = process.platform === 'win32' ? process.execPath : BIN
+    const argv = process.platform === 'win32' ? [path.join(path.dirname(BIN), 'node_modules', '@openai', 'codex', 'bin', 'codex.js'), ...args] : args
+    const term = new Terminal({ cols: F6_COLS, rows: F6_ROWS, allowProposedApi: true, scrollback: 0 })
+    let title: string | null = null
+    let exited: number | null = null
+    term.onTitleChange((t) => { title = t })
+    const child: IPty = spawnPty(file, argv, { name: 'xterm-256color', cols: F6_COLS, rows: F6_ROWS, cwd: dirs.work, env, ...f6PtyOptions().options })
+    term.onData((d) => { child.write(d) })
+    child.onData((d) => { term.write(d) })
+    child.onExit(({ exitCode }) => { exited = exitCode })
+    const tui: Tui = {
+      screen: () => readXtermScreen(term),
+      shown: () => readXtermScreen(term).map((l) => l.text).join('\n'),
+      title: () => title,
+      write: (d) => { if (exited === null) child.write(d) },
+      alive: () => exited === null,
+      settled: () => new Promise<boolean>((r) => term.write('', () => r(true))),
+      async ready(ms) {
+        const end = Date.now() + ms
+        while (Date.now() < end && exited === null) {
+          await tui.settled()
+          const r = readCodexScreen(tui.screen(), null, { title })
+          if (r.screen === 'ready' && r.text === '') {
+            await sleep(300)
+            await tui.settled()
+            const again = readCodexScreen(tui.screen(), null, { title })
+            if (again.screen === 'ready' && again.text === '') return true
+          }
+          await sleep(250)
+        }
+        return false
+      },
+      turnContexts: () => rolloutFiles().filter((f) => !before.has(f)).flatMap((f) => fs.readFileSync(f, 'utf8').split('\n'))
+        .flatMap((line) => { try { const o = JSON.parse(line) as { type?: string; payload?: Record<string, unknown> }; return o.type === 'turn_context' && o.payload ? [o.payload] : [] } catch { return [] } }),
+      async stop() {
+        try { child.kill() } catch { /* ended */ }
+        await sleep(500)
+        try { term.dispose() } catch { /* gone */ }
+      },
+    }
+    const answered = new Map<string, number>()
+    const end = Date.now() + F6_READY_MS
+    while (Date.now() < end && exited === null) {
+      await sleep(300)
+      await tui.settled()
+      const text = tui.shown()
+      const answer = (label: string, keys: string) => { const n = answered.get(label) ?? 0; if (n >= 3) return false; answered.set(label, n + 1); tui.write(keys); return true }
+      if (/Use existing model/i.test(text)) { if (answer('offer', /^\s*[›>❯]\s*\d[.)]\s*Use existing model/im.test(text) ? '\r' : '\u001b[B')) { await sleep(1200); continue } }
+      if (/trust the contents|allow Codex to work in this folder|Do you trust|Trust this folder/i.test(text)) { if (answer('trust', '\r')) { await sleep(1200); continue } }
+      if (/[Pp]ress [Ee]nter to continue/.test(text)) { if (answer('enter', '\r')) { await sleep(1200); continue } }
+      if (await tui.ready(1_000)) return tui
+    }
+    const rows = lastRows(tui)
+    await tui.stop()
+    throw new Error(`no ready composer: ${JSON.stringify(rows)}`)
+  }
+
+  const depsOf = (tui: Tui, over: Partial<ComposerSubmitDeps> = {}): ComposerSubmitDeps => ({
+    readScreen: () => tui.screen(),
+    readTitle: () => tui.title(),
+    settle: tui.settled,
+    size: () => ({ cols: F6_COLS, rows: F6_ROWS }),
+    write: (d) => tui.write(d),
+    live: () => tui.alive(),
+    now: () => Date.now(),
+    sleep,
+    pasteReadsAsKeys: process.platform === 'win32',
+    log: (msg) => note(`turn door: ${msg}`),
+    ...over,
+  })
+  /** The app's door for a text that may go while Codex works. */
+  const take = (tui: Tui, text: string, opts: { command?: boolean; stillWanted?: () => boolean } = {}, over: Partial<ComposerSubmitDeps> = {}) =>
+    submitToCodexComposer(text, depsOf(tui, over), { readyWaitMs: 60_000, whileWorking: 'take', paste: true, ...opts })
+  /** A first prompt for `run`, and its turn held. */
+  async function held(tui: Tui, run: string): Promise<void> {
+    expect(await submitToCodexComposer(`p11 probe ${run} go`, depsOf(tui), { readyWaitMs: 30_000 }), `the prompt of ${run}`).toEqual({ delivered: true })
+    expect(await until(() => stand!.held(run), 30_000), `${run} reached the stand-in`).toBe(true)
+    await sleep(1_500)
+    await tui.settled()
+    record({ case: `held ${run}`, reads: readCodexScreen(tui.screen(), null, { title: tui.title() }).screen, title: tui.title() })
+  }
+
+  beforeAll(async () => {
+    base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-turn-')))
+    dirs = {}
+    for (const k of ['home', 'appdata', 'localappdata', 'codex', 'tmp', 'work']) { dirs[k] = path.join(base, k); fs.mkdirSync(dirs[k], { recursive: true }) }
+    stand = turnStandIn({ onEvent: (e) => { events.push(e) }, keepUserTexts: true })
+    const port = await stand.listen()
+    if (/'/.test(base)) throw new Error('the work folder holds a quote')
+    const server = path.resolve(__dirname, '../../helper/probes/p11-tool-server.cjs')
+    fs.writeFileSync(path.join(dirs.codex, 'config.toml'), [
+      'model = "gpt-5.5"', 'model_provider = "p11probe"', 'check_for_update_on_startup = false',
+      'approval_policy = "untrusted"', 'sandbox_mode = "read-only"', '',
+      '[model_providers.p11probe]', 'name = "p11 probe"', `base_url = "http://127.0.0.1:${port}/v1"`, 'env_key = "P11_PROBE_KEY"',
+      'wire_api = "responses"', 'request_max_retries = 0', 'stream_max_retries = 0', '',
+      `[projects.'${dirs.work}']`, 'trust_level = "trusted"', '',
+      '[mcp_servers.p11tool]', `command = '${process.execPath}'`, `args = ['${server}']`,
+      `env = { P11_TOOL_MARK = '${path.join(dirs.work, 'p11-tool-ran.txt')}' }`, '',
+    ].join('\n'))
+    const keep = process.platform === 'win32'
+      ? ['PATH', 'PATHEXT', 'SystemRoot', 'windir', 'ComSpec', 'SystemDrive', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'CommonProgramFiles', 'CommonProgramFiles(x86)', 'CommonProgramW6432', 'ProgramData', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'PROCESSOR_IDENTIFIER', 'OS', 'USERNAME', 'USERDOMAIN', 'COMPUTERNAME']
+      : ['PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE']
+    env = {}
+    for (const k of keep) { const v = process.env[k]; if (v) env[k] = v }
+    Object.assign(env, { HOME: dirs.home, USERPROFILE: dirs.home, APPDATA: dirs.appdata, LOCALAPPDATA: dirs.localappdata, CODEX_HOME: dirs.codex, TEMP: dirs.tmp, TMP: dirs.tmp, P11_PROBE_KEY: 'p11-probe-placeholder-not-a-key' })
+    if (process.platform !== 'win32') Object.assign(env, { TMPDIR: dirs.tmp, TERM: 'xterm-256color', XDG_CONFIG_HOME: path.join(dirs.home, '.config') })
+  }, 60_000)
+
+  afterAll(async () => {
+    await stand?.close().catch(() => undefined)
+    if (OUT) {
+      fs.mkdirSync(OUT, { recursive: true })
+      fs.writeFileSync(path.join(OUT, 'turn.json'), JSON.stringify({ version: VERSION, kind: KIND, os: OS_TAG, readings, screens }, null, 2))
+      if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, [`## Typing into a working Codex ${VERSION} (${KIND}) on ${OS_TAG}`, '', ...readings.map((r) => `- ${JSON.stringify(r)}`), ''].join('\n'))
+    }
+    try { fs.rmSync(base, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ }
+  }, 30_000)
+
+  /** One Codex for `body`, stopped after it. */
+  async function withTui(body: (tui: Tui) => Promise<void>): Promise<void> {
+    const tui = await launch()
+    try { await body(tui) } finally { await tui.stop() }
+  }
+
+  it('(a) a one-line text typed into a held turn is in the next request of the same turn, once', () => withTui(async (tui) => {
+    await held(tui, 'hold-line-1')
+    const text = 'carry on please and keep the change small'
+    const result = await take(tui, text, {}, { write: (d) => { if (d.includes(TURN_DEL)) screens.draftInTurn = tui.screen(); else if (d.includes(PASTE_START)) screens.slashAlone = tui.screen(); tui.write(d) } })
+    expect(result).toEqual({ delivered: true })
+    expect(carrying(text), 'nothing is sent while the turn is held').toHaveLength(0)
+    expect(stand!.release('hold-line-1')).toBe(true)
+    expect(await until(() => carrying(text).length > 0, 30_000), 'the text reaches the model').toBe(true)
+    await sleep(2_000)
+    record({ case: '(a) one line', result, requests: carrying(text).length, turns: tui.turnContexts().length })
+    expect(carrying(text)).toHaveLength(1)
+    expect(carrying(text)[0].userTexts!.filter((t) => t === text)).toHaveLength(1)
+    expect(tui.turnContexts().length, PROVE_RED ? WRONG : 'the same turn').toBe(PROVE_RED ? 2 : 1)
+    expect(events.some((e) => e.ev === 'held-closed' && e.run === 'hold-line-1'), 'the turn was not stopped').toBe(false)
+  }), TURN_CASE_MS)
+
+  const letters = (n: number) => 'abcdefghij '.repeat(Math.ceil(n / 11)).slice(0, n - 1).trimEnd() + 'z'
+  it.each([
+    ['three lines', 'three', `the first line of it${LF}and its second${LF}and its third`],
+    ['1,200 characters', 'twelve', letters(1_200)],
+    ['8,000 characters', 'eight', letters(8_000)],
+  ])('(b) %s typed into a held turn arrive once', (name, key, text) => withTui(async (tui) => {
+    const run = `hold-${key}-1`
+    await held(tui, run)
+    const takes = goesInTurn(text)
+    const sent = take(tui, text)
+    if (!takes) {
+      await sleep(4_000)
+      await tui.settled()
+      expect(codexComposerDraft(tui.screen(), null) ?? '', 'a text that waits for the turn is not typed in it').toBe('')
+      expect(stand!.release(run)).toBe(true)
+    }
+    const result = await sent
+    expect(result).toEqual({ delivered: true })
+    if (takes) expect(stand!.release(run)).toBe(true)
+    expect(await until(() => carrying(text).length > 0, 30_000), 'the text reaches the model').toBe(true)
+    await sleep(2_000)
+    record({ case: `(b) ${name}`, takes, result, requests: carrying(text).length, turns: tui.turnContexts().length })
+    expect(carrying(text)).toHaveLength(1)
+    expect(tui.turnContexts().length, takes ? 'the same turn' : 'a turn of its own').toBe(PROVE_RED ? 0 : takes ? 1 : 2)
+  }), TURN_CASE_MS)
+
+  /** A settings line typed into a held turn: no message, the turn keeps the old model, the next has the new one. */
+  async function modelInTurn(tui: Tui, run: string, line: string, want: { model: string; effort: string }): Promise<void> {
+    await held(tui, run)
+    const first = turnRequests(run)[0]
+    const takes = goesInTurn(line)
+    const sent = take(tui, line, { command: true })
+    if (!takes) { await sleep(4_000); expect(stand!.release(run, 'plan')).toBe(true) }
+    const result = await sent
+    expect(result).toEqual({ delivered: true })
+    if (takes) expect(stand!.release(run, 'plan')).toBe(true)
+    expect(await until(() => turnRequests(run).length > 1, 30_000), 'the request after the tool call').toBe(true)
+    const second = turnRequests(run)[1]
+    if (takes) expect({ model: second.model, effort: second.effort }, 'the turn under way keeps its model').toEqual({ model: first.model, effort: first.effort })
+    expect(await tui.ready(30_000)).toBe(true)
+    const next = `p11 probe say-${run.split('-')[1]}-2 go`
+    expect(await submitToCodexComposer(next, depsOf(tui), { readyWaitMs: 30_000 })).toEqual({ delivered: true })
+    expect(await until(() => carrying(next).length > 0, 30_000)).toBe(true)
+    const after = carrying(next)[0]
+    record({ case: `(c) ${line}`, takes, result, before: [first.model, first.effort], after: [after.model, after.effort] })
+    expect(turnRequests().some((e) => (e.userTexts ?? []).includes(line)), 'no message carries the line').toBe(false)
+    expect({ model: after.model, effort: after.effort }, PROVE_RED ? WRONG : 'the next turn has the new model and effort').toEqual(PROVE_RED ? { model: WRONG, effort: WRONG } : want)
+  }
+
+  it.skipIf(!codexVersionAtLeast(VERSION, CODEX_MODEL_LINE_MIN_VERSION))('(c) a level pick typed into a held turn applies from the next turn', () => withTui(async (tui) => {
+    await modelInTurn(tui, 'hold-level-1', '/model --reasoning=high', { model: 'gpt-5.5', effort: 'high' })
+  }), TURN_CASE_MS)
+
+  it.skipIf(!codexVersionAtLeast(VERSION, CODEX_MODEL_LINE_MIN_VERSION))('(c) a model pick typed into a held turn applies from the next turn', async () => {
+    const pkg = createCodexPackage({})
+    await pkg.setup!.discover()
+    const cat = await pkg.setup!.modelCatalogue!()
+    expect(cat.ok, 'the model list').toBe(true)
+    if (!cat.ok) return
+    const target = cat.models.filter((m) => m.id !== 'gpt-5.5' && (m.efforts ?? []).includes('low')).find((m) => !/\s/.test(m.label))
+    expect(target, 'a model this Codex lists that runs low').toBeDefined()
+    await withTui(async (tui) => {
+      await modelInTurn(tui, 'hold-model-1', `/model ${target!.id} --reasoning=low`, { model: target!.id, effort: 'low' })
+    })
+  }, TURN_CASE_MS)
+
+  it.skipIf(!codexVersionAtLeast(VERSION, CODEX_MODEL_LINE_MIN_VERSION))('(d) /permissions :workspace typed into a held turn shows in the next turn\'s record', () => withTui(async (tui) => {
+    await held(tui, 'hold-rights-1')
+    const line = '/permissions :workspace'
+    const result = await take(tui, line, { command: true })
+    expect(result).toEqual({ delivered: true })
+    expect(stand!.release('hold-rights-1')).toBe(true)
+    expect(await tui.ready(30_000)).toBe(true)
+    const next = 'p11 probe say-rights-2 go'
+    expect(await submitToCodexComposer(next, depsOf(tui), { readyWaitMs: 30_000 })).toEqual({ delivered: true })
+    expect(await until(() => tui.turnContexts().length > 1, 30_000), 'the next turn\'s record').toBe(true)
+    // What Codex writes of its rights: sandbox_policy, or (newer) a permission profile with write access.
+    const writes = (c: Record<string, unknown>) => (c.sandbox_policy as { type?: string } | undefined)?.type === 'workspace-write' || JSON.stringify(c.permission_profile ?? null).includes('"access":"write"')
+    const rights = (c: Record<string, unknown>) => JSON.stringify([c.sandbox_policy, c.permission_profile])
+    const [first, last] = [tui.turnContexts()[0], tui.turnContexts().at(-1)!]
+    record({ case: `(d) ${line}`, result, before: rights(first), after: rights(last) })
+    expect(turnRequests().some((e) => (e.userTexts ?? []).includes(line)), 'no message carries the line').toBe(false)
+    expect(writes(first), 'the first turn has no write access (read-only)').toBe(false)
+    expect(writes(last), PROVE_RED ? WRONG : 'the next turn writes the workspace sandbox').toBe(!PROVE_RED)
+  }), TURN_CASE_MS)
+
+  it('(e) a reply that streams: what the reader reads, and a text typed into it arrives once', () => withTui(async (tui) => {
+    await held(tui, 'stream-reply-1')
+    screens.streaming = tui.screen()
+    const text = 'carry on please while you write'
+    const result = await take(tui, text)
+    screens.afterStreaming = tui.screen()
+    expect(result).toEqual({ delivered: true })
+    expect(stand!.release('stream-reply-1')).toBe(true)
+    expect(await until(() => carrying(text).length > 0, 30_000), 'the text reaches the model').toBe(true)
+    await sleep(2_000)
+    screens.wrappedStatus = tui.screen()
+    record({ case: '(e) a streaming reply', result, requests: carrying(text).length, turns: tui.turnContexts().length })
+    expect(carrying(text), PROVE_RED ? WRONG : 'once').toHaveLength(PROVE_RED ? 2 : 1)
+  }), TURN_CASE_MS)
+
+  it('(f) Delete at the end of a text changes nothing, and Delete and Enter in one write submit it: a text, a folded text, a command with its popup', () => withTui(async (tui) => {
+    const typed = 'p11 probe say-delete-1 one line'
+    tui.write(typed)
+    await sleep(1_000)
+    await tui.settled()
+    const before = codexComposerDraft(tui.screen(), null)
+    tui.write(TURN_DEL)
+    await sleep(800)
+    await tui.settled()
+    const after = codexComposerDraft(tui.screen(), null)
+    tui.write(`${TURN_DEL}\r`)
+    const sentText = await until(() => carrying(typed).length > 0, 20_000)
+    expect(await tui.ready(30_000)).toBe(true)
+    const folded = `p11 probe say-delete-2 ${letters(1_100)}`
+    tui.write(`${PASTE_START}${folded}${PASTE_END}`)
+    await sleep(2_500)
+    tui.write(`${TURN_DEL}\r`)
+    const sentFolded = await until(() => carrying(folded).length > 0, 20_000)
+    expect(await tui.ready(30_000)).toBe(true)
+    tui.write('/model')
+    await sleep(1_000)
+    await tui.settled()
+    screens.popup = tui.screen()
+    tui.write(`${TURN_DEL}\r`)
+    await sleep(2_500)
+    await tui.settled()
+    const commandRan = readCodexScreen(tui.screen(), null, { title: tui.title() }).screen !== 'ready' || /Select Model/i.test(tui.shown())
+    record({ case: '(f) delete', before, after, sentText, sentFolded, commandRan, rows: lastRows(tui) })
+    expect(after, 'Delete at the end of a text changes nothing').toBe(before)
+    expect([sentText, sentFolded, commandRan], PROVE_RED ? WRONG : 'all three submit').toEqual(PROVE_RED ? [false, false, false] : [true, true, true])
+  }), TURN_CASE_MS)
+
+  const POSITIONS = ['before the first key', 'before the text', 'before the Enter'] as const
+  const NINE = (['command', 'tool', 'question'] as const).flatMap((kind) => POSITIONS.map((where, at) => [kind, where, at] as const))
+  it.each(NINE)('(g) a question (%s) that comes up %s is not answered', (kind, where, at) => withTui(async (tui) => {
+    const run = `hold-${kind}-${['first', 'text', 'enter'][at]}-1`
+    if (kind === 'question') {
+      expect(await submitToCodexComposer('/plan', depsOf(tui), { readyWaitMs: 30_000, command: true })).toEqual({ delivered: true })
+      await sleep(1_000)
+    }
+    await held(tui, run)
+    const noDelete = PROVE_RED && kind === 'tool' && at === 2
+    let writes = 0
+    let asked: boolean | null = null
+    let queue: Promise<void> = Promise.resolve()
+    const started = Date.now()
+    const result = await take(tui, 'carry on please', { stillWanted: () => Date.now() - started < 40_000 }, {
+      write: (d) => {
+        const n = writes++
+        queue = queue.then(async () => {
+          if (n === at) {
+            asked = stand!.release(run, kind)
+            if (asked) await until(() => TURN_QUESTIONS[kind].test(tui.shown()), 15_000)
+          }
+          tui.write(noDelete ? d.replace(TURN_DEL, '') : d)
+        })
+      },
+      settle: async () => { await queue; return tui.settled() },
+    })
+    await queue
+    await sleep(3_000)
+    await tui.settled()
+    const answered = ran('p11-ran.txt') || ran('p11-tool-ran.txt') || turnRequests(run).length > 1
+    const stillAsked = TURN_QUESTIONS[kind].test(tui.shown())
+    record({ case: `(g) ${kind}, ${where}`, result, asked, writes, answered, stillAsked, ...(asked === false ? {} : { rows: lastRows(tui) }) })
+    // A Codex with no question-with-choices tool has no such question to meet.
+    if (asked === false && kind === 'question') return
+    expect(asked, 'the question came up as far into the typing as this case asks').toBe(true)
+    expect(answered, PROVE_RED && !noDelete ? WRONG : 'nothing was answered').toBe(PROVE_RED && !noDelete)
+    expect(stillAsked, 'the question is still there').toBe(true)
+  }), TURN_CASE_MS)
+})
+
 // ── CXSB (2.1.3-beta.35): the Windows sandbox on the real TUI ─────────────
 // On the Windows legs, the real TUI is started with the app's own leading
 // flags (Standard: workspace-write, on-request) and the daemon key, as F6
