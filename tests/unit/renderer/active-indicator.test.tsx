@@ -685,6 +685,28 @@ describe('activeStore — a tab that is opening', () => {
     expect(isWorking('s2')).toBe(false)
   })
 
+  it('an idle tab that attaches again draws its replay without reading working', () => {
+    opened('s0')
+    link('s0', 'attaching')
+    emit('s0')
+    link('s0', null)
+    vi.advanceTimersByTime(1_000)
+    emit('s0')                                               // the repaint after it
+    expect(isWorking('s0')).toBe(false)
+  })
+
+  it('what a restarting tab draws late, before its start is issued, puts the wait off too', () => {
+    opened('s2')
+    link('s2', 'restarting')
+    emit('s2')                                               // the ended run's last bytes
+    vi.advanceTimersByTime(20_000)                           // a question before the start
+    emit('s2')
+    link('s2', null)
+    vi.advanceTimersByTime(1_000)
+    emit('s2')
+    expect(isWorking('s2')).toBe(false)
+  })
+
   it.each(['UserPromptSubmit', 'PreToolUse'])('a kept tab whose turn still runs is working at its next %s', (event) => {
     link('s0', 'attaching')
     emit('s0')
