@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "998b83408fcaa4c5eb41aa3eb0f78b76b3608cba35926228f6214e5982c1413f",
-  "manifestHead": "52ffbf70a6a103c334b787be37f5d35d4dbfd7c3",
+  "manifestPathDigest": "0b25eed5ceaf85a7a8412c46f8ee76525b8cf9daa0f2dba5c9fd89750f72f06e",
+  "manifestHead": "e51b44b98894ad87c302b732235018c26b2e2982",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -3878,6 +3878,17 @@
       "note": "created by WP2 commit 5a; replaces the legacy runCodexStreaming review path"
     },
     {
+      "path": "src/main/providers/codex/rights.ts",
+      "predicates": [
+        "P01",
+        "P14"
+      ],
+      "category": "TELEMETRY",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 2 (issues 847, 858): the Codex package's one reading of what a record says the session may do, for the tab's mode, Insights and the real-CLI cases (WP1.68); tests/unit/providers/codex/rights.test.ts",
+      "note": ""
+    },
+    {
       "path": "src/main/providers/codex/rollout-lookup.ts",
       "predicates": [
         "P01",
@@ -6069,6 +6080,17 @@
       "note": ""
     },
     {
+      "path": "src/renderer/providers/codex/run.ts",
+      "predicates": [
+        "P01",
+        "P11"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 2 (issues 847, 858): the window's Codex package's facts of a live run, for the Model, Effort and mode controls (WP1.68); tests/unit/renderer/strip-mode-control.test.ts",
+      "note": ""
+    },
+    {
       "path": "src/renderer/providers/core/descriptor.ts",
       "predicates": [
         "P11"
@@ -6537,17 +6559,6 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.17 section C6 module: Codex's image placeholder read from its screen (codexImagePlaceholderShown), the draft as the placeholder alone, Codex's warning count under the composer, and the screen read past the placeholder so the submit primitive's readers confirm the sentence typed after it (WP1.68); tests/unit/shared/codex-image-screen.test.ts; 2.1.3-beta.22 (ADR-032): codexDraftIsImagePlaceholder, read only by the C6 path rule's take-back, deleted with the path route; the placeholder, warning-count and past-placeholder readers stay for the clipboard paste (WP1.68); tests/unit/shared/codex-image-screen.test.ts, tests/unit/main/path-route-deleted.test.ts; 2.1.3-beta.23: the `typed` case of codexScreenPastPlaceholder (an empty composer read as it is once the sentence was written), left by the deleted path rule's take-back, removed; its third argument is now the session's models, and a composer without the placeholder at its start is no reading, an emptied one included; on one screen not recorded (the placeholder gone, the whole sentence on a row under an empty composer row) the clipboard rule no longer presses Enter (WP1.68); tests/unit/shared/codex-image-screen.test.ts, tests/unit/main/codex-clipboard-paste.test.ts",
       "note": "created by 2.1.3-beta.17 section C6; pure, no Node import, used by main's Codex image rule"
-    },
-    {
-      "path": "src/shared/codex-rights.ts",
-      "predicates": [
-        "P01",
-        "P14"
-      ],
-      "category": "TELEMETRY",
-      "disposition": "added",
-      "evidence": "2.1.3-beta.42 lane CTRL42 PR 2 (issues 847, 858): the one reading of what a Codex record says the session may do, for the tab's mode, Insights and the real-CLI cases (WP1.68); tests/unit/shared/codex-rights.test.ts",
-      "note": ""
     },
     {
       "path": "src/shared/codex-screen.ts",
@@ -7953,7 +7964,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "2.1.3-beta.42 lane CTRL42 PR 2 (issues 847, 858): the table of record lines the app's reading and the session helper's are both held to (WP1.68); tests/unit/shared/codex-rights.test.ts",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 2 (issues 847, 858): the table of record lines the app's reading and the session helper's are both held to (WP1.68); tests/unit/providers/codex/rights.test.ts",
       "note": "fixture data, no Codex code path"
     },
     {
@@ -11940,6 +11951,17 @@
       "note": "created by the 2.1.3-beta.6 section E track; a stand-in for the real path, a folder that is not on the disk, no link and no Codex process"
     },
     {
+      "path": "tests/unit/providers/codex/rights.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 2 (issues 847, 858): the reading of a record's rights and the mode it names (WP1.68); tests/unit/providers/codex/rights.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/providers/codex/rollout-lookup.test.ts",
       "predicates": [
         "P01",
@@ -12101,6 +12123,17 @@
       "category": "TEST",
       "disposition": "replace",
       "evidence": "WP1.58: cases retained; realm-env cases added (tests/wp1/launch-handoff.test.ts); WP2 final fixes: the resolveBinary case now asserts that CodexProvider refuses both PATH lookups, and resolveCodexBinary, the discovery lookup, keeps its cases (WP1.17); WP2 P3 usage track MP3 follow-up (a stale case CI caught): the telemetry case now pins the sixth argument, the allowance callback that records the session's figure as its own realm's live figure and forgets it when the session stops (WP1.68); tests/unit/providers/codex/spawn.test.ts; WP1.33 mapping: WP2 PR 3 P3.8 added one case (max and ultra reach the launch; Default adds no -m and no effort); the existing cases are kept; tests/unit/providers/codex/spawn.test.ts; WP1.33 mapping: WP2 PR 3 P3.8 round 1 added one case (the plan preset launches as standard does); tests/unit/providers/codex/spawn.test.ts; WP1.33 mapping: WP2 PR 3 P3.8 round 2: the plan preset case now expects the read-only launch; tests/unit/providers/codex/spawn.test.ts; 2.1.1-beta.2 (WP1.68): the node fallback case says that no process starts when no PATH folder holds node.exe; tests/unit/providers/codex/spawn.test.ts; WP1.33 mapping: 2.1.1-beta.3 added cases for the helper lib folder (a link, one read as a link and a directory, a plain directory that resolves to another folder, one whose resolved path cannot be read, a file, none at all); the existing cases are kept; tests/unit/providers/codex/spawn.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/providers/codex/start-folder.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 2 (issue 867): on Windows Codex starts in the folder's real spelling where only the letter case differs (WP1.68); tests/unit/providers/codex/start-folder.test.ts",
       "note": ""
     },
     {
@@ -15629,17 +15662,6 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.17 section C6 test: the placeholder, draft, warning-count and past-placeholder readers on P19's recorded screens and on the screens C6's reading recorded from Codex 0.157.1 (WP1.68); tests/unit/shared/codex-image-screen.test.ts; 2.1.3-beta.22 (ADR-032): the draft reader's cases deleted with codexDraftIsImagePlaceholder; the placeholder, warning-count and past-placeholder cases unchanged (WP1.68); tests/unit/shared/codex-image-screen.test.ts; 2.1.3-beta.23: the cases that passed codexScreenPastPlaceholder's removed `typed` flag pass nothing in its place; the two that pinned the take-back reading now pin no reading with the session's models given third, and a new case pins no reading on the screen not recorded with the placeholder gone and the whole sentence on a row under an empty composer row (WP1.68); tests/unit/shared/codex-image-screen.test.ts",
       "note": "created by 2.1.3-beta.17 section C6; reads helper/fixtures/screens read only"
-    },
-    {
-      "path": "tests/unit/shared/codex-rights.test.ts",
-      "predicates": [
-        "P01",
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "2.1.3-beta.42 lane CTRL42 PR 2 (issues 847, 858): the reading of a record's rights and the mode it names (WP1.68); tests/unit/shared/codex-rights.test.ts",
-      "note": ""
     },
     {
       "path": "tests/unit/shared/codex-screen-footer-model.test.ts",
