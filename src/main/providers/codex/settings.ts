@@ -129,11 +129,13 @@ const SERVER_HOW = new Set(['enabled', 'required', 'tools', 'enabled_tools', 'di
   'tool_input_schema_max_bytes', 'omit_tools_from'])
 
 const serverOf = (p: Path): string | null => (p[0] === 'mcp_servers' && p.length > 1 ? p[1] : null)
+const howOf = (p: Path): boolean => p.length > 2 && SERVER_HOW.has(p[2])
 
-/** The group a key belongs to; null for a key on its own. A server's connection is one. */
+/** The group a key belongs to; null for a key on its own. A server's connection is one, and so are the two names of
+ *  its start timeout, of which Codex takes the seconds whenever both stand. */
 function groupOf(p: Path): string | null {
   const server = serverOf(p)
-  if (server !== null) return p.length > 2 && SERVER_HOW.has(p[2]) ? null : `server ${server}`
+  if (server !== null) return !howOf(p) ? `server ${server}` : p[2].startsWith('startup_timeout_') ? `start ${server}` : null
   const at = GROUPS.findIndex((keys) => keys.some((k) => under(p, k)))
   return at < 0 ? null : String(at)
 }
@@ -311,7 +313,7 @@ function ownership(leaves: Leaf[], carried: Map<string, Leaf>, marks: Map<string
   const groups = new Set<string>()
   const servers = new Set<string>()
   /** A group is the account's own as it stands; a tool's connection takes the whole tool with it. */
-  const keep = (g: string, p: Path): void => { groups.add(g); if (serverOf(p) !== null) servers.add(p[1]) }
+  const keep = (g: string, p: Path): void => { groups.add(g); if (serverOf(p) !== null && !howOf(p)) servers.add(p[1]) }
   // So is one the account took a key out of: nothing of it follows the user's file.
   const held = new Set(leaves.map((l) => l.name))
   for (const p of [...marks.keys()].filter((name) => !held.has(name)).map(pathOfName)) {

@@ -128,8 +128,9 @@ two ways of filtering the shell environment; the key bindings; web search; the t
 instruction pairs; model with its effort; the old and new names of one setting; the
 rollout budget; the three wait times of its agents (`windows.allow_mxc`, which
 Codex checks against the account's sandbox, stays the account's own); and
-each tool server's connection (how a server is used, such as `enabled` or a tool's
-approval, is its own key). The app's own server names are never carried. The write
+each tool server's connection and, apart from it, the two names of its start
+timeout (how else a server is used, such as `enabled` or a tool's approval, is its
+own key). The app's own server names are never carried. The write
 is staged and placed only while the account's file still holds what was read, asked
 before each rename attempt.
 
