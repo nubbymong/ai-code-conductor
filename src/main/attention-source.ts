@@ -293,7 +293,13 @@ export function noteScreenQuestion(sid: string, reading: ScreenQuestionReading, 
 
 /** A session's watch of its screen: its reading, and this module's door. */
 function screenWatch(sid: string, read: NonNullable<AttentionSourceOptions['readScreen']>, opts: AttentionSourceOptions): QuestionWatchDeps {
-  return { read: () => read(sid), asOf: () => raised, apply: (reading, asOf, state) => noteScreenQuestion(sid, reading, asOf, state, opts) }
+  const apply: QuestionWatchDeps['apply'] = (reading, asOf, state) => {
+    const verdict = noteScreenQuestion(sid, reading, asOf, state, opts)
+    // With no question left the watch goes (unless a run's start is watched), so a later key reads nothing.
+    if (questionsOf(sid).length === 0) stopQuestionWatch(sid)
+    return verdict
+  }
+  return { read: () => read(sid), asOf: () => raised, apply }
 }
 
 /** Route one hook event to the attention flasher. Exported for tests. */
