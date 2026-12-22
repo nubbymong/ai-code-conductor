@@ -35,7 +35,7 @@ what it left on the earlier copy is not read; of the six jsdom files that reset,
 `logs-follow.test.tsx`, which now checks its own copy in an afterEach (`waitDeadlinesLeft`). The guard cannot take the first copy at the start of every file:
 importing `Waiting.tsx` imports `lib/windowMotion.ts`, which starts the window's focus, blur, page-show, visibility and focus-in listeners as it loads (each
 event sets a settle timer), and four files that count timers or watch `setTimeout` (`earlier-agents`, `keep-running-rows`, `remote-resumable-section`,
-`statuses-step`) failed on it in the Windows unit parts and the Linux unit job; that was tried and taken back. The guard's check is a function of its own
+`statuses-step`) failed on it in the Windows unit parts and the Linux and macOS unit jobs; that was tried and taken back. The guard's check is a function of its own
 (`assertNoWaitingLeft`), with a test for its failing branch.
 The 209 renderer test files whose imports reach `Waiting.tsx` (209 with `vi.mock`, `vi.doMock`, `importActual` and `require` paths counted, 197 by `import`,
 `export` and `import()` alone), named and run in batches of 25, pass with it on. The product's timer is not changed.
