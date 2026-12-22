@@ -12,10 +12,9 @@
 // PURE: the rule only. The session's screen, its writer, its liveness and the
 // clock are injected (the driver is ./session-screen.ts, which reads a bounded
 // headless pane fed by the session's own output, or, from 2.1.3-beta.14 B2,
-// the screen of the session helper's holder for a session it holds). Built from the two
-// copies of this rule that existed: the renderer's typeIntoCodexComposer
-// (src/renderer/lib/codexComposer.ts), which stays as it is, and the
-// Watchdog's submitCodex, which section A2 removed.
+// the screen of the session helper's holder for a session it holds). The one rule that
+// decides whether Codex may be typed into (2.1.3-beta.42, #853): the window's own copy
+// (src/renderer/lib/codexComposer.ts) went then, and the Watchdog's in section A2.
 //
 // The rule, from the probes of the real 0.153.4 and 0.155.1 TUIs:
 //  - one write of a text and Enter never submits; the text in one write, then
@@ -105,6 +104,9 @@ export const COMPOSER_ROW_MARGIN = 4
  *  burst's draw, so a text already shown can still take an Enter as a line
  *  break. */
 export const CODEX_PASTE_ENTER_WINDOW_MS = 120
+/** #853: how often a launch's command for the first prompt (`firstReady`) is
+ *  typed when Codex's start-up row comes up under it: each try is erased. */
+export const CODEX_FIRST_COMMAND_TRIES = 4
 /** CODEX177: Enter goes this long after the first read that shows the whole
  *  text. Codex draws a text only once it has taken in its last key, so an
  *  Enter sent this long after that read arrives past the window above; 30 ms
@@ -311,9 +313,8 @@ export interface ComposerSubmitOptions {
    *  its popup or the footer). Absent or false: a text, confirmed as one. */
   command?: boolean
   /** 2.1.3-beta.25 plan phase 3, fix round 1: the text is for the CLI's
-   *  FIRST ready prompt only (a Plan mode launch's /plan on another machine),
-   *  as the renderer's rule on this computer types it (typeWhenCodexComposerReady):
-   *  once a read before it is typed shows anything in the composer (the
+   *  FIRST ready prompt only (a Plan mode launch's /plan, here and on another
+   *  machine alike): once a read before it is typed shows anything in the composer (the
    *  user's typing) or a turn running on screen (its row or the queue hint;
    *  the window title's spinner alone is waited out, since Codex spins it as
    *  it starts), nothing is typed, `interrupted` is told, and the answer is
@@ -520,8 +521,11 @@ function stillHolds(draft: string, own: readonly string[], folded: boolean): boo
  *    blank lines left (a paste that began with empty lines) gets their
  *    rounds' keys before it stops.
  * Never sends Ctrl+C. A run that ends meanwhile: `session-gone`, nothing more.
+ * A first-prompt command (`firstReady`) that Codex's start-up row came up under
+ * is erased and typed again, at most CODEX_FIRST_COMMAND_TRIES times in all,
+ * within the one wait; then `why` is 'starting'.
  */
-export async function submitToCodexComposer(text: string, deps: ComposerSubmitDeps, opts: ComposerSubmitOptions): Promise<ComposerSubmitResult> {
+export async function submitToCodexComposer(text: string, deps: ComposerSubmitDeps, opts: ComposerSubmitOptions, tries = 1): Promise<ComposerSubmitResult> {
   const models = deps.models ?? null
   const log = (msg: string): void => { try { deps.log?.(msg) } catch { /* a log line never breaks the rule */ } }
   // 2.1.3-beta.31 (#538): with `paste`, a text holding a line break, a tab
@@ -642,8 +646,9 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     // composer, so it is sent only while the composer holds nothing but this
     // submission's own text. The user typed beside it, or what it holds cannot
     // be read: nothing taken back, and their text stays as they left it. A
-    // command's popup takes the footer's place, so it is read as the command.
-    const draft = turn && opts.command === true && codexCommandTyped(before.lines, text, models, before.title, { working: true })
+    // command's popup takes the footer's place, so it is read as the command,
+    // a turn or a status row over it or not.
+    const draft = opts.command === true && codexCommandTyped(before.lines, text, models, before.title, { working: true })
       ? text.replace(/\s+/g, '')
       : codexComposerDraft(before.lines, models)
     // In a turn, a text is typed again only where the composer is read still
@@ -658,6 +663,20 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       log(draft === null
         ? 'the text was not confirmed and what the composer holds cannot be read; nothing taken back'
         : 'the text was not confirmed and the composer holds more than it typed; nothing taken back')
+      return answer(notDelivered(reason))
+    }
+    // #853: keys the user pressed can be drawn late, so the box is read once
+    // more, a poll later, before a key that clears it.
+    await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
+    if (!deps.live()) return answer(notDelivered('session-gone'))
+    const again = await read()
+    if (readyState(again, models) === 'blocked') {
+      log('the text was not confirmed and a prompt is up; nothing taken back')
+      return answer(promptAfterWrite())
+    }
+    const still = codexPromptBoxText(again.lines, models)
+    if (still === null || !holdsOnlyOwnText(still, own, folded)) {
+      log('the text was not confirmed and the composer changed as it was to be taken back; nothing taken back')
       return answer(notDelivered(reason))
     }
     // 2.1.3-beta.31 (#538, F6): Ctrl+U clears the line the cursor is on, so a
@@ -703,7 +722,8 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
         const screen = await read()
         // Ready is ready AND empty (readyState).
         const state = readyState(screen, models, turn)
-        if (state === 'ready' || state === 'turn') { cleared = true; break }
+        // For a first-prompt command, a box read empty under Codex's start-up row is cleared.
+        if (state === 'ready' || state === 'turn' || (opts.firstReady && state === 'waiting' && codexPromptBoxText(screen.lines, models) === '')) { cleared = true; break }
         if (state === 'blocked') {
           log('a prompt came up as the text was taken back; no further key sent')
           // The merge into beta.37 (merge check NIT): the prompt may have taken
@@ -1039,6 +1059,8 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   let tallest = 0
   let shownSince: number | null = null
   let sent: ComposerSubmitResult | null = null
+  // #853: Codex's start-up row came up over a first-prompt command.
+  let startupRow = false
   for (;;) {
     await deps.sleep(shownSince === null ? SUBMIT_CONFIRM_POLL_MS : Math.max(1, shownSince + SUBMIT_ENTER_AFTER_SHOWN_MS - deps.now()))
     if (!deps.live()) return notDelivered('session-gone')
@@ -1048,6 +1070,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       return promptAfterWrite()
     }
     tallest = Math.max(tallest, codexComposerRows(screen.lines, models) ?? 0)
+    if (opts.firstReady && readCodexScreen(screen.lines, models).screen === 'starting') startupRow = true
     const shown = shownBy(screen)
     if (!shown) shownSince = null
     else if (shownSince === null) shownSince = deps.now()
@@ -1098,5 +1121,8 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   }
 
   const back = await takeBackText({ wroteAt, own, entered, tallest, turn: false })
-  return back.answer
+  if (!startupRow || back.answer.delivered) return back.answer
+  // Erased: typed again at the next ready prompt, within the same wait.
+  if (back.cleared && tries < CODEX_FIRST_COMMAND_TRIES) return submitToCodexComposer(text, deps, { ...opts, readyBy: waitUntil }, tries + 1)
+  return { ...back.answer, why: 'starting' }
 }

@@ -817,8 +817,8 @@ const CODEX_WINDOW_PART = z.object({
     // The list lives with the sanitizer, which drops exactly what this rejects (P3.8).
     reasoningEffort: z.enum(CODEX_EFFORTS).optional(),
     // P3.8 (L2; round 2, PM1): 'plan' launches read-only, as 'read-only' does,
-    // then Codex's own /plan is typed into its first ready prompt (renderer,
-    // lib/codexComposer.ts).
+    // then main types Codex's own /plan into its first ready prompt
+    // (session-input/first-command.ts).
     permissionsPreset: z.enum(CODEX_PRESETS),
     // 2.1.3-beta.42 (#852): the one choice the window may ask for on a resumed
     // conversation (CodexOptions.resumePermissions); never a wider one.

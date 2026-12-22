@@ -835,6 +835,9 @@ export interface LocalLaunchCore extends LifecycleCore {
   releaseCodexLeaseOnExit(proc: IPty, lease: AccountLease): void
   closeRunScreens(sessionId: string): void
   typeAskQuestion(win: BrowserWindow, sessionId: string, question: string): Promise<unknown>
+  /** A launch's command for its CLI's first ready prompt (session-input/first-command.ts), the tab told when it was
+   *  not sent. `current`: whether the tab's terminal is still the one this launch started. */
+  typeFirstCommand(win: BrowserWindow, sessionId: string, command: string, current: () => boolean): void
   askLaunchFolderHolds(folder: string | undefined, launchFolder: string): boolean
   spawnAgentPty(ctx: { sessionId: string; kind: ProviderId }, file: string, args: string[] | string, opts: IPtyForkOptions & { useConpty?: boolean }): IPty
   noteAgentRunFolder(proc: IPty, sessionId: string, folder: string): void

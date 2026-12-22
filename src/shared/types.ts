@@ -917,12 +917,13 @@ export type SubmitNotSentWhy = 'working' | 'text-at-prompt' | 'starting' | 'unre
 export type CliBarCommand = '/compact' | '/model' | `/model ${string}` | '/permissions' | `/permissions ${string}`
 
 /** 2.1.3-beta.25 plan phase 3, fix round 1: why main could not type a Codex
- *  Plan mode launch's /plan on another machine (pty:planModeNote), as the
- *  renderer's own Plan mode wait words it on this computer (planModeNote):
- *  its prompt did not come in time; the user typed, or a turn ran, first; a
- *  question of Codex's was up; or it could not be sent. */
-export type RemotePlanModeWhy = 'timeout' | 'interrupted' | 'blocked' | 'not-sent'
-export const REMOTE_PLAN_MODE_WHYS: readonly RemotePlanModeWhy[] = ['timeout', 'interrupted', 'blocked', 'not-sent']
+ *  Plan mode launch's /plan (pty:planModeNote), here or on another machine
+ *  (the note's words: planModeNote): its prompt did not come in time; the user
+ *  typed, or a turn ran, first; a question of Codex's was up; its prompt could
+ *  not be read; it was still starting (its MCP servers) each time; or it could
+ *  not be sent. */
+export type PlanModeWhy = 'timeout' | 'interrupted' | 'blocked' | 'unreadable' | 'starting' | 'not-sent'
+export const PLAN_MODE_WHYS: readonly PlanModeWhy[] = ['timeout', 'interrupted', 'blocked', 'unreadable', 'starting', 'not-sent']
 
 /** What a command bar prompt button's press did (pty:submitPrompt, #333):
  *  - `sent`: typed and submitted (on Codex, confirmed on screen first);

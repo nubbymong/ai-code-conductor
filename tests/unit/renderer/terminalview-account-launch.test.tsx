@@ -127,17 +127,6 @@ vi.mock('../../../src/renderer/components/SshFlowOverlay', async () => {
   return { default: () => R.createElement('div', { 'data-testid': 'ssh-flow-overlay' }) }
 })
 vi.mock('../../../src/renderer/utils/resumePicker', () => ({ shouldUseResumePicker: () => H.usePicker.on }))
-// P3.8 round 1 (L2): the Plan mode wait, observed (its own behaviour is
-// tests/unit/renderer/codex-composer.test.ts).
-const planWait = vi.hoisted(() => ({ calls: [] as Array<{ id: string; cmd: string; opts: { timeoutMs: number; onGiveUp: (why: 'timeout' | 'interrupted' | 'not-sent') => void } }>, cancels: 0 }))
-vi.mock('../../../src/renderer/lib/codexComposer', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/renderer/lib/codexComposer')>()),
-  CODEX_PLAN_MODE_WAIT_MS: 120_000,
-  typeWhenCodexComposerReady: (id: string, cmd: string, opts: { timeoutMs: number; onGiveUp: (why: 'timeout' | 'interrupted' | 'not-sent') => void }) => {
-    planWait.calls.push({ id, cmd, opts })
-    return { cancel: () => { planWait.cancels++ } }
-  },
-}))
 vi.mock('../../../src/renderer/components/TerminalContextMenu', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/stores/settingsStore', () => {
   // The user said they use Codex: its sessions launch (a test turns a provider off).
@@ -329,55 +318,47 @@ describe("a Codex session's account reaches pty:spawn", () => {
     expect(spawn.mock.calls[0][1].providerAccountId).toBeUndefined()
   })
 
-  // P3.8 round 1 (L2): Plan mode is Claude's launch option; Codex has no
-  // launch flag for it, so a started Codex session on the Plan mode choice
-  // waits for its ready composer and types /plan, and says so if it cannot.
-  it('Plan mode: a started Codex session waits for its composer to type /plan; nothing for another choice or a start that started nothing', async () => {
-    planWait.calls.length = 0
+  // 2.1.3-beta.42 (#853): Codex has no launch flag for Plan mode, so main types its /plan at the first ready prompt,
+  // here as on another machine, and says when it could not (pty:planModeNote). The window types nothing.
+  it("Plan mode: main's word that /plan was not typed shows the note, in the words of its reason; a launch writes nothing into the terminal", async () => {
+    planNotes.clear()
     mount(codexSession({ codexOptions: { permissionsPreset: 'plan' } }))
     await settle()
-    expect(planWait.calls).toHaveLength(0)
-    await act(async () => { settles[0].resolve({ started: true }) })
+    expect(planNotes.has('s-1')).toBe(true)
+    await act(async () => { settles[0].resolve({ started: true, launched: { codexPreset: 'plan' } }) })
     await settle()
-    expect(planWait.calls.map((c) => [c.id, c.cmd, c.opts.timeoutMs])).toEqual([['s-1', '/plan', 120_000]])
+    expect(switchNote()).toBeNull()
     // Round 2 (PM1): the note says Plan mode is not on and the session is read-only.
-    await act(async () => { planWait.calls[0].opts.onGiveUp('interrupted') })
+    await act(async () => { planNotes.get('s-1')!('interrupted') })
+    await settle()
     const { planModeNote } = await import('../../../src/renderer/lib/codexComposer')
     expect(switchNote()).toBe(planModeNote('interrupted'))
     expect(switchNote()).toMatch(/Plan mode is not on.*read-only/)
     // Lane L19 recheck MINOR 2: the tab's toast says it as a state and a few
     // words, for every why, the sentence on its title.
     const { wordsOfNote, hintText } = await import('../../../src/renderer/lib/tab-toast-words')
-    for (const why of ['timeout', 'interrupted', 'blocked', 'unreadable', 'starting', 'not-sent']) {
-      const said = planModeNote(why as never)
+    const { PLAN_MODE_WHYS } = await import('../../../src/shared/types')
+    for (const why of PLAN_MODE_WHYS) {
+      const said = planModeNote(why)
       const w = wordsOfNote(said)
       expect({ text: w.text, hint: hintText(w.hint), title: w.title }, why).toEqual({ text: 'Plan mode not on', hint: 'read-only, type /plan', title: said })
     }
-    await restartTo(codexSession({ codexOptions: { permissionsPreset: 'standard' } }), 'b')
-    await act(async () => { settles[1].resolve({ started: true }) })
-    await settle()
-    expect(planWait.calls).toHaveLength(1)
-    await restartTo(codexSession({ codexOptions: { permissionsPreset: 'plan' } }), 'c')
-    await act(async () => { settles[2].resolve({ started: false }) })
-    await settle()
-    expect(planWait.calls).toHaveLength(1)
+    act(() => { root.render(React.createElement('div')) })
+    expect(planNotes.has('s-1')).toBe(false)
   })
 
   // P3.8 round 3 (PB1): each run records the preset main says it launched
-  // with; the Plan mode wait follows it.
-  it('records the preset each Codex run launched with, as main reports it, and waits for /plan only on a Plan mode launch', async () => {
-    planWait.calls.length = 0
+  // with.
+  it('records the preset each Codex run launched with, as main reports it', async () => {
     mount(codexSession({ codexOptions: { permissionsPreset: 'plan' } }))
     await settle()
     await act(async () => { settles[0].resolve({ started: true, launched: { codexPreset: 'standard' } }) })
     await settle()
     expect(H.updates.filter((u) => 'launchedCodexPreset' in u.patch).map((u) => u.patch.launchedCodexPreset)).toEqual(['standard'])
-    expect(planWait.calls).toHaveLength(0)
     await restartTo(codexSession({ codexOptions: { permissionsPreset: 'plan' } }), 'b')
     await act(async () => { settles[1].resolve({ started: true, launched: { codexPreset: 'plan' } }) })
     await settle()
     expect(H.updates.filter((u) => 'launchedCodexPreset' in u.patch).map((u) => u.patch.launchedCodexPreset)).toEqual(['standard', 'plan'])
-    expect(planWait.calls).toHaveLength(1)
     // Round 4 (L1): a launch that started nothing has no launched preset.
     await restartTo(codexSession({ codexOptions: { permissionsPreset: 'plan' } }), 'c')
     await act(async () => { settles[2].resolve({ started: false }) })
@@ -447,20 +428,7 @@ describe("a Codex session's account reaches pty:spawn", () => {
     expect(launched()).toEqual(['standard'])
   })
 
-  it('Plan mode: the view going away cancels the wait', async () => {
-    planWait.calls.length = 0
-    planWait.cancels = 0
-    mount(codexSession({ codexOptions: { permissionsPreset: 'plan' } }))
-    await settle()
-    await act(async () => { settles[0].resolve({ started: true }) })
-    await settle()
-    expect(planWait.calls).toHaveLength(1)
-    act(() => { root.unmount() })
-    root = createRoot(container)
-    expect(planWait.cancels).toBeGreaterThanOrEqual(1)
-  })
-
-  it('registers the terminal\'s live screen for the Codex command gate, and removes it with the view', async () => {
+  it('registers the terminal\'s live screen for the Codex footer reading, and removes it with the view', async () => {
     const { readSessionScreen } = await import('../../../src/renderer/components/terminal/screenRegistry')
     mount(codexSession())
     await settle()
@@ -590,23 +558,10 @@ describe('a Codex session on another machine', () => {
     expect(H.updates.filter((u) => 'launchedCliVersion' in u.patch)).toEqual([])
   })
 
-  // 2.1.3-beta.25 plan phase 3: on another machine main types a Plan mode
-  // launch's /plan (remote-helper/index.ts, reading the holder's screen
-  // there); the renderer's own wait, which reads this computer's copy of the
-  // screen, never starts for it.
-  it("a Plan mode launch there leaves /plan to main: the renderer's own wait never starts", async () => {
-    planWait.calls.length = 0
-    mountCodexSsh(codexSession({ sessionType: 'ssh', codexOptions: { permissionsPreset: 'plan' } }))
-    await settle()
-    await act(async () => { settles[0].resolve({ started: true }) })
-    await settle()
-    expect(spawn).toHaveBeenCalledTimes(1)
-    expect(planWait.calls).toHaveLength(0)
-  })
-
-  // Fix round 1: main says when it could not type that /plan, and the note
-  // above the terminal says so in the words a launch here uses; listened to
-  // from the view's start, and no longer once the view is gone.
+  // 2.1.3-beta.25 plan phase 3, fix round 1: main says when it could not type
+  // a launch's /plan on another machine, and the note above the terminal says
+  // so in the words a launch here uses; listened to from the view's start, and
+  // no longer once the view is gone.
   it("main's word that /plan was not typed there shows the Plan mode note; nothing before it, and no listener once the view is gone", async () => {
     planNotes.clear()
     mountCodexSsh(codexSession({ sessionType: 'ssh', codexOptions: { permissionsPreset: 'plan' } }))
@@ -623,12 +578,6 @@ describe('a Codex session on another machine', () => {
     expect(planNotes.has('s-1')).toBe(false)
   })
 
-  it('a Codex tab on this computer listens for no such note', async () => {
-    planNotes.clear()
-    mount(codexSession({ codexOptions: { permissionsPreset: 'plan' } }))
-    await settle()
-    expect(planNotes.size).toBe(0)
-  })
 })
 
 // 2.1.3-beta.30 (the tab half): an SSH tab whose start took

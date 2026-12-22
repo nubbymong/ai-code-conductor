@@ -81,6 +81,7 @@ import { helperHookCommandForPowerShell, helperHookCommandFromEnv, hostHookLaunc
 import { HOOK_MODE_ENV, SID_RE } from '../../session-helper/protocol'
 import { codexExtraArgsProblem, codexExtraArgWords } from '../../../shared/extra-args'
 import { codexOverSshEnv } from './over-ssh-env'
+import { CODEX_PLAN_COMMAND } from './permissions'
 import { CODEX_MIN_SUPPORTED_VERSION, classifyCodexVersion, codexSignInEmail } from './cli-contract'
 import { CODEX_HOOK_EVENTS, codexHookConfigArgs } from './hooks'
 import { CODEX_CONVERSATION_ID_RE } from './rollout-lookup'
@@ -107,10 +108,6 @@ export { CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_STATUS_KEEP } from './remote-statu
  *  post the session's status after each event, from Codex's session file
  *  (helper/src/codex_status.rs STATUS_FROM_ENV, and its one value). */
 export const CODEX_STATUS_FROM_ENV = { name: 'AICC_HELPER_STATUS_FROM', value: 'codex-session-file' } as const
-
-/** Codex's own command that turns on its Plan mode, typed at a Plan mode
- *  launch's first ready prompt (plan phase 3). */
-export const CODEX_PLAN_COMMAND = '/plan'
 
 /** The session's one file in its own folder on the host (see the top of this file). */
 export const CODEX_REMOTE_LAUNCH_FILE = 'codex-launch.json'

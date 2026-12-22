@@ -1,10 +1,11 @@
 /**
  * Reading Codex's TUI from its screen (P3.8 rounds 1 to 4; moved here in P3.10
  * so the main process can read it too). Pure: the rows of a terminal's live
- * screen in, what they show out. The renderer's composer typing
- * (src/renderer/lib/codexComposer.ts) and the Watchdog's send gate for a Codex
- * session (src/main/watchdog/codex-patterns.ts) both read the screen with
- * these, so the two never disagree about when Codex's composer is ready.
+ * screen in, what they show out. Main's typing into Codex
+ * (src/main/providers/codex/composer-submit.ts), the Watchdog's send gate for a
+ * Codex session (src/main/watchdog/codex-patterns.ts) and the window's footer
+ * reading (src/renderer/lib/codexComposer.ts) all read the screen with these,
+ * so they never disagree about what Codex shows.
  *
  * Evidence (the P3.8 VM probe of the real 0.153.4 and 0.155.1 TUIs, and the
  * strings of their binaries), in short:
@@ -369,7 +370,7 @@ const BUSY_RE = /esc to interrupt/i
  *  reads as before. Codex also spins it for a moment as it starts (1 to 27
  *  ms in the corpus, mostly before its footer is drawn): a caller that waits
  *  for the first ready screen waits through it
- *  (src/renderer/lib/codexComposer.ts). 0.170.0's title at rest is the
+ *  (composer-submit.ts). 0.170.0's title at rest is the
  *  thread's title, taken from the first prompt: a prompt that itself starts
  *  with a braille character and a space reads busy at rest, so the app types
  *  nothing into that session while that title stands (the safe side). */

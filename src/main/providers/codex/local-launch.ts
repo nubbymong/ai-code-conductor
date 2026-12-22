@@ -28,12 +28,13 @@ import { codexProvenVersionOf, codexWindowsSandboxFactsFor } from './discovery'
 import { codexStartFolder } from './rollout-lookup'
 import type { CodexSpawnPart } from './spawn'
 import { resumeUnlessFresh } from '../../fresh-conversation'
+import { CODEX_PLAN_COMMAND } from './permissions'
 
 function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunchCore): LocalLaunchStarted {
   const { win, sessionId, options, resolvedCwd, cols, rows } = localLaunch
   const {
     mintCodexHooks, keepCodexHooks, bindCodexLease, bindCodexPane, takenCodexLeases,
-    releaseCodexLeaseOnExit, closeRunScreens, dropGatewayToken, typeAskQuestion,
+    releaseCodexLeaseOnExit, closeRunScreens, dropGatewayToken, typeAskQuestion, typeFirstCommand,
     askLaunchFolderHolds, spawnAgentPty, noteAgentRunFolder, codexRunWriters, watchBundledConptyEarlyExit,
   } = core
   let ptyProcess: pty.IPty
@@ -268,6 +269,12 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
     // composer, never into its trust or sandbox screens; scheduled for once
     // spawnPty has registered this run (below the provider branches).
     markAsk(sessionId, options?.isAsk === true, core)
+    // #853: Codex has no launch flag for Plan mode: the session started read-only, and main types its /plan at the
+    // first ready prompt, as a launch on another machine does, ahead of any opening question.
+    if (options?.codexOptions?.permissionsPreset === 'plan') {
+      const run = started
+      setImmediate(() => typeFirstCommand(win, sessionId, CODEX_PLAN_COMMAND, () => core.isCurrentProcess(sessionId, run)))
+    }
     if (askQuestion && !built.askPromptOnArgv) setImmediate(() => { void typeAskQuestion(win, sessionId, askQuestion) })
     CODEX_LIFECYCLE.bind({
       win, sessionId, provider, launch, codexCwd, codexSpawnTimestamp, built, resolvedCwd, codexCanvas, runProvider: 'codex',

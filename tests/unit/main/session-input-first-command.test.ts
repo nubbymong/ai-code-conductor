@@ -44,7 +44,7 @@ describe('a launch\'s command for the first prompt (submitFirstCommand)', () => 
     h.provider = 'codex'
     const stillWanted = () => true
     expect(await input.submitFirstCommand('remote-codex', '/plan', { readyWaitMs: 120_000, stillWanted })).toEqual({ delivered: true })
-    expect(h.submits).toEqual([{ sessionId: 'remote-codex', text: '/plan', opts: { readyWaitMs: 120_000, stillWanted, command: true, firstReady: { interrupted: expect.any(Function) } } }])
+    expect(h.submits).toEqual([{ sessionId: 'remote-codex', text: '/plan', opts: { readyWaitMs: 120_000, stillWanted, command: true, explain: true, firstReady: { interrupted: expect.any(Function) } } }])
   })
 
   // Fix round 1: at the FIRST ready prompt only; the primitive's word that
