@@ -19,6 +19,8 @@
  *    the pill (precedence ATTENTION > ACTIVE > SLEEP > idle).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
@@ -54,6 +56,7 @@ const {
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { default: SessionRow } = await import('../../../src/renderer/components/sidebar/SessionRow')
 const { useSleepStore } = await import('../../../src/renderer/stores/sleepStore')
+const { writeSessionInput } = await import('../../../src/renderer/components/terminal/tmuxWheelScroll')
 import type { Session } from '../../../src/renderer/stores/sessionStore'
 
 function emit(sessionId: string, data = 'x'): void {
@@ -263,6 +266,38 @@ describe('activeStore — derivation from pty:data', () => {
     expect(isWorking('a')).toBe(true)
     vi.advanceTimersByTime(40_000)       // t=140s: 80 s after the last chunk
     expect(isWorking('a')).toBe(false)
+  })
+})
+
+// The keys the user sends reach the store from each place that sends them.
+describe('activeStore — where the user\'s own keys are sent', () => {
+  const write = vi.fn()
+  beforeEach(() => {
+    ;(window as any).electronAPI = { pty: { onData: onDataMock, write } }
+    dataCallbacks.clear()
+    write.mockClear()
+    vi.useFakeTimers()
+    vi.setSystemTime(0)
+    setSessions(['a'])
+    setupActiveListeners()
+  })
+  afterEach(() => {
+    teardownActiveListeners()
+    vi.useRealTimers()
+  })
+
+  it('a line a command button or a slash command types in does not start the mark by its echo', () => {
+    writeSessionInput('a', '/model\r')
+    expect(write).toHaveBeenCalledWith('a', '/model\r')
+    emit('a')
+    expect(isWorking('a')).toBe(false)
+  })
+
+  // TerminalView is not mounted here; its two senders are read from its source.
+  it('the terminal notes its keys, pastes and mouse reports, and the wheel over a remote tmux, as the user\'s input', () => {
+    const src = readFileSync(resolve(__dirname, '../../../src/renderer/components/TerminalView.tsx'), 'utf8').replace(/\r\n/g, '\n')
+    expect(src).toMatch(/if \(data === '\\x1b\[I' \|\| data === '\\x1b\[O'\) noteActivityGrace\(sessionId\)\n\s*else noteUserInput\(sessionId\)\n/)
+    expect(src).toMatch(/createTmuxWheelScroll\(\(data\) => \{\n\s*noteUserInput\(sessionId\)\n\s*window\.electronAPI\.pty\.write\(sessionId, data\)\n/)
   })
 })
 
