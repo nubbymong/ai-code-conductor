@@ -296,7 +296,9 @@ describe('Hello Codex: when it shows', () => {
       expect(onComplete).toHaveBeenCalledWith(false)
     })
 
-    it('the release-notes run plus that hand-off: the notes, Codex setup, then helloCodex', async () => {
+    // 2.1.3-beta.42 (#825): the Codex page is a run of its own, ahead of the sessions (it decides how a session starts); the release notes are another,
+    // after them. The notes run holds no Codex page and no Hello Codex, whatever was handed over.
+    it('the release-notes run holds no Codex page: the notes, then done; the hand-off is its own run (codexSetup, then helloCodex)', async () => {
       useAppMetaStore.setState({ meta: { lastSeenVersion: '2.1.0' } })
       useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, claudeEnabled: false, codexEnabled: true } })
       useProviderAccountsStore.setState({ snapshot: withCodex(), loaded: true })
@@ -306,10 +308,6 @@ describe('Hello Codex: when it shows', () => {
       await click('stub-next')
       expect(page()).toBe('statuses')
       await click('stub-next')
-      expect(page()).toBe('codexSetup')
-      await click('stub-next')
-      expect(page()).toBe('helloCodex')
-      await click('hc-skip')
       expect(onComplete).toHaveBeenCalledWith(false)
     })
 

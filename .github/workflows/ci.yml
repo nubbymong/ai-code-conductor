@@ -84,7 +84,7 @@ on:
         required: false
         default: false
       snap_e2e:
-        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check, the window''s motion check, the tab toast layout check, the sidebar refresh shots, the Services usage shots, the Sentinel shots, the Logs shots, the title bar statuses shots, the command button shots, the config editor shots, the Cloud Agents page check, the sidebar group drag check, the hang record check and the crash keepers check in the same built app; the readings are uploaded'
+        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check, the window''s motion check, the tab toast layout check, the sidebar refresh shots, the Services usage shots, the Sentinel shots, the Logs shots, the title bar statuses shots, the command button shots, the config editor shots, the Cloud Agents page check, the sidebar group drag check, the hang record check, the crash keepers check, the session restore check, the first launch after an update check, the upgrade Codex question check and the stamped-ahead release notes check in the same built app; the readings are uploaded'
         type: boolean
         required: false
         default: false
@@ -156,7 +156,7 @@ on:
         required: false
         default: false
       perf_builds:
-        description: 'With perf_measure: the builds to measure, in the order of the table, from 2.1.2, 2.1.3-beta.39 and candidate (this run''s own installer: needs windows_installer too)'
+        description: 'With perf_measure: the builds to measure, in the order of the table, from 2.1.2, 2.1.3-beta.39, 2.1.3-beta.41 and candidate (this run''s own installer: needs windows_installer too)'
         type: string
         required: false
         default: '2.1.2,2.1.3-beta.39'
@@ -2176,13 +2176,23 @@ jobs:
   # 175 = 252.5, rounded up; 45 + 46.8 + 175 = 266.8, rounded up). The tab toast spec's sixth test (2.1.3-beta.42, MACP41 stage 9:
   # Nobody signed in there, its Open Machines and the page it opens, bound 60 s: 1 min) makes the checks 176, so 221, 254 and 268
   # (45 + 176 = 221; 45 + 3.5 + 29 + 176 = 253.5, rounded up; 45 + 46.8 + 176 = 267.8, rounded up).
+  # The session restore check (2.1.3-beta.42, WAIT42 PR 7: it ran in no job before; a start hook bound 120 s, a close hook
+  # bound 60 s and four tests bound 90 s, the fourth the update's way: 9 min) makes the checks 185, so 230, 263 and 277 (45 +
+  # 185 = 230; 45 + 3.5 + 29 + 185 = 262.5, rounded up; 45 + 46.8 + 185 = 276.8, rounded up). The first launch check
+  # (2.1.3-beta.42, WAIT42 PR 7: it ran in no job either; a start hook, a close hook and five tests, each at the config's 30 s:
+  # 3.5 min) makes the checks 188.5, so 234, 266 and 281 (45 + 188.5 = 233.5, rounded up; 45 + 3.5 + 29 + 188.5 = 266; 45 +
+  # 46.8 + 188.5 = 280.3, rounded up). The two other specs of an update that read the new order of its start-up pages
+  # (2.1.3-beta.42, WAIT42 PR 7; neither ran in a job before): the upgrade's Codex question (three groups, each a start hook,
+  # a close hook and a test bound 120 s: 9 min) and the stamped-ahead release notes (a start hook bound 120 s, a close hook
+  # and four tests: 4.5 min) make the checks 202, so 247, 280 and 294 (45 + 202 = 247; 45 + 3.5 + 29 + 202 = 279.5, rounded
+  # up; 45 + 46.8 + 202 = 293.8, rounded up).
   # tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
   # specs.
   snap-e2e:
     if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
     name: Snap e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 268 || inputs.snap_e2e_paste == 'probe' && 254 || 221 }}
+    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 294 || inputs.snap_e2e_paste == 'probe' && 280 || 247 }}
     permissions:
       contents: read
     strategy:
@@ -2707,6 +2717,82 @@ jobs:
         shell: bash
         env:
           REPORT: ${{ runner.temp }}/snap-e2e/crash-keepers-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      # 2.1.3-beta.42, WAIT42 PR 7 (every session back behind one cover): the
+      # restore after a hard crash, a corrupt file recovered from its mirror,
+      # one with no mirror, and the update's way (a set saved for an update by
+      # an older version reopens with nothing asked), in the built app. No job
+      # ran this spec before. Same rules: retries off, and a retried or flaky
+      # test fails the job.
+      - name: Run the session restore check
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/session-restore-report.json
+          RESTORE_RESULTS: ${{ runner.temp }}/snap-e2e/session-restore-results
+        run: npx playwright test tests/e2e/session-restore.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$RESTORE_RESULTS"
+
+      - name: Fail a session restore run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/snap-e2e/session-restore-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      # 2.1.3-beta.42, WAIT42 PR 7: the first launch after an update, in the
+      # built app: the resume prompt first, then the release notes and the
+      # pages after them, one surface at a time. No job ran this spec before.
+      # Same rules: retries off, and a retried or flaky test fails the job.
+      - name: Run the first launch check
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/first-launch-report.json
+          FIRST_LAUNCH_RESULTS: ${{ runner.temp }}/snap-e2e/first-launch-results
+        run: npx playwright test tests/e2e/first-launch-whats-new.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$FIRST_LAUNCH_RESULTS"
+
+      - name: Fail a first launch run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/snap-e2e/first-launch-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      # 2.1.3-beta.42, WAIT42 PR 7: after an update the one question about
+      # Codex comes before the release notes. The upgrade spec walks it for a
+      # Claude-only, a Codex-only and a dual upgrader (WP1.60's upgrade row),
+      # and the stamped-ahead spec reads the notes with it answered. No job
+      # ran either before. Same rules: retries off, and a retried or flaky
+      # test fails the job.
+      - name: Run the upgrade Codex question check
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/upgrade-question-report.json
+          UPGRADE_QUESTION_RESULTS: ${{ runner.temp }}/snap-e2e/upgrade-question-results
+        run: npx playwright test tests/e2e/codex-reconfirm-upgrade.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$UPGRADE_QUESTION_RESULTS"
+
+      - name: Fail an upgrade Codex question run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/snap-e2e/upgrade-question-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      - name: Run the stamped-ahead notes check
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/stamped-ahead-report.json
+          STAMPED_AHEAD_RESULTS: ${{ runner.temp }}/snap-e2e/stamped-ahead-results
+        run: npx playwright test tests/e2e/whats-new-stamped-ahead.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$STAMPED_AHEAD_RESULTS"
+
+      - name: Fail a stamped-ahead notes run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/snap-e2e/stamped-ahead-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
       # 2.1.3-beta.38 (lane PICKM38): the strip at the default 1280 by 768

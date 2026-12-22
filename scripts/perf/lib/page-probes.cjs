@@ -284,10 +284,93 @@ function readMainProbe(g) {
   return c ? { installedAt: c.installedAt, claudeJson: { ...c.claudeJson }, files: { ...c.files, byName: { ...c.files.byName }, fdByName: { ...c.files.fdByName } }, messages: { total: c.messages.total, byChannel: { ...c.messages.byChannel }, wrapped: c.messages.wrapped } } : null
 }
 
+/**
+ * Main, for the restore reading (2.1.3-beta.42, WAIT42 PR 7; lib/restore.cjs): what main sees of a restore, from outside, so a build that
+ * keeps no counters of its own (2.1.3-beta.41) gives the same figures.
+ *  - every call that starts a session (the pty:spawn handler, wrapped in ipcMain's table of handlers): when it came, when it answered,
+ *    and when its session first sent output (the first message on pty:data:<id>, seen in webContents.send): a start is in flight
+ *    between the call and that output;
+ *  - a timer in main every `everyMs`: how late each tick came, so a hold of main's thread shows as a late tick (`holds`, those of
+ *    `minHoldMs` or more, the timer's own period taken off).
+ * `wrapped.spawn` is 1 when the handler was found and wrapped, `wrapped.send` how many send functions were wrapped; with none, the
+ * starts are not counted (not measured, never 0). Every call passes straight through. g.__cccPerfRestore.
+ */
+function installRestoreProbe(g, electron, everyMs = 20, minHoldMs = 100) {
+  if (g.__cccPerfRestore) return g.__cccPerfRestore.installedAt
+  const SPAWN = 'pty:spawn'
+  const DATA = 'pty:data:'
+  const c = { installedAt: Date.now(), spawns: [], byId: Object.create(null), wrapped: { spawn: 0, send: 0 }, lag: { everyMs, ticks: 0, maxMs: 0, holds: [] }, timer: null }
+  let last = Date.now()
+  c.timer = setInterval(() => {
+    const t = Date.now()
+    const late = t - last - everyMs
+    last = t
+    c.lag.ticks++
+    if (late > c.lag.maxMs) c.lag.maxMs = late
+    if (late >= minHoldMs && c.lag.holds.length < 400) c.lag.holds.push({ at: t, ms: late })
+  }, everyMs)
+  if (c.timer && typeof c.timer.unref === 'function') c.timer.unref()
+  const table = electron && electron.ipcMain && electron.ipcMain._invokeHandlers
+  if (table && typeof table.get === 'function' && typeof table.set === 'function') {
+    const orig = table.get(SPAWN)
+    if (typeof orig === 'function') {
+      table.set(SPAWN, function (event, id, ...rest) {
+        const rec = { id: String(id), t0: Date.now(), t1: null, first: null, error: false }
+        try { if (c.spawns.length < 2000) { c.spawns.push(rec); c.byId[rec.id] = rec } } catch { /* counting never breaks a start */ }
+        let out
+        try { out = orig.call(this, event, id, ...rest) } catch (e) { rec.t1 = Date.now(); rec.error = true; throw e }
+        Promise.resolve(out).then(() => { rec.t1 = Date.now() }, () => { rec.t1 = Date.now(); rec.error = true })
+        return out
+      })
+      c.wrapped.spawn = 1
+    }
+  }
+  if (electron && electron.webContents && typeof electron.webContents.getAllWebContents === 'function') {
+    const seen = new Set()
+    for (const wc of electron.webContents.getAllWebContents()) {
+      let o = wc
+      while (o && !Object.prototype.hasOwnProperty.call(o, 'send')) o = Object.getPrototypeOf(o)
+      if (!o || seen.has(o) || typeof o.send !== 'function') continue
+      seen.add(o)
+      const send = o.send
+      try {
+        Object.defineProperty(o, 'send', {
+          configurable: true, writable: true, enumerable: false,
+          value: function (channel, ...rest) {
+            try {
+              if (typeof channel === 'string' && channel.startsWith(DATA)) {
+                const rec = c.byId[channel.slice(DATA.length)]
+                if (rec && rec.first === null) rec.first = Date.now()
+              }
+            } catch { /* counting never breaks a send */ }
+            return send.call(this, channel, ...rest)
+          },
+        })
+        c.wrapped.send++
+      } catch { /* a send that cannot be wrapped is not counted */ }
+    }
+  }
+  g.__cccPerfRestore = c
+  return c.installedAt
+}
+
+/** The restore probe's readings now (null when not installed): each start's times, the timer's lateness, what was wrapped. */
+function readRestoreProbe(g) {
+  const c = g.__cccPerfRestore
+  return c ? { installedAt: c.installedAt, now: Date.now(), spawns: c.spawns.map((s) => ({ ...s })), wrapped: { ...c.wrapped }, lag: { everyMs: c.lag.everyMs, ticks: c.lag.ticks, maxMs: c.lag.maxMs, holds: c.lag.holds.map((h) => ({ ...h })) } } : null
+}
+
+/** The restore probe's timer stopped (it is unref'd and cheap, but the next reading does not need it). */
+function stopRestoreProbe(g) {
+  const c = g.__cccPerfRestore
+  if (c && c.timer) { clearInterval(c.timer); c.timer = null; return true }
+  return false
+}
+
 /** The expression that runs `fn` where it is sent: `raw` are expressions there (`window`,
  *  `require('fs')`), `json` values written out as JSON after them. */
 function call(fn, raw = [], json = []) {
   return `(${fn.toString()})(${[...raw, ...json.map((a) => JSON.stringify(a))].join(', ')})`
 }
 
-module.exports = { installBridgeProbe, installReactProbe, readPageProbes, installMainProbe, readMainProbe, call }
+module.exports = { installBridgeProbe, installReactProbe, readPageProbes, installMainProbe, readMainProbe, installRestoreProbe, readRestoreProbe, stopRestoreProbe, call }

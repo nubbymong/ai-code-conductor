@@ -57,7 +57,7 @@ import { shouldUseResumePicker } from '../utils/resumePicker'
 import { takeFreshConversation } from '../utils/freshConversation'
 import { attachOnlyOption, takeAttachOnly } from '../utils/attachOnly'
 import { shouldGateAccountChoice, resumedSessionOwnAccount } from '../utils/sessionLaunch'
-import { resolveLaunchAccount, launchStep, accountsSnapshotWhenLoaded, describeLaunchFailure, providerOffForLaunch, machineAccountLaunchRefusal, machineTabMayAttach, type LaunchAccountFields, type LaunchAccountPlan, type LaunchFailureContext, type LaunchStep } from '../utils/launchAccount'
+import { resolveLaunchAccount, launchStep, accountsSnapshotWhenLoaded, describeLaunchFailure, providerOffForLaunch, machineAccountLaunchRefusal, machineTabMayAttach, launchStepRunsHere, type LaunchAccountFields, type LaunchAccountPlan, type LaunchFailureContext, type LaunchStep } from '../utils/launchAccount'
 import { createSpawnExitHold, processExitLine, type SpawnExitHold, type SpawnOutcome } from '../utils/spawnExitHold'
 import { useProviderAccountsStore, providerView, accountDisplayName } from '../stores/providerAccountsStore'
 import { useLaunchAckStore, consumeLaunchAcknowledgement } from '../stores/launchAckStore'
@@ -103,6 +103,7 @@ import { isConfigLaunchBlocked, useLaunchGateSettings, restartLaunchRefusal } fr
 import { useConfigStore } from '../stores/configStore'
 import { generateId } from '../utils/id'
 import { useTerminalSizeWaitStore, noteShownSize, lastShownSize } from './terminal/coveredPane'
+import { isFrontCovered } from '../stores/restoreCoverStore'
 
 // Re-export for consumers
 export { killSessionPty } from '../ptyTracker'
@@ -1356,8 +1357,14 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         if (!hasSpawned(sessionId) && !adoptedStartEnded) {
           // Shown and starting now (or asking which account
           // first): a session an update kept for this tab waits from here
-          // within main's time limit.
-          try { window.electronAPI.pty.tabShown?.(sessionId) } catch { /* main keeps no limit for it then */ }
+          // within main's time limit. Only when the tab is on screen with no
+          // cover over it (2.1.3-beta.42, #825): the restore run starts the
+          // saved tabs behind its cover, and a start there says nothing. The
+          // tab in front says it when the cover goes (useTellFrontShown), a
+          // kept one nobody started at the user's first look, here.
+          if (isActiveRef.current && !isFrontCovered()) {
+            try { window.electronAPI.pty.tabShown?.(sessionId) } catch { /* main keeps no limit for it then */ }
+          }
           const gate = useAccountGateStore.getState()
           // Re-entry guard: a gate modal is already up for this session, so a
           // re-run of this effect must not open a second one or double-spawn.
@@ -1517,7 +1524,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             startSpawn(resolvedProfileId, account, {})
           }
           const doSpawn = (resolvedProfileId: string | undefined) => {
-            if (provider === 'codex' && !shellOnly && !ssh) { void launchCodex(resolvedProfileId); return }
+            if (provider === 'codex' && launchStepRunsHere({ shellOnly, isSsh: !!ssh })) { void launchCodex(resolvedProfileId); return }
             // 2.1.3-beta.25 plan phase 4: a tab on another machine of a provider
             // whose accounts sign in there as registry accounts (Codex) names
             // its account as such; main binds it to that account's own sign-in

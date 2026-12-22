@@ -235,12 +235,26 @@ describe('App wiring (setup-handoff.ts)', () => {
     }
   })
 
-  it('the hand-off opens the harness: alone only when nothing else is due, otherwise inside that run', () => {
-    expect(harnessRun({ fullFlowDue: false, whatsNewOnly: false, codexSetupHandOff: true })).toEqual({ due: true, codexSetupOnly: true })
-    expect(harnessRun({ fullFlowDue: false, whatsNewOnly: true, codexSetupHandOff: true })).toEqual({ due: true, codexSetupOnly: false })
-    expect(harnessRun({ fullFlowDue: true, whatsNewOnly: false, codexSetupHandOff: true })).toEqual({ due: true, codexSetupOnly: false })
-    expect(harnessRun({ fullFlowDue: false, whatsNewOnly: false, codexSetupHandOff: false })).toEqual({ due: false, codexSetupOnly: false })
-    expect(harnessRun({ fullFlowDue: false, whatsNewOnly: true, codexSetupHandOff: false })).toEqual({ due: true, codexSetupOnly: false })
+  it('the hand-off opens the harness: the Codex page alone ahead of the sessions, even with the notes due (two runs); inside the full flow when that is due (#825)', () => {
+    const run = (o: { fullFlowDue: boolean; whatsNewOnly: boolean; codexSetupHandOff: boolean; machinesPageDue?: boolean }) => harnessRun(o as Parameters<typeof harnessRun>[0])
+    // The Codex sign-in page and the notes both due: two runs. The page first, ahead; the notes behind the sessions.
+    expect(run({ fullFlowDue: false, whatsNewOnly: true, codexSetupHandOff: true })).toEqual({ due: true, kind: 'handoff', ahead: true, codexSetupOnly: true })
+    expect(run({ fullFlowDue: false, whatsNewOnly: false, codexSetupHandOff: true })).toEqual({ due: true, kind: 'handoff', ahead: true, codexSetupOnly: true })
+    // The full flow carries the page itself (a fresh install meets it after the assistants page).
+    expect(run({ fullFlowDue: true, whatsNewOnly: false, codexSetupHandOff: true })).toEqual({ due: true, kind: 'full', ahead: true, codexSetupOnly: false })
+    expect(run({ fullFlowDue: true, whatsNewOnly: true, codexSetupHandOff: false })).toEqual({ due: true, kind: 'full', ahead: true, codexSetupOnly: false })
+    // The notes alone are behind the sessions...
+    expect(run({ fullFlowDue: false, whatsNewOnly: true, codexSetupHandOff: false })).toEqual({ due: true, kind: 'notes', ahead: false, codexSetupOnly: false })
+    // ...except an upgrade with machines still to set up: its run stays ahead, notes and all.
+    expect(run({ fullFlowDue: false, whatsNewOnly: true, codexSetupHandOff: false, machinesPageDue: true })).toEqual({ due: true, kind: 'notes', ahead: true, codexSetupOnly: false })
+    // Nothing due.
+    expect(run({ fullFlowDue: false, whatsNewOnly: false, codexSetupHandOff: false })).toEqual({ due: false, kind: null, ahead: false, codexSetupOnly: false })
+  })
+
+  it('the page\'s end leaves the notes armed, and the notes\' run is the next one, behind the sessions', () => {
+    // App clears only the flag of the run that ended: the hand-off, not the notes.
+    const afterThePage = harnessRun({ fullFlowDue: false, whatsNewOnly: true, codexSetupHandOff: false } as Parameters<typeof harnessRun>[0])
+    expect(afterThePage).toMatchObject({ due: true, kind: 'notes', ahead: false })
   })
 
   it('the start-up Claude CLI step: never with Claude Code off (the CLI is not even asked), nor with a config; otherwise as the CLI says', async () => {
@@ -292,8 +306,11 @@ describe('App wiring (setup-handoff.ts)', () => {
     for (const h of [firstHandler, changeHandler]) expect(h).toContain('handOffCodexSetup: () => setCodexSetupHandOff(true)')
     expect(APP).toContain('const onboardingDue = harness.due')
     expect(APP).toContain('codexSetupOnly={harness.codexSetupOnly}')
+    // 2.1.3-beta.42 (#825): a run ends by clearing its own flag (the hand-off for the page, the notes for the notes), never both.
     const at = APP.indexOf('codexSetupOnly={harness.codexSetupOnly}')
-    expect(APP.slice(at, APP.indexOf('/>', at))).toContain('setCodexSetupHandOff(false)')
+    const handler = APP.slice(at, APP.indexOf('/>', at))
+    expect(handler).toContain("harness.kind !== 'notes') setCodexSetupHandOff(false)")
+    expect(handler).toContain("harness.kind !== 'handoff') setWhatsNewOnly(false)")
     expect(APP).toContain('const cliStep = await cliSetupAtStart({')
   })
 })

@@ -2595,6 +2595,15 @@ describe('the 2.1.3-beta.8 sweep', () => {
     expect(`${all}\n${notes}`).not.toMatch(/\bchoos(?:e|ing) (?:\*\*)?Save\b(?! sessions)/)
   })
 
+  it('the one-time Codex question is put before the sessions, never after the release notes', () => {
+    // 2.1.3-beta.42 (WAIT42 PR 7, #825): the question decides how a session starts, so it comes before the sessions; the release notes come after them.
+    const userGuide = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
+    const guide = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join(' ')
+    expect(guide).toContain('After updating, the app asks you once whether you use Codex, before your sessions come back: Yes, set up Codex, or No')
+    expect(userGuide).toContain('After updating, before your sessions come back, CCC asks you once **Do you use Codex?**:')
+    expect(`${guide} ${userGuide}`).not.toMatch(/after the release notes,? (?:the app|CCC) asks/i)
+  })
+
   it('a Windows tip for Save sessions at an update, and the cards, the Settings note and the README say it', () => {
     const t = tipOf('tip.update-keeps-terminals')
     expect(t.platforms).toEqual(['win32'])
@@ -2620,9 +2629,9 @@ describe('the 2.1.3-beta.8 sweep', () => {
     // reopens the tabs by itself (no Resume to press); fix round 4: main hears
     // at the start which tabs come back, so there is no five-minute limit.
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
-    expect(machines).toContain('On Windows, **Keep running** at an update keeps it running: the new version reopens its tab by itself, with nothing asked, once you close the pages it opens with (such as the release notes), and the tab shows the same session again, however long those pages stay open')
+    expect(machines).toContain('On Windows, **Keep running** at an update keeps it running: the new version reopens its tab by itself, with nothing asked, once the pages that decide how a session starts are done (the release notes come after the sessions are back), and the tab shows the same session again, however long those pages stay open')
     // 2.1.3-beta.38 (RECP3): it waits 30 minutes for the new version, not a terminal's two.
-    expect(t.variants.primary.body).toContain('a Claude Code or Codex session is kept too, and waits **30 minutes** for the new version: the new version reopens your tabs by itself, with nothing asked, once you close the pages it opens with (such as the release notes), and each tab shows the same session, on the same account, with no resume, however long those pages stay open.')
+    expect(t.variants.primary.body).toContain('a Claude Code or Codex session is kept too, and waits **30 minutes** for the new version: the new version reopens your tabs by itself, with nothing asked, once the pages that decide how a session starts are done (the release notes come after the sessions are back), and each tab shows the same session, on the same account, with no resume, however long those pages stay open.')
     expect([machines, t.variants.primary.body].join(' ')).not.toMatch(/five minutes/)
     expect([machines, t.variants.primary.body].join(' ')).not.toMatch(/resume your sessions within/)
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
@@ -2681,7 +2690,7 @@ describe('the 2.1.3-beta.8 sweep', () => {
     expect(sessions).toContain('Close all ends every session and closes its tab')
     expect(sessions).toContain('each session carries on as it was, on the account it was on.')
     expect(body('accounts')).toContain('each session carries on as it was, on the account it was on.')
-    expect(body('machines')).toContain('The new version reopens your tabs by itself, with nothing asked, once the pages it opens with (such as the release notes) are closed, and each kept session waits for its tab however long those pages stay open.')
+    expect(body('machines')).toContain('The new version reopens your tabs by itself, with nothing asked, once the pages that decide how a session starts are done (the release notes come after the sessions are back), and each kept session waits for its tab however long those pages stay open.')
     expect(body('machines')).toContain('If the new version asks with the resume prompt instead (an update made while the resume prompt was still unanswered, or an update from 2.1.3-beta.27 or earlier), a kept session whose tab is not restored within five minutes of the new version opening is ended.')
     const line = readme().split('\n').find((l) => l.startsWith('- **Machines and the session helper**'))!
     expect(line).toContain('the new version reopens your tabs with nothing asked (no resume prompt, no account picker)')

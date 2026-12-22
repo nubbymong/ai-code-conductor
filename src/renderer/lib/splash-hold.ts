@@ -84,9 +84,11 @@ export function useSplashUp(): boolean {
   return up
 }
 
-/** The turn of the boot chain that is DRAWN: none while the splash is up, so no page, prompt or Resume window is shown (or takes the focus) behind it. */
+/** The turn of the boot chain that is DRAWN: none while the splash is up, so no page, prompt or Resume window is shown (or takes the focus) behind it. One
+ *  turn is the exception (2.1.3-beta.42, #825): the restoring turn's cover is drawn under the splash, which hands over to it (it takes no focus and has no
+ *  button), and the run behind it starts when the window is ready. */
 export function shownGate(gate: BootGate | null, splashUp: boolean): BootGate | null {
-  return splashUp ? null : gate
+  return splashUp && gate !== 'restoring' ? null : gate
 }
 
 /** Whether the launch dialogs wait: behind a splash as behind a gate (the Resume offer still lets them through, as before). */

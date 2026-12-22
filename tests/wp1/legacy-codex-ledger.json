@@ -13646,6 +13646,16 @@
       "note": ""
     },
     {
+      "path": "tests/unit/renderer/notes-run-arm.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane WAIT42 PR 7 (issue 825): the arm of the release-notes run is read once, when it is armed, not at each render (src/renderer/hooks/useNotesRunArm.ts); no provider name is compared and no Codex code path is added (WP1.68); tests/unit/renderer/notes-run-arm.test.tsx",
+      "note": "P13: a case hands harnessRun its codexSetupHandOff flag (false); no Codex code path, nothing here starts Codex"
+    },
+    {
       "path": "tests/unit/renderer/onboarding-assistants-radiogroup.test.tsx",
       "predicates": [
         "P13"
@@ -13903,6 +13913,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.26 test (tests/unit/renderer/remote-restart-control.test.tsx): the strip's Restart menu for a tab through the session helper, Restart Claude Code (or Codex) on its machine asking main first, and the one-click update offer for Claude Code only (none for a Codex tab, by the descriptor's rule). No legacy Codex surface (WP1.68); tests/unit/renderer/remote-restart-control.test.tsx",
       "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/restore-run-wiring.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane WAIT42 PR 7 (issue 825): the source pins of how App takes the restore run on (src/renderer/App.tsx, src/renderer/utils/bootGates.ts, src/renderer/onboarding/setup-handoff.ts): the cover is the restoring turn's, no second way to begin a restored tab, the notes run after the sessions, the Codex page as a run of its own ahead of them; no provider name is compared and no Codex code path is added (WP1.68); tests/unit/renderer/restore-run-wiring.test.ts",
+      "note": "P13: the Codex sign-in page is one of the runs the pins name (its own run, ahead of Restoring); no Codex code path, nothing here starts Codex"
     },
     {
       "path": "tests/unit/renderer/resume-sessions-prompt.test.tsx",

@@ -263,6 +263,30 @@ and give `report.cjs` both folders of a build for their spread.
 - The page reload before Resume has not been watched on the VM yet; if the Resume prompt does not come
   back, the run records it and stops that N.
 
+## The restore reading (2.1.3-beta.42, WAIT42 PR 7)
+
+What a restart costs when many sessions come back: N sessions saved and the app started again, read from outside the app so a build that
+keeps no counters of its own (2.1.3-beta.41) gives the same figures as the candidate. `--restore-at 20` adds one run of its own after the
+others (`restore-n20`; off unless asked for; the CI probes ask for 20, so each build's probes run has one, twice on one runner). Written
+into its own folder as `restore-restore-n20.json` and printed by `report.cjs` as "The restore reading", build against build.
+
+The run: write N idle sessions, start the app, put main's restore probe in at once (`lib/page-probes.cjs` `installRestoreProbe`: the
+`pty:spawn` handler wrapped in ipcMain's table, a message on `pty:data:<id>` noted in `webContents.send`, and a 20 ms timer in main), take the
+window's first show, press Resume. The restore is given 8 s to begin more than the tab in front by itself (a build with the Restoring cover does;
+the tab in front always starts, so one start seen is not it); a build that does not has each tab opened by the harness, one every 0.3 s, as a fast clicker opens them. The end is every session's first output (or
+its start answered) and, where a cover was seen, the cover gone (`data-testid="restoring-overlay"`). The level is read 50 to 70 s after the end.
+
+| Figure | How | Target |
+| --- | --- | --- |
+| CLI or ssh starts in flight | Each `pty:spawn` call, from the call to the session's first output (else to the call's answer); the most at once, and the seconds more than three were under way. | At most 3 at any moment |
+| The app's memory, peak beside the level | The sampler every 2 s: private bytes of the app's own processes, the session helper and what it holds, and the terminals' shells, console hosts and CLIs, started since the app. Peak from Resume to 5 s after the end, level the mean of the ticks 50 to 70 s after the end. | The peak at most 10 % over the level |
+| Holds of main's thread | The late ticks of the 20 ms timer in main (100 ms or more, the timer's period taken off), from Resume to the end. | No hold over 250 ms that the build before does not have |
+
+Not measured is never 0: a probe that could not wrap `pty:spawn` (Electron's table of handlers moved) gives no starts figure, a timer that never
+ran gives no holds, a sampler with no tick a minute after gives no level. The harness's own console hosts (a few MB) are in the memory sum.
+The run stops the app and waits for a clean machine as every other run does; a run that fails is recorded and costs the others nothing.
+The CI runs it on the probes leg only (`perf_parts` probes); it adds about 7 minutes to each of a leg's runs, inside the 40 it is given.
+
 ## The proof in CI (2.1.3-beta.40, OPT40 PR 1)
 
 The same harness on a GitHub-hosted Windows runner, side by side for the published 2.1.2, the
@@ -280,7 +304,7 @@ gh workflow run ci.yml --ref <branch> -f perf_measure=true -f perf_quick=true   
 | Input | Does |
 | --- | --- |
 | `perf_measure` | Starts `perf-plan`, `perf-measure` and `perf-report`. |
-| `perf_builds` | The builds, in the order of the table: `2.1.2`, `2.1.3-beta.39` (both pinned) and `candidate` (this run's own installer: `windows_installer` in the same dispatch, or it refuses). Default `2.1.2,2.1.3-beta.39`. |
+| `perf_builds` | The builds, in the order of the table: `2.1.2`, `2.1.3-beta.39`, `2.1.3-beta.41` (all pinned: 2.1.3-beta.41 is the build the restore reading is judged against) and `candidate` (this run's own installer: `windows_installer` in the same dispatch, or it refuses). Default `2.1.2,2.1.3-beta.39`. |
 | `perf_parts` | `probes` (1, 10 and 25 tabs, every build twice on one runner, about 29 minutes a run, so about 3 hours for three builds) and `day` (once for each build, about 2 h 15 on the runner). Default both. |
 | `perf_quick` | Both parts shortened to see the harness run. The table says it is not to be quoted. |
 

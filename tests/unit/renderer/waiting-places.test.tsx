@@ -88,6 +88,8 @@ export const PLACES: readonly Place[] = [
   P('The app\'s own Loading screen', C + 'AppLoadingScreen.tsx', 'cover', 'Loading', 'app-loading-wait', HERE),
   P('Setup, first look', C + 'SetupDialog.tsx', 'cover', 'Loading', 'setup-loading-wait', T + 'setup-window-controls.test.tsx'),
   P('Closing or updating cover', C + 'ClosingCover.tsx', 'cover', ['Updating', 'Closing'], 'closing-wait', T + 'closing-cover.test.tsx'),
+  // 2.1.3-beta.42 (#825, WAIT42 PR 7): the cover every restored session comes back behind. Its 300 ms quiet is the run's (the cover is not drawn before it).
+  P('Restoring cover', C + 'RestoringCover.tsx', 'cover', 'Restoring', 'restoring-wait', T + 'restoring-cover.test.tsx'),
   P('SSH connect', C + 'SshFlowOverlay.tsx', 'cover', null, 'ssh-flow-wait', HERE),
   // Pages and panels
   P('Git panel, local git', C + 'github/sections/LocalGitSection.tsx', 'edge', 'Loading', 'local-git-wait', A),
@@ -263,12 +265,12 @@ function proofGaps(p: Place, body: string): string[] {
 }
 
 describe('the places that wait: each mount of the part is one place, held by its id', () => {
-  it('names every one of the 61 mounts in 37 files, once (a mount nobody registered, or one that is gone, fails)', () => {
+  it('names every one of the 62 mounts in 38 files, once (a mount nobody registered, or one that is gone, fails)', () => {
     const mounts = allMounts()
-    expect(mounts.length).toBe(61)
-    expect(new Set(mounts.map((m) => m.file)).size).toBe(37)
-    expect(PLACES.length).toBe(61)
-    expect(new Set(PLACES.map((p) => p.file)).size).toBe(37)
+    expect(mounts.length).toBe(62)
+    expect(new Set(mounts.map((m) => m.file)).size).toBe(38)
+    expect(PLACES.length).toBe(62)
+    expect(new Set(PLACES.map((p) => p.file)).size).toBe(38)
     const problems: string[] = []
     for (const m of mounts) {
       if (m.testIds.length !== 1) problems.push(`${m.file}: a ${m.form} of the part with ${m.testIds.length} test ids (each mount names itself, once): ${m.words.join(' / ')}`)

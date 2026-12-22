@@ -249,6 +249,12 @@ describe('what is shown of the turn that stands', () => {
     expect(shownGate(gate, false)).toBe(gate)
   })
 
+  // 2.1.3-beta.42 (#825): the one turn that is drawn under the splash: its cover has no button and takes no focus, and the splash hands over to it.
+  it('restoring is drawn under a splash too, and at the word', () => {
+    expect(shownGate('restoring', true)).toBe('restoring')
+    expect(shownGate('restoring', false)).toBe('restoring')
+  })
+
   it('no turn is no turn, with or without a splash', () => {
     expect(shownGate(null, true)).toBeNull()
     expect(shownGate(null, false)).toBeNull()
@@ -351,9 +357,13 @@ describe('App wires it (source)', () => {
   })
 
   it('a restore with nothing asked starts under the splash (the turn that stands), and the prompt for saved sessions is drawn only at the word (the turn that is drawn)', () => {
-    expect(APP).toMatch(/\{turnGate === 'resume' && pendingRestore && \(restoreAtOnce \? \(/)
-    expect(APP).toMatch(/\) : bootGate === 'resume' && \(\s*\n\s*<ResumeSessionsPrompt/)
+    // 2.1.3-beta.42 (#825): the restore with nothing asked is the restoring turn, which stands (and is drawn: its cover is the splash's
+    // hand-over) under the splash, and starts once; the prompt is the resume turn, drawn only at the word.
+    expect(APP).toMatch(/\{turnGate === 'resume' && pendingRestore && \(\s*\n\s*bootGate === 'resume' && <ResumeSessionsPrompt/)
     expect(APP).not.toMatch(/\{bootGate === 'resume' && pendingRestore/)
+    expect(APP).toMatch(/if \(turnGate !== 'restoring' \|\| restoreStartedRef\.current \|\| !pendingRestore\) return/)
+    expect(shownGate('restoring', true), 'the Restoring cover is drawn under the splash').toBe('restoring')
+    expect(shownGate('resume', true)).toBeNull()
   })
 
   it('says the word of scope 6 with the state it has, in the set-up returns and in the app', () => {

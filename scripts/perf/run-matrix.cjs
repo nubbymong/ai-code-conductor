@@ -71,6 +71,10 @@
 //                        ends the day, and a reading at rest follows)
 //   --day-rest 10        minutes at rest before the last reading
 //
+// --restore-at 20 adds one run of its own after the others (2.1.3-beta.42, WAIT42 PR 7; README.md, "The restore reading"): that many sessions
+// saved and started again, from the window's first show to the end of the restore, read from outside the app (starts in flight, the app's
+// memory at its peak beside its level a minute later, holds of main's thread). Off unless asked for (the CI probes ask for 20).
+//
 // --drawing runs what draws the window instead (2.1.3-beta.40, DRAW40; README.md, "What draws the window"), only on a GitHub-hosted
 // Windows runner (not the test VM):
 // at each --n (default 1,10) one run of busy tabs under the probes' load and counters. A reading of the
@@ -94,7 +98,7 @@ const OPTIONS = Object.freeze(['--prepare', '--dry-run', '--app-version', '--n',
 const FLAGS = Object.freeze(['--prepare', '--dry-run', '--probes', '--day'])
 // The drawing run's own words (DRAW40), apart from the two lists above: a lane beside this one adds to those very lines (--hooks-at and
 // the rest), and a merge that keeps both sides has nothing to settle when neither touches the other's line.
-const DRAW_OPTIONS = Object.freeze(['--drawing', '--draw-switches', '--draw-trace'])
+const DRAW_OPTIONS = Object.freeze(['--drawing', '--draw-switches', '--draw-trace', '--restore-at'])
 const DRAW_FLAGS = Object.freeze(['--drawing'])
 
 /** The defaults: the B1 service grid's, and the beta.33 probes' (--probes). '=n' is the --n list. */
@@ -140,6 +144,14 @@ const START_WATCH_SEC = 35
 /** How long the process-start watcher gets to write its header (PowerShell starting and the CIM
  *  registration): 29 s on a loaded runner in the first dispatch, against the 30 it had. */
 const ARM_WAIT_SEC = 150
+
+/** The restore reading (--restore-at): about how long it takes, the app's own wait to begin the sessions by itself after Resume before the
+ *  harness opens each tab as a fast clicker would, the wait for every session back, the time after to the level, and the click step. */
+const RESTORE_SECONDS = 420
+const RESTORE_START_WAIT_SEC = 8
+const RESTORE_END_WAIT_SEC = 180
+const RESTORE_AFTER_SEC = 75
+const RESTORE_STEP_MS = 300
 
 /** The options, every one checked before anything starts (a typo must not
  *  fail the grid an hour in). Throws with what is wrong. */
@@ -212,6 +224,7 @@ function parseOptions(argv) {
     focusAt: at('--focus-at', D.focusAt),
     fillAt: at('--fill-at', D.fillAt),
     starts: num('--starts', D.starts, { int: true }),
+    restoreAt: at('--restore-at', D.restoreAt || 'none'),
     out: opt('--out', null),
     day,
     drawing,
@@ -321,6 +334,8 @@ function planMatrix(o) {
     const n = o.ns[Math.floor((o.ns.length - 1) / 2)]
     runs.push({ id: 'starts', kind: 'starts', n, off: 'none', starts: o.starts, phases: [] })
   }
+  // The restore reading (WAIT42 PR 7): last, so a run of it that fails costs the others nothing.
+  for (const n of o.restoreAt || []) runs.push({ id: `restore-n${n}`, kind: 'restore', n, off: 'none', phases: [] })
   return runs
 }
 
@@ -341,6 +356,7 @@ function planSeconds(runs, o) {
   for (const r of runs) {
     // A cold start: the watcher's span, then the stop and the wait for a clean machine.
     if (r.kind === 'starts') { s += r.starts * (START_WATCH_SEC + 60); continue }
+    if (r.kind === 'restore') { s += RESTORE_SECONDS; continue }
     s += 120
     for (const p of r.phases) s += phaseSeconds(p, o) + o.interval
   }
@@ -422,7 +438,7 @@ async function coldStart(one, ops) {
   return ops.check()
 }
 
-module.exports = { isBusy, loadOf, newRunRec, HOOKS_ORDER, HOOKS_RATE, HOOKS_MODE_SETTLE, parseOptions, planMatrix, planSeconds, writerSeconds, stopScript, runPhase, coldStart, DEFAULTS, FOCUS_SETTLE, FRAMES_SEC, START_WINDOW_SEC, START_WATCH_SEC, ARM_WAIT_SEC }
+module.exports = { RESTORE_SECONDS, RESTORE_START_WAIT_SEC, RESTORE_END_WAIT_SEC, RESTORE_AFTER_SEC, RESTORE_STEP_MS, isBusy, loadOf, newRunRec, HOOKS_ORDER, HOOKS_RATE, HOOKS_MODE_SETTLE, parseOptions, planMatrix, planSeconds, writerSeconds, stopScript, runPhase, coldStart, DEFAULTS, FOCUS_SETTLE, FRAMES_SEC, START_WINDOW_SEC, START_WATCH_SEC, ARM_WAIT_SEC }
 
 const S = require(path.join(STAGE_DIR, 'stage-root.js'))
 const C = require('./lib/classify-process.cjs')
@@ -435,6 +451,8 @@ const AL = require('./lib/applog.cjs')
 const HP = require('./lib/hook-pairs.cjs')
 const { traceEvents } = require('./lib/trace-events.cjs')
 const DRAW = require('./lib/drawing.cjs')
+const A = require('./lib/aggregate.cjs')
+const R = require('./lib/restore.cjs')
 
 let opts = null
 /** The staging root (set once the stage is resolved): where the stand-in CLIs write their hook records. */
@@ -578,9 +596,9 @@ function startChild(cmd, args, name, { stdin = 'ignore', killAfterMs = 0 } = {})
 }
 
 /** The process sampler for `seconds`; stopped if it is still running a minute after that. */
-function sampler(tag, seconds) {
+function sampler(tag, seconds, interval = opts.interval) {
   const file = path.join(OUT, `samples-${tag}.jsonl`)
-  const child = startChild('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(HERE, 'sample-processes.ps1'), '-Out', file, '-IntervalSec', String(opts.interval), '-DurationSec', String(Math.ceil(seconds)), '-Tag', tag], 'sampler', { killAfterMs: (seconds + 60) * 1000 })
+  const child = startChild('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(HERE, 'sample-processes.ps1'), '-Out', file, '-IntervalSec', String(interval), '-DurationSec', String(Math.ceil(seconds)), '-Tag', tag], 'sampler', { killAfterMs: (seconds + 60) * 1000 })
   return { child, file: path.basename(file) }
 }
 
@@ -929,6 +947,105 @@ async function setFocus(want) {
 }
 
 /**
+ * The restore reading (--restore-at, 2.1.3-beta.42, WAIT42 PR 7; lib/restore.cjs): N sessions saved and the app started again. Main's restore
+ * probe goes in at once (every pty:spawn call and each session's first output; a timer in main for its holds), the window's first show is
+ * taken, Resume is pressed, and the restore is given RESTORE_START_WAIT_SEC to begin more than the tab in front by itself (a build with the Restoring
+ * cover does); a build that does not has each tab opened, one every RESTORE_STEP_MS, as a fast clicker opens them. The end is every session's first output
+ * (or its start answered) and, where a cover was seen, the cover gone. The level is read RESTORE_AFTER_SEC after the end, from the sampler's
+ * rows every 2 s. Nothing here changes what the app does but the counters the probe wraps (README.md, "The restore reading").
+ */
+async function doRestore(run, stage) {
+  log(`== run ${run.id}: ${run.n} sessions saved and started again`)
+  const runRec = newRunRec(run)
+  record.runs.push(runRec)
+  save()
+  let rec = null
+  let tree = []
+  let s = null
+  try {
+    gen(['--n', String(run.n), '--mode', 'idle', '--off', 'none', '--load', loadOf(run, opts)])
+    launch(['start', '--port', String(PORT)])
+    rec = S.readLaunchRecord(stage)
+    runRec.appPid = rec.pid
+    runRec.appStartedAt = Date.parse(rec.startedAt)
+    G.checkStagedApp(S, rec, [PORT, INSPECT])
+    runRec.restoreProbe = await mainInspector.installRestoreProbe(INSPECT)
+    log('  restore probe installed: ' + runRec.restoreProbe)
+    const shown = await mainInspector.waitShown({ timeoutMs: 120000 }, INSPECT)
+    if (!shown.firstVisible) throw new Error('the window did not show within 120 s')
+    const shownAt = shown.firstVisible.now
+    // Every 2 s from the first show, long enough for the whole reading (it is stopped when the reading is done).
+    s = sampler(`restore-n${run.n}`, 480, 2)
+    runRec.resume = await cdp.resume(120, PORT)
+    log('  resume: ' + JSON.stringify(runRec.resume))
+    if (!runRec.resume || !runRec.resume.clicked) throw new Error('the Resume prompt did not come: ' + JSON.stringify(runRec.resume))
+    const resumedAt = Date.now()
+    const read = () => mainInspector.readRestoreProbe(INSPECT).catch(() => null)
+    let probe = null
+    // The app begins the sessions by itself when it starts a second one (the tab in front always starts: a build that starts only that one waits
+    // for a click on the rest, and one start seen is not "by itself": the first run of this reading took it for that and opened nothing).
+    for (let i = 0; i < RESTORE_START_WAIT_SEC * 4; i++) {
+      probe = await read()
+      if (probe && R.beganByItself(probe.spawns.length, run.n)) break
+      await sleep(250)
+    }
+    let startedBy = probe && R.beganByItself(probe.spawns.length, run.n) ? 'app' : null
+    if (!startedBy) {
+      startedBy = 'clicks'
+      runRec.opened = await cdp.openAllSessions(run.n, { stepMs: RESTORE_STEP_MS }, PORT).catch((e) => ({ error: e.message }))
+      log('  opened: ' + JSON.stringify(runRec.opened))
+    }
+    runRec.startedBy = startedBy
+    log(`  sessions begun by: ${startedBy}`)
+    let coverSeenAt = null
+    let coverGoneAt = null
+    let endAt = null
+    for (const until = Date.now() + RESTORE_END_WAIT_SEC * 1000; Date.now() < until;) {
+      probe = await read()
+      const back = probe ? probe.spawns.filter((x) => x.first !== null || x.t1 !== null).length : 0
+      const cover = await cdp.coverState(PORT).catch(() => null)
+      if (cover === true && coverSeenAt === null) coverSeenAt = Date.now()
+      if (cover === false && coverSeenAt !== null && coverGoneAt === null) coverGoneAt = Date.now()
+      if (back >= run.n && cover !== true) { endAt = Date.now(); break }
+      await sleep(500)
+    }
+    log(endAt === null ? '  the restore did not end in time' : `  restore ended ${Math.round((endAt - shownAt) / 100) / 10} s after the window showed`)
+    if (endAt !== null) await sleep(RESTORE_AFTER_SEC * 1000)
+    probe = (await read()) || probe
+    await mainInspector.stopRestoreProbe(INSPECT).catch(() => {})
+    runRec.liveSessions = liveSessions(stage, runRec.started)
+    s.child.kill()
+    await s.child.done
+    const parsed = A.parseSampleText(fs.readFileSync(path.join(OUT, s.file), 'utf8'))
+    const series = R.appSeries(parsed.rows, { stageRoot: stage.ROOT, since: runRec.appStartedAt - 2000, bucketMs: 2000 })
+    const reading = R.readRestore({
+      n: run.n, shownAt, resumedAt, endAt, startedBy, live: runRec.liveSessions, cover: { seen: coverSeenAt !== null, seenAt: coverSeenAt, goneAt: coverGoneAt },
+      spawns: probe && probe.spawns, wrapped: probe && probe.wrapped, lag: probe && probe.lag, series,
+    })
+    writeJson(`restore-${run.id}.json`, { ...reading, raw: { shownAt, resumedAt, endAt, spawns: probe && probe.spawns, wrapped: probe && probe.wrapped, lag: probe && probe.lag, series } })
+    runRec.restore = { file: `restore-${run.id}.json` }
+    log('  restore: ' + JSON.stringify({ shownToEndMs: reading.shownToEndMs, startedBy, live: reading.live, flight: reading.flight, memory: reading.memory, holds: reading.holds && { over: reading.holds.over, longestMs: reading.holds.longestMs } }))
+    if (endAt === null) throw new Error(`the restore did not end within ${RESTORE_END_WAIT_SEC} s`)
+    if (runRec.liveSessions < run.n) throw new Error(`only ${runRec.liveSessions} of ${run.n} sessions are running`)
+  } catch (e) {
+    runRec.errors.push(e.message)
+    log(`run ${run.id} failed: ${e.message}`)
+  } finally {
+    if (s) { try { s.child.kill() } catch { /* ended */ } }
+    tree = rec ? appTree(rec) : []
+    runRec.treeAtStop = tree.length
+    try {
+      const said = String(launch(['stop'])).split(/\r?\n/).find((l) => /taskkill exited/.test(l))
+      if (said) runRec.stopNote = said.trim()
+    } catch (e) { runRec.stopWarning = e.message }
+    runRec.ended = Date.now()
+    runRec.freezes = FRZ.readFreezes(path.join(stage.DATA, 'debug'), runRec.started, runRec.ended)
+    save()
+  }
+  await waitClean(stage, runRec.started, runRec, tree)
+}
+
+/**
  * The cold starts: each starts the app with the process-start watcher listening (watch-starts.ps1),
  * polls main until its window shows and then checks the app on both ports (coldStart), keeps the
  * watcher's trace of the first START_WINDOW_SEC, then stops the app and waits for a clean machine.
@@ -1048,7 +1165,7 @@ async function cli() {
       await waitClean(stage, since, record.prepare, tree)
       seed(['--app-version', opts.appVersion, '--reuse-backup', '--dom-terminals'])
     }
-    for (const run of runs) await (run.kind === 'starts' ? doStarts(run, stage) : doRun(run, stage))
+    for (const run of runs) await (run.kind === 'starts' ? doStarts(run, stage) : run.kind === 'restore' ? doRestore(run, stage) : doRun(run, stage))
   } catch (e) {
     record.aborted = e.message
     log('ABORTED: ' + e.message)

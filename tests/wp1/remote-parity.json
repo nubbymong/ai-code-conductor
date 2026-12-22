@@ -2642,6 +2642,36 @@
    "why": "After a far restart the machines are read again so the control no longer shows the update it applied."
   },
   {
+   "file": "src/renderer/lib/restore-run-app.ts",
+   "in": "machineKeyOf",
+   "asks": "!s?.sshConfig",
+   "entry": "K13",
+   "why": "A restored tab's machine, as the run groups the tabs: a tab with a connection record is on a machine (its host and port), any other is this computer and has none; the machine is asked once and answers for all its tabs."
+  },
+  {
+   "file": "src/renderer/lib/restore-run-app.ts",
+   "in": "openSignInWord",
+   "asks": "!s?.sshConfig",
+   "entry": "K13",
+   "why": "A sign-in question (password or key passphrase) is asked for a machine, named by its user, host and port: only a tab with a connection record can be the one it is for, and this computer's tabs are never held for it."
+  },
+  {
+   "file": "src/renderer/lib/restore-run-app.ts",
+   "in": "wouldAskTab",
+   "asks": "!!s.sshConfig",
+   "nth": 1,
+   "entry": "K14",
+   "why": "The run reads the account choice the way a start asks it (the same rule, shouldGateAccountChoice): never for a tab on a machine, whose account is the machine's (D50)."
+  },
+  {
+   "file": "src/renderer/lib/restore-run-app.ts",
+   "in": "wouldAskTab",
+   "asks": "!!s.sshConfig",
+   "nth": 2,
+   "entry": "K14",
+   "why": "The run reads the sign-in question the way the view asks it (the same rule, launchStepRunsHere): a tab on a machine signs in there, so it is never kept for a sign-in of this computer."
+  },
+  {
    "file": "src/renderer/lib/session-capabilities.ts",
    "in": "sessionCapabilities",
    "asks": "session?.sessionType === 'ssh'",
@@ -2943,6 +2973,13 @@
    "asks": "s.sessionType !== 'ssh'",
    "entry": "K13",
    "why": "The mark that the helper keeps a tab is set on a remote tab only, and once for the same machine."
+  },
+  {
+   "file": "src/renderer/utils/launchAccount.ts",
+   "in": "launchStepRunsHere",
+   "asks": "!tab.isSsh",
+   "entry": "K14",
+   "why": "The one rule of which tab takes the launch step on this computer: a tab on a machine signs in there. Its view and the restore run both read it, so neither can ask it about a sign-in here."
   },
   {
    "file": "src/renderer/utils/launchAccount.ts",

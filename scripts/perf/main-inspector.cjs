@@ -96,6 +96,21 @@ async function sources(p = port()) {
     return { dir, files }`), p)
 }
 
+/** The restore reading's probe in main (lib/page-probes.cjs installRestoreProbe), installed once; returns when it was installed. */
+async function installRestoreProbe(p = port()) {
+  return withMain((cdp) => mainEval(cdp, `return ${PP.call(PP.installRestoreProbe, ['globalThis', "require('electron')"])}`), p)
+}
+
+/** What the restore probe has seen of the starts and of main's thread (null when it is not installed). */
+async function readRestoreProbe(p = port()) {
+  return withMain((cdp) => mainEval(cdp, `return ${PP.call(PP.readRestoreProbe, ['globalThis'])}`), p)
+}
+
+/** The restore probe's timer stopped. */
+async function stopRestoreProbe(p = port()) {
+  return withMain((cdp) => mainEval(cdp, `return ${PP.call(PP.stopRestoreProbe, ['globalThis'])}`), p)
+}
+
 /** The beta.33 probes' counters in main (lib/page-probes.cjs installMainProbe): installed once per
  *  app start; its counts ride every snapshot from then on (`probe`). From 2.1.3-beta.40 they include
  *  every file call and every message to the window (OPT40 PR 1), so electron is given too. */
@@ -185,7 +200,7 @@ async function waitShown({ timeoutMs = 60000, pollMs = 50, deps = {} } = {}, p =
   return { timedOut: true, lastHidden, attachedUp, pollMs }
 }
 
-module.exports = { snapshot, profile, sources, installProbe, heap, frames, focus, waitShown }
+module.exports = { snapshot, profile, sources, installProbe, installRestoreProbe, readRestoreProbe, stopRestoreProbe, heap, frames, focus, waitShown }
 
 if (require.main === module) {
   const [cmd, a1, a2] = process.argv.slice(2)

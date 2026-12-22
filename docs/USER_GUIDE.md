@@ -924,10 +924,10 @@ row per provider:
 A fresh install asks **Which assistants will you use?** during setup. You can
 change the answer at any time on the Providers card.
 
-Coming from an earlier version? After updating, and after the release notes,
-CCC asks you once **Do you use Codex?**: **Yes, set up Codex** or **No, I
-don't use Codex**. Codex now has accounts of its own, so nothing carries over
-from your earlier Codex setting: everyone who updates answers again, and until
+Coming from an earlier version? After updating, before your sessions come
+back, CCC asks you once **Do you use Codex?**: **Yes, set up Codex** or **No,
+I don't use Codex**. Codex now has accounts of its own, so nothing carries
+over from your earlier Codex setting: everyone who updates answers again, and until
 you answer, Codex is *not set up* and nothing of it starts (the Providers card
 says so, and a Codex config says *Codex is not set up yet*). **Yes** turns Codex
 on and opens the **Set up Codex** page, where you sign in to a Codex account in

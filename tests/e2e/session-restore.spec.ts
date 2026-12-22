@@ -23,6 +23,10 @@
  * dir, so a fresh one per relaunch sidesteps it). The dataDir is rm'd once, in
  * afterAll — never by closeIsolatedApp.
  *
+ * 2.1.3-beta.42 (WAIT42 PR 7, #825): a restore is one run behind the Restoring cover, started by the app itself, and the snap-e2e job runs this
+ * spec (it ran in no job before) with the same no-retry rule as its neighbours. The update's way is its fourth test: a set saved for an update by an
+ * older version reopens with nothing asked.
+ *
  * Boundaries (NOT covered here, and why):
  *   - The per-field fail-open repair of a restored SPAWN (invalid resume uuid /
  *     codex preset) is unit-tested (sanitize-restored-spawn-options.test.ts): it is
@@ -49,6 +53,8 @@ let dataDir: string
 let workDir: string
 let stateFile: string
 let bakFile: string
+/** The state launch #1 saved, kept for the update's way. */
+let savedState: Record<string, unknown>
 let configDir: string
 
 // Live app under test at any given moment (so teardown can always kill it).
@@ -81,6 +87,7 @@ test.beforeAll(async () => {
 
   // Prove the persisted record carries the identity we will assert on restore.
   const saved = readState(stateFile)!
+  savedState = JSON.parse(JSON.stringify(saved)) as Record<string, unknown>
   const row = saved.sessions.find((s) => s.label === SESSION_NAME)
   expect(row, 'the created session was not persisted to session-state.json').toBeTruthy()
   expect(row!.workingDirectory).toBe(workDir)
@@ -181,6 +188,34 @@ test('fail-open: a CORRUPT primary with NO usable .bak boots clean (no wedge, no
   await page.waitForTimeout(3000)
   await expect(page.getByRole('dialog', { name: /Resume previous sessions/i })).toHaveCount(0)
   await shot(page, '04-clean-start-no-bak')
+
+  hardKill(live!.app)
+  live = null
+})
+
+test('the update\'s way: a set saved for an update by an older version reopens with nothing asked, behind the Restoring turn', async () => {
+  test.setTimeout(90000)
+  // Save sessions at an update marks the file with the version that saved it (markSavedForUpdate); the next start of a NEWER version reopens it
+  // with no prompt (2.1.3-beta.42: the restoring turn, one run behind one cover). A fresh primary with the mark, and no .bak to fall back on.
+  fs.writeFileSync(stateFile, JSON.stringify({ ...savedState, savedAt: Date.now(), savedForUpdate: { fromVersion: '2.0.0' } }), 'utf-8')
+  try {
+    if (fs.existsSync(bakFile)) fs.unlinkSync(bakFile)
+  } catch {
+    /* ignore */
+  }
+
+  const { page } = await launchAppAt('relaunch-update')
+
+  // The session is back in its tab with no question asked: no prompt is ever drawn, and the Restoring cover (drawn only if the run is 300 ms old)
+  // has gone by the time the row is there to read.
+  await page.locator('[data-testid="panel-tab-running"]').click()
+  await expect(page.locator('.session-card').filter({ hasText: SESSION_NAME }).first()).toBeVisible({ timeout: 30000 })
+  await expect(page.getByRole('dialog', { name: /Resume previous sessions/i })).toHaveCount(0)
+  await expect(page.getByTestId('restoring-overlay')).toHaveCount(0, { timeout: 15000 })
+  await shot(page, '05-update-way-restored')
+
+  // The start that read the mark used it up: a later start asks as before.
+  await expect.poll(() => (readState(stateFile) as Record<string, unknown> | null)?.savedForUpdate, { timeout: 15000, intervals: [250] }).toBeUndefined()
 
   hardKill(live!.app)
   live = null

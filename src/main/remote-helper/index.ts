@@ -985,7 +985,7 @@ export function restoredTabStanding(sessionId: string, tab: { ssh: SSHOptions; c
 type HelperHold = { anchored?: true; noReattach?: true }
 
 /** The flow state of a tab through the helper (src/preload/index.ts types it). */
-export type RemoteHelperFlow = { state: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true; resumed?: true } & HelperHold
+export type RemoteHelperFlow = { state: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true; resumed?: true; running?: true } & HelperHold
 
 /** Keeps how the helper holds tab `sessionId`'s session now started (HelperHold). */
 function noteHeldAs(sessionId: string, hold: { anchored?: boolean; noReattach?: boolean }): void {
@@ -1538,6 +1538,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   if (!provider?.remoteLaunch) return cannotTake(`its provider (${provider?.displayName ?? providerId}) has no launch through the session helper`, marked ? MARKED_STEP.end : HELPER_ONLY_STEP.launch)
   const remote = provider.remoteLaunch
   let pty: RemoteHelperPty
+  let restoredStart = false
   let firstCommand: string | undefined
   /** The account this start named (its provider's spawn option), if any. */
   let namedAccount: string | undefined
@@ -1604,6 +1605,8 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       const own = launchOn()
       account = { profileId, via: accounts, signIn: false, own: { plan: own, spec: own.spec }, notice: (n) => sendNotice(win, n), aliases: accountAliasesOf(settings) }
     }
+    // 2.1.3-beta.42 (lane REACH41, PR 3): a restored tab's first start, read before this start makes its mark (lastPath).
+    restoredStart = restoredTabs.has(sessionId) && !lastPath.has(sessionId)
     pty = helperPtyOf(d, {
       appPtyId: sessionId,
       machine: mm,
@@ -1632,7 +1635,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       // the tab stands for the window (waiting, taken, ended, launch not made) is told as it changes. A press on a session another
       // connection took takes it back in place (the same terminal and holder) and makes no start; the driver's attachOnly is set by the
       // spawn flag (above) from its first step, and by waitToAttach when this start's first try did not reach its machine.
-      ...(restoredTabs.has(sessionId) && !lastPath.has(sessionId) ? { restored: true } : {}),
+      ...(restoredStart ? { restored: true } : {}),
       ...(kind === 'until-ended' && (keptShown.has(sessionId) || ssh.reconnect === true || !!conversations.get(sessionId)?.id) ? { ranBefore: true } : {}),
       ...(kind === 'until-ended' ? { onStanding: (s: DriverStanding | null) => setStanding(sessionId, s), onNothing: nothingReporter(win, sessionId) } : {}),
       log: d.log,
@@ -1810,9 +1813,15 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // window asks for and would hear it again. Not an attach to the session its machine kept (nothing was launched), not a tab that is new,
     // never a partner terminal's, and not the start after the status line's Restart of the program (`replacing`): the user asked for that one and
     // watched it start, and a local tab's Restart says nothing either.
-    // 2.1.3-beta.42 (PARI42 PR 4, D4): only a launch that carried an id: with none, nothing was resumed, and the word below says so instead.
-    if (resumes && carriesOn && !opensList && !replacing && pty.untilEnded && !pty.attachedToKept && !isPartnerPtyId(sessionId) && !win.isDestroyed()) {
-      win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, { ...(remoteHelperFlowState(sessionId) ?? { state: SSH_THROUGH_HELPER, kept: { did: m.did } }), resumed: true as const } satisfies RemoteHelperFlow)
+    // 2.1.3-beta.42 (#825): at a restored tab's first attach the push says that its machine has answered (`running`: the CLI runs there), whatever
+    // the tab has printed. The restore run reads it, so that a tab with nothing on its screen yet is not read as a machine that does not answer.
+    // Not for a start that had to wait for its machine (the run has let it go, and its clear is the last word), never a partner terminal's, and
+    // never in the catch-up answer. A resumed start says both in the one push.
+    const answered = restoredStart && !pty.waited
+    // PARI42 PR 4, D4: `resumed` only for a launch that carried an id: with none, nothing was resumed, and the word below says so instead.
+    const resumed = resumes && carriesOn && !opensList && !replacing && pty.untilEnded && !pty.attachedToKept
+    if ((answered || resumed) && !isPartnerPtyId(sessionId) && !win.isDestroyed()) {
+      win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, { ...(remoteHelperFlowState(sessionId) ?? { state: SSH_THROUGH_HELPER, ...(pty.untilEnded ? { kept: { did: m.did } } : {}) }), ...(answered ? { running: true as const } : {}), ...(resumed ? { resumed: true as const } : {}) } satisfies RemoteHelperFlow)
     }
     // 2.1.3-beta.42 (PARI42 PR 4, D4): a start meant to carry on that carries nothing begins a new conversation, never the newest one in
     // the folder, and says so as a local start does: one word on the tab's start-note channel, at this start's first attach (also the

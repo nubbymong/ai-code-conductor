@@ -83,6 +83,12 @@ export function providerOffForLaunch(providerId: ProviderId, snapshot: AccountsS
     || isConfigLaunchBlocked({ provider: providerId, shellOnly: false })
 }
 
+/** Whether a tab's launch takes the launch step on this computer, so it can be asked about a sign-in here: a tab that runs a CLI here. A terminal
+ *  only tab runs none, and a tab of another machine signs in there. Its view (TerminalView) and the restore run both ask this. */
+export function launchStepRunsHere(tab: { shellOnly?: boolean; isSsh: boolean }): boolean {
+  return !tab.shellOnly && !tab.isSsh
+}
+
 /** Whether a launch on this account needs its own acknowledgement. */
 export function launchNeedsAcknowledgement(account: Pick<AccountView, 'external' | 'unverified'>): boolean {
   return account.external || account.unverified

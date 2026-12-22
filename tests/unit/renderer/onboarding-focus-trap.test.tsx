@@ -282,7 +282,8 @@ describe('the app behind is inert while a covering surface shows', () => {
     const APP = readFileSync(resolve(__dirname, '../../../src/renderer/App.tsx'), 'utf8').replace(/\r\n/g, '\n')
 
     it('appCovered is the onboarding pages (unless aside), the one-time Codex question, the Multi Spawn page, the one-time replace page (O5), or Hello Codex on screen', () => {
-      expect(APP).toContain("const appCovered = (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'codexReconfirm' || bootGate === 'multiSpawnIntro' || bootGate === 'codexReplace' || helloCodexShowing(helloCodexOpen, boot.helloCodexTurn && !splashUp)")
+      // 2.1.3-beta.42 (#825): and the Restoring cover, which has no button: the app under it takes nothing while sessions come back.
+      expect(APP).toContain("const appCovered = (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'restoring' || bootGate === 'codexReconfirm' || bootGate === 'multiSpawnIntro' || bootGate === 'codexReplace' || helloCodexShowing(helloCodexOpen, boot.helloCodexTurn && !splashUp)")
       expect(APP).toContain('onAsideChange={setOnboardingAside}')
       expect(APP).toContain('const helloCodexOpen = useHelloCodexStore((s) => s.open)')
     })
@@ -299,7 +300,7 @@ describe('the app behind is inert while a covering surface shows', () => {
       // The wrapper closes right after the bottom bar's own wrapper.
       const after = APP.slice(bottom).split('\n').slice(1, 4).map((l) => l.trim())
       expect(after).toEqual(['</div>', '</div>', "{bootGate === 'training' && ("])
-      for (const dialog of ['<SshCloseDialog />', '<KeepRunningDialog', '<HelloCodexHost', '<OnboardingHarness', '<CodexReconfirmPage', '<MultiSpawnStartupPage', '<CodexReplacePage']) {
+      for (const dialog of ['<SshCloseDialog />', '<KeepRunningDialog', '<HelloCodexHost', '<OnboardingRun', '<CodexReconfirmPage', '<MultiSpawnStartupPage', '<CodexReplacePage']) {
         expect(APP.indexOf(dialog), `${dialog} is outside the inert part`).toBeLessThan(open)
       }
       expect(APP.match(/inert=\{/g)!.length, 'one inert site').toBe(1)

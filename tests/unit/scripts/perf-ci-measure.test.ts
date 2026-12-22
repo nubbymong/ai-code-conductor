@@ -52,8 +52,9 @@ const MR = req('./run-matrix.cjs') as { parseOptions: (argv: string[]) => Record
 const PINS = M.loadPins()
 
 describe('the published installers the measure runs against', () => {
-  it('pins 2.1.2 and 2.1.3-beta.39, each by its release tag, file name and SHA-256', () => {
-    expect(Object.keys(PINS)).toEqual(['2.1.2', '2.1.3-beta.39'])
+  it('pins 2.1.2, 2.1.3-beta.39 and 2.1.3-beta.41, each by its release tag, file name and SHA-256', () => {
+    // beta.41 (WAIT42 PR 7): the build the restore reading is judged against; its sum is the one GitHub records for the release's installer.
+    expect(Object.keys(PINS)).toEqual(['2.1.2', '2.1.3-beta.39', '2.1.3-beta.41'])
     for (const [version, pin] of Object.entries(PINS)) {
       expect(pin.tag).toBe('v' + version)
       expect(pin.file).toBe(`AI-Code-Conductor-${version}.exe`)
@@ -267,7 +268,7 @@ describe('the legs a dispatch plans', () => {
   })
 
   it.each([
-    [{ PERF_BUILDS: '2.1.1' }, /unknown build 2\.1\.1: one of 2\.1\.2, 2\.1\.3-beta\.39, candidate/],
+    [{ PERF_BUILDS: '2.1.1' }, /unknown build 2\.1\.1: one of 2\.1\.2, 2\.1\.3-beta\.39, 2\.1\.3-beta\.41, candidate/],
     [{ PERF_BUILDS: '' }, /names no build/],
     [{ PERF_BUILDS: '2.1.2,2.1.2' }, /2\.1\.2 twice/],
     [{ PERF_BUILDS: '2.1.2,2.1.3-beta.39,candidate,x', WINDOWS_INSTALLER: 'true' }, /at most 3 builds/],

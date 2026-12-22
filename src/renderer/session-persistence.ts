@@ -373,7 +373,7 @@ export function markSavedForUpdate(state: SessionState, version: string): Sessio
  * was saved for an app update (markSavedForUpdate) by a version older than
  * this one (`currentVersion`): the start that follows that update reopens it
  * with no resume prompt, each tab on the account it was on (App's
- * RestoreAfterUpdate, restoreSavedSessions' `afterUpdate`). Anything else
+ * restoring turn, restoreSavedSessions' `afterUpdate`). Anything else
  * (a quit's save, a crash's autosave, the same version starting again, an
  * older one, a mark that does not read) is offered as before. `offer` never
  * carries the mark, and the start that reads it writes the offer back at
@@ -445,8 +445,9 @@ export function restoredTabsSignal(tabs: ReadonlyArray<TabComingBack>): Array<{ 
 /**
  * Fix round 4: the start after an update the user chose
  * Save sessions for (restoreOfferAtStart's `atOnce`) restores the saved set
- * at the resume prompt's turn, after every page the boot chain shows first
- * (the release notes). At its startup load main is told now which tabs come
+ * with nothing asked at the restoring turn, after every page that decides how
+ * a session starts (2.1.3-beta.42; the release notes come after the sessions
+ * now). At its startup load main is told now which tabs come
  * back (pty:tabsComingBack, their ids alone), so a session the update kept
  * for one of them waits for its tab with no time limit from the load on,
  * however long those pages stay open. That is all it does (fix round 5): the
@@ -470,8 +471,8 @@ export function tellMainTabsComingBack(offer: SessionState): void {
  * restoreOfferAtStart's. After a run that did not quit, main keeps each local
  * agent session whose holder still runs for its tab, as after an update, and
  * answers it `kept` (update:restoreOutcomes, asked for the local tabs alone, so
- * no machine is reached): those tabs are `live`, restored at the resume
- * prompt's turn with nothing asked, each on its own account (App's
+ * no machine is reached): those tabs are `live`, restored at the restoring
+ * turn with nothing asked, each on its own account (App's
  * resumeLive, restoreSavedSessions' `afterUpdate`), and main is told now that
  * they come back (tellMainTabsComingBack), before any page of the boot chain.
  * The resume prompt then offers the rest (splitRestoreOffer). `live` is null
@@ -708,6 +709,10 @@ export interface RestoreSavedSessionsDeps {
    *  store keeps the tabs it names in that order (sessionStore
    *  restoreSessions). */
   order?: ReadonlyArray<string>
+  /** 2.1.3-beta.42 (#825): the restored tabs are in the store and only the write of the restored set is left. The run that
+   *  brings them back begins here (restoreForRun), not once the write has answered: a write that does not answer must not
+   *  hold the window. Not called when the restore fails before this point. */
+  onTabsIn?: () => void
 }
 
 // Restore saved sessions on startup. Lifted out of App.tsx (2.1.1) as a pure
@@ -851,6 +856,7 @@ export async function restoreSavedSessions(
     // copy is always current, with no empty gap. main enriches on save, and the
     // restored resumeUuid/resumeCwd are still on the records (TerminalView clears
     // them only at spawn), so the exact-resume targets are preserved.
+    deps.onTabsIn?.()
     try {
       await window.electronAPI.session.save(buildSessionState())
     } catch {
@@ -878,4 +884,22 @@ export async function restoreSavedSessions(
     if (deps.afterUpdate === true) closeTabsNotRestored(savedState.sessions)
     return false
   }
+}
+
+/**
+ * restoreSavedSessions for a run (2.1.3-beta.42, #825). `tabsIn` settles as soon as the restored tabs are in the store (true), or with the
+ * restore's own answer when it ends before that (false: it failed). `landed` is the restore's own answer, after the write. The two differ
+ * only in when: restoreUnsettledRef is cleared as before, once the write step is over.
+ */
+export function restoreForRun(
+  savedState: SessionState,
+  restoreUnsettledRef: { current: boolean },
+  deps: RestoreSavedSessionsDeps,
+): { tabsIn: Promise<boolean>; landed: Promise<boolean> } {
+  let settle: (ok: boolean) => void = () => {}
+  const tabsIn = new Promise<boolean>((resolve) => { settle = resolve })
+  const landed = restoreSavedSessions(savedState, restoreUnsettledRef, { ...deps, onTabsIn: () => settle(true) })
+  // The first answer stands: this one is for a restore that ended before its tabs were in.
+  void landed.then(settle, () => settle(false))
+  return { tabsIn, landed }
 }

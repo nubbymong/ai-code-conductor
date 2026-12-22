@@ -561,7 +561,7 @@ export default function SetupDialog({ onComplete, initialStep }: Props) {
   // onboarding's assistants page offers Codex alone and says why, then the
   // Codex setup page follows; on the version-change screen, an upgrader
   // (who is never shown the assistants page) gets the Codex setup page once,
-  // in that run (alone, or after the release notes when they are due). So
+  // in this start: a run of its own, before any release notes. So
   // does the first-run screen of a new computer pointed at an existing
   // resources folder, which is an upgrader too.
   const handleCodexOnly = () => {

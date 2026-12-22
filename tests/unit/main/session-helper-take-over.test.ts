@@ -970,6 +970,46 @@ describe('a restored tab not on screen keeps the session an update kept for it u
     }
   })
 
+  /**
+   * 2.1.3-beta.42 (#825): the restore run starts the saved tabs behind its cover, and a view says "shown" only for a tab on screen with no cover over
+   * it (terminalview-hidden-before-fit.test.tsx). A tab started behind says nothing, so main must take the session over for it without the word, and
+   * must not start its five minutes then or later: the take-over ends the entry, and nothing is left to time out. The word for a tab nobody
+   * started comes at the user's first look, as the case above.
+   */
+  it('a restored tab started behind the cover, which says nothing of being shown, takes its session over, and no time limit ever runs for it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    try {
+      const { m2, hc, stream } = await keptAtNextStart()
+      m2.restoredTabs?.([{ id: CLAUDE_TAB }, { id: OTHER_TAB }])
+      // The run starts the tab behind its cover: its view spawns (the take-over) and says nothing of being shown.
+      const holdsBefore = helper.holds()
+      const taken = takeKeptSession(CLAUDE_TAB, 'claude', SIZE)
+      expect(taken, 'taken over with no word').not.toBeNull()
+      const shown: string[] = []
+      taken!.pty.onData((d) => shown.push(d))
+      await until(() => !!hc.attached && hc.attached.ackedCaps.includes('hooks') && hc.attached.ackedCaps.includes('mcp'), 'the tab to attach with hooks and tools')
+      expect(helper.holds()).toBe(holdsBefore)
+      expect(hc.requests.filter((r) => r.t === 'term.launch')).toHaveLength(1)
+      expect(ptySpawn).not.toHaveBeenCalled()
+      await until(() => shown.join('').includes('written while no app was there'), 'the replay')
+      await until(() => served.length === 1, 'the kept tool stream to be served')
+      expect(hc.keptStreams.has(stream)).toBe(false)
+      // Long past the five minutes: no limit was started by a word that was never said, and none is left running.
+      await vi.advanceTimersByTimeAsync(FIVE_MIN + 60_000)
+      expect(endedForTime(), 'no limit ever ran').toBe(false)
+      expect(logs.some((l) => l.includes('is shown, so the session kept for it waits for its take-over from now'))).toBe(false)
+      expect(hc.ended).toBe(false)
+      expect(keptOnDisk()).toEqual([`${claudeSid}.json`])
+      // The word that comes later (the tab in front, when the cover goes) finds nothing kept for it and starts nothing.
+      m2.tabShown?.(CLAUDE_TAB)
+      await vi.advanceTimersByTimeAsync(FIVE_MIN + 60_000)
+      expect(endedForTime()).toBe(false)
+      expect(hc.ended).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('its tab restored and closed before it was shown (told through the seam the pty handlers use): ended at once, its record and files go, and nothing is kept for it', async () => {
     await withFakeTimers(async () => {
       const { hc } = await keptAtNextStart()
