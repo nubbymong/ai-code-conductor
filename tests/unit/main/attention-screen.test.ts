@@ -241,6 +241,22 @@ describe.each(ASSISTANTS)('a question ends once the screen no longer shows it: %
     expect(s.reads()).toBe(reads)
   })
 
+  it('something drawn while the screen is read is read in turn, also where that read still showed the question', async () => {
+    const s = session(facts)
+    s.shows(Q)
+    s.send(...asks('c1', 'a1'))
+    await drawn()
+    s.takes(200)
+    s.send(ev('PreToolUse', { agent: 'a2', tool: 'Read', call: 'r1', turn }))
+    draw()
+    await later(600)
+    // The read is out, and shows the question; the answered screen is drawn meanwhile.
+    s.shows(GONE)
+    draw()
+    await later(2_000)
+    expect(s.marked()).toBe(false)
+  })
+
   it('the run ending takes its watch with it', async () => {
     const s = session(facts)
     s.shows(Q)
