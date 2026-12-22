@@ -40,6 +40,24 @@ describe('usageViewOf: extra usage says when it was read (PARI42 PR 2)', () => {
   })
 })
 
+// PARI42 PR 8: credits read at another time than the figure (creditsFetchedAt) are drawn, or said to be off, with their own.
+describe('usageViewOf: credits of their own time', () => {
+  const CREDITS = { currency: 'USD', used: 5, limit: 20, remaining: 15, enabled: true }
+  const OWN = NOW - 60_000
+  it('on: the block carries their time, not the figure\'s', () => {
+    const view = usageViewOf(reading({ credits: CREDITS, creditsFetchedAt: OWN })) as { extra?: unknown; extraAt?: number; extraOffAt?: number }
+    expect(view.extra).toEqual({ enabled: true, utilization: 25, usedUsd: 5, limitUsd: 20 })
+    expect(view.extraAt).toBe(OWN)
+    expect(view.extraOffAt).toBeUndefined()
+  })
+  it('off: said at their time', () => {
+    const view = usageViewOf(reading({ credits: { ...CREDITS, enabled: false }, creditsFetchedAt: OWN })) as { extra?: unknown; extraAt?: number; extraOffAt?: number }
+    expect(view.extra).toEqual(EXTRA_USAGE_OFF)
+    expect(view.extraAt).toBeUndefined()
+    expect(view.extraOffAt).toBe(OWN)
+  })
+})
+
 describe('usageViewOf: a stale reading', () => {
   it('from a source whose stale reading is the account\'s own: shown, each window past its reset kept with its reset time (no figure), never 0%', () => {
     // Each window carries the figure's own time (the figure was read an hour before NOW).

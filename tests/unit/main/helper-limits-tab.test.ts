@@ -222,6 +222,31 @@ describe('a held account: the copy is one more reading, filed with its own time'
       expect(last().rateLimitExtraAt).toBe(NOW - MINUTE)
     })
 
+    // Credits of their own time (creditsFetchedAt: a tab at work holds them so) compete at that time, on or off, never the
+    // figure's, and what is drawn carries it.
+    const owned = (enabled: boolean, figureAgeMs: number, creditsAgeMs: number): AccountUsage =>
+      ({ ...heldWith(enabled, figureAgeMs), creditsFetchedAt: NOW - creditsAgeMs, credits: { currency: 'USD', used: 1, limit: 10, remaining: 9, enabled } })
+    const at = () => last().rateLimitExtraAt
+
+    it.each([
+      ['on, read a minute ago, beats a copy two hours old that says off', true, MINUTE, 'off', 120 * MINUTE, true, 10, MINUTE],
+      ['on, read a minute ago, beats a copy five hours old that says on', true, MINUTE, 'on', 5 * 60 * MINUTE, true, 10, MINUTE],
+      ['on, read five hours ago, gives way to a copy a minute old that says on', true, 5 * 60 * MINUTE, 'on', MINUTE, true, 12, MINUTE],
+      ['on, read five hours ago, gives way to a copy a minute old that says off', true, 5 * 60 * MINUTE, 'off', MINUTE, false, null, null],
+      ['off, read a minute ago, beats a copy five hours old that says on', false, MINUTE, 'on', 5 * 60 * MINUTE, false, null, null],
+      ['off, read five hours ago, gives way to a copy a minute old that says on', false, 5 * 60 * MINUTE, 'on', MINUTE, true, 12, MINUTE],
+    ] as const)('credits of their own time that say %s', async (_name, on, creditsAge, copySays, copyAge, shownOn, percent, shownAge) => {
+      // The figure's own time is the other way round from the credits', so a test that reads the figure's fails.
+      held = owned(on, creditsAge === MINUTE ? 8 * 60 * MINUTE : 2 * MINUTE, creditsAge)
+      await start('t1')
+      const copy = report({ ageMs: copyAge })
+      noteHelperLimits('t1', copySays === 'off' ? off(copy) : copy, NOW)
+      await settle()
+      expect(extra().enabled).toBe(shownOn)
+      if (percent !== null) expect((extra() as { utilization?: number }).utilization).toBe(percent)
+      expect(at()).toBe(shownAge === null ? undefined : NOW - shownAge)
+    })
+
     it('a copy with no extra usage object says nothing: the reading\'s statement stands', async () => {
       held = heldWith(true, 5 * 60 * MINUTE)
       await start('t1')

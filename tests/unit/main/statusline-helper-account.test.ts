@@ -243,11 +243,11 @@ describe('a helper tab\'s weekly bars and extra usage, from this computer', () =
     }
   })
 
-  it('credits of an earlier fetch beside a running session\'s figure are not this reading\'s: the bars show, and no extra usage block', async () => {
+  it('credits of an earlier fetch beside a running session\'s figure are drawn with their own time, never the figure\'s', async () => {
     answer = async () => usageOk({ inSession: true, creditsFetchedAt: 1, credits: { currency: 'USD', used: 5, limit: 20, remaining: 15, enabled: true } })
     setHelperAccount('tab-remote', { account: 'me@example.com' }, SOURCE)
     await settle()
-    expect(last()).toMatchObject({ usageBuckets: BUCKETS, rateLimitExtra: { enabled: false, utilization: 0, usedUsd: 0, limitUsd: 0 } })
+    expect(last()).toMatchObject({ usageBuckets: BUCKETS, rateLimitExtra: { enabled: true, utilization: 25, usedUsd: 5, limitUsd: 20 }, rateLimitExtraAt: 1 })
   })
 
   it('"not available" for an account this computer does not hold, and nothing is read', async () => {
