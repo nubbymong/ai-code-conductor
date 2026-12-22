@@ -73,6 +73,9 @@ export function providerMembers<K extends OptionalProviderMethod>(members: reado
   return out
 }
 
+/** A file or folder name of one part, never `.` or `..`: what a settings part names is joined onto a home. */
+const PLAIN_PART_NAME = /^(?!\.\.?$)[A-Za-z0-9._-]{1,128}$/
+
 /** A package's saved-prices file name: a plain lower-case .json name, no
  *  separator and no leading dot. Tokenomics joins it onto the app's config
  *  folder to read and to write the day's copy, so a name that is not plain
@@ -104,6 +107,14 @@ export function packageRegistrationProblem(pkg: ProviderPackage): string | null 
     for (const fn of ['sanitizeManagedSettings', 'preflight', 'authoritySettingsKeys'] as const) {
       if (typeof ml[fn] !== 'function') return `managedLaunch.${fn}() must be a function`
     }
+  }
+  const st = pkg.settings
+  if (st !== undefined) {
+    if (typeof st !== 'object' || st === null) return 'settings must be an object when present'
+    if (typeof st.file !== 'string' || !PLAIN_PART_NAME.test(st.file)) return 'settings.file must be a plain file name'
+    if (st.accountFolder !== '' && (typeof st.accountFolder !== 'string' || !PLAIN_PART_NAME.test(st.accountFolder))) return 'settings.accountFolder must be empty or a plain folder name'
+    if (typeof st.whole !== 'boolean') return 'settings.whole must be true or false'
+    if (typeof st.compose !== 'function') return 'settings.compose() must be a function'
   }
   const rf = pkg.realmFolders
   if (rf !== undefined) {

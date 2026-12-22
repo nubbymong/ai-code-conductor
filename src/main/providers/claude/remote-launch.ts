@@ -61,7 +61,7 @@ import { SHARED_DIR_NAMES, underHostHome } from '../../../shared/account-folder'
 import { DEFAULT_CLI_AUTH_METHOD, isCliAuthMethod } from '../../../shared/account-web-session'
 import { effortWord } from '../../../shared/effort-word'
 import { isOpaqueId } from '../../../shared/providers/ids'
-import { sanitizeClaudeManagedSettings } from './managed-launch'
+import { sanitizeClaudeManagedSettings, CLAUDE_SETTINGS } from './managed-launch'
 import { claudeImagePasteKey } from './clipboard-paste'
 import { remoteCliNotFoundWhere } from '../types'
 import { remoteSessionNameArgs } from '../../session-name-launch'
@@ -313,6 +313,7 @@ export const CLAUDE_REMOTE_ACCOUNTS: RemoteAccounts = Object.freeze({
   configVar: CLAUDE_CONFIG_VAR,
   signOut: { program: 'claude', args: ['auth', 'logout'] },
   settingsCopy: (reads: readonly RemoteHostFile[]) => ({ name: 'settings.json', content: claudeAccountSettingsText(reads) }),
+  settings: CLAUDE_SETTINGS,
 })
 
 /** The CLI's own sign-in, in the words claude-cli-auth.ts claudeAuthCommand

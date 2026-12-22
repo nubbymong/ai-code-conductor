@@ -22,6 +22,8 @@ export const STATES = {
   'decision-failed': { word: 'decision failed', means: 'a canvas decision could not reach the agent' },
   'channel': { word: 'channel', means: 'the session loads a channel, so messages can arrive that nobody typed' },
   'left-out': { word: 'left out', means: 'a saved argument was left out of the start' },
+  'not-started': { word: 'did not start', means: 'the newest session of the account was refused before it started' },
+  'started-unchecked': { word: 'started unchecked', means: 'the newest session of the account started with something not checked' },
 } as const satisfies Readonly<Record<string, { word: string; means: string }>>
 
 export type StateId = keyof typeof STATES

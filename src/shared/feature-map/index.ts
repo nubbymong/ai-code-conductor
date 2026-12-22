@@ -3,6 +3,7 @@
 // thing a user can see or touch. tests/unit/architecture/feature-map.test.ts
 // judges it; docs/agent-conventions.md ("Feature map") says how to add to it;
 // ADR-065 says why it is shaped so.
+import { ACCOUNTS_FEATURES } from './accounts'
 import { LAYERS } from './layers'
 import { MACHINES_FEATURES } from './machines'
 import { SETTINGS_FEATURES } from './settings'
@@ -15,6 +16,7 @@ export const FEATURE_MAP: readonly MapLayer[] = [
   { ...LAYERS[1], features: SETTINGS_FEATURES },
   { ...LAYERS[2], features: WAITING_FEATURES },
   { ...LAYERS[3], features: MACHINES_FEATURES },
+  { ...LAYERS[4], features: ACCOUNTS_FEATURES },
 ]
 
 /** What is not on the map yet. Every other list (menus, settings, pages,
@@ -180,7 +182,6 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/session/SessionGitHubConfig.tsx': 5,
     'src/renderer/components/SessionHeader.tsx': 15,
     'src/renderer/components/SessionStatusStrip.tsx': 10,
-    'src/renderer/components/settings/AccountIsolationNotice.tsx': 2,
     'src/renderer/components/settings/AccountLogFoldersPanel.tsx': 2,
     'src/renderer/components/settings/accounts/accounts-ui.tsx': 3,
     'src/renderer/components/settings/accounts/AccountsSurface.tsx': 2,

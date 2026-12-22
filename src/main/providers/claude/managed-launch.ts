@@ -59,6 +59,7 @@ import type {
   SanitizedManagedSettings, ManagedCliCompatibility, PreflightFinding,
   ManagedLaunchPreflightInput, ManagedLaunchPreflight, ProjectScanSkipReason,
 } from '../../../shared/providers'
+import type { ProviderSettingsPart } from '../core'
 
 /**
  * The authority set is no longer written by hand. It is GENERATED from the
@@ -295,6 +296,19 @@ export function sanitizeClaudeManagedSettings(raw: string): SanitizedManagedSett
     return { text: null, removed: [], refused: 'settings.json is nested too deeply to copy safely' }
   }
 }
+
+/** Claude Code's settings part (ADR-068): the account's `.claude/settings.json` is the app's copy of the user's
+ *  own, made by the cleaner above. Nothing of the account's file is kept, so its text is not read. */
+export const CLAUDE_SETTINGS: ProviderSettingsPart = Object.freeze({
+  file: 'settings.json',
+  accountFolder: '.claude',
+  whole: true,
+  compose(user: string | null) {
+    if (user === null) return { text: null, leftOut: [], own: [] }
+    const { text, removed, refused } = sanitizeClaudeManagedSettings(user)
+    return { text, leftOut: removed, own: [], ...(refused !== undefined ? { refused } : {}) }
+  },
+})
 
 /** The longest value a transport variable is taken with. */
 const TRANSPORT_VALUE_MAX = 4096

@@ -4,7 +4,7 @@ import type { CodexOptions, LegacyVersion, PromptButtonResult, ProviderId, Sessi
 import type { AccountUsage, UsageBucket } from '../../shared/usage-types'
 import type { RealmOwnership } from '../../shared/providers'
 import type { HarnessStatus } from '../../shared/providers/harness'
-import type { AccountLease } from './core'
+import type { AccountLease, ProviderSettingsPart } from './core'
 
 /** The model names a run's footer may carry, as the screen readers take
  *  them: `listed` names, and whether a name on no list passes too. The same
@@ -441,6 +441,9 @@ export interface RemoteAccounts {
    *  2.1.3-beta.25 phase 4: absent, the folder's settings file is the CLI's
    *  own (Codex's config.toml), and a launch leaves it as it is. */
   settingsCopy?(reads: readonly RemoteHostFile[]): { readonly name: string; readonly content: string | null }
+  /** The package's settings part (ADR-068), the same object, where an added account takes the user's own settings on
+   *  a machine; absent where it does not yet. */
+  readonly settings?: ProviderSettingsPart
 }
 
 /** A host read as it came back: its text, or null when it was not read (not
