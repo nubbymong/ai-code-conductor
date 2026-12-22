@@ -10,11 +10,12 @@
  * terminal. What the real Codex does on the press is proven apart, in CI
  * (tests/integration/codex-right-press.test.ts).
  *
- * ITS LIMITS: the fake does not react to the mouse. The spec drops its
- * highlight itself at the moment the context menu comes, so this does not show
- * that the press reached the program (the wiring test and the real-Codex test
- * do), and "no menu" is watched for longer than the app waits, not timed
- * (the wiring test moves the clock).
+ * ITS LIMITS: the fake does not react to the mouse. The spec holds the right
+ * button down, drops the fake's highlight itself, and only then lets go (on
+ * Windows, where this job runs, the context menu comes at the release), so this
+ * does not show that the press reached the program (the wiring test and the
+ * real-Codex test do), and the app's own wait for a sign is covered by the
+ * wiring test, which moves the clock.
  */
 import { test, expect, type Page } from '@playwright/test'
 import fs from 'fs'
@@ -67,23 +68,37 @@ async function startTab(version: string, label: string): Promise<string> {
   return activeSessionId(page)
 }
 
-/** A right click a little way into the terminal, well above the cursor's row. */
-async function rightClick(shift = false): Promise<void> {
+/** A point a little way into the terminal, well above the cursor's row. */
+async function aPoint(): Promise<{ x: number; y: number }> {
   const box = await page.locator('[data-terminal-active] .xterm-screen').boundingBox()
   expect(box, 'the active terminal has no screen').toBeTruthy()
+  return { x: box!.x + 200, y: box!.y + 30 }
+}
+
+/** A right click there. */
+async function rightClick(shift = false): Promise<void> {
+  const at = await aPoint()
   if (shift) await page.keyboard.down('Shift')
-  await page.mouse.click(box!.x + 200, box!.y + 30, { button: 'right' })
+  await page.mouse.click(at.x, at.y, { button: 'right' })
   if (shift) await page.keyboard.up('Shift')
 }
 
 const menu = () => page.locator('[data-testid="terminal-ctx-menu"]')
 
-/** The fake's copy, at the moment of the next context menu: it drops its highlight. */
-async function dropHighlightAtTheMenu(sid: string): Promise<void> {
+/** A right click in which the fake copies: the button goes down, the fake drops
+ *  its highlight while it is held, and then the button comes up, which is when
+ *  the context menu comes (Windows). The app took its screen at the press and
+ *  finds the highlight gone at its first look, so no time limit is involved. */
+async function rightClickThatCopies(sid: string): Promise<void> {
+  const at = await aPoint()
+  await page.mouse.move(at.x, at.y)
+  await page.mouse.down({ button: 'right' })
   await page.evaluate((id) => {
     const api = (window as unknown as { electronAPI: { pty: { write: (id: string, data: string) => void } } }).electronAPI
-    document.addEventListener('contextmenu', () => api.pty.write(id, 'unlit\r'), { capture: true, once: true })
+    api.pty.write(id, 'unlit\r')
   }, sid)
+  await fakeDropped()
+  await page.mouse.up({ button: 'right' })
 }
 
 /** Watches for the menu for `ms`, longer than the app's own wait, and fails the
@@ -99,9 +114,7 @@ test('where Codex copies and pastes, a plain right click that copied or that it 
   test.setTimeout(90_000)
   const sid = await startTab(BOTH, 'E2E right press')
   // Something selected: the click copies, so no menu.
-  await dropHighlightAtTheMenu(sid)
-  await rightClick()
-  await fakeDropped()
+  await rightClickThatCopies(sid)
   await menuStaysShut()
   // Nothing selected: the click is Codex's own.
   await rightClick()
@@ -116,9 +129,7 @@ test('where Codex only copies, a press that took its highlight off opens no menu
   test.setTimeout(90_000)
   installFakeCodex(fakeDirOf(dataDir), COPIES, { mouse: true })
   const sid = await startTab(COPIES, 'E2E right press copies')
-  await dropHighlightAtTheMenu(sid)
-  await rightClick()
-  await fakeDropped()
+  await rightClickThatCopies(sid)
   await menuStaysShut()
   // Nothing is selected now, so there is nothing to copy: the menu is the way to paste.
   await rightClick()
