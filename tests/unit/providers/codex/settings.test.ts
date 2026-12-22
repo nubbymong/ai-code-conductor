@@ -532,6 +532,18 @@ describe('the user\'s own tools', () => {
     expect(values(merged(user, off))).toEqual({ ...values(user), 'history.persistence': 'none' })
   })
 
+  it('off takes out what equals the user\'s even after the program wrote the file anew and the app\'s line was lost', () => {
+    const imported = merged(user, null).split('\n').filter((l) => !l.startsWith('#')).join('\n')
+    const off = merged(user, imported, ['tools'])
+    expect(Object.keys(values(off)).filter((k) => k.startsWith('mcp_') || k === 'notify')).toEqual([])
+    expect(off).not.toContain(TOKEN)
+    expect(merged(user, off, ['tools'])).toBe(off)
+    // A tool of the same name that runs something else is the account's own, and stays.
+    const other = merged(user, changed(imported, 'command = "run"', 'command = "own"'), ['tools'])
+    expect(values(other)['mcp_servers.mine.command']).toBe('own')
+    expect(values(other)).not.toHaveProperty(['mcp_servers.web.url'])
+  })
+
   it('a server the account takes out stays out, on or off', () => {
     const on = merged(user, null)
     const without = on.replace(/\[mcp_servers\.web\][\s\S]*?(?=\n#|$)/, '')
