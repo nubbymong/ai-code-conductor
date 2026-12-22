@@ -7488,7 +7488,7 @@ jobs:
         # the windows-11-arm leg's step took 14 min 14 s of the 15 on a green run. The job's own
         # limit (30) still holds this step at 20 and the rest of the job, which took 1 min 37 s there.
         timeout-minutes: 20
-        run: cargo test --locked --no-fail-fast
+        run: cargo test --locked
 
       # The P7 script goes in as the record of how the probe ran (see the job's
       # header); it needs a 2.1.3-beta.5 artifact to run again.
@@ -7658,7 +7658,7 @@ jobs:
         working-directory: helper
         # The Helper job's limit (20, see its Test step).
         timeout-minutes: 20
-        run: cargo test --locked --no-fail-fast
+        run: cargo test --locked
 
       - name: Build the static arm64 Linux helper
         if: steps.scope.outputs.helper != 'false'
@@ -7923,7 +7923,7 @@ jobs:
         working-directory: helper
         # The Helper job's limit (20, see its Test step).
         timeout-minutes: 20
-        run: cargo test --locked --no-fail-fast --target x86_64-apple-darwin
+        run: cargo test --locked --target x86_64-apple-darwin
 
       # The app's own file check (scripts/verify-bundled-helper.mjs, each
       # macOS row's Mach-O check, the code-signature command included) meets
