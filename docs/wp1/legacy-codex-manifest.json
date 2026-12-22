@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-22T20:10:48.659Z",
-  "head": "922da2cc45b5fbd2ea1b24e9722913611a20d78b",
-  "tree": "f2d1917c1af1bfc5fb679908d7f086354769d007",
-  "scannedWorkingTree": true,
+  "generatedAt": "2026-12-22T21:34:58.896Z",
+  "head": "8e6ad9f63b8696a474dcaa27ddd87ee34ebc67b9",
+  "tree": "494b39dded182cf1ba5468f22166116cad3de972",
+  "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -3873,7 +3873,7 @@
         "P07",
         "P11"
       ],
-      "lineCount": 52
+      "lineCount": 54
     },
     {
       "path": "src/renderer/providers/codex/run.ts",
@@ -9023,7 +9023,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 53
+      "lineCount": 56
     },
     {
       "path": "tests/unit/renderer/codex-models.test.ts",
@@ -10093,7 +10093,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 131
+      "lineCount": 136
     },
     {
       "path": "tests/unit/renderer/strip-usage-consistency.test.ts",
