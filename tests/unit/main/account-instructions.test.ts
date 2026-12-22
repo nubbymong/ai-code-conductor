@@ -396,21 +396,43 @@ describe('a user\'s instructions file in an added account', () => {
 describe('at a start: the account\'s line', () => {
   const at = (): void => bringSettingsAtStart({ part, userHome: userDir, home, providerAccountId: 'acct-1', displayName: 'Prog', leftOut: [], settings: true })
 
-  it('brings the instructions also where the settings file cannot be written', () => {
-    give('one')
+  /** A start with settings to write, while nothing can be written to the account's files named in `full`. */
+  const startWhileFull = (...full: string[]): void => {
     fs.writeFileSync(path.join(userDir, 'prefs.txt'), 'k')
     const writes: ProviderSettingsPart = { ...part, compose: () => ({ text: 'composed', leftOut: [], own: [] }) }
     const real = vi.mocked(atomicWriteFileSync).getMockImplementation()!
     vi.mocked(atomicWriteFileSync).mockImplementation((file, data, opts) => {
-      if (path.basename(file) === 'prefs.txt') throw Object.assign(new Error('no'), { code: 'ENOSPC' })
+      if (full.includes(path.basename(file))) throw Object.assign(new Error('no'), { code: 'ENOSPC' })
       return real(file, data, opts)
     })
     try {
-      expect(() => bringSettingsAtStart({ part: writes, userHome: userDir, home, providerAccountId: 'acct-1', displayName: 'Prog', leftOut: [], settings: true })).toThrow()
+      bringSettingsAtStart({ part: writes, userHome: userDir, home, providerAccountId: 'acct-1', displayName: 'Prog', leftOut: [], settings: true })
     } finally {
       vi.mocked(atomicWriteFileSync).mockImplementation(real)
     }
+  }
+  const ids = (): string[] => accountSettingsFindingsFor('acct-1')?.findings.map((f) => f.id) ?? []
+
+  it('brings the instructions also where the settings file cannot be written', () => {
+    give('one')
+    expect(() => startWhileFull('prefs.txt')).toThrow()
     expect(held()).toBe('one')
+  })
+
+  it('says the instructions were not added also where the settings write throws', () => {
+    give('one')
+    expect(() => startWhileFull('prefs.txt', 'RULES.md')).toThrow()
+    expect(ids()).toEqual(['instructions-copy-refused'])
+  })
+
+  it('takes an old line about the instructions away also where the settings write throws', () => {
+    give('one')
+    vi.mocked(atomicWriteFileSync).mockImplementationOnce(() => { throw Object.assign(new Error('no'), { code: 'EPERM' }) })
+    at()
+    expect(ids()).toEqual(['instructions-copy-refused'])
+    expect(() => startWhileFull('prefs.txt')).toThrow()
+    expect(held()).toBe('one')
+    expect(ids()).toEqual([])
   })
 
   it('says it beside the settings line, in fixed words, and takes it away when a start brings it', () => {
