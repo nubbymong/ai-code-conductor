@@ -543,22 +543,27 @@ const defaultCommandDeps: CodexCommandDeps = {
   submit: (args, onWaiting) => (onWaiting ? window.electronAPI.pty.submitCommand(args, onWaiting) : window.electronAPI.pty.submitCommand(args)),
 }
 
+/** The latest line of each command on its way to main, by session. */
+const latestLines = new Map<string, { command: CliBarCommand }>()
+
 /**
  * 2.1.3-beta.25 plan phase 3, 2.1.3-beta.42: one of Codex's own control lines
  * typed by main (pty:submitCommand): the Model and Effort picks and the
  * picker, on this computer and on another machine, and Compact on another
  * machine. Resolves to what to tell the user: null when it was sent;
  * otherwise main's reason in words (codexCommandNote). `onWaiting` is told the
- * words when the line waits for the turn to end. The same line pressed again
- * while it is on its way is SENDING_ALREADY, and so is any while Compact is
- * typed; another pick goes to main, where a later one takes the place of one
- * still waiting. Never rejects: a door that fails says it was not sent.
+ * words when the line waits for the turn to end. The latest line on its way,
+ * pressed again, is SENDING_ALREADY, and so is any while Compact is typed; any
+ * other pick goes to main, where the last one takes the place of one still
+ * waiting. Never rejects: a door that fails says it was not sent.
  */
 export function sendCodexCommand(sessionId: string, command: CliBarCommand, deps: CodexCommandDeps = defaultCommandDeps, onWaiting?: (note: string) => void): Promise<string | null> {
   const pending = deps.pending ?? pendingSessions
-  const held = command === '/compact' ? sessionId : `${sessionId}\n${command}`
-  if (pending.has(sessionId) || pending.has(held)) return Promise.resolve(SENDING_ALREADY)
-  pending.add(held)
+  const name = `${sessionId}\n${command.split(' ')[0]}`
+  if (pending.has(sessionId) || latestLines.get(name)?.command === command) return Promise.resolve(SENDING_ALREADY)
+  const mine = { command }
+  latestLines.set(name, mine)
+  if (command === '/compact') pending.add(sessionId)
   let asked: Promise<SubmitTextResult>
   try {
     asked = onWaiting
@@ -568,5 +573,8 @@ export function sendCodexCommand(sessionId: string, command: CliBarCommand, deps
   return asked.then(
     (result) => codexCommandNote(result),
     () => CODEX_COMMAND_WORDS.notSent,
-  ).finally(() => { pending.delete(held) })
+  ).finally(() => {
+    if (latestLines.get(name) === mine) latestLines.delete(name)
+    if (command === '/compact') pending.delete(sessionId)
+  })
 }
