@@ -13,6 +13,11 @@
  *    from a session already working.
  *  - One check for the session due next, never sooner than CHECK_EVERY_MS after
  *    the last, and none while no session is working.
+ *  - A TAB THAT IS OPENING is not working: what is drawn while its start is on
+ *    its way or its link attaches or restarts, its first output, and what
+ *    follows either within OPENING_GRACE_MS, do not start the mark; a prompt
+ *    sent or a tool about to run does, at once, and nothing is taken from a
+ *    working session that attaches again. A restart ends the run and its mark.
  *  - THE TURN: the main agent's Stop or StopFailure makes the session idle at
  *    once, unless its sub-flows run, and what is drawn in the next moments does
  *    not make it working; a prompt sent or a tool about to run does, at once.
@@ -54,8 +59,9 @@ const onDataMock = vi.fn((sessionId: string, cb: (d: string) => void) => {
 
 const {
   useActiveStore, setupActiveListeners, teardownActiveListeners, noteActivityGrace, noteUserInput, applyWatchdogSubflows,
-  IDLE_AFTER_MS, CHECK_EVERY_MS, ACTIVITY_GRACE_MS, TURN_END_GRACE_MS,
+  IDLE_AFTER_MS, CHECK_EVERY_MS, ACTIVITY_GRACE_MS, TURN_END_GRACE_MS, OPENING_GRACE_MS,
 } = await import('../../../src/renderer/stores/activeStore')
+const { useTabLinkStore, noteStartIssued, noteStartAnswered } = await import('../../../src/renderer/stores/tabLinkStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { default: SessionRow } = await import('../../../src/renderer/components/sidebar/SessionRow')
 const { useSleepStore } = await import('../../../src/renderer/stores/sleepStore')
@@ -70,11 +76,24 @@ function setSessions(ids: string[]): void {
 }
 const isWorking = (id: string): boolean => useActiveStore.getState().activeIds.has(id)
 
-/** Each time the session's working mark turned on or off, with the clock's time. */
+/** Where every test's clock starts: far enough from zero for a tab to have opened before it. */
+const START = 1_000_000
+
+/** Tabs past their opening: each has drawn once, long ago, and any mark of it
+ *  is long gone. The clock comes back to where it was. */
+function opened(...ids: string[]): void {
+  vi.setSystemTime(Date.now() - 200_000)
+  for (const id of ids) emit(id)
+  vi.advanceTimersByTime(200_000)
+}
+
+/** Each time the session's working mark turned on or off, with the time since
+ *  the record began. */
 function recordFlips(id: string): { flips: Array<[number, boolean]>; stop: () => void } {
   const flips: Array<[number, boolean]> = []
+  const from = Date.now()
   const stop = useActiveStore.subscribe((now, before) => {
-    if (now.activeIds.has(id) !== before.activeIds.has(id)) flips.push([Date.now(), now.activeIds.has(id)])
+    if (now.activeIds.has(id) !== before.activeIds.has(id)) flips.push([Date.now() - from, now.activeIds.has(id)])
   })
   return { flips, stop }
 }
@@ -86,7 +105,7 @@ describe('activeStore — derivation from pty:data', () => {
     onDataMock.mockClear()
     setSessions([])
     vi.useFakeTimers()
-    vi.setSystemTime(0)
+    vi.setSystemTime(START)
   })
   afterEach(() => {
     teardownActiveListeners()
@@ -103,6 +122,7 @@ describe('activeStore — derivation from pty:data', () => {
   it('the first chunk is working at once, with no check run', () => {
     setSessions(['a'])
     setupActiveListeners()
+    opened(...useSessionStore.getState().sessions.map((x) => x.id))
     emit('a')
     expect(isWorking('a')).toBe(true)
   })
@@ -110,6 +130,7 @@ describe('activeStore — derivation from pty:data', () => {
   it.each([30_000, 60_000])('output every %i ms for ten minutes never leaves working', (every) => {
     setSessions(['a'])
     setupActiveListeners()
+    opened(...useSessionStore.getState().sessions.map((x) => x.id))
     const seen = recordFlips('a')
     for (let t = 0; t < 600_000; t += every) {
       emit('a')
@@ -122,6 +143,7 @@ describe('activeStore — derivation from pty:data', () => {
   it('with nothing more it turns idle once, between 65 and 75 s after the last output', () => {
     setSessions(['a'])
     setupActiveListeners()
+    opened(...useSessionStore.getState().sessions.map((x) => x.id))
     const seen = recordFlips('a')
     emit('a')
     vi.advanceTimersByTime(300_000)
@@ -134,6 +156,7 @@ describe('activeStore — derivation from pty:data', () => {
   it('output that goes on past a check and then stops still turns idle 65 to 75 s after the last chunk', () => {
     setSessions(['a'])
     setupActiveListeners()
+    opened(...useSessionStore.getState().sessions.map((x) => x.id))
     const seen = recordFlips('a')
     for (let t = 0; t <= 100_000; t += 5_000) {
       emit('a')
@@ -150,9 +173,11 @@ describe('activeStore — derivation from pty:data', () => {
     const ids = Array.from({ length: 10 }, (_, i) => 's' + i)
     setSessions(ids)
     setupActiveListeners()
+    opened(...useSessionStore.getState().sessions.map((x) => x.id))
     const offs: number[] = []
+    const from = Date.now()
     const stop = useActiveStore.subscribe((now, before) => {
-      if (now.activeIds.size < before.activeIds.size) offs.push(Date.now())
+      if (now.activeIds.size < before.activeIds.size) offs.push(Date.now() - from)
     })
     ids.forEach((id) => {
       emit(id)
@@ -168,6 +193,7 @@ describe('activeStore — derivation from pty:data', () => {
   it('only re-renders the store when the active SET changes', () => {
     setSessions(['a'])
     setupActiveListeners()
+    opened(...useSessionStore.getState().sessions.map((x) => x.id))
     let renders = 0
     const unsub = useActiveStore.subscribe(() => { renders++ })
     for (let i = 0; i < 100; i++) { emit('a'); vi.advanceTimersByTime(100) }
@@ -178,6 +204,7 @@ describe('activeStore — derivation from pty:data', () => {
   it('reconciles subscriptions: new session subscribed, removed session dropped', () => {
     setSessions(['a'])
     setupActiveListeners()
+    opened(...useSessionStore.getState().sessions.map((x) => x.id))
     expect(onDataMock).toHaveBeenCalledWith('a', expect.any(Function))
     setSessions(['a', 'b'])
     expect(onDataMock).toHaveBeenCalledWith('b', expect.any(Function))
@@ -190,6 +217,7 @@ describe('activeStore — derivation from pty:data', () => {
   it('a removed session leaves nothing behind: not in the set, and no check pending', () => {
     setSessions(['a'])
     setupActiveListeners()
+    opened(...useSessionStore.getState().sessions.map((x) => x.id))
     emit('a')
     expect(vi.getTimerCount()).toBe(1)
     setSessions([])
@@ -202,12 +230,14 @@ describe('activeStore — derivation from pty:data', () => {
     setupActiveListeners()
     const first = onDataMock.mock.calls.length
     setupActiveListeners()
+    opened(...useSessionStore.getState().sessions.map((x) => x.id))
     expect(onDataMock.mock.calls.length).toBe(first)
   })
 
   it('a chunk that holds no text is not output (an SSH tab status tick taken out of the stream)', () => {
     setSessions(['a'])
     setupActiveListeners()
+    opened(...useSessionStore.getState().sessions.map((x) => x.id))
     emit('a', '')
     expect(isWorking('a')).toBe(false)
   })
@@ -215,6 +245,7 @@ describe('activeStore — derivation from pty:data', () => {
   it('chunks within the activation grace are ignored — a click or a resize redraw never lights the pill (RC8)', () => {
     setSessions(['a'])
     setupActiveListeners()
+    opened(...useSessionStore.getState().sessions.map((x) => x.id))
     noteActivityGrace('a')               // focus-report/resize seen at t=0
     emit('a')                            // the TUI's redraw response, t=0: graced
     expect(isWorking('a')).toBe(false)
@@ -226,6 +257,7 @@ describe('activeStore — derivation from pty:data', () => {
   it('the grace is per-session — another session\'s output still counts', () => {
     setSessions(['a', 'b'])
     setupActiveListeners()
+    opened(...useSessionStore.getState().sessions.map((x) => x.id))
     noteActivityGrace('a')
     emit('a')                            // graced
     emit('b')                            // not graced
@@ -233,19 +265,20 @@ describe('activeStore — derivation from pty:data', () => {
     expect(isWorking('b')).toBe(true)
   })
 
-  it('a removed session drops its grace stamp with its subscription', () => {
+  it('a session that is removed and comes back is a new tab: it opens again', () => {
     setSessions(['a'])
     setupActiveListeners()
-    noteActivityGrace('a')
+    opened(...useSessionStore.getState().sessions.map((x) => x.id))
     setSessions([])                      // reconcile: sub + stamps dropped
     setSessions(['a'])                   // re-added: fresh subscription
-    emit('a')                            // no stale grace: stamps immediately
-    expect(isWorking('a')).toBe(true)
+    emit('a')                            // its first output, as a new tab
+    expect(isWorking('a')).toBe(false)
   })
 
   it('the user\'s own typing in an idle session does not start the mark; output after it does', () => {
     setSessions(['a'])
     setupActiveListeners()
+    opened(...useSessionStore.getState().sessions.map((x) => x.id))
     noteUserInput('a')
     emit('a')                            // the echo
     expect(isWorking('a')).toBe(false)
@@ -257,6 +290,7 @@ describe('activeStore — derivation from pty:data', () => {
   it('typing in a working session keeps it working, and nothing the user does makes it idle', () => {
     setSessions(['a'])
     setupActiveListeners()
+    opened(...useSessionStore.getState().sessions.map((x) => x.id))
     emit('a')                            // t=0: working
     noteUserInput('a')
     expect(isWorking('a')).toBe(true)
@@ -278,7 +312,7 @@ describe('activeStore — the count', () => {
     ;(window as any).electronAPI = { pty: { onData: onDataMock } }
     dataCallbacks.clear()
     vi.useFakeTimers()
-    vi.setSystemTime(0)
+    vi.setSystemTime(START)
     setSessions([])
   })
   afterEach(() => {
@@ -290,6 +324,7 @@ describe('activeStore — the count', () => {
     const ids = Array.from({ length: 10 }, (_, i) => 's' + i)
     setSessions(ids)
     setupActiveListeners()
+    opened(...ids)
     expect(vi.getTimerCount()).toBe(0)
 
     const timeouts = vi.spyOn(globalThis, 'setTimeout')
@@ -338,9 +373,10 @@ describe('activeStore — the end of a turn', () => {
     }
     dataCallbacks.clear()
     vi.useFakeTimers()
-    vi.setSystemTime(0)
+    vi.setSystemTime(START)
     useSessionStore.setState({ sessions: TABS as any })
     setupActiveListeners()
+    opened('cl', 'cx', 'far')
   })
   afterEach(() => {
     teardownActiveListeners()
@@ -565,6 +601,157 @@ describe('activeStore — the end of a turn', () => {
   })
 })
 
+// A tab that starts, is restored or attaches again draws its screen; nobody has
+// asked it anything (#860). The link's own store says where a tab stands.
+describe('activeStore — a tab that is opening', () => {
+  const hookCallbacks = new Set<(e: { sessionId: string; event: string; agentId?: string; ts: number }) => void>()
+  const hook = (sessionId: string, event: string, agentId?: string): void => {
+    for (const cb of hookCallbacks) cb({ sessionId, event, ...(agentId ? { agentId } : {}), ts: Date.now() })
+  }
+  const link = (id: string, state: 'attaching' | 'restarting' | null): void => useTabLinkStore.getState().set(id, state)
+  /** Ten restored tabs: both assistants, here and on another machine. The rule reads none of these fields. */
+  const TEN = Array.from({ length: 10 }, (_, i) => ({ id: 's' + i, provider: i % 2 ? 'codex' : 'claude', sessionType: i % 3 ? 'local' : 'ssh' }))
+  const IDS = TEN.map((t) => t.id)
+
+  beforeEach(() => {
+    hookCallbacks.clear()
+    ;(window as any).electronAPI = {
+      pty: { onData: onDataMock },
+      hooks: { onEvent: (cb: any) => { hookCallbacks.add(cb); return () => { hookCallbacks.delete(cb) } } },
+    }
+    dataCallbacks.clear()
+    vi.useFakeTimers()
+    vi.setSystemTime(START)
+    useSessionStore.setState({ sessions: TEN as any })
+    setupActiveListeners()
+  })
+  afterEach(() => {
+    teardownActiveListeners()
+    for (const id of IDS) link(id, null)
+    useTabLinkStore.setState({ links: {}, nothing: {} })
+    vi.useRealTimers()
+  })
+
+  it('the wait is ten seconds', () => {
+    expect(OPENING_GRACE_MS).toBe(10_000)
+  })
+
+  it('ten restored tabs drawing their replay: none reads working', () => {
+    for (const id of IDS) link(id, 'attaching')
+    for (const id of IDS) { emit(id); emit(id); emit(id) }   // the replay
+    for (const id of IDS) link(id, null)
+    vi.advanceTimersByTime(500)
+    for (const id of IDS) emit(id)                           // the repaint after it
+    expect(useActiveStore.getState().activeIds.size).toBe(0)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('the first output of a tab opens it: what follows within the wait starts nothing', () => {
+    emit('s0')
+    expect(isWorking('s0')).toBe(false)
+    vi.advanceTimersByTime(OPENING_GRACE_MS - 1)
+    emit('s0')
+    expect(isWorking('s0')).toBe(false)
+    vi.advanceTimersByTime(1)
+    emit('s0')                                               // output that goes on starts it
+    expect(isWorking('s0')).toBe(true)
+  })
+
+  it('while the start has not come back, each output puts the wait off', () => {
+    noteStartIssued('s1', 1)
+    emit('s1')                                               // the terminal's own first bytes
+    vi.advanceTimersByTime(20_000)
+    emit('s1')                                               // a password asked for, still starting
+    noteStartAnswered('s1', 1, true)
+    vi.advanceTimersByTime(2_000)
+    emit('s1')                                               // the banner
+    expect(isWorking('s1')).toBe(false)
+    vi.advanceTimersByTime(OPENING_GRACE_MS)
+    emit('s1')
+    expect(isWorking('s1')).toBe(true)
+  })
+
+  it('a restarted start that draws nothing for a while still opens before it counts', () => {
+    opened('s2')
+    link('s2', 'restarting')
+    noteStartIssued('s2', 2)
+    emit('s2')
+    noteStartAnswered('s2', 2, true)
+    emit('s2')
+    link('s2', null)
+    vi.advanceTimersByTime(3_000)
+    emit('s2')
+    expect(isWorking('s2')).toBe(false)
+  })
+
+  it.each(['UserPromptSubmit', 'PreToolUse'])('a kept tab whose turn still runs is working at its next %s', (event) => {
+    link('s0', 'attaching')
+    emit('s0')
+    hook('s0', event)
+    expect(isWorking('s0')).toBe(true)
+  })
+
+  it('or at its next output after the wait, when no event is heard', () => {
+    link('s0', 'attaching')
+    emit('s0')
+    link('s0', null)
+    vi.advanceTimersByTime(OPENING_GRACE_MS)
+    emit('s0')
+    expect(isWorking('s0')).toBe(true)
+  })
+
+  it('a working tab that loses its link and attaches again stays working, with no flip', () => {
+    opened('s0')
+    const seen = recordFlips('s0')
+    emit('s0')
+    vi.advanceTimersByTime(30_000)
+    link('s0', 'attaching')
+    emit('s0')                                               // the replay
+    link('s0', null)
+    vi.advanceTimersByTime(60_000)
+    emit('s0')
+    vi.advanceTimersByTime(60_000)
+    expect(seen.flips).toEqual([[0, true]])
+    seen.stop()
+  })
+
+  it('a restart ends the run and its mark, and what the new run draws as it opens starts nothing', () => {
+    opened('s0')
+    emit('s0')
+    expect(isWorking('s0')).toBe(true)
+    link('s0', 'restarting')
+    expect(isWorking('s0')).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
+    emit('s0')
+    link('s0', null)
+    vi.advanceTimersByTime(1_000)
+    emit('s0')
+    expect(isWorking('s0')).toBe(false)
+    vi.advanceTimersByTime(OPENING_GRACE_MS)
+    emit('s0')
+    expect(isWorking('s0')).toBe(true)
+  })
+
+  it('a restart forgets the agents of the run it ended', () => {
+    opened('s0')
+    emit('s0')
+    hook('s0', 'SubagentStart', 'a1')
+    link('s0', 'restarting')
+    link('s0', null)
+    hook('s0', 'UserPromptSubmit')
+    hook('s0', 'Stop')
+    expect(isWorking('s0')).toBe(false)
+  })
+
+  it('a tab made working by an event before it printed is past its opening', () => {
+    hook('s0', 'UserPromptSubmit')
+    hook('s0', 'Stop')
+    vi.advanceTimersByTime(TURN_END_GRACE_MS)
+    emit('s0')
+    expect(isWorking('s0')).toBe(true)
+  })
+})
+
 // The keys the user sends reach the store from each place that sends them.
 describe('activeStore — where the user\'s own keys are sent', () => {
   const write = vi.fn()
@@ -573,9 +760,10 @@ describe('activeStore — where the user\'s own keys are sent', () => {
     dataCallbacks.clear()
     write.mockClear()
     vi.useFakeTimers()
-    vi.setSystemTime(0)
+    vi.setSystemTime(START)
     setSessions(['a'])
     setupActiveListeners()
+    opened('a')
   })
   afterEach(() => {
     teardownActiveListeners()
