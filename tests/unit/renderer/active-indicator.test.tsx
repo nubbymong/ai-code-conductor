@@ -325,6 +325,23 @@ describe('activeStore — derivation from pty:data', () => {
     vi.advanceTimersByTime(40_000)       // t=140s: 80 s after the last chunk
     expect(isWorking('a')).toBe(false)
   })
+
+  // The grace of a click, a focus change or a resize holds only the START of the mark: a timer redrawn once a minute
+  // can fall inside it, and that redraw is all that keeps the card on.
+  it('a redraw that falls inside a click\'s grace still counts for a working session', () => {
+    setSessions(['a'])
+    setupActiveListeners()
+    opened(...useSessionStore.getState().sessions.map((x) => x.id))
+    const seen = recordFlips('a')
+    emit('a')                            // t=0: working
+    vi.advanceTimersByTime(59_600)
+    noteActivityGrace('a')               // a click, 0.4 s before the minute's redraw
+    vi.advanceTimersByTime(400)
+    emit('a')                            // t=60s: the redraw, inside the grace
+    vi.advanceTimersByTime(59_900)       // t=119.9s
+    expect(seen.flips).toEqual([[0, true]])
+    seen.stop()
+  })
 })
 
 // The work the rule costs: checks set, and writes of the store (#860).
