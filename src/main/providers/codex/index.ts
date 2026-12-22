@@ -12,7 +12,7 @@ import { CODEX_ENABLEMENT } from './enablement'
 import { CODEX_LOCAL_LAUNCH } from './local-launch'
 import { CODEX_LIFECYCLE } from './lifecycle'
 import { resolveCodexBinary, resolveCodexBinaryAsync, buildCodexSpawn, CODEX_SPAWN_PART, codexHookDataDir, sweepStaleCodexPickFolders, warmNodeExeOnPosix } from './spawn'
-import { openCodexScreen, feedCodexScreen, resizeCodexScreen, closeCodexScreen, hasCodexScreen, submitCodexText, submitCodexClipboard } from './session-screen'
+import { openCodexScreen, feedCodexScreen, resizeCodexScreen, closeCodexScreen, hasCodexScreen, submitCodexText, submitCodexClipboard, noteCodexRecordRights } from './session-screen'
 import { CODEX_CLIPBOARD_PASTE } from './clipboard-paste'
 import { codexDoorMembers } from './run-screen-doors'
 import type { CodexScreenPrimitives } from './run-screen-doors'
@@ -163,6 +163,7 @@ const CODEX_RUN_SCREEN: SessionRunScreen = {
   feed: (sessionId, data) => feedCodexScreen(sessionId, data),
   resize: (sessionId, cols, rows) => resizeCodexScreen(sessionId, cols, rows),
   close: (sessionId) => closeCodexScreen(sessionId),
+  noteRights: (sessionId, rights) => noteCodexRecordRights(sessionId, rights),
   ...CODEX_SCREEN_PRIMITIVES,
   ...codexDoorMembers(CODEX_SCREEN_PRIMITIVES),
   // A held terminal's lone Enter typed while it was detached goes this long
@@ -277,8 +278,8 @@ export class CodexProvider implements SessionProvider {
     // ADR-023: a conversation carried into this realm counts only from the carry on.
     const marks = this.carryMarks
     const allowanceAfter = marks ? (rolloutPath: string): number | null => marks.cutoff(sessionsDir, codexRolloutIdFromName(rolloutPath)) : undefined
-    const watch = opts.resumeId || opts.pickFile || opts.onClaim || opts.onRelease || opts.onShared || opts.onRollout || allowanceAfter
-      ? watchAndClaimRollout(sessionId, opts.cwd, opts.spawnTimestamp, onUpdate, sessionsDir, onAllowance, { resumeId: opts.resumeId, resumePath: opts.resumePath, pickFile: opts.pickFile, pickFolder: opts.pickFolder, ...(opts.picked ? { picked: opts.picked } : {}), onClaim: opts.onClaim, onRelease: opts.onRelease, onShared: opts.onShared, onRollout: opts.onRollout, ...(allowanceAfter ? { allowanceAfter } : {}) })
+    const watch = opts.resumeId || opts.pickFile || opts.onClaim || opts.onRelease || opts.onShared || opts.onRollout || opts.rights || allowanceAfter
+      ? watchAndClaimRollout(sessionId, opts.cwd, opts.spawnTimestamp, onUpdate, sessionsDir, onAllowance, { resumeId: opts.resumeId, resumePath: opts.resumePath, pickFile: opts.pickFile, pickFolder: opts.pickFolder, ...(opts.picked ? { picked: opts.picked } : {}), onClaim: opts.onClaim, onRelease: opts.onRelease, onShared: opts.onShared, onRollout: opts.onRollout, ...(opts.rights ? { rights: opts.rights } : {}), ...(allowanceAfter ? { allowanceAfter } : {}) })
       : watchAndClaimRollout(sessionId, opts.cwd, opts.spawnTimestamp, onUpdate, sessionsDir, onAllowance)
     if (!live) return watch
     // The realm's live figure lasts while one of its sessions still reports.

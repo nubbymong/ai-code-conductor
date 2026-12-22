@@ -154,8 +154,8 @@ export interface CodexRunRights {
   unknown: boolean
 }
 
-export function newCodexRunRights(since = 0, o: { keepsFullAccess?: boolean; afterGap?: boolean } = {}): CodexRunRights {
-  return { run: newCodexRightsTrack(o.afterGap), older: newCodexRightsTrack(o.afterGap), since, keepsFullAccess: o.keepsFullAccess === true, unknown: o.afterGap === true }
+export function newCodexRunRights(since = 0, o: { keepsFullAccess?: boolean; afterGap?: boolean; unknown?: boolean } = {}): CodexRunRights {
+  return { run: newCodexRightsTrack(o.afterGap), older: newCodexRightsTrack(o.afterGap), since, keepsFullAccess: o.keepsFullAccess === true, unknown: o.afterGap === true || o.unknown === true }
 }
 
 export function applyCodexRunRights(state: CodexRunRights, event: CodexRightsEvent): void {

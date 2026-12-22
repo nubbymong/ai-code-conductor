@@ -249,7 +249,8 @@ describe('the release of an update that keeps a session on its resume list', () 
     // The update keeps KEPT running (the session helper's answer).
     seam.setKeptLaunchCheck((sid) => sid === KEPT)
     const facts = lb.describeLaunch(KEPT)
-    expect(facts).toEqual({ conversation: null, account: ACCOUNT, hookFolder: null, pick: { file: pick.file, folder: pick.folder } })
+    // #847: with the pick, when this run began, for the take-over's reading of its rights.
+    expect(facts).toEqual({ conversation: null, account: ACCOUNT, hookFolder: null, pick: { file: pick.file, folder: pick.folder }, run: { since: expect.any(Number) } })
     end(KEPT)
     expect(part(KEPT)?.telemetry !== undefined).toBe(false)
     // The folder stays, the same folder, and the list can still record its pick there.

@@ -1035,7 +1035,8 @@ export function describeLaunch(sessionId: string): KeptLaunchFacts {
   const account = parts.map((p) => p.account).find((a): a is string => typeof a === 'string') ?? null
   const hookFolder = parts.map((p) => p.hookFolder).find((f): f is string => typeof f === 'string') ?? null
   const pick = parts.map((p) => p.pick).find((k) => k !== undefined)
-  return { conversation, account, hookFolder, ...(pick ? { pick } : {}) }
+  const run = parts.map((p) => p.run).find((k) => k !== undefined)
+  return { conversation, account, hookFolder, ...(pick ? { pick } : {}), ...(run ? { run } : {}) }
 }
 
 /**

@@ -183,7 +183,7 @@ import { noInboxWhy, type InboxHolderPort, type NoReplyWhy } from '../canvas/dec
 import type { HelperHookTarget, HelperHooksResult } from '../hooks/session-hooks-writer'
 import { isClaudeVersion } from '../hooks/helper-hook-commands'
 import type { HelperMcpConfigResult } from '../hooks/per-session-settings'
-import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay, ResumePick } from '../providers/types'
+import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay, ResumePick, KeptRunStart } from '../providers/types'
 import { describeKeptLaunch, holdKeptLaunch, removeKeptLaunch, serveKeptLaunch, setKeptLaunchCheck, setKeptTabSignals, setKeptTakeOver, unserveKeptLaunch, type RestoredTab } from '../sessions/kept-launches'
 import { sayLaunch } from '../sessions/session-directory'
 import { reasonDataText, type MachineReasonCode } from '../../shared/machine-reason-words'
@@ -869,6 +869,7 @@ export interface KeptRecord {
   folder: string | null
   bundled?: true
   pick?: ResumePick
+  run?: KeptRunStart
   hooks?: 'holder'
   tab?: Record<string, unknown>
   at: number
@@ -906,6 +907,12 @@ function keptPickOf(x: unknown): ResumePick | null {
   return { file, folder: { id: f.id, real }, ...(decided ? { decided } : {}) }
 }
 
+/** A kept record's run start: a time, and whether full access was kept; null when it does not read. */
+function keptRunOf(x: unknown): KeptRunStart | null {
+  const r = x && typeof x === 'object' ? x as Record<string, unknown> : {}
+  return typeof r.since === 'number' && Number.isFinite(r.since) && r.since >= 0 ? { since: r.since, ...(r.full === true ? { full: true as const } : {}) } : null
+}
+
 /** A kept record read strictly, from its file under the name `sid`: null
  *  when its id, tab and provider are not one agent session of this app's. A
  *  conversation, an account, a hook folder, a launch folder, a pick or a
@@ -921,6 +928,7 @@ function keptRecordOf(v: unknown, sid: string, os: HelperOs): KeptRecord | null 
   if (provider === undefined || r.provider !== provider) return null
   const text = (x: unknown, re: RegExp): string | null => (typeof x === 'string' && re.test(x) ? x : null)
   const pick = keptPickOf(r.pick)
+  const run = keptRunOf(r.run)
   const tab = keptTabOf(r.tab, label)
   return {
     session: sid,
@@ -932,6 +940,7 @@ function keptRecordOf(v: unknown, sid: string, os: HelperOs): KeptRecord | null 
     folder: launchFolder(r.folder, os),
     ...(r.bundled === true ? { bundled: true as const } : {}),
     ...(pick ? { pick } : {}),
+    ...(run ? { run } : {}),
     ...(r.hooks === 'holder' ? { hooks: 'holder' as const } : {}),
     ...(tab ? { tab } : {}),
     at: typeof r.at === 'number' && Number.isFinite(r.at) ? r.at : 0,
@@ -3287,6 +3296,7 @@ export class SessionHelperManager implements MachinesSource {
     let tab: unknown = last?.tab
     if (tabText !== undefined) { try { tab = JSON.parse(tabText) } catch { /* the last one */ } }
     const pick = facts.pick ?? last?.pick
+    const run = facts.run ?? last?.run
     return keptRecordOf({
       v: 1, session: sid, label, provider,
       conversation: facts.conversation ?? last?.conversation ?? null,
@@ -3295,6 +3305,7 @@ export class SessionHelperManager implements MachinesSource {
       folder: shape.cwd,
       ...(shape.bundled ? { bundled: true } : {}),
       ...(pick ? { pick } : {}),
+      ...(run ? { run } : {}),
       ...(hooks ? { hooks: 'holder' } : {}),
       ...(tab ? { tab } : {}),
       at,
