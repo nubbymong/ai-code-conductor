@@ -853,6 +853,17 @@ describe('a tool or a group the account took a key out of', () => {
     expect(got['mcp_servers.m.command']).toBe('my-server')
   })
 
+  it('a key taken out and written back with the user\'s value is the user\'s again at the first start', () => {
+    const user = lines('[mcp_servers.m]', 'command = "run"', 'args = ["a"]')
+    const gone = merged(user, changed(merged(user, null), 'args = ["a"]\n', ''))
+    const back = changed(gone, 'command = "run"', 'command = "run"\nargs = ["a"]')
+    const out = compose(user, back)
+    expect(out.own).toEqual([])
+    expect(mine(out.text ?? back)).toHaveProperty(['mcp_servers.m.args'])
+    expect(mine(out.text ?? back)).toHaveProperty(['mcp_servers.m.command'])
+    expect(merged(user, out.text ?? back)).toBe(out.text ?? back)
+  })
+
   it('a profile the user keeps is kept whole with its selector after the account took the sandbox mode out', () => {
     const profile = ['[permissions.work.filesystem]', '"/a" = "read"']
     const [got, was] = after(lines('sandbox_mode = "workspace-write"', 'default_permissions = "work"', ...profile), 'sandbox_mode = "workspace-write"\n',
