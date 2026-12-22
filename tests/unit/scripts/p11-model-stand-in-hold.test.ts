@@ -171,3 +171,15 @@ describe('the model stand-in holds a turn', () => {
     }
   })
 })
+
+describe('what a request says of its tools and of the calls it answers', () => {
+  it('lists the tools by name and the calls whose output it carries, so a test can tell an answered question from a second request', async () => {
+    const { events, url } = await start(true)
+    await (await ask(url, 'say-outputs-1', TOOLS, [{ type: 'function_call_output', call_id: 'call_p11_7', output: 'done' }])).text()
+    await (await ask(url, 'say-outputs-2')).text()
+    const [first, second] = events.filter((e) => e.ev === 'request')
+    expect(first.toolNames).toEqual(['exec_command', 'request_user_input', 'update_plan', 'mcp__p11tool:p11_touch'])
+    expect(first.callOutputs).toEqual(['call_p11_7'])
+    expect(second.callOutputs).toEqual([])
+  })
+})

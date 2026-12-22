@@ -25,8 +25,9 @@
 // choices (Codex offers it in Plan mode); `plan`, update_plan, which needs no
 // approval. A held response the CLI closes itself is told as `held-closed`.
 // With keepUserTexts, a request's event also carries every user item's text,
-// whole (`userTexts`), so a test can count what was sent, and the reasoning
-// effort it asked for (`effort`).
+// whole (`userTexts`), so a test can count what was sent, the reasoning effort
+// it asked for (`effort`), the tools it lists (`toolNames`) and the calls
+// whose output it carries (`callOutputs`: an answered or refused question).
 //
 // A turn is a request that carries tools (for Claude Code, a streamed one)
 // and whose user text names a run with the probe's marker, "p11 probe
@@ -194,6 +195,12 @@ function readResponses(body) {
     named = namedPart(parts) || named;
   }
   return { images, run: named ? named.run : null, text: named ? named.text : null };
+}
+
+/** The calls whose output a request carries (keepUserTexts). */
+function callOutputsOf(body) {
+  const input = Array.isArray(body && body.input) ? body.input : [];
+  return input.filter((it) => it && it.type === 'function_call_output' && typeof it.call_id === 'string').map((it) => it.call_id);
 }
 
 /** Each user item's text, whole (keepUserTexts). */
@@ -402,7 +409,7 @@ function createModelStandIn({ onEvent, keepUserTexts = false }) {
         if (toolUse) called.add(step.run);
         const unscripted = step && (step.step === 'again' || step.step === 'other');
         const script = step ? { ...step, ...(toolUse ? { toolUse } : {}), ...(unscripted ? { shape: messagesShape(body) } : {}) } : null;
-        onEvent({ ...base, api: c.api, kind: c.kind, run: c.run, images: c.images, text: c.text ? c.text.slice(0, 400) : null, ...(script ? { script } : {}), ...(keepUserTexts && c.api === 'responses' ? { userTexts: userTextsOf(body), effort: (body.reasoning && body.reasoning.effort) || null } : {}) });
+        onEvent({ ...base, api: c.api, kind: c.kind, run: c.run, images: c.images, text: c.text ? c.text.slice(0, 400) : null, ...(script ? { script } : {}), ...(keepUserTexts && c.api === 'responses' ? { userTexts: userTextsOf(body), effort: (body.reasoning && body.reasoning.effort) || null, toolNames: listedTools(body).map((t) => (t.namespace ? `${t.namespace}:${t.name}` : t.name)), callOutputs: callOutputsOf(body) } : {}) });
         const text = !step || unscripted ? (c.kind === 'turn' ? 'p11 ok' : 'ok') : step.step === 'answer' ? REVIEW_DONE_TEXT : REVIEW_NOT_OFFERED_TEXT;
         if (c.api === 'responses' && c.kind === 'turn' && HOLD_RUN_RE.test(c.run) && !heldOnce.has(c.run)) {
           heldOnce.add(c.run);
