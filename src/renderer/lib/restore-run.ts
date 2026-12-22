@@ -13,6 +13,7 @@
  *   MACHINES a machine is asked once: its first tab begins alone; while it has not answered its other tabs wait; when it does not answer
  *            (10 s, or it says it was not reached) that tab and every other tab of it are kept at once, none of the others begun. A tab whose
  *            machine has answered but that has printed nothing yet lets the machine's other tabs go, and says Not ready if its time runs out.
+ *            At the cover's end a tab never begun says Not ready when its machine has answered, and No answer when nothing has been heard from it.
  *   ASKS     a session whose first click would ask the user something (an account to choose, a sign-in to confirm) is kept and its start is not
  *            begun: it starts at the user's click, as today. A dialog a started tab opens is read the same way.
  *   COVER    not drawn for the first 300 ms (a run that ends before is never drawn); late after 5 s with nothing back; held whole 0.5 s after the end
@@ -84,7 +85,7 @@ export const RESTORE_LIMITS = Object.freeze({
 export const KEPT_WORDS = Object.freeze({
   /** A machine that did not answer (10 s, or not reached). */
   noAnswer: 'No answer',
-  /** A session of this computer, or of a machine that answered it, that was not back in time. */
+  /** A session of this computer, one its machine answered, or one never begun on a machine that had answered, that was not back in time. */
   notReady: 'Not ready',
 })
 
@@ -346,8 +347,9 @@ class Active {
   }
 
   private applyLimits(n: number): void {
-    /** Whether its time ran out on a machine that has said nothing to this tab. */
-    const unanswered = (r: Rec): boolean => r.machine !== null && !r.answered
+    /** Whether its time ran out on a machine that has said nothing: to this tab, or, for a tab never begun, to any tab (the machine's state). */
+    const unanswered = (r: Rec): boolean =>
+      r.machine !== null && !r.answered && !(r.state === 'waiting' && this.machines.get(r.machine)?.state === 'answered')
     for (const r of this.recs) {
       if (r.state === 'starting' && r.startedAt !== null && n - r.startedAt >= RESTORE_LIMITS.tabMs) {
         this.keep(r, unanswered(r) ? KEPT_WORDS.noAnswer : KEPT_WORDS.notReady, unanswered(r) ? 'silence' : 'late')
