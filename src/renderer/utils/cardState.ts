@@ -12,20 +12,17 @@
  *   needs-check  the app has stopped trying (a refused sign-in, a changed host key): a press or a Check starts again.
  *   unreachable  the last try did not reach the machine, and the app keeps trying.
  *   checking     a try is open now, or the machine's quick tries are running (a card has no link, so Reconnecting reads Checking).
- *   resumable    nothing is wrong with the machine: the session was there at the last look, or no look has answered yet.
+ *   ready        nothing is wrong with the machine: the session was there at the last look, or no look has answered yet.
  */
 import type { DetachedRemote } from '../../shared/types'
 import type { ReachView } from '../../shared/reach-view'
+import { filterLiveEntries } from './detachedRemotes'
 
-export type CardState = 'resumable' | 'checking' | 'unreachable' | 'needs-check' | 'ended'
+export type CardState = 'ready' | 'checking' | 'unreachable' | 'needs-check' | 'ended'
 
-/**
- * The one word that is the card's own: its session was there at the last look (until the approved Left running group names it, PR 7).
- * The other four are not said here: Checking, Unreachable and Needs Check are the title bar's machine words (lib/linkRetry.ts
- * MACHINE_STATE_WORDS) and Ended is the tab's (lib/tab-toast-words.ts TOAST_WORDS), so one word means one thing in every place that
- * says it, and a rename of one changes it in ONE table.
- */
-export const RESUMABLE_WORD = 'Resumable'
+// The words a card says are not kept here: Ready is the Left running group's (shared/machine-reach.ts LEFT_RUNNING_WORDS), Checking,
+// Unreachable and Needs Check are the title bar's machine words (lib/linkRetry.ts MACHINE_STATE_WORDS) and Ended is the tab's
+// (lib/tab-toast-words.ts TOAST_WORDS), so one word means one thing in every place that says it, and a rename changes it in ONE table.
 
 /** A card of a session the helper of a machine keeps, with that machine's device id. */
 export function isHelperCard(e: Pick<DetachedRemote, 'mux' | 'did'>): boolean {
@@ -42,15 +39,26 @@ export function cardStateOf(entry: Pick<DetachedRemote, 'sessionId' | 'mux' | 'd
   if (!isHelperCard(entry)) return null
   if (cardEnded(view, entry.sessionId)) return 'ended'
   const m = view.machines.find((x) => x.did === entry.did)
-  if (!m) return 'resumable'
+  if (!m) return 'ready'
   if (m.state === 'needs-check') return 'needs-check'
   if (m.state === 'unreachable') return 'unreachable'
   return 'checking'
 }
 
-/** The cards whose session the machine LISTED at its last look and that stand Resumable now: what the amber counters count. */
+/**
+ * The left-running cards the title bar's Statuses reads (lib/linkRetry.ts machinePartsOf): each card of a session its machine's helper
+ * keeps (a card of a session kept under tmux is never asked after) that is not open as a tab, with its machine's device id and the name
+ * the card shows. Its state is main's (cardStateOf); this only says which cards there are.
+ */
+export function leftRunningOf(entries: ReadonlyArray<DetachedRemote>, liveSessionIds: ReadonlySet<string>): Array<{ id: string; did: string; name: string }> {
+  return filterLiveEntries([...entries], liveSessionIds)
+    .filter(isHelperCard)
+    .map((e) => ({ id: e.sessionId, did: e.did as string, name: e.label || e.sessionId }))
+}
+
+/** The cards whose session the machine LISTED at its last look and that stand Ready now: what the amber counters count. */
 export function readyCards<T extends Pick<DetachedRemote, 'sessionId' | 'mux' | 'did'>>(entries: ReadonlyArray<T>, view: Pick<ReachView, 'machines' | 'cards'>): T[] {
   const ready = view.cards?.ready
   if (!ready || ready.length === 0) return []
-  return entries.filter((e) => ready.includes(e.sessionId) && cardStateOf(e, view) === 'resumable')
+  return entries.filter((e) => ready.includes(e.sessionId) && cardStateOf(e, view) === 'ready')
 }

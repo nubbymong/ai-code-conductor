@@ -13,7 +13,7 @@
  *   that path read there first, by the system's own readlink, through the
  *   same run mode; a read that fails leaves the recorded path.
  * - A refusal starts nothing; a failure is said in the machine's words
- *   (Permission denied, Not reachable, Timed out, No session helper).
+ *   (Permission denied, Unreachable, Timed out, No session helper).
  * - Claude Code's own update there is `<claudePath> update`.
  *
  * Nothing runs: the run mode is a fake.
@@ -102,7 +102,7 @@ describe('updateOnMachine', () => {
   it('a failure is said in the machine\'s words', async () => {
     const step = (r: any) => vi.fn(async (_c: any, _m: any, spec: any) => (spec.argv[0] === READLINK ? done(1) : r))
     expect(await updateOnMachine(ctx, M, 'tool', '1.2.3', step(done(243, '', 'npm error code EACCES\nnpm error path /usr/lib')))).toMatchObject({ ok: false, reason: 'Permission denied', line: 'npm error path /usr/lib' })
-    expect(await updateOnMachine(ctx, M, 'tool', '1.2.3', step({ outcome: null, stdout: '', stderr: '', timedOut: false, cancelled: false, failure: 'pi.lan could not be reached: Connection refused' }))).toMatchObject({ ok: false, reason: 'Not reachable' })
+    expect(await updateOnMachine(ctx, M, 'tool', '1.2.3', step({ outcome: null, stdout: '', stderr: '', timedOut: false, cancelled: false, failure: 'pi.lan could not be reached: Connection refused' }))).toMatchObject({ ok: false, reason: 'Unreachable' })
     expect(await updateOnMachine(ctx, M, 'tool', '1.2.3', step({ outcome: null, stdout: '', stderr: '', timedOut: true, cancelled: false }))).toMatchObject({ ok: false, reason: 'Timed out' })
     expect(await updateOnMachine(ctx, M, 'tool', '1.2.3', step({ outcome: { code: null, signal: 9, timeout: true, cut: false }, stdout: '', stderr: '', timedOut: false, cancelled: false }))).toMatchObject({ ok: false, reason: 'Timed out' })
     expect(await updateOnMachine(ctx, M, 'tool', '1.2.3', step({ outcome: null, stdout: '', stderr: '', timedOut: false, cancelled: false, failure: 'Pi did not answer the session helper (is it still added? press Check on the Machines page)' }))).toMatchObject({ ok: false, reason: 'No session helper' })

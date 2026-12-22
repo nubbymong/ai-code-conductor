@@ -32,7 +32,7 @@ export interface BarAccounts {
 }
 
 /** A reason from main, as its one line. */
-export interface Reason { code?: MachineReasonCode; data?: string; text?: string; /** When it last answered (Not reachable): Last seen and the time. */ seen?: string }
+export interface Reason { code?: MachineReasonCode; data?: string; text?: string; /** When it last answered (Unreachable): Last seen and the time. */ seen?: string }
 
 export function ThisComputerBar({ problem, onRefresh, onOpenSettings, rows, empty, busy, headingRef, tools, toolsFailed, accounts, helperVersion, selfTest, selfTestRunning, selfTestJustPassed, canSelfTest, onRunSelfTest, outlivesApp, clock }: {
   /** The helper's reason when it is not Ready (Failed), or the read's (Not read). */
@@ -173,7 +173,7 @@ export function RemoteBar({ name, address, needsCheck, setup, setupHeadingRef, o
             action={MACHINE_ACTIONS.remove}
             name={name}
             confirm={removing === 'not-answering' ? MACHINE_ACTIONS.removeAnyway : MACHINE_ACTIONS.remove}
-            line={removing === 'not-answering' ? MACHINE_WORDS.removeNotReachable : undefined}
+            line={removing === 'not-answering' ? MACHINE_WORDS.removeUnreachable : undefined}
             more={removing === 'ask' && signedIn > 0 ? accountsSignedInLine(signedIn) : undefined}
             onConfirm={onRemoveConfirm}
             onKeep={onRemoveKeep}

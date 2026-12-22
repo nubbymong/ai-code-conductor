@@ -274,7 +274,7 @@ describe('a press and a wake start a tab\'s own count of attaches that failed on
 
 // REACH41 PR 6, merge check: a machine that needed a Check is held with the word of the final answer that stopped it (how). A press
 // that lets go of it with no tab waiting (a new tab on a machine that answers: the app presses, then waits) must let go of that word
-// too: how is the owner's sign that the machine is out (the Machines page reads Checking with how as Not reachable), and a machine
+// too: how is the owner's sign that the machine is out (the Machines page reads Checking with how as Unreachable), and a machine
 // that answers has none.
 describe('a press out of Needs Check with nothing waiting lets go of how the machine was stopped', () => {
   it('a kept tab that stays is refused its sign-in and closed; then a press and a new tab on a machine that answers: no how while it attaches, and none after', async () => {

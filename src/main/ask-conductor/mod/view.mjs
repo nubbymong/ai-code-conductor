@@ -163,7 +163,7 @@ export function bandRows(state, columns, live) {
   return [first([machines, helpers]), [{ t: '▎', c: BRAND }, { t: ' ' }, ...accounts]]
 }
 
-const MACHINE_STATE_WORDS = { ready: 'Ready', reachable: 'Reachable', 'needs-check': 'Needs Check', 'not-reachable': 'Not reachable' }
+const MACHINE_STATE_WORDS = { ready: 'Ready', reachable: 'Reachable', 'needs-check': 'Needs Check', 'not-reachable': 'Unreachable' }
 const MACHINE_STATE_COLOURS = { ready: GREEN, reachable: GREEN, 'needs-check': AMBER, 'not-reachable': RED }
 const SESSION_WORDS = { working: 'working', 'needs-you': 'needs you', idle: 'idle' }
 

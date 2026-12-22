@@ -72,7 +72,7 @@ export const UPDATE_FAILURE_WORDS = {
   busy: 'File in use',
   notFound: 'Not found',
   timeout: 'Timed out',
-  unreachable: 'Not reachable',
+  unreachable: 'Unreachable',
   noAnswer: 'No answer',
   noHelper: 'No session helper',
   unknownInstall: 'Unknown install',

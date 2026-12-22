@@ -4,7 +4,7 @@
 // account's identity.
 //
 // Claude's chips (the strip, the sidebar card, the session header, the launch
-// picker and the Remote Resumable list) found their colour in the email-keyed
+// picker and the Left running list) found their colour in the email-keyed
 // overrides setting. The account list mirrors each Claude profile to an
 // identity and carries that override into the identity's colour when it does
 // (the reconcile's legacy snapshot: override, else the profile's own key, else

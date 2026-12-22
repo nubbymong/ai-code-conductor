@@ -200,7 +200,7 @@ describe('main\'s word on a tab\'s helper update', () => {
   it('failed: Helper update failed, one reason line by its code, and Retry, the tab\'s Restart', () => {
     helperUpdateNotice({ sessionId: 'tab-1', state: 'failed', unreachable: true }, deps())
     const t = toastOf()
-    expect(t).toMatchObject({ text: 'Helper update failed', tone: 'error', ms: null, hint: ['Not reachable'] })
+    expect(t).toMatchObject({ text: 'Helper update failed', tone: 'error', ms: null, hint: ['Unreachable'] })
     expect(t.action?.label).toBe('Retry')
     expect(useTabLinkStore.getState().links['tab-1']).toBe('off')
     act(() => t.action!.run())
@@ -550,6 +550,6 @@ describe('the walker itself fails on a sentence', () => {
     expect(sentenceProblems(['The session you left running on the host is gone.'])).toHaveLength(1)
     expect(sentenceProblems(['a\nb'])).toHaveLength(1)
     expect(sentenceProblems(['one two three four five six seven eight nine ten eleven twelve thirteen'])).toHaveLength(1)
-    expect(sentenceProblems(['Helper update failed', 'Not reachable'])).toEqual([])
+    expect(sentenceProblems(['Helper update failed', 'Unreachable'])).toEqual([])
   })
 })

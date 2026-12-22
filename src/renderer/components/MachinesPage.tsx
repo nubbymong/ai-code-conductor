@@ -505,7 +505,7 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
         <RemoteBar
           name={name}
           address={addressText(m.target)}
-          needsCheck={needsCheckOf(m, st, m.lastSeen !== undefined ? seenText(m.lastSeen, remote.now) : null)}
+          needsCheck={needsCheckOf(m, st, m.lastSeen !== undefined ? seenText(m.lastSeen, remote.now) : null, shownRemote.owner)}
           setup={shownRemote.setup ?? null}
           setupHeadingRef={setupHeading}
           onCopy={(text) => { void onCopy(text) }}

@@ -1063,6 +1063,9 @@ button.cap-part:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(-
 .cap-part.cap-sess { gap: 0; padding-right: 8px; }
 .cap-go { min-width: 0; max-width: 150px; height: 16px; margin: 0; padding: 0; border: 0; background: none; font: inherit; letter-spacing: inherit; line-height: 16px; color: inherit; overflow: hidden; text-overflow: ellipsis; cursor: pointer; transition: color var(--m) var(--m-ease); }
 .cap-go:hover { color: var(--text-primary); }
+/* Cards alone wait on the machine: no tab to open, so the text is switched off and reads as a label, not a control. */
+.cap-go[aria-disabled="true"] { cursor: default; }
+.cap-go[aria-disabled="true"]:hover { color: inherit; }
 /* Inside the capsule (it clips), as every other part's ring: a 16px button is nearly the 18px capsule. */
 .cap-go:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: -2px; }
 /* The app's group is at most 560px and clips. Services and Sentinel are what the user must always reach,
@@ -1590,29 +1593,48 @@ button.grp-tw:hover { color: var(--text-primary); }
    at full strength and eases in and out over 200ms with its FadeSlot below:
    motion on a change, never as a loop. */
 
-/* Remote Resumable card (SSH Persistent Phase 3). The base fill is set inline
-   per card (`--rr-card-bg`) because a gone card carries a danger tint the
-   others do not — and an inline background beats any hover class, so the hover
-   has to lift the card's OWN base rather than name a fixed colour. Everything
-   else about the card is the mockup's: dim surface, subtle border, an identity
-   inset bar at 30% supplied inline. */
-.rr-card {
-  background: var(--rr-card-bg, var(--surface-base));
-  border: 1px solid var(--border-subtle);
-  transition: background 120ms, border-color 120ms;
-}
-.rr-card:hover {
-  background: color-mix(in srgb, var(--text-primary) 7%, var(--rr-card-bg, var(--surface-base)));
-  border-color: var(--border-strong);
-}
+/* Left running (2.1.3-beta.42, lane REACH41, PR 7; the approved "Machine setup and Left running" v1): the sessions left running on a
+   machine, at the foot of the Running tab. The group takes the room its cards need, up to half of the view, then scrolls by itself.
+   A card is a session card (.session-card, .cd-*: its surface, its line, its colour down its left edge, its name) of two rows: the name
+   and its one status; then the machine with its next try, what a press does and the harness. It has no context bar and no account:
+   nothing is read from a session that has no tab. */
+.lr-group { flex: none; display: flex; flex-direction: column; max-height: 50%; min-height: 0; padding: 0 8px 6px; border-top: 1px solid var(--border-subtle); }
+.lr-head { flex: none; margin-top: 2px; }
+.lr-fold { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; height: 24px; margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.lr-fold .grp-name { flex: 0 1 auto; }
+.lr-fold[aria-expanded="false"] .grp-tw svg { transform: rotate(-90deg); }
+.lr-count { flex: none; margin-left: 2px; font-size: 10px; line-height: 16px; font-variant-numeric: tabular-nums; color: var(--color-overlay1); }
+.lr-cards { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; }
+.session-card.lr-card { flex: none; padding: 6px 10px; }
+.lr-card .cd-rows { grid-template-areas: "top top" "mach model"; }
+.lr-card .cd-mach { margin-top: 4px; color: var(--text-muted); }
+.lr-card .cd-model { margin-top: 4px; gap: 6px; }
+.side[data-density="compact"] .lr-card .cd-rows { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "top top" "mach model"; }
+.lr-card[data-state="checking"] { cursor: default; }
+.lr-next { flex: none; }
+.cd-mach-n + .lr-next::before { content: '\00B7'; display: inline-block; width: 13px; text-align: center; }
+/* The one status: a dot and a word in one capsule, the colour of its state. Checking and Ended are neutral, Ended with a hollow dot;
+   it never steps back, it is the card's state. */
+.lr-st { --tone: var(--text-muted); flex: none; display: inline-flex; align-items: center; gap: 5px; height: 18px; padding: 0 8px 0 7px; border-radius: 999px; font-size: 10px; line-height: 1; font-weight: 600; letter-spacing: .01em; white-space: nowrap; color: var(--tone); background: color-mix(in srgb, var(--text-primary) 7%, transparent); }
+.lr-st[data-tone="success"] { --tone: var(--status-success); background: color-mix(in srgb, var(--tone) 16%, transparent); }
+.lr-st[data-tone="danger"] { --tone: var(--status-danger); background: color-mix(in srgb, var(--tone) 16%, transparent); }
+.lr-st[data-tone="warning"] { --tone: var(--status-warning); background: color-mix(in srgb, var(--tone) 16%, transparent); }
+.lr-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--tone); }
+.lr-dot[data-hollow] { background: transparent; box-shadow: inset 0 0 0 1.5px var(--tone); }
+/* What a press does, where a press does something of its own: one cap, one word. The whole card is the button; the cap is its word. */
+.lr-act { flex: none; display: inline-flex; align-items: center; height: 18px; padding: 0 8px; border-radius: 999px; font-size: 10px; line-height: 1; font-weight: 600; letter-spacing: .01em; white-space: nowrap; color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 11%, transparent); transition: background-color var(--m) var(--m-ease); }
+.lr-card:is(:hover, :focus-visible) .lr-act { background: color-mix(in srgb, var(--text-primary) 20%, transparent); }
+/* As the panel narrows: the harness goes, then the next try, never the status. */
+@container card (width < 200px) { .lr-card .hpill { display: none; } }
+@container card (width < 176px) { .lr-card .lr-next { display: none; } }
+/* Checking's dot is the one thing that moves (the beat below, .rr-host-check); with motion reduced it holds, and the word says it. */
+@media (prefers-reduced-motion: reduce) { .lr-st[data-lr="checking"] .lr-dot { opacity: .7; } }
+@media (prefers-contrast: more), (forced-colors: active) { .lr-st, .lr-act { box-shadow: inset 0 0 0 1px var(--border-strong); } }
 
-/* Remote Resumable host-check dot (SSH Persistent Phase 3, owner call on the
-   sidebar-replica canvas): while a tier-2 SSH verify is IN FLIGHT for a card,
-   the card keeps its LAST-KNOWN state pill and the only hint is this 5px dot
-   appended to the host line. Deliberately not a third pill and not a spinner —
-   a check is not a state, and a card that flickered "Checking" every focus
-   event read as broken. Slow (2.4s) so it reads as breathing, not as an alert.
-   Reduced motion: the dot just holds, still present, still meaning "checking". */
+/* The Checking dot (SSH Persistent Phase 3, owner call on the sidebar-replica canvas; since 2.1.3-beta.42 the dot of a Left running
+   card's Checking status, where the word is Checking): not a spinner. Slow (2.4s) so it reads as breathing, not as an alert; main
+   holds Checking for at least a second, so it is not a flicker. Reduced motion: the dot just holds, still present, still meaning
+   "checking". */
 .rr-host-check { animation: rr-host-check-beat 2.4s ease-in-out infinite; }
 @keyframes rr-host-check-beat {
   0%, 100% { opacity: 1; }

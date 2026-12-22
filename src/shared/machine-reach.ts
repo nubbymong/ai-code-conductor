@@ -64,9 +64,8 @@ export function startedNothingAs(state: ReachState | undefined): 'unreached' | '
 /**
  * The word for how far a try got, where one is said (the Machines page's row,
  * the hover elsewhere). `lost` has none: it says Unreachable alone. The final
- * states have none either: they are Needs Check, a state of their own, and a
- * word for each is for the PR that puts them on screen. Nothing reads this on
- * screen before then.
+ * states have none here either: they are Needs Check, a state of their own, and
+ * their words are REACH_FINAL_WORDS below.
  */
 export const REACH_WORDS: Readonly<Record<ReachState, string | null>> = {
   name: 'Name not found',
@@ -81,6 +80,20 @@ export const REACH_WORDS: Readonly<Record<ReachState, string | null>> = {
 }
 
 /**
+ * 2.1.3-beta.42 (lane REACH41, PR 7): the owner's own word for what it stopped at, where a machine reads Needs Check. The Machines
+ * page's bar names it in place of the record's last Check's reason, so the page, a tab and a card that say Needs Check say it for the
+ * same cause. A state that is not final has no word here (it is REACH_WORDS's), and a Needs Check whose `how` is not one of these
+ * (an older view, a state this build does not know) leaves the record's reason as it is. Each is one to three words, no full stop.
+ * Like REACH_WORDS these say how far it got and what stopped it, never why: the app does not claim to know the cause.
+ */
+export const REACH_FINAL_WORDS: Readonly<Partial<Record<ReachState, string>>> = Object.freeze({
+  'sign-in': 'Sign-in refused',
+  'host-key': 'Host key changed',
+  'this-pc': 'SSH on this computer',
+  helper: 'Helper refused',
+})
+
+/**
  * 2.1.3-beta.42 (lane REACH41, PR 6): the words of the hint that this computer's address towards a machine that is out is not the one
  * its record remembers. A second table beside REACH_WORDS in this module (that one is keyed by a try's state, and these are not
  * states), so the PR that puts the mockup's final words on screen changes every word of this lane in this one file and nowhere else. `cause` is worded as POSSIBLE: the app does not know why the machine does not answer, and a firewall rule for the
@@ -91,6 +104,23 @@ export const REACH_HINT_WORDS = Object.freeze({
   was: 'Was',
   now: 'Now',
   cause: 'Possible cause: a firewall rule that allows only the old address',
+})
+
+/**
+ * 2.1.3-beta.42 (lane REACH41, PR 7): the words the approved mockup (Machine setup and Left running v1) gives the group of sessions left
+ * running and its cards, in the one table that holds the lane's words (this module): the group's name, the card's word when its session
+ * is there, what a press on a card does (Open, Continue, Try now: the cap and the menu's first item say the same word) and the line that
+ * says when the next try is, in whole minutes. The other four states a card says are the app's words already (Checking, Unreachable and
+ * Needs Check are lib/linkRetry.ts MACHINE_STATE_WORDS, Ended is lib/tab-toast-words.ts TOAST_WORDS) and are not copied here.
+ */
+export const LEFT_RUNNING_WORDS = Object.freeze({
+  group: 'Left running',
+  ready: 'Ready',
+  open: 'Open',
+  continue: 'Continue',
+  tryNow: 'Try now',
+  /** "Next try 4 min": `minutes` is a whole number, 1 or more. */
+  nextTry: (minutes: number): string => `Next try ${minutes} min`,
 })
 
 /**

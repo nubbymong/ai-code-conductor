@@ -30,6 +30,11 @@
  * same 10 s: it is on the part only once it has waited LINK_WAIT_MS (`waited`, one timeout for each tab that waits, gone with its
  * wait), so a try that comes and goes is never news and a Checking never makes the part slide out; Unreachable and Needs Check are
  * news at once and keep the tab on the part through the Checking of the try that follows.
+ *
+ * 2.1.3-beta.42 (lane REACH41, PR 7): a machine that only left-running cards wait on is on the part the same way, one entry for each
+ * machine however many tabs and cards wait there: Unreachable and Needs Check at once, never a try alone, and the Checking of the try
+ * that follows an Unreachable keeps the entry (`outMachines`, one flag for each machine the view lists as out). A card is a
+ * session that is not open as a tab, so the entry says it by the card's name and its Reconnect presses the card through main's one door.
  */
 import { create } from 'zustand'
 import type { LinkRetryWord } from '../../shared/link-retry'
@@ -42,8 +47,9 @@ import { useSessionStore } from '../stores/sessionStore'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { reconnectHeldTab, useHeldLinkStore } from '../utils/heldLink'
 import { pressFarTab } from '../utils/keptLink'
-import { tabMachineIn, tabStanding, useReachStore } from '../stores/reachStore'
+import { machineIn, tabMachineIn, tabStanding, useReachStore } from '../stores/reachStore'
 import type { ReachView } from '../../shared/reach-view'
+import { cardEnded } from '../utils/cardState'
 import { appRouteActionDeps, routeActionRun, type RouteActionDeps } from './routeStateToast'
 
 /** How long a link may be on its way back before the title bar says so. */
@@ -68,9 +74,11 @@ interface LinkRetryStore {
   pressed: Record<string, true>
   /** The tabs main lists as waiting for their machine that are news to the part: they have waited LINK_WAIT_MS, or their machine is out or needs a Check. */
   waited: Record<string, true>
+  /** The machines (by device id) the view lists as Unreachable or Needs Check, kept for as long as the view lists the machine at all: a card's entry stays on the part through the Checking of the next try. */
+  outMachines: Record<string, true>
 }
 
-export const useLinkRetryStore = create<LinkRetryStore>(() => ({ incidents: {}, pressed: {}, waited: {} }))
+export const useLinkRetryStore = create<LinkRetryStore>(() => ({ incidents: {}, pressed: {}, waited: {}, outMachines: {} }))
 
 /** The one timeout of each incident that has not been shown yet. */
 const waits = new Map<string, ReturnType<typeof setTimeout>>()
@@ -87,8 +95,20 @@ function setWaited(ids: readonly string[], on: boolean): void {
   useLinkRetryStore.setState({ waited: next })
 }
 
+/** Which machines the view lists as out: one flag for each, set at Unreachable or Needs Check and let go when the view no longer lists the machine. */
+function followOut(view: ReachView): void {
+  const cur = useLinkRetryStore.getState().outMachines
+  const next: Record<string, true> = {}
+  for (const m of view.machines) {
+    if (m.state === 'unreachable' || m.state === 'needs-check' || cur[m.did] === true) next[m.did] = true
+  }
+  const same = Object.keys(next).length === Object.keys(cur).length && Object.keys(next).every((k) => cur[k] === true)
+  if (!same) useLinkRetryStore.setState({ outMachines: next })
+}
+
 /** What a view of main's makes of the tabs that wait: each starts its 10 s, a tab whose machine is out or needs a Check is on the part now, a tab that left the list loses both. */
 function followReach(view: ReachView): void {
+  followOut(view)
   const waiting = new Set(view.waiting)
   const sessions = useSessionStore.getState().sessions
   const machines = useHostAccountsStore.getState().machines
@@ -208,7 +228,7 @@ function clearAll(): void {
   presses.clear()
   for (const t of reachWaits.values()) clearTimeout(t)
   reachWaits.clear()
-  useLinkRetryStore.setState({ incidents: {}, pressed: {}, waited: {} })
+  useLinkRetryStore.setState({ incidents: {}, pressed: {}, waited: {}, outMachines: {} })
 }
 
 /** Main's words on tabs' retries, heard for as long as this runs (the title bar
@@ -276,6 +296,15 @@ export interface PartTab {
   reconnect: boolean
 }
 
+/** One left-running card a part names (a session the app left running on the machine, not open as a tab): its id, its name and the
+ *  machine it is on. A Reconnect on the part presses it through main's one door. */
+export interface PartCard {
+  id: string
+  name: string
+  /** The machine's device id. */
+  machine: string
+}
+
 /** One machine with a session open on it that is news, by the session rule: the
  *  machine, how it stands, and the sessions, in tab order; or, with `machines`
  *  above one, the single part that stands for all of them. */
@@ -292,6 +321,8 @@ export interface MachinePart {
   word: string
   /** The tabs at this state. */
   tabs: PartTab[]
+  /** 2.1.3-beta.42: the left-running cards at this state (none for a machine only tabs wait on). */
+  cards: PartCard[]
   /** How many machines it stands for. */
   machines: number
 }
@@ -304,6 +335,10 @@ export interface MachinePartInput {
   pressed?: Readonly<Record<string, unknown>>
   /** The tabs main lists as waiting that are news to the part (useLinkRetryStore.waited): without a tab here its Reconnecting and Checking say nothing. */
   waited?: Readonly<Record<string, unknown>>
+  /** 2.1.3-beta.42: the machines the view lists as out (useLinkRetryStore.outMachines): a card's Checking is news only for one of them. */
+  outMachines?: Readonly<Record<string, unknown>>
+  /** 2.1.3-beta.42: the left-running cards of the sessions a machine's helper keeps that are not open as a tab (utils/cardState.ts leftRunningOf), in the order the sidebar lists them. */
+  leftRunning?: readonly LeftRunningCard[]
   /** The open tabs, in tab order. */
   sessions: readonly PartSession[]
   machines: readonly RemoteMachineView[]
@@ -312,6 +347,24 @@ export interface MachinePartInput {
   /** The helper cards the Services overlay draws (services/latestHelperCards.ts), or none yet. */
   cards: readonly HelperCardModel[] | null
   platform?: string
+}
+
+/** What the part reads of a left-running card. */
+export interface LeftRunningCard {
+  id: string
+  /** The machine's device id. */
+  did: string
+  name: string
+}
+
+/** What main says of a card's machine for the part: Unreachable and Needs Check are news at once; a Checking or Reconnecting only after the machine was out (a try is never news by itself). A card has no link, so its Reconnecting reads Checking. */
+function cardSays(reach: ReachView | undefined, c: LeftRunningCard, outMachines: MachinePartInput['outMachines']): MachineState | null {
+  if (!reach || cardEnded(reach, c.id)) return null
+  const m = machineIn(reach, c.did)
+  if (!m) return null
+  if (m.state === 'needs-check') return 'needs-check'
+  if (m.state === 'unreachable') return 'unreachable'
+  return outMachines?.[c.did] !== undefined ? 'checking' : null
 }
 
 function sessionName(s: PartSession): string {
@@ -326,7 +379,7 @@ function sessionName(s: PartSession): string {
  *  waiting for a link is not a loss, a card that is unreachable only because its last Check failed (which
  *  no later link clears) is not a lost link, and a card that needs a check, has failed or is not installed
  *  is not one either (the card says it in the Services overlay). */
-function cardSays(card: HelperCardModel | undefined, s: PartSession): MachineState | null {
+function helperCardSays(card: HelperCardModel | undefined, s: PartSession): MachineState | null {
   if (!card || card.state.tone !== 'needs') return null
   if (card.state.word === 'not reporting') return 'not-reporting'
   if (card.linkLost && s.ptyExited === true && s.neverStarted !== true) return 'unreachable'
@@ -370,7 +423,7 @@ export function machinePartsOf(input: MachinePartInput): MachinePart[] {
     const incident = input.incidents[s.id]
     const own: MachineState | null = incident?.shown ? (incident.word === 'gaveup' ? 'unreachable' : 'reconnecting') : null
     // 2.1.3-beta.42: a tab its machine keeps that waits for it says what main says of the machine (it is never 'gaveup' for it).
-    let state = worse(worse(own, waitingSays(input.reach, s.id, key, input.waited)), cardSays(cardOf.get(key), s))
+    let state = worse(worse(own, waitingSays(input.reach, s.id, key, input.waited)), helperCardSays(cardOf.get(key), s))
     // A Reconnect pressed on a tab that is lost: it is on its way back, and says so with no button.
     if (state === 'unreachable' && input.pressed?.[s.id] !== undefined) state = 'reconnecting'
     if (!state) continue
@@ -378,9 +431,22 @@ export function machinePartsOf(input: MachinePartInput): MachinePart[] {
     list.push({ id: s.id, name: sessionName(s), state })
     byKey.set(key, list)
   }
+  // 2.1.3-beta.42: the left-running cards of a machine, by that machine's key; one entry for the machine however many wait there.
+  const cardsByKey = new Map<string, Array<{ id: string; name: string; state: MachineState }>>()
+  for (const c of input.leftRunning ?? []) {
+    if (!input.machines.some((m) => m.did === c.did)) continue
+    const state = cardSays(input.reach, c, input.outMachines)
+    if (!state) continue
+    const list = cardsByKey.get(c.did) ?? []
+    list.push({ id: c.id, name: c.name, state })
+    cardsByKey.set(c.did, list)
+  }
   const parts: MachinePart[] = []
-  for (const [key, tabs] of byKey) {
-    const state = tabs.reduce<MachineState>((worst, t) => (RANK[t.state] > RANK[worst] ? t.state : worst), tabs[0].state)
+  for (const key of new Set([...byKey.keys(), ...cardsByKey.keys()])) {
+    const tabs = byKey.get(key) ?? []
+    const cards = cardsByKey.get(key) ?? []
+    const all = [...tabs, ...cards]
+    const state = all.reduce<MachineState>((worst, t) => (RANK[t.state] > RANK[worst] ? t.state : worst), all[0].state)
     const machine = input.machines.find((m) => m.did === key)
     const name = machine ? machineShownName(machine) : 'This computer'
     const word = wordOf(state, key)
@@ -392,6 +458,7 @@ export function machinePartsOf(input: MachinePartInput): MachinePart[] {
       state,
       word,
       tabs: tabs.filter((t) => t.state === state).map((t) => ({ id: t.id, name: t.name, machine: key, reconnect: state === 'unreachable' || state === 'needs-check' })),
+      cards: cards.filter((c) => c.state === state).map((c) => ({ id: c.id, name: c.name, machine: key })),
       machines: 1,
     })
   }
@@ -413,19 +480,22 @@ function foldParts(parts: MachinePart[]): MachinePart[] {
     state,
     word: MACHINE_STATE_WORDS[state],
     tabs: parts.filter((p) => p.state === state).flatMap((p) => p.tabs),
+    cards: parts.filter((p) => p.state === state).flatMap((p) => p.cards),
     machines: parts.length,
   }]
 }
 
-/** The session's text on the part: its name, or "2 sessions" for more. */
-export function partSessionText(part: Pick<MachinePart, 'tabs'>): string {
-  return part.tabs.length === 1 ? part.tabs[0].name : `${part.tabs.length} sessions`
+/** The session's text on the part: its name, or "2 sessions" for more (the tabs and the left-running cards of the machine together). */
+export function partSessionText(part: Pick<MachinePart, 'tabs'> & Partial<Pick<MachinePart, 'cards'>>): string {
+  const n = part.tabs.length + (part.cards?.length ?? 0)
+  return n === 1 ? (part.tabs[0]?.name ?? part.cards?.[0]?.name ?? '') : `${n} sessions`
 }
 
 /** What pressing the session button does, in a word: it opens the first tab, and says so when it
- *  stands for more. */
-export function partSessionTitle(part: Pick<MachinePart, 'tabs'>): string {
-  const first = part.tabs[0]?.name ?? ''
+ *  stands for more. A part that holds cards alone has no tab to open: its session text is a label, and this is its hover. */
+export function partSessionTitle(part: Pick<MachinePart, 'tabs'> & Partial<Pick<MachinePart, 'cards'>>): string {
+  if (part.tabs.length === 0) return partSessionText(part)
+  const first = part.tabs[0].name
   return part.tabs.length > 1 ? `Open ${first} (first of ${part.tabs.length})` : `Open ${first}`
 }
 
@@ -437,7 +507,10 @@ export function partSessionTitle(part: Pick<MachinePart, 'tabs'>): string {
  * One Check for a machine in one press: the tabs of that press share one answer for each machine, so two
  * lost tabs there ask main once. Main answers a second Check on a machine at once with machine-busy, which
  * would release the second tab's pressed state, and run its Restart, before the first Check had ended. */
-export function reconnectPart(part: Pick<MachinePart, 'tabs'>): void {
+export function reconnectPart(part: Pick<MachinePart, 'tabs'> & Partial<Pick<MachinePart, 'cards'>>): void {
+  // 2.1.3-beta.42: each left-running card of the part is pressed through main's one door, by its id: main tries its machine now and
+  // answers; no tab opens (the card's own state says what comes of it).
+  for (const c of part.cards ?? []) void pressFarTab(c.id)
   const checks = new Map<string, Promise<Awaited<ReturnType<RouteActionDeps['check']>>>>()
   for (const t of part.tabs) {
     if (!t.reconnect || useLinkRetryStore.getState().pressed[t.id] !== undefined) continue

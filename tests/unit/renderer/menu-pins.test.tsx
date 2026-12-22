@@ -86,7 +86,7 @@ import { PROVIDER_NAMES } from '../../../src/renderer/provider-names'
 const { default: Sidebar } = await import('../../../src/renderer/components/Sidebar')
 const { default: QuickStartPanel } = await import('../../../src/renderer/components/sidebar/QuickStartPanel')
 const { default: AskConductorDock } = await import('../../../src/renderer/components/sidebar/AskConductorDock')
-const { default: RemoteResumableSection } = await import('../../../src/renderer/components/sidebar/RemoteResumableSection')
+const { default: LeftRunningSection } = await import('../../../src/renderer/components/sidebar/LeftRunningSection')
 const { default: SessionContextMenu } = await import('../../../src/renderer/components/sidebar/SessionContextMenu')
 const { default: TerminalContextMenu } = await import('../../../src/renderer/components/TerminalContextMenu')
 const { ItemMenu } = await import('../../../src/renderer/components/ui/ItemMenu')
@@ -998,7 +998,7 @@ const PINS: Pin[] = [
     })),
   },
   {
-    n: 8, menu: 'Remote resumable card',
+    n: 8, menu: 'Left running card',
     states: (['its config there', 'its config deleted', 'its config changed'] as const).map((state) => ({
       state,
       open: async () => {
@@ -1007,12 +1007,12 @@ const PINS: Pin[] = [
         useConfigStore.setState({ configs: state === 'its config deleted' ? [] : [sideCfg('cfg-1', { sessionType: 'ssh', sshConfig: ssh })] } as never)
         useDetachedRemotesStore.setState({ entries: [{ sessionId: 'det-1', configId: 'cfg-1', host: 'pi.local', username: 'dev', remotePath: '~/work', mux: 'tmux', label: 'Pi-Miner', detachedAt: Date.now() - 60_000 }] } as never)
         useSettingsStore.setState((st: any) => ({ settings: { ...st.settings, remoteResumableCollapsed: false } }) as never)
-        await draw(<RemoteResumableSection liveSessionIds={[]} onRevealSession={() => {}} />)
-        await rightClick(byTest('remote-resumable-card'))
-        return byTest('rr-context-menu')
+        await draw(<LeftRunningSection liveSessionIds={[]} onRevealSession={() => {}} />)
+        await rightClick(byTest('left-running-card'))
+        return byTest('left-running-menu')
       },
       read: menuLines,
-      lines: state === 'its config there' ? ['Resume', 'Remove \u00b7 red'] : ['Resume \u00b7 off', state === 'its config deleted' ? '(Config deleted)' : '(Config changed)', 'Remove \u00b7 red'],
+      lines: state === 'its config there' ? ['Open', 'Remove \u00b7 red'] : ['Open \u00b7 off', state === 'its config deleted' ? '(Config deleted)' : '(Config changed)', 'Remove \u00b7 red'],
     })),
   },
   {

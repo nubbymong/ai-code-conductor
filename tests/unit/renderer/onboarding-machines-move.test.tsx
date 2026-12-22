@@ -143,7 +143,7 @@ describe('the page', () => {
     await click(row('dev@linux1.example:22').querySelector('[data-testid="remote-consent-install"]'))
     const r = row('dev@linux1.example:22')
     expect(r.dataset.state).toBe('notReached')
-    expect(r.querySelector('[data-testid="machines-move-state"]')!.textContent).toBe('Not reachable')
+    expect(r.querySelector('[data-testid="machines-move-state"]')!.textContent).toBe('Unreachable')
     expect(r.querySelector('[data-testid="machines-move-retry"]')!.textContent).toBe('Retry')
     expect(r.querySelector('[data-testid="machines-move-reason"]')).not.toBeNull()
     await click(q('[data-testid="machines-move-continue"]'))
@@ -237,14 +237,14 @@ describe('the closed maps', () => {
       needsHelper: ['Needs helper', 'Install', 'Skip'],
       installing: ['Installing'],
       added: ['Added'],
-      notReached: ['Not reachable', 'Retry', 'Skip'],
+      notReached: ['Unreachable', 'Retry', 'Skip'],
       skipped: ['Skipped'],
     })
     expect(Object.fromEntries(Object.entries(MOVE_LEFT_STATES).map(([k, v]) => [k, [v.state, ...v.actions.map((a) => MOVE_ACTION_WORDS[a])]]))).toEqual({
       underTmux: ['Under tmux', 'End'],
       ending: ['Under tmux'],
       ended: ['Ended'],
-      notReached: ['Not reachable', 'End'],
+      notReached: ['Unreachable', 'End'],
       needsSudo: ['Needs sudo'],
       unavailable: ['Not available'],
     })

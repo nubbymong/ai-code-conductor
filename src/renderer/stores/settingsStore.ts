@@ -310,7 +310,7 @@ export interface AppSettings {
   /** Sessions panel: the Quick Start section on the Running tab is collapsed.
    *  Absent = expanded. Persisted so the choice survives restarts. */
   quickStartCollapsed?: boolean
-  /** Sessions panel: the Remote Resumable section docked at the bottom of the
+  /** Sessions panel: the Left running section (it was Remote Resumable; the key keeps its name) docked at the bottom of the
    *  Running tab is collapsed. Absent = expanded. Persisted like Quick Start's,
    *  and read via resolveRemoteResumableCollapsed — never by comparing the
    *  field, so an older settings file with no value opens expanded. */

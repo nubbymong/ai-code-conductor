@@ -44,7 +44,7 @@ import { runningConfigCounts, sessionInstanceOrdinals, failedStartConfigIds, sta
 import AskConductorDock from './sidebar/AskConductorDock'
 import QuickStartPanel from './sidebar/QuickStartPanel'
 import MultiSpawnPopover from './sidebar/MultiSpawnPopover'
-import RemoteResumableSection from './sidebar/RemoteResumableSection'
+import LeftRunningSection from './sidebar/LeftRunningSection'
 import { resolveDefaultPanelTab, resolveSidebarWidth, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX, launchableInGroup, launchableInSection, type PanelTab } from './sidebar/sessionsPanelState'
 import FirstRunCard from './FirstRunCard'
 import ColourMigrationNotice from './ColourMigrationNotice'
@@ -412,7 +412,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // Per-session instance ordinal (#454), same input array as the counts so the
   // two always agree. Only same-config 2+ instances get a number.
   const sessionOrdinals = useMemo(() => sessionInstanceOrdinals(sessions), [sessions])
-  // SSH Persistent (Phase 3): the ids that are live RIGHT NOW. Remote Resumable
+  // SSH Persistent (Phase 3): the ids that are live RIGHT NOW. Left running
   // must never offer an entry whose session is already open — resuming reuses
   // the id, so it would collide with a running tile. Over ALL sessions (the Ask
   // session included): "is this id taken?" is not a per-view question.
@@ -2120,13 +2120,13 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         )}
       </div>
 
-      {/* SSH Persistent (Phase 3) — Remote Resumable, docked at the BOTTOM of
+      {/* SSH Persistent (Phase 3), named Left running (2.1.3-beta.42), docked at the BOTTOM of
           the Running tab under Active Sessions. A sibling of the session
           scroller (which owns the flex-1), so it pins to the bottom rather than
           scrolling with the list. Renders nothing when the registry is empty.
           Mounted only while this tab is, which is also what arms/disarms the
           tier-1 host pings. */}
-      <RemoteResumableSection
+      <LeftRunningSection
         liveSessionIds={liveSessionIds}
         onRevealSession={(id) => {
           setActiveSession(id)

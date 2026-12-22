@@ -13,6 +13,7 @@ import React, { useState } from 'react'
 import { MACHINE_ACTIONS, MACHINE_REASON_WORDS, MACHINE_WORDS, type MachineReasonCode } from '../../shared/machine-reason-words'
 import type { RemoteMachineSessions, RemoteMachineView, RemoteMachinesState } from '../../shared/remote-machines'
 import type { ProviderId } from '../../shared/providers'
+import { REACH_FINAL_WORDS } from '../../shared/machine-reach'
 import { PROVIDER_NAMES } from '../provider-names'
 import { LineButton } from './rows/RowParts'
 import { RemoteCard } from './machines/Cards'
@@ -54,9 +55,13 @@ export function connectionRowsOf(m: Pick<RemoteMachineView, 'persistentCode' | '
  *  reason), or did not answer (when it last answered: "Last seen 08:15",
  *  the time as the page formats it; never seen: its last Check's reason).
  *  None while it is reachable. */
-export function needsCheckOf(m: Pick<RemoteMachineView, 'lastCheckCode' | 'lastCheckData' | 'lastCheck'>, state: RemoteState, seen?: string | null): Reason | null {
+export function needsCheckOf(m: Pick<RemoteMachineView, 'lastCheckCode' | 'lastCheckData' | 'lastCheck'>, state: RemoteState, seen?: string | null, owner?: OwnerReading): Reason | null {
   if (state === 'down' && seen) return { seen }
   if (state !== 'check' && state !== 'down') return null
+  // 2.1.3-beta.42 (REACH41 PR 7): a machine the owner stopped at Needs Check says the owner's own word for what it stopped at, not the
+  // record's last Check's reason; an owner reading with no word of its own leaves the record's.
+  const ownerWord = state === 'check' && owner?.state === 'needs-check' && owner.how !== undefined ? REACH_FINAL_WORDS[owner.how] : undefined
+  if (ownerWord) return { text: ownerWord }
   if (m.lastCheckCode) return { code: m.lastCheckCode, ...(m.lastCheckData ? { data: m.lastCheckData } : {}) }
   return m.lastCheck?.detail ? { data: m.lastCheck.detail } : { code: state === 'down' ? 'no-answer' : 'other-helper' }
 }

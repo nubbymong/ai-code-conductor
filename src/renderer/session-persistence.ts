@@ -147,7 +147,7 @@ export async function persistSessionState(): Promise<void> {
  * rc.14 review F9: the left-running registry must outlive the
  * attached session set. Three exits used to `session.clear()` the whole file --
  * the zero-tab close, "Don't open" on the resume prompt, "Don't save" on the
- * close dialog -- and took the Remote Resumable entries with it, although the
+ * close dialog -- and took the Left running entries with it, although the
  * remote work they point at is still running; the next launch of that config
  * then started NEW work instead of reattaching. With a non-empty registry this
  * writes a state with NO sessions and the registry; with an empty one it clears

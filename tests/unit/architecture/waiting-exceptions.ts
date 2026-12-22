@@ -82,8 +82,6 @@ export const WAIT_EXCEPTIONS: readonly WaitException[] = [
   { file: C + 'SessionHeader.tsx', text: 'Loading account', count: 1, kind: 'STAYS', why: 'the name of the account chip\'s pending sweep (Cap.tsx stays)' },
   { file: C + 'SessionHeader.tsx', text: 'CapSkeleton', count: 1, kind: 'STAYS', why: 'the account chip\'s pending sweep (Cap.tsx stays)' },
   { file: C + 'ui/Cap.tsx', text: 'span', count: 1, kind: 'STAYS', why: 'the pending sweep of one value (Cap.tsx:137 stays)' },
-  { file: C + 'sidebar/RemoteResumableSection.tsx', text: 'Checking with the host', count: 1, kind: 'STAYS', why: 'the name of the host-check dot (RemoteResumableSection.tsx:416 stays)' },
-  { file: C + 'sidebar/RemoteResumableSection.tsx', text: 'Checking with the host...', count: 1, kind: 'STAYS', why: 'the hover of the host-check dot (RemoteResumableSection.tsx:416 stays)' },
 
   // ── A glow that asks for the user, and the one field that waits for a key ─
   { file: C + 'sidebar/SessionRow.tsx', text: 'span', count: 1, kind: 'SIGNAL', why: 'the needs-you glow of a card: it asks, it does not wait' },
@@ -100,5 +98,5 @@ export const THE_EIGHT_THAT_STAY: ReadonlyArray<{ file: string; mark: string }> 
   { file: C + 'usage-dots.tsx', mark: 'statusline-pending-track' },
   { file: C + 'ui/Cap.tsx', mark: 'statusline-pending-track' },
   { file: C + 'BottomBar.tsx', mark: 'rr-host-check' },
-  { file: C + 'sidebar/RemoteResumableSection.tsx', mark: 'rr-host-check' },
+  { file: C + 'sidebar/LeftRunningSection.tsx', mark: 'rr-host-check' },
 ]

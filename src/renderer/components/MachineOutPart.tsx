@@ -7,6 +7,25 @@ import { MachineGlyph } from './MachineMark'
 /** A machine's state, by its dot and tint: Unreachable is down (red), every other word amber (Needs Check too, as the fold, the toast and the header draw it). */
 const TONE: Record<MachinePart['state'], 'down' | 'warn'> = { 'needs-check': 'warn', unreachable: 'down', checking: 'warn', reconnecting: 'warn', 'not-reporting': 'warn' }
 
+/** The session beside the machine: one button. It opens its tab; when only cards wait on the machine there is no tab to go to, so it is switched off
+ *  (aria-disabled, out of the tab order, no action) and reads as a label. One intrinsic element in both cases, which is what the feature map counts. */
+function SessionName({ title, onClick, text }: { title: string; onClick?: () => void; text: string }) {
+  const off = onClick === undefined
+  return (
+    <button
+      type="button"
+      className={off ? 'cap-go' : 'cap-go titlebar-no-drag'}
+      title={title}
+      aria-disabled={off ? true : undefined}
+      tabIndex={off ? -1 : undefined}
+      onClick={onClick}
+      data-testid="status-out-session-name"
+    >
+      {text}
+    </button>
+  )
+}
+
 interface Props {
   /** Opens (or closes) Services; `from` is the button that asked, which Escape gives focus back to. */
   onOpenServices: (from?: HTMLElement | null) => void
@@ -59,15 +78,13 @@ export default function MachineOutPart({ onOpenServices, servicesOpen = false }:
               <span className="cap-word" data-on="" data-testid="status-out-machine-state">{part.word}</span>
             </button>
             <span className="cap-part cap-sess cap-lost" data-testid="status-out-session" data-ux-id="status-out-session">
-              <button
-                type="button"
-                className="cap-go titlebar-no-drag"
+              {/* Cards alone (REACH41 PR 7): no tab to go to, so the button is switched off and reads as a label. */}
+              <SessionName
                 title={partSessionTitle(part)}
-                onClick={() => goToSession(part.tabs[0].id)}
-                data-testid="status-out-session-name"
-              >
-                {sessionText}
-              </button>
+                onClick={part.tabs.length > 0 ? () => goToSession(part.tabs[0].id) : undefined}
+                text={sessionText}
+              />
+
               {(part.state === 'unreachable' || part.state === 'needs-check') && (
                 <button
                   type="button"

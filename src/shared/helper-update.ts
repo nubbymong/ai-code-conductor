@@ -78,10 +78,10 @@ export function readHelperUpdateNotice(x: unknown): HelperUpdateNotice | null {
   return n
 }
 
-/** The one reason line a failed update shows (D57): Not reachable; else the
+/** The one reason line a failed update shows (D57): Unreachable; else the
  *  code's line; else the machine's own words, cut to one line. */
 export function helperUpdateReason(n: Pick<HelperUpdateNotice, 'code' | 'data' | 'unreachable'>): string {
-  if (n.unreachable) return MACHINE_STATE_WORDS.notReachable
+  if (n.unreachable) return MACHINE_STATE_WORDS.unreachable
   const coded = n.code ? machineReasonText(n.code) : null
   if (coded) return coded
   return n.data ? reasonDataText(n.data) : ''

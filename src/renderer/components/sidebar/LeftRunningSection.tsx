@@ -1,87 +1,126 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useReducer, useState } from 'react'
 import type { DetachedRemote } from '../../../shared/types'
 import { useDetachedRemotesStore } from '../../stores/detachedRemotesStore'
 import { listenForReach, useReachStore } from '../../stores/reachStore'
 import { useConfigStore, type TerminalConfig } from '../../stores/configStore'
 import { useSettingsStore } from '../../stores/settingsStore'
-import { useAccountProfilesStore } from '../../stores/accountProfilesStore'
+import { useHostAccountsStore } from '../../stores/hostAccountsStore'
 import { useResolvedTheme } from '../../hooks/useThemeController'
 import { useLaunchSessionAction } from '../../hooks/useLaunchConfig'
 import { persistSessionState } from '../../session-persistence'
 import { endRemoteAndReport } from '../../stores/sshEndNoticeStore'
-import { describeDetachedAge, filterLiveEntries, pairDetachedEntry } from '../../utils/detachedRemotes'
+import { filterLiveEntries, pairDetachedEntry } from '../../utils/detachedRemotes'
 import { describeDestination, effectiveRuntimeOf } from '../../../shared/detached-destination'
 import { tmuxExactTarget } from '../../../shared/ssh-tmux-persistence'
-import { RESUMABLE_WORD, cardStateOf, type CardState } from '../../utils/cardState'
+import { cardStateOf, type CardState } from '../../utils/cardState'
 import { MACHINE_STATE_WORDS } from '../../lib/linkRetry'
 import { TOAST_WORDS } from '../../lib/tab-toast-words'
-import { reachHover } from '../../../shared/machine-reach'
+import { LEFT_RUNNING_WORDS, isIpAddressText, reachHover } from '../../../shared/machine-reach'
+import { machineShownName } from '../../../shared/container-rows'
 import { resolveIdentityColor, bucketLegacyColorToKey } from '../../../shared/identity-colors'
-import { resolveAccountNameByEmail } from '../../../shared/account-chip-color'
-import { chipColourKeyForEmail } from '../../utils/accountChip'
-import { useProviderAccountsStore } from '../../stores/providerAccountsStore'
 import { resolveRemoteResumableCollapsed } from './sessionsPanelState'
+import { GroupTwisty } from './GroupHead'
+import { HarnessPill, harnessName, rgbChannels } from './Badges'
 import { DialogButton, DialogFooter, DialogHeader, DialogOverlay, DialogPanel, useDialogEscape } from '../ui/Dialog'
 import { PagePortal } from '../ui/PagePortal'
 import { ItemMenu, type MenuAt, type MenuEntry } from '../ui/ItemMenu'
 import { MENU_WORDS } from '../ui/menuWords'
 
 /**
- * Remote Resumable — the resume surface (SSH Persistent, Phase 3).
+ * Left running: the sessions the user left running on a machine, as a list of session cards at the foot of the Running tab (SSH
+ * Persistent, Phase 3; named Left running, and drawn, as the owner-approved "Machine setup and Left running" v1, 2.1.3-beta.42, lane
+ * REACH41, PR 7). The cards survive an app restart. One press brings the session back, or does what its state says.
  *
- * Docked at the BOTTOM of the Running tab, under Active Sessions: the remotes
- * the user LEFT RUNNING, as a list of dim cards that survive an app restart.
- * One click reattaches; right-click removes.
+ * THE CARD READS ONE THING, what main says (stores/reachStore.ts, utils/cardState.ts, PR 5). The window pings no host, probes no
+ * session and keeps no timer of its own for a machine; a click verifies nothing first. A card of a session its machine's helper keeps
+ * stands in one of five states, said once, as one status (a dot and a word): Ready (the session was there at the last look, or no look
+ * has answered yet), Checking (a try is open, or the quick tries run), Unreachable (the last try got no answer; the second row says
+ * when the next one is), Needs Check (the app has stopped trying) and Ended (the machine answered and does not hold the session).
+ * Ended STAYS until Remove: the card is not pruned, and no later look brings it back. A card of a session kept under tmux (an older
+ * file) has no state word and opens as it always did.
  *
- * 2.1.3-beta.42 (lane REACH41, PR 5): THE CARD READS ONE THING, what main says
- * (stores/reachStore.ts, utils/cardState.ts). The window pings no host, probes
- * no session and keeps no timer of its own; a click verifies nothing first. A
- * card of a session its machine's helper keeps stands in one of five states
- * (one pill each): Resumable (the session was there at the last look, or no
- * look has answered yet), Checking (a try is open, or the quick tries run),
- * Unreachable, Needs Check (the app has stopped trying) and Ended (the machine
- * answered and does not hold the session). Ended STAYS until Remove: the card
- * is not pruned, and no later look brings it back. A card of a session kept
- * under tmux (an older file) has no state word and opens as it always did.
+ * A card has two rows: its name and its status; then the machine (named as the Machines page names it: never a user name, never an
+ * address) with the next try, and the harness. What a press does is the cap in the second row where it does something of its own
+ * (Open on Ready, Continue on Ended): Checking, Unreachable and Needs Check have none, and a press on those two tries the machine now.
  *
- * THE PRESS, by state: Resumable opens the attach-only start (a tab that can
- * only attach, never launch); Checking, Unreachable and Needs Check ask main
- * to try the machine now (the press door, by the card's id) and open no tab;
- * Ended is the user's own start on the card's conversation (reconnect, the kept
- * mark, no attach-only), which says Conversation resumed as the same press on a
- * tab does. There is no dead-session dialog and no Start new: the card says it.
+ * THE PRESS, by state: Ready opens the attach-only start (a tab that can only attach, never launch); Checking does nothing (a try is
+ * open already); Unreachable and Needs Check ask main to try the machine now (the press door, by the card's id) and open no tab; Ended
+ * is the user's own start on the card's conversation (reconnect, the kept mark, no attach-only), which says Conversation resumed as the
+ * same press on a tab does. There is no dead-session dialog and no Start new: the card says it. THE MENU (right-click or Shift+F10)
+ * has the card's own press first, then Remove, which ends the session on its machine where it may still run and forgets the card.
+ *
+ * The order is by when each was left, newest first, and a state never moves a card. The setting that folds the group is still
+ * remoteResumableCollapsed (it is the user's, and keeps its value).
  */
 
-/** The pill each state wears: its word (the card's own Resumable, else the word the app already says it in), its test id and its colour. */
-const PILLS: Record<CardState, { word: string; testId: string; tone: 'success' | 'muted' | 'danger' | 'warning' }> = {
-  resumable: { word: RESUMABLE_WORD, testId: 'rr-pill-resumable', tone: 'success' },
-  checking: { word: MACHINE_STATE_WORDS.checking, testId: 'rr-pill-checking', tone: 'muted' },
-  unreachable: { word: MACHINE_STATE_WORDS.unreachable, testId: 'rr-pill-unreachable', tone: 'danger' },
-  'needs-check': { word: MACHINE_STATE_WORDS['needs-check'], testId: 'rr-pill-needs-check', tone: 'warning' },
-  ended: { word: TOAST_WORDS.ended, testId: 'rr-pill-ended', tone: 'muted' },
+/** What each state says, and the tone it is drawn in (Checking and Ended are neutral: they are no one's trouble yet). */
+const STATE: Record<CardState, { word: string; tone: 'success' | 'neutral' | 'danger' | 'warning' }> = {
+  ready: { word: LEFT_RUNNING_WORDS.ready, tone: 'success' },
+  checking: { word: MACHINE_STATE_WORDS.checking, tone: 'neutral' },
+  unreachable: { word: MACHINE_STATE_WORDS.unreachable, tone: 'danger' },
+  'needs-check': { word: MACHINE_STATE_WORDS['needs-check'], tone: 'warning' },
+  ended: { word: TOAST_WORDS.ended, tone: 'neutral' },
 }
 
-const PILL_STYLE: Record<'success' | 'muted' | 'danger' | 'warning', React.CSSProperties> = {
-  success: { background: 'color-mix(in srgb, var(--status-success) 16%, transparent)', color: 'var(--status-success)' },
-  muted: { background: 'color-mix(in srgb, var(--text-muted) 16%, transparent)', color: 'var(--text-muted)' },
-  danger: { background: 'color-mix(in srgb, var(--status-danger) 15%, transparent)', color: 'var(--status-danger)' },
-  warning: { background: 'color-mix(in srgb, var(--status-warning) 16%, transparent)', color: 'var(--status-warning)' },
+/** What a press on a card does, where it does something: its word is the cap and the menu's first item. */
+type Press = 'open' | 'continue' | 'try'
+const PRESS_WORD: Record<Press, string> = { open: LEFT_RUNNING_WORDS.open, continue: LEFT_RUNNING_WORDS.continue, try: LEFT_RUNNING_WORDS.tryNow }
+
+/** A card with no state (kept under tmux) opens as it always did; Checking has no press. */
+function pressOf(state: CardState | null): Press | null {
+  switch (state) {
+    case null:
+    case 'ready': return 'open'
+    case 'ended': return 'continue'
+    case 'unreachable':
+    case 'needs-check': return 'try'
+    default: return null
+  }
 }
+
+const MINUTE_MS = 60_000
+
+/** "Next try N min": whole minutes, rounded up, from the time main gives; nothing when none is given or it has passed. */
+function nextTryLine(nextAt: number | undefined, now: number): string | undefined {
+  if (nextAt === undefined) return undefined
+  const left = nextAt - now
+  return left > 0 ? LEFT_RUNNING_WORDS.nextTry(Math.ceil(left / MINUTE_MS)) : undefined
+}
+
+const windowShown = (): boolean => typeof document === 'undefined' || document.visibilityState !== 'hidden'
 
 /**
- * What a press on a card with this state says to anyone who points at it (its hover and its aria-label). `how` is how far the last
- * try got, in the word the tab and the Machines page use (shared/machine-reach.ts REACH_WORDS), where the machine is in trouble and
- * a word is said; it is on the hover and in the accessible name, never on the pill.
+ * A clock that tries nothing: it redraws the section once a minute, so "Next try N min" counts down, and only while `active` (an
+ * Unreachable card with a time to say is on screen) and the window is shown. It reads no machine and asks main nothing; when the window
+ * is shown again it redraws at once.
  */
-function pressWords(state: CardState | null, label: string, who: string, how?: string): { aria: string; title: string } {
-  const said = how ? ` (${how})` : ''
-  switch (state) {
-    case 'checking': return { aria: `${label} — checking with the host${said}; press to check again`, title: `${label} — checking with ${who}${said}. Click to check again · right-click: Resume / Remove` }
-    case 'unreachable': return { aria: `${label} — unreachable${said}; press to check again`, title: `${label} — ${who} did not answer${said}. Click to check again · right-click: Resume / Remove` }
-    case 'needs-check': return { aria: `${label} — needs a check${said}; press to check again`, title: `${label} — the app has stopped trying ${who}${said}. Click to check again · right-click: Resume / Remove` }
-    case 'ended': return { aria: `${label} — its session ended; carry on its conversation`, title: `${label} — its session ended on ${who}. Click to carry on its conversation in a new session · right-click: Resume / Remove` }
-    default: return { aria: `Resume ${label} on ${who}`, title: `Click to resume on ${who} · right-click: Resume / Remove` }
+function useMinuteClock(active: boolean): void {
+  const [, redraw] = useReducer((n: number) => n + 1, 0)
+  const [shown, setShown] = useState(windowShown)
+  useEffect(() => {
+    const on = (): void => { const now = windowShown(); setShown(now); if (now) redraw() }
+    document.addEventListener('visibilitychange', on)
+    return () => document.removeEventListener('visibilitychange', on)
+  }, [])
+  useEffect(() => {
+    if (!active || !shown) return
+    const id = setInterval(redraw, MINUTE_MS)
+    return () => clearInterval(id)
+  }, [active, shown])
+}
+
+/** The machine's name on a card: as the Machines page names it, never a user name and never an address. A card of a machine's helper (it has
+ *  a device id) says that name or nothing: until the page's list is read, or when the machine is no longer on it, the ssh host the card was left
+ *  on is not the page's name for it, and it would change under the user's eyes. Only a card with no device id (a session kept under tmux, which
+ *  no machine of the page holds) has the host to say, unless it is an address. */
+function machineNameOf(entry: Pick<DetachedRemote, 'did' | 'host'>, machines: ReadonlyArray<Parameters<typeof machineShownName>[0] & { did: string }>): string | null {
+  if (entry.did) {
+    const m = machines.find((x) => x.did === entry.did)
+    const shown = m ? machineShownName(m) : ''
+    return shown !== '' ? shown : null
   }
+  const host = typeof entry.host === 'string' ? entry.host.trim() : ''
+  return host !== '' && !isIpAddressText(host) ? host : null
 }
 
 type CardModal =
@@ -97,7 +136,7 @@ interface ContextMenuState {
   at: MenuAt
 }
 
-interface RemoteResumableSectionProps {
+interface LeftRunningSectionProps {
   /** Ids of the sessions that are CURRENTLY live. An entry whose id is already
    *  open must never be offered — resuming it would collide with a running
    *  tile (filterLiveEntries). */
@@ -107,7 +146,7 @@ interface RemoteResumableSectionProps {
   onRevealSession: (sessionId: string) => void
 }
 
-export default function RemoteResumableSection({ liveSessionIds, onRevealSession }: RemoteResumableSectionProps) {
+export default function LeftRunningSection({ liveSessionIds, onRevealSession }: LeftRunningSectionProps) {
   const theme = useResolvedTheme()
   const entries = useDetachedRemotesStore((s) => s.entries)
   const removeEntry = useDetachedRemotesStore((s) => s.remove)
@@ -116,20 +155,16 @@ export default function RemoteResumableSection({ liveSessionIds, onRevealSession
   const configs = useConfigStore((s) => s.configs)
   const collapsed = resolveRemoteResumableCollapsed(useSettingsStore((s) => s.settings.remoteResumableCollapsed))
   const updateSettings = useSettingsStore((s) => s.updateSettings)
-  const profiles = useAccountProfilesStore((s) => s.profiles)
-  const accountAliases = useSettingsStore((s) => s.settings.accountAliases)
-  const accountColourOverrides = useSettingsStore((s) => s.settings.accountColourOverrides)
-  // P3.6 (row 7): an entry's dot is its account's identity colour when the
-  // account list names it (utils/accountChip), else the override as before.
-  const accountsSnapshot = useProviderAccountsStore((s) => s.snapshot)
+  // The machines as the Machines page lists them: a card names its machine as that page does.
+  const machines = useHostAccountsStore((s) => s.machines)
+  const machinesLoaded = useHostAccountsStore((s) => s.loaded)
   // `reattach` reuses the detached remote's id and asks for reconnect (the resume).
   const reattach = useLaunchSessionAction()
 
   const [modal, setModal] = useState<CardModal | null>(null)
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null)
 
-  // Newest first: "left running 12m ago" reads better descending, and the
-  // registry's own array order is append-on-detach (oldest first).
+  // Newest first, by when each was left (the registry's own array order is append-on-detach, oldest first). A state never moves a card.
   const visible = useMemo(
     () => [...filterLiveEntries(entries, liveSessionIds)].sort((a, b) => b.detachedAt - a.detachedAt),
     [entries, liveSessionIds],
@@ -139,6 +174,17 @@ export default function RemoteResumableSection({ liveSessionIds, onRevealSession
   // Main's view is heard once for the app (the first terminal view sets it up too), and read once; the section may be on screen
   // before any terminal is. Nothing else is listened for: no focus handler, no ping, no timer (main looks at the machines).
   useEffect(() => { listenForReach() }, [])
+  // The machines' names are read once for the app (the Machines page's own list); a card of a machine's helper needs them to name it.
+  const hasHelperCard = visible.some((e) => e.mux === 'helper' && typeof e.did === 'string')
+  useEffect(() => {
+    if (hasHelperCard && !machinesLoaded) void Promise.resolve(useHostAccountsStore.getState().load()).catch(() => undefined)
+  }, [hasHelperCard, machinesLoaded])
+  // The next try is counted down by a clock that tries nothing: only while an Unreachable card with a time to say is on screen.
+  const clockOn = !collapsed && visible.some((e) => {
+    const m = view.machines.find((x) => x.did === e.did)
+    return cardStateOf(e, view) === 'unreachable' && m?.nextAt !== undefined
+  })
+  useMinuteClock(clockOn)
 
   // ── Actions ───────────────────────────────────────────────────────────────
 
@@ -238,12 +284,14 @@ export default function RemoteResumableSection({ liveSessionIds, onRevealSession
     const config = pairing.config
     const state = cardStateOf(entry, useReachStore.getState().view)
     if (state === 'ended') { continueEnded(entry, config); return }
-    if (state === 'checking' || state === 'unreachable' || state === 'needs-check') {
+    // Checking: a try is open already, so a press asks for nothing and opens nothing.
+    if (state === 'checking') return
+    if (state === 'unreachable' || state === 'needs-check') {
       // Main tries the machine now (the press door takes the card's id; it only looks and attaches). No tab opens: the card says what
-      // comes of it. A card main did not read (gone) opens the way a Resumable one does; one it finds ended is continued.
+      // comes of it. A card main did not read (gone) opens the way a Ready one does. One main finds ended is not continued by this press,
+      // which was a try: main's view says Ended next, and Continue is the user's own press then (the mockup: Checking, then its state).
       void Promise.resolve(window.electronAPI?.pty?.reconnectHeld?.(entry.sessionId)).then((answer) => {
         if (answer === 'gone') resume(entry, config)
-        else if (answer === 'ended') continueEnded(entry, config)
       }, () => { /* main did not answer: the card stays, and a press tries again */ })
       return
     }
@@ -256,158 +304,129 @@ export default function RemoteResumableSection({ liveSessionIds, onRevealSession
   // The DIALOGS are rendered outside this (below): a Remove from a dialog drops
   // the entry, which can empty the section, and nesting the dialog inside would
   // unmount it at the instant the card vanished.
+  const now = Date.now()
   const section = !hasEntries ? null : (
-    <div
-      className="shrink-0 mt-auto px-2 pb-2"
-      style={{ borderTop: '1px solid var(--border-subtle)' }}
-      data-testid="remote-resumable"
-    >
-      <button
-        onClick={() => void updateSettings({ remoteResumableCollapsed: !collapsed })}
-        aria-expanded={!collapsed}
-        className="w-full px-1 pt-2 pb-1 flex items-center gap-1.5 focus-ring rounded"
-        title={collapsed ? 'Expand Remote Resumable' : 'Collapse Remote Resumable'}
-        data-testid="remote-resumable-header"
-      >
-        <svg
-          width="9" height="9" viewBox="0 0 10 10" fill="currentColor"
-          className="transition-transform"
-          style={{ color: 'var(--text-muted)', transform: collapsed ? 'rotate(-90deg)' : 'rotate(0deg)' }}
-          aria-hidden
+    <div className="lr-group" data-testid="left-running">
+      <div className="grp-head lr-head">
+        <button
+          type="button"
+          onClick={() => void updateSettings({ remoteResumableCollapsed: !collapsed })}
+          aria-expanded={!collapsed}
+          className="lr-fold focus-ring"
+          title={`${collapsed ? 'Expand' : 'Collapse'} ${LEFT_RUNNING_WORDS.group}`}
+          aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${LEFT_RUNNING_WORDS.group}`}
+          data-testid="left-running-header"
         >
-          <polygon points="2,2 8,5 2,8" />
-        </svg>
-        <span className="text-[10.5px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>
-          Remote Resumable
-        </span>
-        <span className="text-[10px]" style={{ color: 'var(--text-muted)' }} data-testid="remote-resumable-count">
-          {visible.length}
-        </span>
-      </button>
+          <span className="grp-tw" aria-hidden><GroupTwisty /></span>
+          <span className="grp-name">{LEFT_RUNNING_WORDS.group}</span>
+          <span className="lr-count" data-testid="left-running-count">{visible.length}</span>
+        </button>
+      </div>
 
-      {!collapsed && visible.map((entry) => {
-        const pairing = pairDetachedEntry(entry, configs)
-        const config = pairing.kind === 'paired' ? pairing.config : undefined
-        const retargeted = pairing.kind === 'retargeted'
-        // Null for a card of a session kept under tmux: no state word, and it opens as it always did.
-        const state = cardStateOf(entry, view)
-        const pill = state ? PILLS[state] : null
-        const gone = state === 'unreachable'
-        const checking = state === 'checking'
-        const identity = config
-          ? resolveIdentityColor(config.identityColorKey ?? bucketLegacyColorToKey(config.color), theme)
-          : 'var(--text-muted)'
-        const accountDot = entry.accountEmail
-          ? resolveIdentityColor(chipColourKeyForEmail(entry.accountEmail, { profiles, snapshot: accountsSnapshot, overrides: accountColourOverrides }, undefined), theme)
-          : null
-        const accountName = entry.accountEmail
-          ? resolveAccountNameByEmail(entry.accountEmail, profiles, accountAliases)
-          : null
-        const hostLine = `${entry.username}@${entry.host} · left ${describeDetachedAge(entry.detachedAt, Date.now())}`
-        const label = entry.label || entry.sessionId
-        // How far the machine's last try got, and the address hint where main says so, where the card's state is the machine's (not Resumable,
-        // not Ended): machine-reach.ts reachHover says it, or nothing.
-        const reached = state && state !== 'resumable' && state !== 'ended' ? view.machines.find((m) => m.did === entry.did) : undefined
-        const words = pressWords(state, label, `${entry.username}@${entry.host}`, reached ? reachHover(reached.how, reached.changed !== undefined) : undefined)
+      {!collapsed && (
+        <div className="lr-cards" data-testid="left-running-cards">
+          {visible.map((entry) => {
+            const pairing = pairDetachedEntry(entry, configs)
+            const config = pairing.kind === 'paired' ? pairing.config : undefined
+            const retargeted = pairing.kind === 'retargeted'
+            // Null for a card of a session kept under tmux: no state word, and it opens as it always did.
+            const state = cardStateOf(entry, view)
+            const shown = state ? STATE[state] : null
+            const label = entry.label || entry.sessionId
+            const machine = machineNameOf(entry, machines)
+            // The machine's own trouble (how far its last try got, the address hint, and when the next try is) is the machine's: a card
+            // whose state is the machine's (not Ready, not Ended) says it.
+            const reached = state && state !== 'ready' && state !== 'ended' ? view.machines.find((m) => m.did === entry.did) : undefined
+            const next = state === 'unreachable' ? nextTryLine(reached?.nextAt, now) : undefined
+            const how = reached ? reachHover(reached.how, reached.changed !== undefined) : undefined
+            // A card whose saved config is gone or points elsewhere asks about Remove when pressed: it has no cap and its words say so.
+            const press = config ? pressOf(state) : null
+            const pressWord = press ? PRESS_WORD[press] : undefined
+            // The cap says what a press does where it does something of its own: Open, Continue. Where a press tries the machine again
+            // (Unreachable, Needs Check) the line says when the next try is, and the hover says Try now.
+            const cap = press === 'open' || press === 'continue' ? pressWord : undefined
+            const identity = config ? resolveIdentityColor(config.identityColorKey ?? bucketLegacyColorToKey(config.color), theme) : ''
+            const aria = [label, machine, shown?.word, next ?? cap, how].filter((p): p is string => typeof p === 'string' && p !== '').join(', ')
+            const title = [pressWord, how].filter((p): p is string => typeof p === 'string' && p !== '').join(' \u00b7 ')
 
-        return (
-          <button
-            key={entry.sessionId}
-            type="button"
-            onClick={() => activateCard(entry)}
-            onContextMenu={(e) => { e.preventDefault(); setContextMenu({ entry, at: { x: e.clientX, y: e.clientY, from: e.currentTarget } }) }}
-            aria-label={
-              config
-                ? words.aria
-                : retargeted
-                  ? `${label} — saved config now points elsewhere; open options`
-                  : `${label} — saved config deleted; open options`
-            }
-            title={
-              config
-                ? words.title
-                : retargeted
-                  ? `${label} — its saved config was edited to point at a different destination. Click for details; right-click to remove.`
-                  : `${label} — its saved config was deleted. Right-click to remove.`
-            }
-            className="rr-card relative w-full my-0.5 px-2.5 py-[7px] rounded-[9px] overflow-hidden text-left focus-ring"
-            style={{
-              // The card's base fill, read back by `.rr-card:hover` so the lift
-              // works from whichever base this card has. A gone one is tinted
-              // 5% danger — faint enough to read as a mood, not an alert.
-              '--rr-card-bg': gone
-                ? 'color-mix(in srgb, var(--status-danger) 5%, var(--surface-base))'
-                : 'var(--surface-base)',
-              // Identity reads as a DIM inset bar (30% mix), not a border: the
-              // whole section sits at a lower weight than the live cards above
-              // it, so a full-strength identity edge would out-shout them.
-              boxShadow: `inset 3px 0 0 color-mix(in srgb, ${identity} 30%, transparent)`,
-            } as React.CSSProperties}
-            data-testid="remote-resumable-card"
-            data-session-id={entry.sessionId}
-            {...(state ? { 'data-state': state } : {})}
-            data-pairing={pairing.kind}
-          >
-            <span className="flex items-center gap-2">
-              <span
-                className="text-[13px] font-semibold flex-1 min-w-0 truncate"
-                style={{ color: 'var(--text-secondary)' }}
+            return (
+              <button
+                key={entry.sessionId}
+                type="button"
+                onClick={() => activateCard(entry)}
+                onContextMenu={(e) => { e.preventDefault(); setContextMenu({ entry, at: { x: e.clientX, y: e.clientY, from: e.currentTarget } }) }}
+                onKeyDown={(e) => {
+                  // Shift+F10 and the Menu key open the menu, as the right button does, from the card.
+                  if ((e.key === 'F10' && e.shiftKey) || e.key === 'ContextMenu') {
+                    e.preventDefault()
+                    const r = e.currentTarget.getBoundingClientRect()
+                    setContextMenu({ entry, at: { x: r.left + 12, y: r.bottom - 6, from: e.currentTarget } })
+                  }
+                }}
+                aria-label={
+                  config
+                    ? aria
+                    : retargeted
+                      ? `${label} — saved config now points elsewhere; open options`
+                      : `${label} — saved config deleted; open options`
+                }
+                title={
+                  config
+                    ? (title !== '' ? title : undefined)
+                    : retargeted
+                      ? `${label} — its saved config was edited to point at a different destination. Click for details; right-click to remove.`
+                      : `${label} — its saved config was deleted. Right-click to remove.`
+                }
+                className="session-card lr-card w-full text-left focus-ring"
+                style={{ '--sc': rgbChannels(identity) } as React.CSSProperties}
+                data-testid="left-running-card"
+                data-session-id={entry.sessionId}
+                {...(state ? { 'data-state': state } : {})}
+                data-pairing={pairing.kind}
               >
-                {label}
-              </span>
-              {pill && (
-                <span
-                  className="inline-flex items-center gap-[5px] text-[8.5px] font-bold leading-none px-[7px] py-[3px] rounded-full shrink-0"
-                  style={PILL_STYLE[pill.tone]}
-                  data-testid={pill.testId}
-                >
-                  <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: 'currentColor' }} aria-hidden />
-                  {pill.word}
+                <span className="cd-rows">
+                  <span className="cd-top">
+                    <span className="cd-nm">
+                      <span className="cd-name" title={label}>{label}</span>
+                    </span>
+                    {shown && state && (
+                      <span className="lr-st" data-testid="left-running-state" data-lr={state} data-tone={shown.tone}>
+                        <span
+                          className={state === 'checking' ? 'lr-dot rr-host-check' : 'lr-dot'}
+                          aria-hidden
+                          {...(state === 'ended' ? { 'data-hollow': '' } : {})}
+                          data-testid="left-running-dot"
+                        />
+                        <span>{shown.word}</span>
+                      </span>
+                    )}
+                  </span>
+                  <span className="cd-mach meta">
+                    {machine && <span className="cd-mach-n" title={machine} data-testid="left-running-machine">{machine}</span>}
+                    {next && <span className="lr-next" data-testid="left-running-next">{next}</span>}
+                  </span>
+                  <span className="cd-model">
+                    {cap && <span className="lr-act" aria-hidden data-testid="left-running-cap">{cap}</span>}
+                    {config && !config.shellOnly && (
+                      <HarnessPill harness={config.provider} mark label={harnessName(config.provider)} data-testid="left-running-harness" />
+                    )}
+                  </span>
                 </span>
-              )}
-            </span>
-            <span className="mt-1 flex items-center gap-1.5 min-w-0">
-              {accountDot && (
-                <span
-                  className="w-1.5 h-1.5 rounded-full shrink-0"
-                  style={{ background: accountDot }}
-                  role="img"
-                  aria-label={accountName ? `Account: ${accountName}` : 'Account'}
-                  title={entry.accountEmail}
-                  data-testid="rr-account-dot"
-                />
-              )}
-              <span
-                className="font-mono text-[10px] min-w-0 truncate"
-                style={{ color: 'var(--text-muted)' }}
-                title={hostLine}
-              >
-                {hostLine}
-              </span>
-              {checking && (
-                <span
-                  className="rr-host-check w-[5px] h-[5px] rounded-full shrink-0"
-                  style={{ background: 'var(--text-muted)' }}
-                  role="img"
-                  aria-label="Checking with the host"
-                  title="Checking with the host..."
-                  data-testid="rr-host-checking"
-                />
-              )}
-            </span>
-          </button>
-        )
-      })}
+              </button>
+            )
+          })}
+        </div>
+      )}
 
       {/* On the page itself (the one menu part draws itself there): this
           list is inside a size container (styles.css .views). */}
       {contextMenu && (
         <ItemMenu
           label="Remote session"
-          items={remoteResumableMenu({
+          items={leftRunningMenu({
             config: pairDetachedEntry(contextMenu.entry, configs).kind,
-            ended: cardStateOf(contextMenu.entry, view) === 'ended',
-            onResume: () => { activateCard(contextMenu.entry) },
+            press: pressOf(cardStateOf(contextMenu.entry, view)),
+            onPress: () => { activateCard(contextMenu.entry) },
             onRemove: () => {
               // Every card may still have a holder there, an Ended one too (a holder with nothing launched in it, or with an away clock,
               // is listed and cannot be attached to): Remove ends it through its machine, and an End of a session that is gone ends nothing.
@@ -416,7 +435,7 @@ export default function RemoteResumableSection({ liveSessionIds, onRevealSession
           })}
           at={contextMenu.at}
           onClose={() => setContextMenu(null)}
-          testId="rr-context-menu"
+          testId="left-running-menu"
         />
       )}
     </div>
@@ -473,19 +492,25 @@ function describeConfigDestination(config: TerminalConfig): string {
 
 /* ── context menu ─────────────────────────────────────────────────────────── */
 
-/** 8 A resumable remote's (2.1.3-beta.38 lane MENU38: the one menu part):
- *  Resume, refused while its saved config is gone or now points elsewhere
- *  (2.1.3-beta.42: on a card that reads Ended it carries on its conversation in a new session);
- *  Remove, which ends the remote session and forgets it. */
-export const remoteResumableMenu = (v: { config: 'paired' | 'deleted' | 'retargeted'; ended?: boolean; onResume: () => void; onRemove: () => void }): MenuEntry[] => [
-  {
-    id: 'resume', label: 'Resume', run: v.onResume, testId: 'rr-ctx-resume',
+/** 8 A left-running card's (2.1.3-beta.38 lane MENU38: the one menu part; 2.1.3-beta.42 REACH41 PR 7: by the card's state):
+ *  its own press first, in its own word (Open, Continue, Try now; none while it reads Checking), refused while its saved config is
+ *  gone or now points elsewhere; then Remove, which ends the remote session and forgets it. */
+export const leftRunningMenu = (v: { config: 'paired' | 'deleted' | 'retargeted'; press: Press | null; onPress: () => void; onRemove: () => void }): MenuEntry[] => [
+  ...(v.press === null ? [] : [{
+    id: v.press, label: PRESS_WORD[v.press], run: v.onPress, testId: `left-running-menu-${v.press}`,
     why: v.config === 'paired' ? null : v.config === 'retargeted' ? 'Config changed' : 'Config deleted',
-    hover: v.config === 'paired' ? (v.ended === true ? 'Carry on its conversation in a new session' : 'Reattach to the remote session')
+    hover: v.config === 'paired' ? PRESS_HOVER[v.press]
       : v.config === 'retargeted' ? 'The saved config for this remote now points at a different destination' : 'The saved config for this remote was deleted',
-  },
-  { id: 'remove', label: MENU_WORDS.remove, red: true, hover: 'Ends the remote session and forgets it', run: v.onRemove, testId: 'rr-ctx-remove' },
+  }]),
+  { id: 'remove', label: MENU_WORDS.remove, red: true, hover: 'Ends the remote session and forgets it', run: v.onRemove, testId: 'left-running-menu-remove' },
 ]
+
+/** What each press says on its menu item's hover. */
+const PRESS_HOVER: Record<Press, string> = {
+  open: 'Reattach to the remote session',
+  continue: 'Carry on its conversation in a new session',
+  try: 'Look for the machine now',
+}
 
 /* ── dialogs ──────────────────────────────────────────────────────────────── */
 

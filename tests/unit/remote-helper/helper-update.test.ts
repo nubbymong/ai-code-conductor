@@ -574,8 +574,8 @@ describe('the notice main sends is read strictly', () => {
     expect(readHelperUpdateNotice({ sessionId: 't', state: 'failed', data: 'x'.repeat(401) })).toBeNull()
   })
 
-  it('a failure\'s reason is one line: Not reachable, the code\'s line, or the machine\'s words', () => {
-    expect(helperUpdateReason({ unreachable: true, code: 'no-answer' })).toBe('Not reachable')
+  it('a failure\'s reason is one line: Unreachable, the code\'s line, or the machine\'s words', () => {
+    expect(helperUpdateReason({ unreachable: true, code: 'no-answer' })).toBe('Unreachable')
     expect(helperUpdateReason({ code: 'self-test-failed' })).toBe('Self-test: Failed')
     expect(helperUpdateReason({ data: 'no space left on device.' })).toBe('no space left on device')
   })

@@ -123,13 +123,13 @@ describe('the owner decides the page\'s state while it tries a machine', () => {
   const stateOf = (name: string): string | null => card(name).getAttribute('data-state')
   const wordOf = (name: string): string => visible(within(card(name), 'remote-machine-state')) ?? ''
 
-  it('a machine whose record says Reachable reads Not reachable (the page\'s word) while the owner says it is out, with the row under it', async () => {
+  it('a machine whose record says Reachable reads Unreachable (the page\'s word) while the owner says it is out, with the row under it', async () => {
     install({ remote: remoteState(MACHINES) })
     await mount(page())
     expect(stateOf('build-box')).toBe('reachable')
     await say([out(did('a'), { changed })])
     expect(stateOf('build-box')).toBe('down')
-    expect(wordOf('build-box')).toBe('Not reachable')
+    expect(wordOf('build-box')).toBe('Unreachable')
     expect(visible(within(card('build-box'), 'machine-reach-how'))).toBe('No answer')
     expect(visible(within(card('build-box'), 'machine-address-changed'))).toBe('Address changed')
     // Quick tries read the same: the machine does not answer now.
@@ -149,7 +149,7 @@ describe('the owner decides the page\'s state while it tries a machine', () => {
     expect(visible(within(card('build-box'), 'machine-address-changed'))).toBe('Address changed')
   })
 
-  it('the contexts and their counts follow it: a machine that is out is counted under Not reachable, and filtered out of Reachable', async () => {
+  it('the contexts and their counts follow it: a machine that is out is counted under Unreachable, and filtered out of Reachable', async () => {
     install({ remote: remoteState(MACHINES) })
     await mount(page())
     expect(visible($('machines-context-reachable-count'))).toBe('1')
@@ -191,7 +191,7 @@ describe('a try of the owner that runs on a machine that answers', () => {
     expect(visible($('machines-context-reachable-count'))).toBe('1')
   })
 
-  it('the owner try on a machine that is out keeps its place under Not reachable and keeps Check open too', async () => {
+  it('the owner try on a machine that is out keeps its place under Unreachable and keeps Check open too', async () => {
     install({ remote: remoteState(MACHINES) })
     await mount(page())
     await say([out(did('a'), { state: 'checking' })])
@@ -202,7 +202,7 @@ describe('a try of the owner that runs on a machine that answers', () => {
     expect(checkOpen()).toBe(true)
   })
 
-  it('a machine whose record says Not reachable and that the owner only holds as Checking stays under Not reachable', async () => {
+  it('a machine whose record says Unreachable and that the owner only holds as Checking stays under Unreachable', async () => {
     install({ remote: remoteState(MACHINES) })
     await mount(page())
     await say([asks(did('b'))])

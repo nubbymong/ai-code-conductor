@@ -152,12 +152,12 @@ export const SHOWCASES_21: ShowcasePage[] = [
     heading: 'Pick a remote session back up',
     tagline: 'Leave a persistent SSH session running on its host and it waits for you in the sidebar. One click puts you back in the same Claude, in the same conversation.',
     points: [
-      { lead: 'Docked at the foot of Running.', rest: 'A card each: the host, how long ago you left it, Resumable or Unreachable.' },
+      { lead: 'Docked at the foot of Running.', rest: 'A card each: its name, its machine and one status, Ready or Unreachable.' },
       { lead: 'Click to resume.', rest: 'Same session, same work. Launching the config from Saved always starts something new.' },
-      { lead: 'Checked gently.', rest: 'A ping while you are looking; a real sign-in to the host only when there is a reason.' },
+      { lead: 'The app keeps trying.', rest: 'A machine that does not answer reads Unreachable, says when the next try is, and the card is there when it comes back.' },
       { lead: 'Right-click to Remove.', rest: 'It ends the session on the host too, so nothing keeps a Claude you have finished with.' },
     ],
-    where: { pre: 'Where: the ', em: 'Remote Resumable', post: ' section, at the bottom of the Running tab.' },
+    where: { pre: 'Where: the ', em: 'Left running', post: ' section, at the bottom of the Running tab.' },
     art: 'remoteResume',
   },
   {

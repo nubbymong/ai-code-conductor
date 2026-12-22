@@ -384,22 +384,27 @@ instance of it. You can run many sessions from the same config.
   **Software**, the versions of Claude Code and of Codex its last Check found
   there (press Check after an update to see the new one); it only shows them,
   and nothing on the page installs or updates either.
-- **Sessions you left running (the Remote Resumable section).** A persistent
-  tab you close with **Leave running** waits as a card in the **Remote
-  Resumable** section at the foot of the Running tab. A card reads what the
+- **Sessions you left running (the Left running section).** A persistent
+  tab you close with **Leave running** waits as a session card in the **Left
+  running** section at the foot of the Running tab. A card reads what the
   app already knows of its machine, which the app tries by itself (one try at
   a time, and again when the window comes to the front), so the window pings
-  nothing and opening the section or clicking a card asks no host first. The
-  pill says *Resumable* (the machine listed the session at its last look),
-  *Checking*, *Unreachable* (the app keeps trying; point at the card for how
-  far the last try got), *Needs Check* or *Ended* (the machine answered and
-  no longer holds the session). Click a card that is Resumable and you are
-  back in the same session, which can only attach and never starts a program;
-  click one that is Checking, Unreachable or Needs Check and the app tries
-  the machine now. An *Ended* card stays until you remove it, and a click on
-  it carries on its conversation in a new session (the tab says
-  *Conversation resumed*). A card for a session an older version kept under
-  tmux has no pill and opens as before.
+  nothing and opening the section or clicking a card asks no host first. A
+  card has its config's colour, its name, the machine it is on (named as the
+  Machines page names it, with no user name and no address) and one status:
+  *Ready* (the machine listed the session at its last look; the card's button
+  says Open), *Checking*, *Unreachable* (the app keeps trying, and the card
+  says Next try 4 min, counting down; point at it for how far the last try
+  got), *Needs Check* or *Ended* (the machine answered and no longer holds
+  the session; the button says Continue). Click a card that is Ready and you
+  are back in the same session, which can only attach and never starts a
+  program; a click on one that is Checking does nothing, a try is open
+  already; click one that is Unreachable or Needs Check and the app tries the
+  machine now (Try now in its menu). An *Ended* card stays until you remove
+  it, and a click on it carries on its conversation in a new session (the tab
+  says *Conversation resumed*). Right-click a card, or press Shift+F10 on it,
+  for its menu: Open, Continue or Try now, and Remove. A card for a session an
+  older version kept under tmux has no status and opens as before.
 
 ### The Machines page
 
@@ -409,7 +414,7 @@ sessions (a preview) two to a row below it. A card names the
 machine, says its state, shows a stamp for each tool it has (Hyper-V, WSL,
 Docker Desktop, Docker, Podman, UTM), and counts its sessions and its
 accounts; a machine that needs a Check wears a **Check** pill. **All**,
-**Reachable**, **Needs Check** and **Not reachable** choose which machines
+**Reachable**, **Needs Check** and **Unreachable** choose which machines
 are listed.
 
 - **The bar.** Press a card for its bar on the right: **Running** (the
@@ -494,8 +499,8 @@ caret. Press it for a row for each group (the app's own, and each assistant you
 use), each with a **pin**; **Escape** closes it. A pinned group stays on the bar,
 as it was before the fold. A group that is not pinned is folded away, and one of
 its parts slides out beside the button only when it has news (Services Down,
-Degraded, Fallback, Not answering or Slow; a machine whose link is lost while a tab is open on
-it; an assistant's status page that is not operational; a new breaking Sentinel
+Degraded, Fallback, Not answering or Slow; a machine that is out while a tab is open on
+it, or a session you left running waits for it; an assistant's status page that is not operational; a new breaking Sentinel
 finding), and goes back when the news clears. It is never a toast, and a screen
 reader is told once for each incident.
 

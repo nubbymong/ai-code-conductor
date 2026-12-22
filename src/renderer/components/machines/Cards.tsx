@@ -207,7 +207,7 @@ export function RemoteCard({ m, state, current, stepBack = false, rows, accounts
   // 2.1.3-beta.42 (REACH41 PR 6): what main says of this machine's tries: how far the last one got (the row under the state) and
   // whether this computer's address towards it changed (its hover holds both addresses and a possible cause; the words are
   // shared/machine-reach.ts's table).
-  // Only a card that reads Not reachable or Checking says it (the page's state follows the owner's view while it lists the machine, so
+  // Only a card that reads Unreachable or Checking says it (the page's state follows the owner's view while it lists the machine, so
   // a machine the owner is trying never reads Reachable beside it: machines/model.ts remoteState).
   const reachSaid = useReachStore((s) => machineIn(s.view, m.did))
   const reach = state === 'down' || state === 'checking' ? reachSaid : undefined

@@ -50,7 +50,7 @@ export interface ReachView {
    */
   check?: string[]
   /**
-   * 2.1.3-beta.42 (lane REACH41, PR 5): the left-running cards (a session the machine's helper keeps, shown in Remote Resumable) that
+   * 2.1.3-beta.42 (lane REACH41, PR 5): the left-running cards (a session the machine's helper keeps, shown in Left running) that
    * the owner's look settled: `ready` (the machine lists the session) and `ended` (the machine answered and does not). Card ids
    * only (the session id the window knows the card by). Absent: no card is settled, so a view with none reads as it always did.
    */

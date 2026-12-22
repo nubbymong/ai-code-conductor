@@ -34,7 +34,7 @@ export function resolveQuickStartCollapsed(value: unknown): boolean {
   return value === true
 }
 
-/** Remote Resumable (SSH Persistent Phase 3), same rule as Quick Start's:
+/** Left running (SSH Persistent Phase 3; it was Remote Resumable), same rule as Quick Start's:
  *  absent or unknown => expanded, only an explicit true collapses. */
 export function resolveRemoteResumableCollapsed(value: unknown): boolean {
   return value === true
