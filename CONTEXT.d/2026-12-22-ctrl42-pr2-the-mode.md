@@ -48,7 +48,7 @@ spelling where only the letter case differs (#867).
   window's own way of typing goes.
 - beta.43: on another machine, a pick from Codex's own list on Default still
   starts as Standard (N8 of the remote list).
-- Claude Code's mode set from the app (N9; the checklist's known gap).
+- Claude Code's mode set from the app (N10; the checklist's known gap).
 - On a Windows machine you added, the helper starts Codex in the folder as
   configured; taking the real spelling there is helper work (#867).
 - Not proved by any test: what Codex's own reviewer decides in Approve for me.

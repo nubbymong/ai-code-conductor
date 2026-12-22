@@ -778,7 +778,7 @@
    "why": "Found by the second round of CTRL42 PR 3, not in the comparison of 20 December: on this computer the list is the app's own, reads the conversation picked, and gives Codex the words that resume it on Standard only where it last had full access or cannot be read (scripts/codex-resume-picker.js). On a machine the list is Codex's own and the words are on the line before the pick, so every pick on Default goes on as Standard (src/renderer/providers/codex/index.ts codexConversationRights). It is the careful side. Ending it needs the machine's record of the conversation read before the start: the helper's reading of a record (CTRL42 PR 2) is of the conversation that runs, not of one still to be picked, so it does not end this."
   },
   {
-   "id": "N9",
+   "id": "N10",
    "what": "Claude Code's mode: set from the app",
    "state": "missing",
    "issues": [847],
@@ -1085,7 +1085,8 @@
     "N1",
     "N6",
     "N8",
-    "N9"
+    "N9",
+    "N10"
    ],
    "why": "A start is built by one function here and by another there, so the settings, permissions, variables and flags each gives, and every name scan B finds, fall under this kind; it is the same only when the two builders give the same."
   },
