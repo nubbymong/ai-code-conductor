@@ -283,7 +283,7 @@ export function describeCodexRights(suite: RightsSuite): void {
     }
 
     /** One run of the TUI on a launch line; `drive` types into it. */
-    async function session<T>(w: World, l: Launch, drive: (tui: Tui) => Promise<T>): Promise<T> {
+    async function session<T>(w: World, l: Launch, drive: (tui: Tui) => Promise<T>, over: { cwd?: string; env?: Record<string, string> } = {}): Promise<T> {
       const keep = WIN
         ? ['PATH', 'PATHEXT', 'SystemRoot', 'windir', 'ComSpec', 'SystemDrive', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'CommonProgramFiles', 'CommonProgramFiles(x86)', 'CommonProgramW6432', 'ProgramData', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'PROCESSOR_IDENTIFIER', 'OS', 'USERNAME', 'USERDOMAIN', 'COMPUTERNAME']
         : ['PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE']
@@ -292,13 +292,14 @@ export function describeCodexRights(suite: RightsSuite): void {
       const d = w.dirs
       Object.assign(env, { HOME: d.home, USERPROFILE: d.home, APPDATA: d.appdata, LOCALAPPDATA: d.localappdata, CODEX_HOME: d.codex, TEMP: d.tmp, TMP: d.tmp, RIGHTS_STAND_IN_KEY: 'rights-placeholder-not-a-key' })
       if (!WIN) Object.assign(env, { TMPDIR: d.tmp, TERM: 'xterm-256color', XDG_CONFIG_HOME: path.join(d.home, '.config') })
+      Object.assign(env, over.env)
       const args = launchArgs(l, VERSION)
       const file = WIN ? process.execPath : suite.bin
       const argv = WIN ? [path.join(path.dirname(suite.bin), 'node_modules', '@openai', 'codex', 'bin', 'codex.js'), ...args] : args
       const term = new Terminal({ cols: COLS, rows: ROWS, allowProposedApi: true, scrollback: 0 })
       let title: string | null = null
       let exit: number | null = null
-      const child: IPty = spawnPty(file, argv, { name: 'xterm-256color', cols: COLS, rows: ROWS, cwd: d.work, env, ...suite.ptyOptions().options })
+      const child: IPty = spawnPty(file, argv, { name: 'xterm-256color', cols: COLS, rows: ROWS, cwd: over.cwd ?? d.work, env, ...suite.ptyOptions().options })
       term.onTitleChange((t) => { title = t })
       term.onData((data) => { child.write(data) })
       child.onData((data) => { term.write(data) })
@@ -621,6 +622,59 @@ export function describeCodexRights(suite: RightsSuite): void {
       expect(left()).toEqual(none)
       await oneTurn(w, 'default, tools off: resumed', { preset: 'default', bare: true, resume: first.id! })
       expect(left()).toEqual(none)
+    }, CASE_MS)
+
+    // -- DIAGNOSTIC, one CI run: where the Windows sandbox refuses every command ---
+    interface Row { label: string; outsideTemp?: boolean; git?: boolean; systemTemp?: boolean; systemProfile?: boolean; homeOutsideTemp?: boolean; asMade?: boolean; cwd?: (p: string) => string; trust?: (p: string) => string }
+    const otherCase = (p: string) => p.toLowerCase()
+    const otherDrive = (p: string) => p.slice(0, 1).toLowerCase() + p.slice(1)
+    const DIAG: Row[] = [
+      { label: 'as the case is' },
+      { label: 'the work folder outside TEMP', outsideTemp: true },
+      { label: 'with a .git', git: true },
+      { label: 'TEMP as the system has it', systemTemp: true },
+      { label: 'the profile folders as the system has them', systemProfile: true },
+      { label: 'the Codex folder outside TEMP', homeOutsideTemp: true },
+      { label: 'the folder as the temp folder spells it', asMade: true },
+      { label: 'the folder in another letter case', cwd: otherCase },
+      { label: 'the drive letter in another letter case', cwd: otherDrive },
+      { label: 'outside TEMP, TEMP as the system has it', outsideTemp: true, systemTemp: true },
+      { label: 'outside TEMP, the folder in another letter case', outsideTemp: true, cwd: otherCase },
+      { label: 'the config entry in another letter case', trust: otherCase },
+    ]
+    it.skipIf(!WIN || !codexVersionAtLeast(VERSION, WRITES_FROM)).each(DIAG)('diagnostic: $label', async (row) => {
+      const w = world()
+      const elsewhere = () => {
+        const at = fs.realpathSync.native(fs.mkdtempSync(path.join(process.env.RUNNER_TEMP ?? path.parse(CHECKOUT).root, 'ccc-rights-diag-')))
+        bases.push(at)
+        return at
+      }
+      if (row.outsideTemp) { w.dirs.work = path.join(elsewhere(), 'work'); fs.mkdirSync(w.dirs.work) }
+      if (row.homeOutsideTemp) { w.dirs.codex = path.join(elsewhere(), 'codex'); fs.mkdirSync(w.dirs.codex) }
+      if (row.asMade) { const made = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-rights-')); bases.push(made); w.dirs.work = path.join(made, 'work'); fs.mkdirSync(w.dirs.work) }
+      if (row.git) w.projectMarker()
+      const real = w.dirs.work
+      if (row.trust) w.dirs.work = row.trust(real)
+      w.config()
+      w.dirs.work = real
+      const env: Record<string, string> = {}
+      const take = (...names: string[]) => { for (const n of names) { const v = process.env[n]; if (v) env[n] = v } }
+      if (row.systemTemp) take('TEMP', 'TMP')
+      if (row.systemProfile) take('HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA')
+      const cwd = row.cwd ? row.cwd(real) : real
+      const seen: Record<string, unknown> = { case: `diag: ${row.label}`, cwd, real: fs.realpathSync.native(cwd), TEMP: env.TEMP ?? w.dirs.tmp, systemTemp: process.env.TEMP, TMPDIR: process.env.TMPDIR ?? null, rootTmp: fs.existsSync(path.join(path.parse(cwd).root, 'tmp')) }
+      try {
+        const outside = outsideOf(w)
+        await session(w, { preset: 'standard' }, async (tui) => {
+          const got = await writeTurn(tui, w, outside)
+          Object.assign(seen, { ran: got.project, outside: got.outside, output: got.output?.slice(0, 160) })
+        }, { cwd, env })
+      } catch (err) {
+        seen.failed = String((err as Error).message).slice(0, 400)
+      }
+      const last = [...contexts(w).values()].pop()?.payload as Record<string, unknown> | undefined
+      if (last) Object.assign(seen, { turn: Object.fromEntries(['cwd', 'workspace_roots', 'sandbox_policy', 'permission_profile', 'file_system_sandbox_policy'].filter((k) => last[k] !== undefined).map((k) => [k, last[k]])) })
+      record(seen)
     }, CASE_MS)
 
     // -- #847: what each mode can really write -----------------------------
