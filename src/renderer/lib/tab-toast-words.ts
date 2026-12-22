@@ -73,14 +73,14 @@ export const TOAST_WORDS = {
   /** The same, for an address of this computer (localhost, 127.0.0.1) printed in
    *  a session on another machine: it is that machine's, so it opens nothing. */
   linkOtherMachine: 'On the other machine',
-  /** 2.1.3-beta.42 (#854, ADR-069): a program in the tab sent text for the
-   *  clipboard that the app did not take. Once in a tab; its hover is
-   *  COPY_NOT_TAKEN_WHY. */
+  /** 2.1.3-beta.42 (#854, ADR-069): a program in a tab on another machine sent
+   *  text for the clipboard that the app did not take. Once in a tab; its hover
+   *  is COPY_NOT_TAKEN_WHY. */
   copyNotTaken: 'Copy not taken',
 } as const
 
 /** The hover of "Copy not taken": when a program's copy is taken. */
-export const COPY_NOT_TAKEN_WHY = 'A program in this tab sent text for the clipboard and the app did not take it. It takes text only, at most 100,000 bytes, from the tab in front, just after your own mouse release, right click or copy key there. A program on this computer may have copied it itself.'
+export const COPY_NOT_TAKEN_WHY = 'A program in this tab sent text for the clipboard and the app did not take it. It takes text only, at most 100,000 bytes, from the tab in front, just after a click, right click or copy key of yours that the program gets.'
 
 /** How long a sandbox setup has run, as its toast's hint: "0 min", "36 min". */
 export const minutesSince = (since: number, now: number): string => `${Math.max(0, Math.floor((now - since) / 60_000))} min`

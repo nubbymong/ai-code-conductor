@@ -804,8 +804,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     let gestureAt: number | null = null
     const noteGesture = (): void => { gestureAt = performance.now() }
     let handleGestureDown: ((e: MouseEvent) => void) | null = null
-    /** A write was dropped: the tab says so, once. */
+    /** A write was dropped: a tab on another machine says so, once, since the
+     *  copy is lost with it. A program on this computer has the clipboard
+     *  itself, so there it is dropped without a word. */
     const sayCopyNotTaken = (): void => {
+      if (!ssh) return
       const tabId = parentOfPartnerPtyId(sessionId) ?? sessionId
       const store = useSessionStore.getState()
       const tab = store.sessions.find((s) => s.id === tabId)
