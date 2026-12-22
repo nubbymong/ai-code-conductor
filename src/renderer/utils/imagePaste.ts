@@ -128,9 +128,8 @@ export function applyPasteResult(sessionId: string, result: PasteKeyResult, how:
   }
 }
 
-/** The longest main is waited for while it types a picture in: its waits (the
- *  program's prompt, another picture on the machine, the placeholder) add up
- *  to less. */
+/** How long the hold lasts should main's answer not come. A bound chosen to be
+ *  well past main's own waits, not a measured figure. */
 const PICTURE_TYPED_MS = 30_000
 
 /** Ask main to type a picture into a session. What it types is the user's own

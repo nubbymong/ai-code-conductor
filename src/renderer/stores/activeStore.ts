@@ -33,10 +33,10 @@ import type { HookEventSignal } from '../../shared/hook-types'
  *    before the Watchdog has looked again). An agent heard running (an event
  *    with its id, until its own end) holds a Stop the same way before the
  *    Watchdog has looked at all; one not heard of for IDLE_AFTER_MS is not
- *    counted, as its end may have been lost. A UserPromptSubmit or a PreToolUse makes it working
- *    again at once. The hold is a short time, not "until the next event": a
- *    turn can start with no event heard (hooks switched off, a lost link),
- *    and its output must still show. A session
+ *    counted, as its end may have been lost. A UserPromptSubmit or a
+ *    PreToolUse makes it working again at once. The hold is a short time, not
+ *    "until the next event": a turn can start with no event heard (hooks
+ *    switched off, a lost link), and its output must still show. A session
  *    that sends no events (or an interrupted turn, which sends no Stop) has
  *    the output rule alone.
  *  - ONE CHECK, set only while a session is in the set, for the moment the
