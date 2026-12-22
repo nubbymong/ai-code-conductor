@@ -83,9 +83,11 @@ assistant would have had to copy the Claude Code path to do what it does.
    between that compare and the move is lost.
    A sign-in tab writes nothing.
 6. **What an account says.** A start that could not read a file, or left a tool
-   entry out, leaves one line on that account's details (the same channel as the
+   entry out, leaves a line on that account's details (the same channel as the
    launch reports, asked by the account's id), in fixed words with no content of
-   either file; a later start that brings everything takes it away. The part's
+   either file, for the place it was in, this computer or a machine, which the
+   line names; a later start in that place that brings everything takes it away,
+   and no other place's. The part's
    `compose` throwing is a refusal in fixed words, here and on a machine: its
    message is never logged, as a parser's message can hold text of the file. A
    merged text that does not read back as it should is not written, and the

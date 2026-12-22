@@ -12,17 +12,23 @@
   machine holds an older one, and an older installed helper changes nothing.
 - A file there that was not taken (too large, or it cannot be opened) is never
   read as none: both tables skip it as `mode` or `size`, and the account's
-  details say what could not be brought, naming the machine. A line from this
-  computer is taken away only by a start here, a machine's only by a start there.
+  details say what could not be brought. A line is kept for each place that
+  left one, this computer and each machine, and names it; only a start in that
+  place takes it away. A read that ends short, or a size that cannot be told, is
+  `skip mode` too.
+- A refusal on a machine is logged once for that machine and account, as here;
+  the line for a host file not read says the file and why, and nothing more.
+- ADR-068 says what is promised about a write that lands between the compare and
+  the move (it is lost), and the two remote documents point to it.
 - Claude Code's copy is written as before (`any`).
 - Every Codex gap of the settings item is closed; the parity list's N6 is same.
 - A Codex start on an added account there now makes the one `reads` exec a
   Claude Code start makes; if that exec fails, the start says why.
-- Lines: the product code is +254/-119 (without the changelog and the guide) and
-  the tests +625/-47, against about 50/10 planned. Not in the estimate: the merge
-  moved out of the local copy so both places use one function, the account line
-  naming the machine, the reason a read was skipped, and the switch going to a
-  machine.
+- Lines: the product code is +293/-131 (without the changelog and the guide) and
+  the tests +753/-59, against about 50/10 planned. Not in the estimate: the merge
+  moved out of the local copy so both places use one function, the account lines
+  kept and named for each place, the reason a read was skipped, and the switch
+  going to a machine.
 - ADR-009 note. Touches a start on another machine: two files of that machine
   (which can hold tool tokens) are read into this computer's memory, composed,
   and the result sent back to the same machine as the script's input; the
