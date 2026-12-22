@@ -10,7 +10,8 @@ export type SubmitTellDoor = (args: { sessionId: string; text: string }, onWaiti
 
 /** Type `text` into the session as a prompt, once, and wait for nothing else.
  *  True when it went: sent, typed for the user to send, or dropped by the
- *  session's own rule. A refusal and a throw are both "not told". #853: where
+ *  session's own rule. A refusal and a throw are both "not told"; 'maybe'
+ *  (#853): refused, but written before the answer, so it may be there. Where
  *  the text waits for a turn to end, `onWaiting` is called with the way to
  *  take it back. */
 export async function submitTell(
@@ -18,8 +19,9 @@ export async function submitTell(
   text: string,
   submit: SubmitTellDoor = (a, w) => window.electronAPI.pty.submitPrompt(a, w),
   onWaiting?: (drop: () => void) => void,
-): Promise<boolean> {
+): Promise<boolean | 'maybe'> {
   let r: PromptButtonResult | null = null
   try { r = await submit({ sessionId, text }, onWaiting) } catch { r = null }
+  if (r?.outcome === 'not-sent' && r.typed === true) return 'maybe'
   return !!r && (r.outcome === 'sent' || r.outcome === 'typed' || r.outcome === 'dropped')
 }

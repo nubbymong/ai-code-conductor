@@ -53,7 +53,7 @@ import type { RemoteActionResult } from '../../shared/remote-machines'
 import type { PromptButtonResult } from '../../shared/types'
 import { submitTell, type SubmitTellDoor } from './submitTell'
 import { waitingName } from './commandBroadcast'
-import { waitingFor } from './tab-toast-words'
+import { TOAST_MS, TOAST_WORDS, waitingFor } from './tab-toast-words'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
 
 /** The Updated toast's time (the mockup's 3.2 s). */
@@ -337,9 +337,9 @@ export async function tellSession(sessionId: string, updateName: string | null, 
   })
   if (dropped) return false
   waitingTells.delete(sessionId)
-  if (went) {
+  if (went === true) {
     d.setTold(sessionId, stamp)
     if (waited) d.resolve?.(sessionId, RESTART_ORIGIN)
-  } else d.notify(sessionId, { text: RESTART_WORDS.notTold, tone: 'error', ms: 5000, origin: RESTART_ORIGIN })
-  return went
+  } else d.notify(sessionId, { text: went ? TOAST_WORDS.mayBeSent : RESTART_WORDS.notTold, tone: 'error', ms: went ? TOAST_MS.mayBeSent : 5000, origin: RESTART_ORIGIN })
+  return went === true
 }

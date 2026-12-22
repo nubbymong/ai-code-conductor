@@ -82,6 +82,8 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
   React.useEffect(() => { listenForAskNotices() }, [])
   const keptForNotice = notice?.kind === 'not-delivered' && kept && kept.sessionId === notice.sessionId ? kept.question : null
   const noticeLine = notice ? askNoticeText(notice) : null
+  // #853: a question that may already be at the session is not sent again.
+  const mayBeSent = notice?.kind === 'not-delivered' && notice.typed === true
 
   // Absent means shown: an install that predates the setting must not silently
   // lose either entry point on upgrade.
@@ -323,7 +325,7 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
                 </p>
               )}
               <span className="flex gap-2 mt-0.5">
-                {keptForNotice && (
+                {keptForNotice && !mayBeSent && (
                   <button type="button" data-ux-id="sidebar-ask-notice-send" onClick={sendAgain} disabled={askBlocked} className="underline focus-ring disabled:opacity-50" style={{ color: 'var(--text-secondary)' }}>
                     Send again
                   </button>

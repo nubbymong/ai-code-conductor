@@ -796,7 +796,7 @@ export async function askQuestion(win: BrowserWindow, sessionId: string, questio
   } catch {
     result = { delivered: false, reason: 'session-gone' }
   }
-  if (!result.delivered) sendAskNotice(win, { sessionId, kind: 'not-delivered', reason: result.reason })
+  if (!result.delivered) sendAskNotice(win, { sessionId, kind: 'not-delivered', reason: result.reason, ...(result.typed ? { typed: true } : {}) })
   return result
 }
 

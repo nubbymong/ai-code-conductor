@@ -885,7 +885,7 @@ export type PromptButtonResult =
  *  keeps the question. */
 export type AskConductorNotice =
   | { sessionId: string; kind: 'removed'; count: number }
-  | { sessionId: string; kind: 'not-delivered'; reason: SubmitNotDeliveredReason }
+  | { sessionId: string; kind: 'not-delivered'; reason: SubmitNotDeliveredReason; typed?: true }
 
 /** A queued Agent Canvas marker the submit primitive could not deliver
  *  (P4.1), or a Claude Code marker dropped untyped
