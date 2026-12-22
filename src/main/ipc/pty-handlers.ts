@@ -1801,8 +1801,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // main's record of what it started, so the renderer's pill compares a
       // choice for the next start with what is running.
       // #852: the chosen preset, also where a resumed conversation is given other
-      // rights on top of it, here or on another machine. None for a session
-      // kept for the tab, which launched nothing: the tab keeps what it had.
+      // rights on top of it, here or on another machine. None for a session this
+      // computer's helper kept for the tab, which launched nothing: the tab keeps
+      // what it had. A start on another machine is answered the chosen preset.
       const chosen = options?.provider === 'codex' && !options?.shellOnly && claim.keptAtStart !== true ? resolvedOptions?.codexOptions : undefined
       const launched = chosen ? { codexPreset: chosen.permissionsPreset } : undefined
       // P3.6: what the terminal says when the conversation did not come
