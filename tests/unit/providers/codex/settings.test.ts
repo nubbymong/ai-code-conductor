@@ -630,6 +630,44 @@ describe('the user\'s own tools', () => {
   })
 })
 
+describe('the two names of a tool\'s start timeout are one setting', () => {
+  const tool = (...more: string[]): string => lines('[mcp_servers.m]', 'command = "run"', ...more)
+  const withLine = (text: string, line: string): string => changed(text, 'command = "run"', `command = "run"\n${line}`)
+  const name = (line: string): string => `mcp_servers.m.${line.split(' ')[0]}`
+  const timeouts = (text: string): Record<string, unknown> => Object.fromEntries(Object.entries(values(text)).filter(([k]) => k.includes('timeout')))
+
+  it.each([
+    ['startup_timeout_ms = 60000', 'startup_timeout_sec = 5'],
+    ['startup_timeout_sec = 9', 'startup_timeout_ms = 5000'],
+  ])('%s of the account keeps %s of the user\'s out, and the tool still follows the user\'s file', (own, theirs) => {
+    const out = compose(tool('args = ["b"]', theirs), withLine(merged(tool('args = ["a"]'), null), own))
+    expect(Object.keys(timeouts(out.text!))).toEqual([name(own)])
+    expect(values(out.text!)['mcp_servers.m.args']).toEqual(['b'])
+    expect(out.own).toEqual(['mcp_servers.m'])
+  })
+
+  it.each([
+    ['startup_timeout_sec = 5', 'startup_timeout_ms = 60000', 'startup_timeout_sec = 7'],
+    ['startup_timeout_ms = 5000', 'startup_timeout_sec = 60', 'startup_timeout_ms = 7000'],
+  ])('%s the app brought stays as it is once the account writes %s', (brought, own, later) => {
+    const account = withLine(merged(tool(brought, 'args = ["a"]'), null), own)
+    for (const user of [tool(later, 'args = ["b"]'), tool('args = ["b"]')]) {
+      const out = merged(user, account)
+      expect(timeouts(out), user).toEqual(timeouts(account))
+      expect(values(out)['mcp_servers.m.args']).toEqual(['b'])
+    }
+  })
+
+  it.each([
+    ['startup_timeout_sec = 5', 'startup_timeout_ms = 5000'],
+    ['startup_timeout_ms = 5000', 'startup_timeout_sec = 5'],
+  ])('%s taken out in the account keeps %s of the user\'s out too, and nothing else', (brought, other) => {
+    const gone = changed(merged(tool(brought), null), `${brought}\n`, '')
+    const out = merged(tool(other, 'args = ["b"]'), gone)
+    expect(values(out)).toEqual({ 'mcp_servers.m.command': 'run', 'mcp_servers.m.args': ['b'] })
+  })
+})
+
 describe('a tool or a group the account took a key out of', () => {
   const USER = lines('[mcp_servers.mine]', 'command = "run"', 'env = { A = "1" }')
   /** An account that brought the tool and then took its whole entry out. */
