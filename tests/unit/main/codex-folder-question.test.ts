@@ -10,7 +10,8 @@ vi.mock('../../../src/main/pty-manager', () => ({ getActivePtySessionIds: () => 
 vi.mock('../../../src/main/ipc/channel-handlers', () => ({ pushAttention: vi.fn() }))
 vi.mock('../../../src/main/session-signals/hooks', () => ({ onHookEvent: () => () => {} }))
 
-const { codexFolderQuestion, readCodexScreen } = await import('../../../src/shared/codex-screen')
+const { codexFolderQuestion, codexQuestionReading, readCodexScreen } = await import('../../../src/shared/codex-screen')
+const { submitToCodexComposer } = await import('../../../src/main/providers/codex/composer-submit')
 const { CodexProvider } = await import('../../../src/main/providers/codex')
 const { startAttentionSource, _resetAttentionSourceForTest } = await import('../../../src/main/attention-source')
 const { emitSessionOutput } = await import('../../../src/main/session-output')
@@ -60,6 +61,29 @@ describe('codexFolderQuestion', () => {
     expect(codexFolderQuestion(rows(COMPOSER))).toBe(false)
     expect(codexFolderQuestion([])).toBe(false)
     expect(codexFolderQuestion(null)).toBe(false)
+  })
+})
+
+// The Needs you mark and the app's typing into Codex ask one reader of the screen (#861, #853): what the mark reads as
+// a question holds the app's typing as a question does, and says so.
+describe('the one door at a question about the folder', () => {
+  it.each([['a new folder', NEW_FOLDER], ['folder access (0.179.0)', FOLDER_ACCESS], ['0.157.1', TRUST_0157]])('%s: nothing is typed, for a question on the screen', async (_name, screen) => {
+    const lines = rows(screen)
+    expect(codexQuestionReading(lines).shows).toBe('question')
+    expect(readCodexScreen(lines).screen).toBe('blocked')
+    let at = 0
+    const writes: string[] = []
+    const answer = await submitToCodexComposer('words', {
+      readScreen: () => lines,
+      size: () => ({ cols: 130, rows: 30 }),
+      write: (data) => { writes.push(data) },
+      live: () => true,
+      now: () => at,
+      sleep: async (ms) => { at += Math.max(1, ms) },
+      log: () => {},
+    }, { readyWaitMs: 1_000 })
+    expect(answer).toMatchObject({ delivered: false, reason: 'prompt-on-screen' })
+    expect(writes).toEqual([])
   })
 })
 
