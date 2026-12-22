@@ -1,8 +1,8 @@
 /**
  * Claude Opus 5.6 and Claude Sonnet 5.6 (#841): each is an entry of its own
  * with its published price, the opus and sonnet choices mean them, every 5.5
- * name is still 5.5, and every Claude price the app carries is the published
- * one.
+ * name is still 5.5, and every Claude price in the list that is on the pricing
+ * page is the published one.
  *
  * Prices are Anthropic's pricing page (platform.claude.com, "Model pricing"),
  * read 22 Dec 2026, in USD per million tokens: input, output, cache read,
@@ -129,7 +129,7 @@ describe('the published prices', () => {
     expect(reg.models.filter((m) => m.id.startsWith('claude-') && !PUBLISHED[m.id]).map((m) => m.id)).toEqual(['claude-opus-4-8-fast'])
   })
 
-  // Tokenomics prices a turn from the same list: no second table.
+  // With no live price list read, Tokenomics prices a turn from the same list.
   it('Tokenomics prices a turn at the published rate, dated or not, written with a dot or not', () => {
     const map = getAllPricing()
     const keys = Object.keys(map)
