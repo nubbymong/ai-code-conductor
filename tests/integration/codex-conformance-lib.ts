@@ -350,3 +350,109 @@ const PATH_ALIAS_WARNING = /^WARNING: proceeding, even though we could not creat
 export function stderrSaid(stderr: string, max = 300): string {
   return stderr.split(/\r?\n/).filter((l) => !PATH_ALIAS_WARNING.test(l.trim())).join(' ').trim().replace(/\s+/g, ' ').slice(0, max)
 }
+
+// ---------------------------------------------------------------------------
+// 2.1.3-beta.42 (#845): the warnings a launch line of the app draws. Codex
+// 0.179.0 warns about some of the keys the app sets on -c, and nothing told
+// anyone. The conformance run starts the launch lines the app builds, reads
+// their stderr here, and fails on a warning that names a key or a flag of
+// that very run and is not on the reviewed list below.
+// ---------------------------------------------------------------------------
+
+/** The names one run passes: the keys it sets on -c, and its flags (a flag's
+ *  value is not one, and `-` alone is stdin). */
+export interface PassedNames { keys: string[]; flags: string[] }
+
+export function passedNames(argv: readonly string[]): PassedNames {
+  const keys = argv.flatMap((a, i) => (argv[i - 1] === '-c' || argv[i - 1] === '--config' ? [a.split('=')[0]] : []))
+  const flags = argv.filter((a) => /^--?[A-Za-z]/.test(a))
+  return { keys: [...new Set(keys)], flags: [...new Set(flags)] }
+}
+
+const WARNING_LINE_RE = /warning:|deprecat(?:ed|es|ion)|will be removed|no longer/i
+
+/** The lines of `text` that are a warning, the known harmless PATH line left
+ *  out (stderrSaid). */
+export function warningLines(text: string): string[] {
+  return text.split(/\r?\n/).map((l) => l.trim()).filter((l) => !PATH_ALIAS_WARNING.test(l) && WARNING_LINE_RE.test(l))
+}
+
+/** Whether `line` names `name` whole: never inside a longer key, flag or word. */
+function saysName(line: string, name: string): boolean {
+  const before = name.startsWith('-') ? '[A-Za-z0-9_-]' : '[A-Za-z0-9_.-]'
+  return new RegExp(`(?<!${before})${esc(name)}(?![A-Za-z0-9_-]|\\.[A-Za-z0-9_])`).test(line)
+}
+
+const CONFIG_FLAGS = ['-c', '--config']
+/** A short flag the CLI may also name by its long form. */
+const FLAG_FORMS: Record<string, readonly string[]> = { '-m': ['-m', '--model'], '-s': ['-s', '--sandbox'] }
+
+export interface AppWarning { line: string; names: string[] }
+
+/** The warning lines of `text` that name something this run passed, with
+ *  every name found, since one notice can name several keys. -c itself is a
+ *  name only when the line names no key of the run: the CLI's own sentence
+ *  reads "-c/--config is deprecated for model_reasoning_effort". */
+export function appWarnings(text: string, passed: PassedNames): AppWarning[] {
+  return warningLines(text).flatMap((line) => {
+    const keys = passed.keys.filter((k) => saysName(line, k))
+    const flags = passed.flags.filter((f) => !CONFIG_FLAGS.includes(f) && (FLAG_FORMS[f] ?? [f]).some((form) => saysName(line, form)))
+    const config = keys.length === 0 && passed.flags.some((f) => CONFIG_FLAGS.includes(f)) && CONFIG_FLAGS.some((f) => saysName(line, f)) ? ['-c'] : []
+    const names = [...keys, ...flags, ...config]
+    return names.length > 0 ? [{ line, names }] : []
+  })
+}
+
+/** The warnings F2's panel shows, one a page. The panel leaves out the
+ *  "Warning:" stderr has, so each page is judged as a warning whatever its
+ *  words; a page that shows no words is a problem, since nothing was read. */
+export function panelWarnings(pages: readonly string[], passed: PassedNames): { found: AppWarning[]; problems: string[] } {
+  return {
+    found: appWarnings(pages.map((page) => `Warning: ${page}`).join('\n'), passed),
+    problems: pages.flatMap((page, i) => (page.trim() === '' ? [`page ${i + 1} of the warnings panel shows no words`] : [])),
+  }
+}
+
+/** A warning the app's launch lines are known to draw, reviewed by name. A
+ *  tab is an interactive launch; a background run is one of `codex exec`'s. */
+export interface AllowedAppWarning {
+  name: string
+  run: 'tab' | 'background'
+  /** The first version that says it. */
+  from: string
+  reason: string
+  issue: number
+}
+
+export const ALLOWED_APP_WARNINGS: readonly AllowedAppWarning[] = [
+  { name: 'model_reasoning_effort', run: 'tab', from: '0.179.0', reason: 'the interactive CLI has no flag for the effort of one tab (ADR-049)', issue: 845 },
+  { name: 'approvals_reviewer', run: 'tab', from: '0.179.0', reason: 'no flag names the user as the reviewer (ADR-049)', issue: 845 },
+  { name: 'agents.enabled', run: 'background', from: '0.179.0', reason: 'the flag it names is new, and these runs send one line to every version (ADR-049)', issue: 845 },
+]
+
+/** The problems of one run's warnings: a name the list does not allow this
+ *  kind of run; one it allows only from a later version; and an allowed one
+ *  whose version has come, that this run passed, and that was not seen (then
+ *  the reader read nothing, or the CLI stopped warning and the entry goes). */
+export function warningProblems(
+  who: { version: string; run: AllowedAppWarning['run']; passed: PassedNames },
+  found: readonly AppWarning[],
+  allowed: readonly AllowedAppWarning[] = ALLOWED_APP_WARNINGS,
+): string[] {
+  const mine = allowed.filter((a) => a.run === who.run)
+  const seen = new Set(found.flatMap((w) => w.names))
+  const problems: string[] = []
+  for (const name of seen) {
+    const line = found.find((w) => w.names.includes(name))!.line
+    const entry = mine.find((a) => a.name === name)
+    if (!entry) problems.push(`${name}: a warning the reviewed list does not allow a ${who.run} run on ${who.version}: ${line}`)
+    else if (!codexVersionAtLeast(who.version, entry.from)) problems.push(`${name}: allowed only from ${entry.from}, and ${who.version} already says: ${line}`)
+  }
+  for (const entry of mine) {
+    const passes = who.passed.keys.includes(entry.name) || who.passed.flags.includes(entry.name)
+    if (passes && codexVersionAtLeast(who.version, entry.from) && !seen.has(entry.name)) {
+      problems.push(`${entry.name}: ${who.version} is expected to warn about it (from ${entry.from}) and no warning was read`)
+    }
+  }
+  return problems
+}

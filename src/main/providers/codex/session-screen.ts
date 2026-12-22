@@ -71,7 +71,7 @@ import { codexImagePlaceholderShown, codexScreenPastPlaceholder } from '../../..
 import type { SubmitTextResult } from '../../../shared/types'
 import type { HeldScreenRows, PressKey, RunScreenClipboardResult } from '../types'
 import {
-  submitToCodexComposer,
+  submitToCodexComposer, waitHeldBy,
   SUBMIT_READY_POLL_MS, SUBMIT_READY_SECOND_READ_MS, SUBMIT_CONFIRM_POLL_MS,
   type ComposerSubmitDeps, type ComposerSubmitOptions, type ComposerSubmitResult,
 } from './composer-submit'
@@ -558,6 +558,7 @@ function onRun<T>(sessionId: string, tag: string, gone: T, body: (deps: Composer
       return await body({
         readScreen: screen.lines,
         readTitle: screen.title,
+        titleClock: () => ({ sinceSetMs: pane.title.sinceSetMs(), alone: pane.title.alone() }),
         settle: screen.settle,
         size: screen.size,
         write: (data) => { if (live()) pane.write(data) },
@@ -734,12 +735,18 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
     const waitUntil = deps.now() + Math.max(0, opts.readyWaitMs)
     for (;;) {
       if (!deps.live()) return { outcome: 'session-gone' }
-      if (state(await read()) === 'ready') {
+      let shot = await read()
+      if (state(shot) === 'ready') {
         await deps.sleep(SUBMIT_READY_SECOND_READ_MS)
         if (!deps.live()) return { outcome: 'session-gone' }
-        if (state(await read()) === 'ready') break
+        shot = await read()
+        if (state(shot) === 'ready') break
       }
-      if (deps.now() >= waitUntil) return { outcome: 'busy' }
+      if (deps.now() >= waitUntil) {
+        // #859: the line says what held it, never what the screen says.
+        try { deps.log?.(`the wait for a ready prompt gave up: ${waitHeldBy(shot, models, deps.titleClock?.())}; no key pressed`) } catch { /* a log line never breaks the rule */ }
+        return { outcome: 'busy' }
+      }
       await deps.sleep(SUBMIT_READY_POLL_MS)
     }
   } else {

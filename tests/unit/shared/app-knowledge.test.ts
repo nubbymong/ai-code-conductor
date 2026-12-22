@@ -3120,7 +3120,7 @@ describe('the 2.1.3-beta.12 known issues', () => {
   // second row, so the entry names that and keeps only the shapes it still refuses.
   // 2.1.3-beta.35 (lane CXSB review round 4): the reader also takes the folder
   // cut after a slash or at a hyphen, or moved whole onto the second row, at an empty composer too.
-  const twoRows = 'With Codex 0.170.0 or 0.172.0, the app can type nothing into a Codex session while the line under Codex\'s prompt wraps in a way the app does not read.'
+  const twoRows = 'With Codex 0.170.0 or later, the app can type nothing into a Codex session while the line under Codex\'s prompt wraps in a way the app does not read.'
   const warningCount = 'While Codex shows a warning count on the line under its prompt'
   const movedKey = 'With Codex 0.157.1 or 0.170.0, when your Codex config moves the shortcuts key to a key other than F6, the app types nothing into a Codex session'
 
@@ -3150,8 +3150,10 @@ describe('the 2.1.3-beta.12 known issues', () => {
 
   it('the three Codex screens the reader still refuses each say what is not typed and give a workaround', () => {
     expect(para(twoRows)).toContain('Workaround: widen the pane, or use a shorter working folder.')
-    expect(para(twoRows)).toContain('The app reads it when it takes two rows: the title runs on from the first row onto the second, or the folder does, cut after a slash or at a hyphen, after the drive letter of a folder outside your user folder on Windows (such as F:), or between the two backslashes that start a network folder, or the whole folder moves onto the second row (on Windows, a folder under your user folder with no hyphen or space), with the title after it once there is one.')
-    expect(para(twoRows)).toContain('It does not read the line when it takes three rows or more (a folder longer than one row, or a title that does not fit after the folder on the second row), when it wraps at a space inside the folder or just before the title, when the folder holds characters other than letters (accented ones too), digits and ordinary punctuation (such as Chinese or Japanese characters, or a long dash) and is cut beside one, or when it holds two spaces in a row')
+    // 2.1.3-beta.42 (#845): three rows and more are read, each row running on from the one above.
+    expect(para(twoRows)).toContain('From 2.1.3-beta.42 the app reads it over two rows or more, where each row runs on from the one above: the title runs on, or the folder does, cut after a slash or at a hyphen, after the drive letter of a folder outside your user folder on Windows (such as F:), or between the two backslashes that start a network folder, or the whole folder moves onto the second row (on Windows, a folder under your user folder with no hyphen or space), with the title after it once there is one.')
+    expect(para(twoRows)).toContain('It does not read the line when a part of the folder is longer than a row, when the pane is too narrow for the model, the level and the dot after them on one row, when it wraps at a space inside the folder or between the dot and the title, when the folder holds characters other than letters (accented ones too), digits and ordinary punctuation (such as Chinese or Japanese characters, or a long dash) and is cut beside one, or when it holds two spaces in a row')
+    expect(para(twoRows)).not.toContain('three rows or more (')
     expect(para(twoRows)).not.toContain('after its first prompt')
     expect(para(twoRows)).not.toContain('when the folder or the whole title runs onto the second row')
     // Narrowed to macOS in 2.1.3-beta.13: the title spinner is the busy sign on Windows and Linux.
@@ -3368,14 +3370,15 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(k).toContain('Twice on a Windows arm64 machine and once on a Windows x64 machine in those tests, Codex sat idle at its empty prompt for three minutes without the app reading it as ready; on the x64 machine its window title was recorded, and held one spinner frame set after the turn had ended.')
     // Fix round 2: said as what main's door does and no more (the beta.41 release went out without this lane, so it is 2.1.3-beta.42), the renderer's own readings named as unchanged, and that no run has met the stale title since.
     // Fix round 3: the clock holds the moment the title was SET (the app saw it set). A session kept while the app was away is timed from when the app took it back (its run's opening, or its replay when that carries titles): the first read stamps nothing, so the 15 seconds are not counted from it.
-    expect(k).toContain('From 2.1.3-beta.42, when the app types into a Codex session, for a paste, a Snap or a message, it takes a spinner title as a turn running only while the session keeps setting its title, and not once 15 seconds have passed since the last one was set; for a session kept while the app was away, the 15 seconds count from when the app took it back.')
+    // #859: a single frame after the title at rest is held for 2 seconds (CODEX_TITLE_LONE_MS), any other for 15.
+    expect(k).toContain('From 2.1.3-beta.42, when the app types into a Codex session, for a paste, a Snap or a message, it takes a spinner title as a turn running only while the session keeps setting its title: a single spinner title after the title at rest, which is how the end of a turn was seen to leave it, for 2 seconds, and any other until 15 seconds have passed since the last one was set; for a session kept while the app was away, the 15 seconds count from when the app took it back.')
     expect(k).toContain('The close and Restart warnings, and, for a Codex session on this computer, the status strip\'s Compact button, the command bar\'s model pill and Plan mode at launch, still read the title as before, so they may call such a session working.')
     // The merge's own CI run (the Windows arm64 leg) met a stale title: the third wait at the Codex prompt set it aside (6.7 s), and the Codex paste next was sent whole.
     expect(k).toContain('One run has met a stale title since this change, on a Windows arm64 machine, where the app set it aside and the paste into the Codex session went through; apart from that run, it rests on a replay of the titles that were recorded.')
     expect(k).not.toContain('No run has met a stale title')
-    expect(k).toContain('If it happens again, a paste with its sentence into that Codex session says Not pasted: session busy and types nothing until 15 seconds have passed counted that way; the hint under that, to press the paste key, was not tried there.')
+    expect(k).toContain('If it happens again in a form the app cannot tell from a turn that runs, such as more than one spinner title after the title at rest, a paste with its sentence into that Codex session says Not pasted: session busy and types nothing until 15 seconds have passed counted that way; the hint under that, to press the paste key, was not tried there.')
     expect(k).not.toContain('have passed since the title was set;')
-    expect(k).toContain('A turn that runs for more than 15 seconds without setting its title was not seen; the app would read it as idle, and a message typed then is queued by Codex.')
+    expect(k).toContain('A turn that runs for more than 15 seconds without setting its title, or one that sets a single spinner title and then none for 2 seconds while it shows no busy row, was not seen; the app would read it as idle, and a message typed then is queued by Codex.')
     expect(k).not.toContain('is still giving output')
     expect(k).not.toContain('15 seconds of silence')
     expect(k).not.toContain('From 2.1.3-beta.41 the app takes a spinner title')

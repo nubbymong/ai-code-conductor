@@ -404,3 +404,40 @@ describe('the key was pressed and no placeholder was seen: what the answer says 
     expect(await pasteClipboardIntoCodexComposer(ESC_V, null, s.deps, OPTS)).toEqual({ outcome: 'no-placeholder' })
   })
 })
+
+// 2.1.3-beta.42 (#859): a wait for a ready prompt that gives up says what held
+// it, and never a word of the screen.
+describe('what held a wait that gave up (#859)', () => {
+  const gaveUp = async (deps: Deps): Promise<string> => {
+    const logs: string[] = []
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, { ...deps, log: (m) => logs.push(m) }, OPTS)).toEqual({ outcome: 'busy' })
+    const lines = logs.filter((m) => m.startsWith('the wait for a ready prompt gave up: '))
+    expect(lines).toHaveLength(1)
+    for (const word of ['Working', 'Tip', 'gpt-5.5', 'Ask Codex']) expect(lines[0]).not.toContain(word)
+    return lines[0]
+  }
+  const SPIN = `${String.fromCharCode(0x280b)} work`
+
+  it('the busy row', async () => {
+    expect(await gaveUp(sim({ busyUntil: 60_000 }).deps)).toBe('the wait for a ready prompt gave up: its busy row; no key pressed')
+  })
+
+  it('a spinner title, with how long it has stood and whether it stands alone', async () => {
+    const clock = { sinceSetMs: 1_200, alone: true }
+    expect(await gaveUp({ ...sim().deps, readTitle: () => SPIN, titleClock: () => clock }))
+      .toBe('the wait for a ready prompt gave up: a spinner title, set 1.2 s ago, one frame after a title at rest; no key pressed')
+    expect(await gaveUp({ ...sim().deps, readTitle: () => SPIN, titleClock: () => ({ sinceSetMs: 90, alone: false }) }))
+      .toBe('the wait for a ready prompt gave up: a spinner title, set 0.1 s ago; no key pressed')
+    expect(await gaveUp({ ...sim().deps, readTitle: () => SPIN })).toBe('the wait for a ready prompt gave up: a spinner title; no key pressed')
+  })
+
+  it('a screen it could not read, no reading at all, text at the prompt, a question', async () => {
+    expect(await gaveUp({ ...sim().deps, readScreen: () => [plain('something else entirely')] }))
+      .toBe('the wait for a ready prompt gave up: a screen it could not read as a ready prompt (no-prompt); no key pressed')
+    expect(await gaveUp({ ...sim().deps, settle: async () => false })).toBe('the wait for a ready prompt gave up: no reading of its screen; no key pressed')
+    expect(await gaveUp(sim({ typed: 'half a thought' }).deps)).toBe('the wait for a ready prompt gave up: text at its prompt; no key pressed')
+    const asked = sim({ promptAfterTextMs: 0 })
+    asked.deps.write('x')
+    expect(await gaveUp(asked.deps)).toBe('the wait for a ready prompt gave up: a question on its screen; no key pressed')
+  })
+})

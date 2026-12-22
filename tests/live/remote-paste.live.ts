@@ -88,7 +88,7 @@ import { PASTE_NOTES, PASTE_SENTENCE, SNAP_RECTANGLE_SENTENCE } from '../../src/
 import { codexRemoteLaunch } from '../../src/main/providers/codex/remote-launch'
 import { openCodexScreen, feedCodexScreen, closeCodexScreen, submitCodexClipboard, readCodexScreenOnce } from '../../src/main/providers/codex/session-screen'
 import { CODEX_HOOK_EVENTS } from '../../src/main/providers/codex/hooks'
-import { readCodexScreen, codexFooterModels, codexTitleBusy, codexTitleStanding, createCodexTitleWatch } from '../../src/shared/codex-screen'
+import { readCodexScreen, codexFooterModels, codexTitleBusy, createCodexTitleWatch } from '../../src/shared/codex-screen'
 import { codexImagePlaceholderShown } from '../../src/shared/codex-image-screen'
 import type { RunScreenTyping } from '../../src/main/providers/types'
 import { liveFirstScreen, selectedRow, type FirstScreen } from '../e2e/helpers/codex-first-screens'
@@ -417,7 +417,7 @@ async function startCodex(): Promise<Tab> {
   const polls: Array<{ secs: number; kind: string; title: string }> = []
   const began = Date.now()
   // The run's own clock (openCodexScreen's) is the one the door reads, and every look below goes through it (readCodexScreenOnce).
-  // This second one is fed the same output and never read (a read of ours must not reach it), only asked how long since a title was set, for the claim's reading and the notes.
+  // This second one is fed the same output and never read (a read of ours must not reach it), only asked for the standing title and how long since one was set, for the claim's reading and the notes.
   const titleSetAt = createCodexTitleWatch()
   let setAside = false
   /** The title the holder's screen carried at the last look through the run, as it carried it. */
@@ -428,7 +428,7 @@ async function startCodex(): Promise<Tab> {
     shown: { keyWritten: false, placeholder: false },
     ready: async () => {
       try {
-        // The run's own reading, as the door takes it: its holder read (remote.read below) and its clock, so this passes only where the door would (a spinner frame left standing after the turn is no busy sign once nothing has set a title for 15 s).
+        // The run's own reading, as the door takes it: its holder read (remote.read below) and its clock, so this passes only where the door would (a spinner frame left standing after the turn is no busy sign once nothing has set a title for 15 s, or for 2 s where it is one frame after a title at rest).
         const shot = await readCodexScreenOnce(id)
         if (!shot) return false
         const kind = readCodexScreen(shot.lines, models(), { title: shot.title }).screen
@@ -441,7 +441,7 @@ async function startCodex(): Promise<Tab> {
     },
     reading: async () => {
       const shot = await readCodexScreenOnce(id)
-      return { kind: shot ? readCodexScreen(shot.lines, models(), { title: shot.title }).screen : '(the run gave no reading)', title: visibleTitle(rawTitle), standing: visibleTitle(shot?.title), sinceTitleSetMs: titleSetAt.sinceSetMs(), polls, stream: streamTitles(tab.out) }
+      return { kind: shot ? readCodexScreen(shot.lines, models(), { title: shot.title }).screen : '(the run gave no reading)', title: visibleTitle(rawTitle), standing: visibleTitle(shot?.title), sinceTitleSetMs: titleSetAt.sinceSetMs(), alone: titleSetAt.alone(), polls, stream: streamTitles(tab.out) }
     },
     waits,
     titleSetAside: () => { const was = setAside; setAside = false; return was },
@@ -467,7 +467,7 @@ async function startCodex(): Promise<Tab> {
         const rows = await read()
         // Every look of the run passes here: the title as the run's clock counts it (a spinner left standing counts for none), noted when it was set aside.
         rawTitle = rows.title ?? null
-        const given = codexTitleStanding(rows.title, titleSetAt.sinceSetMs())
+        const given = titleSetAt.standing(rows.title)
         if (codexTitleBusy(rows.title) && given === null) setAside = true
         if (tab.shown.keyWritten && codexImagePlaceholderShown(rows.lines as never, models(), given) !== null) tab.shown.placeholder = true
         return rows
@@ -567,19 +567,6 @@ async function atPrompt(tab: Tab): Promise<void> {
       tab.waits.push({ what: `at its prompt, no picture in it (${tab.waits.length})`, secs: Math.round((Date.now() - began) / 100) / 10, setAside: tab.titleSetAside() })
       note(`${tab.id}-waits`, tab.waits)
     }
-  }
-}
-
-/** The turn a Codex paste made is over: its answer is on the screen, then nothing was printed for 2 s (20 s at the most). A look
- *  taken as the request reaches the model can come before the turn's end, and after that end Codex on a Windows machine can print
- *  one more spinner title, which reads busy until nothing has set a title for 15 s: atPrompt, asked after this, waits that out. */
-async function turnOver(tab: Tab): Promise<void> {
-  await until(`${tab.id}'s turn to be answered`, async () => (await tab.screen()).includes('\u2022 ok'), 120_000)
-  const began = Date.now()
-  for (;;) {
-    const printed = tab.out.length
-    await sleep(2_000)
-    if (tab.out.length === printed || Date.now() - began >= 20_000) return
   }
 }
 
@@ -829,8 +816,6 @@ describe('a picture into a Claude Code tab, a Codex tab and two tabs at once, th
     const from = events.length
     const p = await fire(codexTab, 'press', PIC_H, PASTE_SENTENCE)
     await expectTook(codexTab, 'press', p, PIC_H, PASTE_SENTENCE, from)
-    // The Snap types only into a ready composer, so the turn the press made has to be over first.
-    await turnOver(codexTab)
     await atPrompt(codexTab)
     const next = events.length
     const s = await fire(codexTab, 'snap', PIC_I, SNAP_RECTANGLE_SENTENCE)

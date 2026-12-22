@@ -246,6 +246,8 @@ export interface ComposerSubmitDeps {
    *  the start of it, its one busy sign while a reply streams (codexTitleBusy).
    *  Absent or null: not known, and the screen alone is read. */
   readTitle?: () => string | null
+  /** 2.1.3-beta.42 (#859): the run's title clock, read for the log line of a wait that gives up. */
+  titleClock?: () => CodexTitleClock
   /** Resolves once the screen has drawn everything the session has sent so
    *  far (a pane parses its input a moment after it arrives), false when it
    *  did not in time. Awaited before every read (ADR-009 round 1). */
@@ -375,6 +377,29 @@ function readyState({ lines, title }: Shot, models: CodexFooterModels | null, tu
 function turnRunning({ lines, title }: Shot, models: CodexFooterModels | null): boolean {
   const { screen } = readCodexScreen(lines, models, { title })
   return screen === 'busy' || (screen !== 'blocked' && screen !== 'sandbox-setup' && screen !== 'starting' && codexTitleBusy(title))
+}
+
+/** 2.1.3-beta.42 (#859): the run's title clock, for that line only. */
+export interface CodexTitleClock { sinceSetMs: number; alone: boolean }
+
+/** 2.1.3-beta.42 (#859): what held a wait for a ready prompt, for the log
+ *  line of a wait that gives up: a spinner title (with how long it has stood,
+ *  and whether alone), the busy row, a screen that did not read, or no reading,
+ *  by whyNot's rule where that says enough. Never any of the screen's text. */
+export function waitHeldBy({ lines, title }: Shot, models: CodexFooterModels | null, clock?: CodexTitleClock): string {
+  if (!lines) return 'no reading of its screen'
+  // The screen by itself: whether its own rows show the turn, or only the title does.
+  const bare = readCodexScreen(lines, models)
+  if (bare.screen === 'blocked' || bare.screen === 'sandbox-setup') return 'a question on its screen'
+  const why = whyNot({ lines, title }, models)
+  if (why === 'starting') return 'Codex still starting'
+  if (why === 'text-at-prompt') return 'text at its prompt'
+  if (bare.screen === 'busy') return 'its busy row'
+  if (why === 'working') {
+    const stood = clock ? `, set ${(Math.max(0, clock.sinceSetMs) / 1000).toFixed(1)} s ago${clock.alone ? ', one frame after a title at rest' : ''}` : ''
+    return `a spinner title${stood}`
+  }
+  return `a screen it could not read as a ready prompt (${bare.screen})`
 }
 
 /** #853: what was in the way, from the last screen read. */
@@ -951,6 +976,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     try { opts.onWaiting?.() } catch { /* the caller's own */ }
   }
   const timedOut = (state: Ready, shot: Shot): SubmitTextResult => {
+    log(`the wait for a ready prompt gave up: ${waitHeldBy(shot, models, deps.titleClock?.())}; nothing typed`)
     if (state === 'blocked') return notDelivered('prompt-on-screen')
     return says ? { delivered: false, reason: 'busy-timeout', why: whyNot(shot, models) } : notDelivered('busy-timeout')
   }

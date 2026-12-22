@@ -4516,8 +4516,8 @@ describe('tests/e2e/remote-app-machine.spec.ts E20: no picture path in the paste
 // tab's own that every poll of a wait read let the tab through where the run's clock, last read at the paste before, held the
 // next paste busy: the check could pass where the app would refuse (the recheck of fix round 2). So every look the tab takes
 // goes through the run's own reading (readCodexScreenOnce: the run's holder read, the run's clock), and the one other clock
-// the tab keeps is fed the same output and never read: it is only asked how long since a title was set, for the claim's
-// reading of the placeholder and for the notes. Each wait of the tab is noted with how long it took and whether a spinner
+// the tab keeps is fed the same output and never read: it is only asked for the standing title (by the watch's own rule,
+// which records nothing) and how long since a title was set, for the claim's reading of the placeholder and for the notes. Each wait of the tab is noted with how long it took and whether a spinner
 // title was set aside, on every run, so a green run shows whether the stale title was met.
 describe('tests/live/remote-paste.live.ts: the Codex tab reads its title as the app\'s door does, through the run\'s own clock', () => {
   const live = read('tests/live/remote-paste.live.ts')
@@ -4557,9 +4557,9 @@ describe('tests/live/remote-paste.live.ts: the Codex tab reads its title as the 
     expect(startup).not.toMatch(/rows\.title|pty\.screenRead/)
   })
 
-  it('the claim\'s reading of the placeholder takes the title as the run\'s clock counts it, by the time since a title was set', () => {
+  it('the claim\'s reading of the placeholder takes the title as the run\'s clock counts it, by the watch\'s own rule', () => {
     const remote = codexTab.slice(codexTab.indexOf('remote: {'), codexTab.indexOf('helperPasteRoute({'))
-    expect(remote).toMatch(/const given = codexTitleStanding\(rows\.title, titleSetAt\.sinceSetMs\(\)\)/)
+    expect(remote).toMatch(/const given = titleSetAt\.standing\(rows\.title\)/)
     expect(remote).toMatch(/codexImagePlaceholderShown\(rows\.lines as never, models\(\), given\)/)
     expect(remote).not.toMatch(/codexImagePlaceholderShown\([^)]*\brows\.title\)/)
   })

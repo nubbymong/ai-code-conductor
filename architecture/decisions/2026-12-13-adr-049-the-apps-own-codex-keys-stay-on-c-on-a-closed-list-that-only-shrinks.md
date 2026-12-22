@@ -82,3 +82,39 @@ profile. Every key is on the legacy list at 0.177.4. The record is
   on Windows) is not forced embedded. Only `--no-daemon` would do it, and it
   waits for the floor in point 5. Replaced 2026-12-22: it gets `--no-daemon`
   where the version is known to take it (Added to, above).
+
+## Amendment, 22 Dec 2026 (2.1.3-beta.42, #845): the warning from 0.179.0
+
+From 0.179.0 Codex says once a launch that `-c` is deprecated for the keys
+that now have a flag or a setting of their own. A session with an effort
+(`model_reasoning_effort`) or a named permissions choice
+(`approvals_reviewer`) shows it as a warning count under its prompt, which F2
+reads; `codex exec` says it of `agents.enabled` in the background runs. The
+keys still apply. A session's two keys stay on `-c`; the routes that were read:
+
+- A flag on `codex`, `codex resume` or `codex fork`: no effort option at
+  0.153.4, 0.155.1, 0.179.0 or 0.180.0-alpha.21, and no flag that names the
+  user as the reviewer.
+- `--profile`: the findings above stand.
+- `config.toml`, the account's or the project's: not per tab, and rule 3.
+- A Codex home for each tab: loses its sign-in, its conversations and the
+  trust of its hooks.
+- An environment variable or a defaults file: neither exists.
+- An app server request once the tab is up: needs an app server of the app's
+  own behind every tab, here and on other machines.
+- Typing `/model --reasoning=<level>` once ready: only from 0.164.0 (two ways
+  to start a tab), and it waits behind the start-up screens.
+
+**What lifts it:** an effort flag on the interactive `codex` (and one for the
+reviewer), at which the line moves by rule 4.
+
+**Rule 4, made exact:** a background run whose Codex version the app has read
+may use a flag from the version that has it. A session's line stays one for
+all versions until its flag exists.
+
+**The net:** the conformance run starts every launch line the app builds and
+fails on a warning that names a key or a flag of that run and is not on the
+reviewed list (`ALLOWED_APP_WARNINGS`, codex-conformance-lib.ts): the two
+keys above on a session and `agents.enabled` on a background run, from
+0.179.0, each required to be seen where the run passes it. On the real TUI it
+reads the count and what F2 says of it.

@@ -14,11 +14,14 @@
 //    rule was a flag the output raised and each read lowered: the recheck's second paste into a tab the app had typed
 //    into already, after a turn that ended on a spinner frame; fix round 4 compares the text, because a look whose
 //    answer was taken before the turn's last frame lowered the flag for a title it had not seen).
+//  - 2.1.3-beta.42 (#859): one spinner title that stands ALONE after a title at rest (not a spinner) is no turn after
+//    CODEX_TITLE_LONE_MS with no other title: on Windows a turn's end can print the title at rest and then one more
+//    frame. Two or more frames keep CODEX_TITLE_STALE_MS, and so does a frame whose predecessor the output never showed.
 // The last section plays random sequences against a reference that knows each true moment.
 // Not checked here: where main's door and the live check get their clock (tests/unit/main/codex-held-screen.test.ts,
 // tests/unit/scripts/remote-helper-e2e-job.test.ts).
 import { describe, it, expect } from 'vitest'
-import { createCodexTitleWatch, CODEX_TITLE_STALE_MS, CODEX_TITLE_TEXT_MAX, codexTitleBusy } from '../../../src/shared/codex-screen'
+import { createCodexTitleWatch, codexTitleStanding, CODEX_TITLE_STALE_MS, CODEX_TITLE_LONE_MS, CODEX_TITLE_TEXT_MAX, codexTitleBusy } from '../../../src/shared/codex-screen'
 
 const ESC = '\x1b'
 const SPIN_A = `${String.fromCharCode(0x280b)} project`
@@ -458,12 +461,158 @@ describe('read: the clock holds the moment the title was SET, and a read helps o
   })
 })
 
+// ── one frame alone after a title at rest (2.1.3-beta.42, #859) ──────────────
+describe('a lone spinner frame after a title at rest is no turn after CODEX_TITLE_LONE_MS', () => {
+  const REST = 'project'
+
+  it('the recorded order (rest, one frame, silence): busy before the limit, none from it on, however long', () => {
+    const w = watched()
+    w.watch.feed(OSC0(REST))
+    w.move(400)
+    w.watch.feed(OSC0(SPIN_A))
+    expect(w.watch.read(SPIN_A)).toBe(SPIN_A)
+    w.move(CODEX_TITLE_LONE_MS - 1)
+    expect(w.watch.read(SPIN_A)).toBe(SPIN_A)
+    w.move(1)
+    expect(w.watch.read(SPIN_A)).toBeNull()
+    w.move(360_000)
+    expect(w.watch.read(SPIN_A)).toBeNull()
+  })
+
+  it('frames that go on are a turn: two or more keep the long limit, set every few hundred milliseconds or not', () => {
+    const w = watched()
+    w.watch.feed(OSC0(REST))
+    for (let i = 0; i < 40; i++) {
+      w.move(300)
+      w.watch.feed(OSC0(i % 2 ? SPIN_A : SPIN_B))
+      expect(w.watch.read(i % 2 ? SPIN_A : SPIN_B), `frame ${i}`).not.toBeNull()
+    }
+    w.move(CODEX_TITLE_STALE_MS - 1)
+    expect(w.watch.read(SPIN_A)).toBe(SPIN_A)
+    w.move(1)
+    expect(w.watch.read(SPIN_A)).toBeNull()
+  })
+
+  it('one frame, 1.9 s, a second frame: a turn, though the second is the same text', () => {
+    const w = watched()
+    w.watch.feed(OSC0(REST))
+    w.watch.feed(OSC0(SPIN_A))
+    w.move(1_900)
+    expect(w.watch.read(SPIN_A)).toBe(SPIN_A)
+    w.watch.feed(OSC0(SPIN_A))
+    w.move(CODEX_TITLE_LONE_MS + 5_000)
+    expect(w.watch.read(SPIN_A)).toBe(SPIN_A)
+  })
+
+  it('the same order split over chunks at every byte', () => {
+    const whole = `${OSC0(REST)}${OSC2(SPIN_A, ST)}`
+    for (let cut = 1; cut < whole.length; cut++) {
+      const w = watched()
+      w.watch.feed(whole.slice(0, cut))
+      w.watch.feed(whole.slice(cut))
+      w.move(CODEX_TITLE_LONE_MS)
+      expect(w.watch.read(SPIN_A), `cut at ${cut}`).toBeNull()
+    }
+  })
+
+  it('a first title that is a spinner, with none at rest before it, keeps the long limit', () => {
+    const w = watched()
+    w.watch.feed(OSC0(SPIN_A))
+    w.move(CODEX_TITLE_LONE_MS + 1)
+    expect(w.watch.read(SPIN_A)).toBe(SPIN_A)
+    w.move(CODEX_TITLE_STALE_MS)
+    expect(w.watch.read(SPIN_A)).toBeNull()
+  })
+
+  it('a frame whose predecessor the output never showed keeps the long limit; the next title at rest starts the count over', () => {
+    const w = watched()
+    w.watch.feed(OSC0(REST))
+    expect(w.watch.read(REST)).toBe(REST)
+    expect(w.watch.read('another folder')).toBe('another folder') // set where the output was not seen
+    w.watch.feed(OSC0(SPIN_A))
+    w.move(CODEX_TITLE_LONE_MS + 1)
+    expect(w.watch.read(SPIN_A)).toBe(SPIN_A)
+    w.watch.feed(OSC0(REST))
+    w.watch.feed(OSC0(SPIN_B))
+    w.move(CODEX_TITLE_LONE_MS)
+    expect(w.watch.read(SPIN_B)).toBeNull()
+  })
+
+  it('also on the run\'s first read: a spinner the output never showed gives the frame after it the long limit', () => {
+    const w = watched()
+    w.watch.feed(OSC0(REST))
+    expect(w.watch.read(SPIN_A)).toBe(SPIN_A) // the run's first read: set where the output was not seen
+    expect(w.stamped(), 'the first read stamps nothing').toBe(false)
+    w.watch.feed(OSC0(SPIN_B))
+    w.move(CODEX_TITLE_LONE_MS + 1)
+    expect(w.watch.alone()).toBe(false)
+    expect(w.watch.read(SPIN_B)).toBe(SPIN_B)
+  })
+
+  it('a spinner read from the screen that the output did not set is not taken for the lone one', () => {
+    const w = watched()
+    w.watch.feed(OSC0(REST))
+    w.watch.feed(OSC0(SPIN_A))
+    expect(w.watch.read(SPIN_A)).toBe(SPIN_A)
+    expect(w.watch.read(SPIN_B)).toBe(SPIN_B)
+    w.move(CODEX_TITLE_LONE_MS + 1)
+    expect(w.watch.read(SPIN_B)).toBe(SPIN_B)
+  })
+
+  it('a title too long to keep ends the count: the one frame after it keeps the long limit', () => {
+    const w = watched()
+    w.watch.feed(OSC0(REST))
+    w.watch.feed(OSC0('x'.repeat(CODEX_TITLE_TEXT_MAX + 1)))
+    w.watch.feed(OSC0(SPIN_A))
+    w.move(CODEX_TITLE_LONE_MS + 1)
+    expect(w.watch.alone()).toBe(false)
+    expect(w.watch.read(SPIN_A)).toBe(SPIN_A)
+  })
+
+  it('a title begun and cancelled sets nothing: the lone frame stays lone', () => {
+    const w = watched()
+    w.watch.feed(OSC0(REST))
+    w.watch.feed(`${OSC0(SPIN_A)}${ESC}]0;${SPIN_B}\x18`)
+    w.move(CODEX_TITLE_LONE_MS)
+    expect(w.watch.read(SPIN_A)).toBeNull()
+  })
+
+  it('alone() says whether the last title set is one frame after a title at rest', () => {
+    const w = watched()
+    expect(w.watch.alone()).toBe(false)
+    w.watch.feed(OSC0(SPIN_A))
+    expect(w.watch.alone()).toBe(false)
+    w.watch.feed(OSC0(REST))
+    expect(w.watch.alone()).toBe(false)
+    w.watch.feed(OSC0(SPIN_A))
+    expect(w.watch.alone()).toBe(true)
+    w.watch.feed(OSC0(SPIN_B))
+    expect(w.watch.alone()).toBe(false)
+  })
+
+  it('standing(title) is the same rule for a look that is not the run\'s: it records nothing and stamps nothing', () => {
+    const w = watched()
+    w.watch.feed(OSC0(REST))
+    w.watch.feed(OSC0(SPIN_A))
+    expect(w.watch.standing(SPIN_A)).toBe(SPIN_A)
+    w.move(CODEX_TITLE_LONE_MS)
+    w.stamped()
+    expect(w.watch.standing(SPIN_A)).toBeNull()
+    expect(w.watch.standing('a title no output set')).toBe('a title no output set')
+    expect(w.watch.standing(null)).toBeNull()
+    expect(w.stamped()).toBe(false)
+    // Nothing was recorded: a first read of another title still has none to differ from.
+    expect(w.watch.read(SPIN_A)).toBeNull()
+  })
+})
+
 // ── the property ─────────────────────────────────────────────────────────────
 // The third hole in one small rule (the first mend counted from the output, the second from any read that saw a
 // different title, and this round's recheck found that one stamped the next paste's look), so the class is closed here
 // and not the case: random sequences of what a session does, a reference that knows each TRUE moment, and the one
 // difference that cannot be avoided allowed. What a sequence plays (a fixed seed, so the same on every run):
 //  - a title set in the OUTPUT: a spinner frame, a plain title, the same title again; ended by BEL or by ST, OSC 0 or 2;
+//  - a turn's end as recorded on Windows: a title at rest and one spinner frame straight after it (#859);
 //  - a title set that the output NEVER showed (the holder's own title moves between two reads);
 //  - other output: text, redraws, OSC 1, 8, 10 and 20, which set no title;
 //  - a title chunk cut in two at a random byte, time passing between the pieces, reads in between;
@@ -476,6 +625,8 @@ describe('read: the clock holds the moment the title was SET, and a read helps o
 //    output saw): the app takes it for the output's, and times it from the output;
 //  - the first read of a session, which has no earlier title to differ from: the session's opening, by design.
 // Everything else is exact: the time since the title was set, after every step, and what the reader is given at every read.
+// A spinner the output set as the first one after a title at rest, with no change unseen since, is none from
+// CODEX_TITLE_LONE_MS; any other spinner from CODEX_TITLE_STALE_MS (#859).
 
 /** mulberry32: a small seeded generator. */
 function seeded(seed: number): () => number {
@@ -502,6 +653,8 @@ interface Played {
   /** Reads that gave none for a spinner left standing, and reads that gave the spinner. */
   setAside: number
   kept: number
+  /** Reads that gave none for a lone frame before the long limit. */
+  lone: number
   steps: number
   failure?: string
 }
@@ -520,11 +673,11 @@ const NOISE = [
   `${FRAMES[2]} thinking\r\n`,
   '',
 ]
-const SPEND = [0, 1, 7, 250, 999, 1_000, 5_000, 14_999, 15_000, 15_001, 20_000, 60_000]
-const EVENTS = ['spin', 'spin', 'spin', 'plain', 'again', 'again', 'hidden', 'hidden', 'noise', 'noise', 'cut', 'cut', 'time', 'time', 'time', 'read', 'read', 'read', 'read', 'late', 'late', 'failed'] as const
+const SPEND = [0, 1, 7, 250, 999, 1_000, 1_999, 2_000, 5_000, 14_999, 15_000, 15_001, 20_000, 60_000]
+const EVENTS = ['spin', 'spin', 'spin', 'plain', 'again', 'again', 'hidden', 'hidden', 'noise', 'noise', 'cut', 'cut', 'time', 'time', 'time', 'read', 'read', 'read', 'read', 'late', 'late', 'failed', 'end', 'end'] as const
 
 function play(make: WatchMaker, seed: number, steps: number): Played {
-  const out: Played = { reads: 0, either: 0, fromTheRead: 0, late: 0, setAside: 0, kept: 0, steps: 0 }
+  const out: Played = { reads: 0, either: 0, fromTheRead: 0, late: 0, setAside: 0, kept: 0, lone: 0, steps: 0 }
   const rnd = seeded(seed)
   const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)]
   let t = 1_000_000
@@ -537,11 +690,16 @@ function play(make: WatchMaker, seed: number, steps: number): Played {
   /** What the last title set since the last read was, and the text of the last title the output set. */
   let lastKind: 'shown' | 'hidden' | null = null
   let lastShownText: string | undefined
+  /** The spinners the output set since its last title at rest (undefined: none at rest yet, or a change unseen since). */
+  let refSpins: number | undefined
   /** A title chunk delivered in two: the second piece, and whether the title ends in it. */
   let tail: { rest: string; text: string; endsInTail: boolean } | null = null
   const fail = (what: string): void => { if (!out.failure) out.failure = `seed ${seed} step ${out.steps}: ${what}` }
 
-  const shown = (text: string): void => { title = text; refSetAt = t; lastShownText = text; lastKind = 'shown' }
+  const shown = (text: string): void => {
+    title = text; refSetAt = t; lastShownText = text; lastKind = 'shown'
+    refSpins = !codexTitleBusy(text) ? 0 : refSpins === undefined ? undefined : refSpins + 1
+  }
   const frame = (text: string, osc: string, end: string): string => `${ESC}]${osc};${text}${end}`
   /** A look: the title the holder's screen carries (by default the standing one; an answer taken earlier carries an older one). */
   const read = (answer: string | null = title): void => {
@@ -560,7 +718,12 @@ function play(make: WatchMaker, seed: number, steps: number): Played {
     if (allowed.length > 1) out.either++
     else if (lastKind === 'hidden' && changed) out.fromTheRead++
     refSetAt = stamp
-    const expected = typeof seen === 'string' && codexTitleBusy(seen) && t - refSetAt >= CODEX_TITLE_STALE_MS ? null : seen
+    // On the first read too (lastRead unknown): a title the output did not set ends the count.
+    if (seen !== lastRead && seen !== lastShownText) refSpins = undefined
+    const alone = refSpins === 1 && seen === lastShownText
+    const limit = alone ? CODEX_TITLE_LONE_MS : CODEX_TITLE_STALE_MS
+    const expected = typeof seen === 'string' && codexTitleBusy(seen) && t - refSetAt >= limit ? null : seen
+    if (got === null && alone && t - refSetAt < CODEX_TITLE_STALE_MS) out.lone++
     if (got !== expected) fail(`the reader was given ${JSON.stringify(got)}; the title ${JSON.stringify(seen)} was set ${t - refSetAt} ms ago, so ${JSON.stringify(expected)}`)
     if (typeof seen === 'string' && codexTitleBusy(seen)) { if (got === null) out.setAside++; else out.kept++ }
     lastRead = seen
@@ -582,6 +745,12 @@ function play(make: WatchMaker, seed: number, steps: number): Played {
       else if (ev !== 'time' && ev !== 'read' && ev !== 'failed') ev = 'time'
     }
     if (ev === 'finish') finishTail()
+    else if (ev === 'end') {
+      for (const text of [pick(PLAIN), pick(FRAMES)]) {
+        watch.feed(frame(text, pick(['0', '2']), pick(['\x07', `${ESC}\\`])))
+        shown(text)
+      }
+    }
     else if (ev === 'spin' || ev === 'plain' || ev === 'again') {
       const text = ev === 'spin' ? pick(FRAMES) : ev === 'plain' ? pick(PLAIN) : (title ?? pick(FRAMES))
       watch.feed(frame(text, pick(['0', '2']), pick(['\x07', `${ESC}\\`])))
@@ -639,20 +808,28 @@ const lastRound: WatchMaker = (now) => {
       return inner.read(title)
     },
     sinceSetMs: () => inner.sinceSetMs(),
+    standing: (title) => inner.standing(title),
+    alone: () => inner.alone(),
   }
 }
 /** A clock that every read stamps. */
 const everyRead: WatchMaker = (now) => {
   const inner = createCodexTitleWatch(now)
-  return { feed: (d) => inner.feed(d), read: (title) => { inner.feed(OSC0('x')); return inner.read(title) }, sinceSetMs: () => inner.sinceSetMs() }
+  return { ...inner, read: (title) => { inner.feed(OSC0('x')); return inner.read(title) } }
 }
 /** The first mend: the clock is the last OUTPUT of any kind. */
 const anyOutput: WatchMaker = (now) => {
   const inner = createCodexTitleWatch(now)
-  return { feed: (d) => { inner.feed(d); inner.feed(OSC0('x')) }, read: (title) => inner.read(title), sinceSetMs: () => inner.sinceSetMs() }
+  return { ...inner, feed: (d) => { inner.feed(d); inner.feed(OSC0('x')) } }
 }
 
-const SEEDS = Array.from({ length: 100 }, (_, i) => 0x813 + i * 7919)
+/** The rule before #859: a lone frame held for the long limit, like any other. */
+const noLoneLimit: WatchMaker = (now) => {
+  const inner = createCodexTitleWatch(now)
+  return { ...inner, read: (title) => { inner.read(title); return codexTitleStanding(title, inner.sinceSetMs()) } }
+}
+
+const SEEDS = Array.from({ length: 150 }, (_, i) => 0x813 + i * 7919)
 const STEPS = 100
 
 describe('property: the clock holds the moment the title was set (random sequences, a reference that knows each true moment)', () => {
@@ -664,11 +841,12 @@ describe('property: the clock holds the moment the title was set (random sequenc
   it('the clock agrees with the reference at every step of every sequence: a few thousand steps', () => {
     const { played, failure } = totals(createCodexTitleWatch)
     expect(failure).toBeUndefined()
-    const sum = (key: 'reads' | 'either' | 'fromTheRead' | 'late' | 'setAside' | 'kept'): number => played.reduce((n, p) => n + p[key], 0)
+    const sum = (key: 'reads' | 'either' | 'fromTheRead' | 'late' | 'setAside' | 'kept' | 'lone'): number => played.reduce((n, p) => n + p[key], 0)
     // A pass that played too little is no pass: the sequences must reach each case many times.
     expect(SEEDS.length * STEPS).toBeGreaterThanOrEqual(5_000)
     expect(sum('reads')).toBeGreaterThan(1_500)
     expect(sum('setAside'), 'spinners left standing and set aside').toBeGreaterThan(100)
+    expect(sum('lone'), 'lone frames set aside before the long limit').toBeGreaterThan(20)
     expect(sum('kept'), 'spinners of a turn running and kept').toBeGreaterThan(500)
     expect(sum('fromTheRead'), 'titles the output never showed, timed from the read that saw them').toBeGreaterThan(50)
     expect(sum('late'), 'looks whose answer came before the output\'s next titles').toBeGreaterThan(100)
@@ -680,6 +858,7 @@ describe('property: the clock holds the moment the title was set (random sequenc
     ['last round\'s rule (a read that sees a different title stamps)', lastRound],
     ['a clock that every read stamps', everyRead],
     ['the first mend (the last output of any kind)', anyOutput],
+    ['a lone frame held for the long limit', noLoneLimit],
   ] as const)('fails for %s', (_name, make) => {
     expect(totals(make).failure, 'the sequences must catch it').toBeDefined()
   })

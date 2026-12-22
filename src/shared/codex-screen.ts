@@ -390,19 +390,30 @@ export function codexTitleBusy(title: string | null | undefined): boolean {
  *  key the app pressed (the picture waited 10 s for its placeholder, the text 5 s, both under the limit). */
 export const CODEX_TITLE_STALE_MS = 15_000
 
+/** 2.1.3-beta.42 (#859): how long ONE spinner title that follows a title at rest may stand, with no
+ *  other title, before it is no turn. On Windows a turn's end can print the title at rest and then one
+ *  more frame and nothing after it (the stream above), and 15 s of that held back a picture or a Snap,
+ *  whose wait for a free prompt is 5 s, at a composer that was ready. At a turn's start the next frame
+ *  comes within some hundred milliseconds, and Codex draws its "esc to interrupt" row too, which stays a
+ *  busy sign whatever the title says. */
+export const CODEX_TITLE_LONE_MS = 2_000
+
 /** The title a reader is given (codexTitleBusy's reader, readCodexScreen's `title`): the title, or none
  *  when it is a spinner frame and `sinceSetMs`, the time since a title was last set, is
- *  CODEX_TITLE_STALE_MS or more. A title that is not a spinner is returned as it is, however long it
+ *  CODEX_TITLE_STALE_MS or more, or, where it stands `alone` after a title at rest (#859),
+ *  CODEX_TITLE_LONE_MS or more. A title that is not a spinner is returned as it is, however long it
  *  has stood. `sinceSetMs` unknown (null, undefined, not a number, below 0): the title as it is, the
  *  safe side. */
-export function codexTitleStanding(title: string | null | undefined, sinceSetMs: number | null | undefined): string | null {
+export function codexTitleStanding(title: string | null | undefined, sinceSetMs: number | null | undefined, alone = false): string | null {
   if (typeof title !== 'string') return null
   if (typeof sinceSetMs !== 'number' || !Number.isFinite(sinceSetMs) || sinceSetMs < 0) return title
-  return codexTitleBusy(title) && sinceSetMs >= CODEX_TITLE_STALE_MS ? null : title
+  return codexTitleBusy(title) && sinceSetMs >= (alone ? CODEX_TITLE_LONE_MS : CODEX_TITLE_STALE_MS) ? null : title
 }
 
 /** A session's window title clock (lane MACP41, stage 3): when a title was last SET, which is what
- *  codexTitleStanding needs to tell a spinner that runs from one left standing. */
+ *  codexTitleStanding needs to tell a spinner that runs from one left standing. 2.1.3-beta.42 (#859):
+ *  it also counts the spinner titles the output set since the last title at rest, so that one frame
+ *  alone after a title at rest is held for CODEX_TITLE_LONE_MS only. */
 export interface CodexTitleWatch {
   /** The session's output, a chunk at a time, in order. Stamps the clock when the chunk ends a window
    *  title (OSC 0 or 2, ended by BEL or by ST), also when the sequence is split over any number of
@@ -426,8 +437,12 @@ export interface CodexTitleWatch {
    *  One case no text can tell: a title the output never showed that is the very text the output set last
    *  (the title went back to it where no output saw) is taken for the output's, and timed from the output. */
   read(title: string | null | undefined): string | null
+  /** The same rule for a look that is not the run's own: it records nothing and stamps nothing. */
+  standing(title: string | null | undefined): string | null
   /** How long since a title was last set, in ms (since the opening, until one is). */
   sinceSetMs(): number
+  /** Whether the last title the output set is one spinner frame after a title at rest, with no change unseen since. */
+  alone(): boolean
 }
 
 /** The characters that end a title's text: BEL, and ESC (the start of ST, or of whatever follows: the parser
@@ -448,12 +463,17 @@ export function createCodexTitleWatch(now: () => number = () => Date.now()): Cod
   let lastRead: string | null | undefined
   /** The text of the last title the output set (undefined: none yet, or one longer than CODEX_TITLE_TEXT_MAX). */
   let lastSet: string | undefined
+  /** The spinner titles the output set since the last title at rest (undefined: none at rest yet, one too long to
+   *  keep, or a change the output did not show since). */
+  let spins: number | undefined
   /** The text of the title in progress (at 4), and whether it has outgrown CODEX_TITLE_TEXT_MAX. */
   let text = ''
   let over = false
   /** Where a title sequence stood at the end of the last chunk: 0 none, 1 after ESC, 2 after ESC ], 3 after
    *  ESC ] 0 or ESC ] 2, 4 inside the title's text. */
   let at = 0
+  // Alone only where it is the very title the output set: a look that sees another one is not timed by this.
+  const standing = (seen: string | null): string | null => codexTitleStanding(seen, now() - setAt, spins === 1 && seen === lastSet)
   return {
     feed(data) {
       const n = data.length
@@ -482,7 +502,13 @@ export function createCodexTitleWatch(now: () => number = () => Date.now()): Cod
           if (!m) return
           const c = data.charCodeAt(m.index)
           at = 0
-          if (c === BEL_CODE || c === ESC_CODE) { setAt = now(); lastSet = over ? undefined : text }
+          if (c === BEL_CODE || c === ESC_CODE) {
+            setAt = now()
+            lastSet = over ? undefined : text
+            if (lastSet === undefined) spins = undefined
+            else if (!codexTitleBusy(lastSet)) spins = 0
+            else if (spins !== undefined) spins++
+          }
           text = ''
           // An ESC begins what follows (the backslash of ST, or a new sequence): looked at again from it.
           i = c === ESC_CODE ? m.index : m.index + 1
@@ -492,11 +518,18 @@ export function createCodexTitleWatch(now: () => number = () => Date.now()): Cod
     read(title) {
       const seen = typeof title === 'string' ? title : null
       // A change the output showed was timed when the output set it; only one it never showed is timed from here.
-      if (lastRead !== undefined && seen !== lastRead && seen !== lastSet) setAt = now()
+      // The run's first read has no earlier title to differ from, so it stamps nothing; a title on it that the output
+      // did not set ends the count all the same (#859).
+      if (seen !== lastRead && seen !== lastSet) {
+        if (lastRead !== undefined) setAt = now()
+        spins = undefined
+      }
       lastRead = seen
-      return codexTitleStanding(seen, now() - setAt)
+      return standing(seen)
     },
+    standing: (title) => standing(typeof title === 'string' ? title : null),
     sinceSetMs: () => now() - setAt,
+    alone: () => spins === 1,
   }
 }
 /**
@@ -523,6 +556,33 @@ const STARTING_RE = /\b(?:Booting MCP server|Starting MCP servers?)\b/i
 const PLACEHOLDERS = ['Ask Codex to do anything', 'Ask a follow-up question']
 /** A row of the slash-command popup under a typed command. */
 const POPUP_ROW_RE = /^ {1,8}\/[a-z][\w-]*(?: |$)/
+/** A key as Codex writes it before a hint's words (key_hint.rs): "esc",
+ *  "ctrl+c", "^c", 0.153.4's "ctrl + c", or a chord of two. */
+const KEY_WORDS = String.raw`(?:\S+ \+ )*\S+(?: (?:\S+ \+ )*\S+)?`
+/** 2.1.3-beta.42 (#845): the words that begin a row of Codex's own under its
+ *  footer, so such a row is never more of a wrapped footer's title. From
+ *  Codex's source at rust-v0.153.4, rust-v0.155.1 and rust-v0.179.0: the side
+ *  conversation (app/side.rs, footer.rs side_conversation_context_line), a
+ *  paste on its way (chat_composer/passive_hints.rs), and, each after a key,
+ *  "to interrupt", "to queue", the quit and edit reminders, "for agents" and
+ *  "for shortcuts" (passive_hints.rs, footer.rs), and the history search
+ *  (footer.rs). A title that itself begins a row with such words refuses the
+ *  screen too: the safe side. Where the words are ordinary English ("for ...",
+ *  "to queue", "react to latest", "to stop & leave") they count only where
+ *  Codex's row goes on as it can: to its end or to a middle dot; "to switch"
+ *  and "to cycle" only before a dot, as Codex's row always goes on so. "to
+ *  close" and "to archive" are not listed: Codex's row ends with them, and so
+ *  can a title's ("fails to close"). footer.rs draws its quit and edit
+ *  reminders whatever the width, so a narrow pane cuts them: read cut too.
+ *  Only the rows of these files are listed: another row of Codex's under a
+ *  title that ends whole near the edge can still read as title. */
+const CODEX_ROW_START_RE = new RegExp(
+  String.raw`^(?:Side (?:\d+/\d+ )?from (?:main|parent)(?![\w-])|Paste pending\.|reverse-i-search:` +
+  String.raw`|${KEY_WORDS} (?:to interrupt|again to quit)(?![\w-])` +
+  String.raw`|${KEY_WORDS} (?:for (?:side|Dot|agents|shortcuts)|react to latest|to queue(?: message)?|to stop & leave)(?= ${MIDDLE_DOT}|$)` +
+  String.raw`|${KEY_WORDS} to (?:switch|cycle)(?= ${MIDDLE_DOT})` +
+  String.raw`|${KEY_WORDS} (?:again to(?: q[a-z]{0,2})?|to edit(?: p(?:re?|rev[a-z]*)?(?: m[a-z]*)?)?)$)`,
+)
 /** 2.1.3-beta.10 C5: the hint Codex draws on the row
  *  under its footer while the composer is empty, at the footer's indent
  *  (Codex's TUI at rust-v0.157.1, bottom_pane/footer.rs, left_side_line). It
@@ -546,6 +606,7 @@ interface HintRow { text: string; busy?: true }
 const HINT_ROWS: readonly HintRow[] = [
   { text: SHORTCUTS_HINT },
   { text: 'f6 for shortcuts' },
+  { text: `${String.fromCharCode(0x2190)} for agents` },
   { text: `${AGENTS}${SHORTCUTS_HINT}` },
   { text: `${AGENTS}f6 for shortcuts` },
   { text: 'tab to queue message', busy: true },
@@ -583,8 +644,14 @@ const standsOn = (text: string, footer: RegExp, inTurn = true): boolean => foote
  *  count with any other key than f2, or alone under an empty composer.
  *  2.1.3-beta.42: beside a hint a turn draws, the row reads busy (the
  *  conformance job's recording, Codex 0.179.0 on Windows, a reply
- *  streaming). */
-const WARNING_COUNT_RE = new RegExp(`(?<=^| )${String.fromCharCode(0x26a0)} ([1-9]\\d{0,3}) (warnings?) ${MIDDLE_DOT} f2 to view$`)
+ *  streaming).
+ *  2.1.3-beta.42 (#845), from the layout in 0.179.0's chat_composer/
+ *  passive_hints.rs and warning_notice.rs: where the row does not fit, the
+ *  shortcuts hint goes first and the agents label stands by itself (under 58
+ *  columns for one warning), and under 40 columns the count is "<warning
+ *  sign> N . f2", with no word. The conformance job recorded both at 40 and
+ *  50 columns (run 51115403201). */
+const WARNING_COUNT_RE = new RegExp(`(?<=^| )${String.fromCharCode(0x26a0)} ([1-9]\\d{0,3})(?: (warnings?) ${MIDDLE_DOT} f2 to view| ${MIDDLE_DOT} f2)$`)
 /** Plan mode's name as Codex draws it at the right of a row under its
  *  composer: bare, or with the key that leaves it, written out or as the shift
  *  glyph (the conformance job's recordings on Linux, Windows and macOS). */
@@ -597,7 +664,8 @@ interface RowParts { left: string; gap: number; mode: boolean; count: boolean }
 function rowParts(row: string): RowParts {
   let rest = row.trimEnd()
   const warning = WARNING_COUNT_RE.exec(rest)
-  const count = warning !== null && (warning[1] === '1') === (warning[2] === 'warning')
+  // The short form names no word to agree with the number.
+  const count = warning !== null && (warning[2] === undefined || (warning[1] === '1') === (warning[2] === 'warning'))
   if (count) rest = rest.slice(0, warning.index)
   const dot = ` ${MIDDLE_DOT} `
   // Beside the count the name stands only with the dot between.
@@ -639,6 +707,8 @@ function underFooterRowOf(row: ScreenLine, footerRow: ScreenLine): UnderFooterRo
 }
 /** #436: the footer's title after its folder, a second " . " and a word. */
 const TITLE_AFTER_FOLDER_RE = new RegExp(` ${MIDDLE_DOT} \\S`)
+/** The same on a further row of the footer, where the dot may start the row. */
+const TITLE_ON_ROW_RE = new RegExp(`(?:^| )${MIDDLE_DOT} \\S`)
 /** 2.1.3-beta.19 section 4: Codex 0.170.0 and 0.172.0
  *  add the thread's title to the footer once a prompt is sent ("<model>
  *  <effort> . <folder> . <title>"), and where that does not fit across the
@@ -697,11 +767,15 @@ const TITLE_AFTER_FOLDER_RE = new RegExp(` ${MIDDLE_DOT} \\S`)
  *  the folder fills row one and the dot starts row two, so `first` is the
  *  footer with no title begun, at the pane's edge (the dot, with the space
  *  the wrap took, would have passed the row's last cell).
- *  Not recorded, so still refused: a footer wrapped onto three rows or more
- *  (a folder longer than one row, which Codex cuts at the row's edge, or a
- *  title that does not fit after the folder on row two), a wrap at a space
- *  inside the folder (it reads the same as a cut Codex never makes, between
- *  two letters), a wrap after that dot (the title whole on row two), a cut
+ *  2.1.3-beta.42 (#845): and onto three rows or more, as the job recorded it
+ *  on 0.179.0 in a pane of 50 and of 40 columns: `rows` are the footer's
+ *  rows, its first as above and each further one what the rules above put
+ *  under the row before it (footerRowFollows), at the footer's indent; once
+ *  the title has begun, the rule for the rows after it is the title's.
+ *  Not recorded, so still refused: a part longer than a row, which Codex cuts
+ *  at the row's edge, a wrap at a space inside the folder (it reads the same
+ *  as a cut Codex never makes, between two letters), a wrap after that dot
+ *  (the title whole on the next row), a cut
  *  beside a character
  *  past ASCII that is not a letter to Codex (the break table lists the
  *  ASCII characters only and takes EVERY other character as one letter, so
@@ -710,26 +784,36 @@ const TITLE_AFTER_FOLDER_RE = new RegExp(` ${MIDDLE_DOT} \\S`)
  *  holding any character past ASCII may be cut where the reader does not
  *  expect), a row that holds two spaces in a row, and a row whose width the
  *  reader does not know. */
-function footerWrapped(first: ScreenLine, second: ScreenLine, footer: RegExp): boolean {
+function footerWrapped(rows: readonly ScreenLine[], footer: RegExp): boolean {
+  const first = rows[0]
   const start = footer.exec(first.text)
   const noFolder = start ? false : footerNoFolderRe(footer)?.test(first.text) === true
   if (!start && !noFolder) return false
-  const titled = start !== null && TITLE_AFTER_FOLDER_RE.test(first.text.slice(start[0].length))
-  if (first.width === undefined || first.end === undefined) return false
+  let titled = start !== null && TITLE_AFTER_FOLDER_RE.test(first.text.slice(start[0].length))
   const indent = /^ */.exec(first.text)?.[0] ?? ''
-  if (!second.text.startsWith(indent)) return false
-  const rowOne = first.text.slice(indent.length)
-  const rowTwo = second.text.slice(indent.length)
-  if (rowTwo === '' || rowTwo.startsWith(' ') || rowOne.includes('  ') || rowTwo.includes('  ')) return false
-  if (ANY_FOOTER_RE.test(second.text) || POPUP_ROW_RE.test(second.text) || underFooterRowOf(second, first) !== null) return false
-  // Row two's first word, with the space the wrap took, would not have fitted.
-  const wordWrapped = first.end + 1 + [...rowTwo.split(' ')[0]].length > first.width
+  for (let k = 1; k < rows.length; k++) {
+    if (!footerRowFollows(rows[k - 1], rows[k], indent, titled, noFolder && k === 1)) return false
+    titled ||= TITLE_ON_ROW_RE.test(rows[k].text.slice(indent.length))
+  }
+  return true
+}
+/** Whether Codex's wrap put `next` under `row` in its footer. `titled`: the thread's title has begun.
+ *  `bare`: `row` is the footer's first row with the dot and nothing after it. */
+function footerRowFollows(row: ScreenLine, next: ScreenLine, indent: string, titled: boolean, bare: boolean): boolean {
+  if (row.width === undefined || row.end === undefined || !next.text.startsWith(indent)) return false
+  const one = row.text.slice(indent.length)
+  const two = next.text.slice(indent.length)
+  // Codex cuts only the last row of its footer that it draws, so nothing stands under a row ending in the ellipsis.
+  if (two === '' || two.startsWith(' ') || one.includes('  ') || two.includes('  ') || one.endsWith(ELLIPSIS)) return false
+  if (ANY_FOOTER_RE.test(next.text) || POPUP_ROW_RE.test(next.text) || CODEX_ROW_START_RE.test(two) || underFooterRowOf(next, row) !== null) return false
+  // The next row's first word, with the space the wrap took, would not have fitted.
+  const wordWrapped = row.end + 1 + [...two.split(' ')[0]].length > row.width
   if (titled) return wordWrapped
-  if (noFolder) return first.end + 1 + [...partFrom(rowTwo, 0)].length > first.width
+  if (bare) return row.end + 1 + [...partFrom(two, 0)].length > row.width
   // Between the folder and the title, before its dot.
-  if (rowTwo.startsWith(`${MIDDLE_DOT} `)) return wordWrapped
-  const part = folderCutPart(rowOne, rowTwo)
-  return part !== null && first.end + [...part].length > first.width
+  if (two.startsWith(`${MIDDLE_DOT} `)) return wordWrapped
+  const part = folderCutPart(one, two)
+  return part !== null && row.end + [...part].length > row.width
 }
 /** #582: a letter or a digit, as Rust's char::is_alphanumeric reads one. */
 const ALNUM_RE = /^[\p{L}\p{N}]$/u
@@ -797,17 +881,20 @@ function folderCutPart(one: string, two: string): string | null {
   if (!breaksAfter(text, one.length - 1)) return null
   return partFrom(text, one.length)
 }
-/** `rows` less the second row of Codex's footer wrapped onto two rows at its
- *  end (footerWrapped), so a reader takes the footer's first row as the
- *  footer; and whether it was. Review round 4 (#582): where that first row
- *  holds no folder (it moved whole onto row two), the readers take the two
+/** `rows` less the further rows of Codex's footer wrapped onto more rows at
+ *  their end (footerWrapped), so a reader takes the footer's first row as the
+ *  footer; and whether it was. That row is the last one shaped like a footer:
+ *  a draft's rows stand above it. Review round 4 (#582): where it holds no
+ *  folder (the folder moved whole onto row two), the readers take those two
  *  rows joined at the space the wrap took, the footer they are. */
 function lessWrap(rows: ScreenLine[], footer: RegExp): { rows: ScreenLine[]; wrapped: boolean } {
-  const n = rows.length
-  if (n < 2 || !footerWrapped(rows[n - 2], rows[n - 1], footer)) return { rows, wrapped: false }
-  const first = rows[n - 2]
-  const head = footer.test(first.text) ? first : { ...first, text: `${first.text} ${rows[n - 1].text.trimStart()}` }
-  return { rows: [...rows.slice(0, n - 2), head], wrapped: true }
+  const noFolder = footerNoFolderRe(footer)
+  let at = rows.length - 2
+  while (at >= 0 && !footer.test(rows[at].text) && noFolder?.test(rows[at].text) !== true) at--
+  if (at < 0 || !footerWrapped(rows.slice(at), footer)) return { rows, wrapped: false }
+  const first = rows[at]
+  const head = footer.test(first.text) ? first : { ...first, text: `${first.text} ${rows[at + 1].text.trimStart()}` }
+  return { rows: [...rows.slice(0, at), head], wrapped: true }
 }
 /** The rows under the composer row `i` of `shown`, less one row Codex draws
  *  under its footer when it is the last row, at the indent of the row above
@@ -1034,8 +1121,9 @@ function composerContent(row: ScreenLine): string {
  *  footer row under the composer when that is the last row (or has only one
  *  of Codex's rows under it, HINT_ROWS or C7's warning row; its queue hint
  *  reads busy). #436: a footer Codex wraps onto two rows as recorded
- *  (footerWrapped) reads as the footer too, and no footer row is handed out
- *  for it (null), so its Plan mode is not read from a row cut at the edge.
+ *  (footerWrapped) reads as the footer too. 2.1.3-beta.42 (#845): the footer
+ *  handed out for it is its first row, which holds the model and the level
+ *  (lessWrap); null only where the queue hint stands in the footer's place.
  *  `startup`
  *  (round 4, E3): whether the run is still starting, so that Codex's
  *  start-up row counts; it counts only in its own place, the status row
@@ -1054,10 +1142,10 @@ function layout(lines: ScreenLine[] | null | undefined, models?: CodexFooterMode
   if (startup && i > 0 && STARTING_RE.test(shown[i - 1].text)) return { screen: 'starting', text, footer: null }
   if (i < 0) return { screen: 'no-prompt', text: '', footer: null }
   const footer = footerRe(models)
-  const { under, hint, wrapped } = rowsUnder(shown, i, footer)
+  const { under, hint } = rowsUnder(shown, i, footer)
   if (under.length === 1 && standsOn(under[0].text, footer)) {
     const queued = QUEUE_FOOTER_RE.test(under[0].text)
-    return { screen: queued || hint?.busy || turnShown(shown, title) ? 'busy' : 'ready', text, footer: wrapped || queued ? null : under[0], composer: true, planMode: hint?.planMode === true }
+    return { screen: queued || hint?.busy || turnShown(shown, title) ? 'busy' : 'ready', text, footer: queued ? null : under[0], composer: true, planMode: hint?.planMode === true }
   }
   // #582 review round 4: a footer's first row with no folder after its dot
   // is a footer row too, read only where footerWrapped takes it.
@@ -1232,8 +1320,8 @@ export function codexPastedContentShown(lines: ScreenLine[] | null | undefined, 
  *  tall holds a text that cannot be confirmed on screen. 2.1.3-beta.12 C3:
  *  one of Codex's rows under the footer, as the last row, is not counted,
  *  whatever the composer's height (HINT_ROWS; since 2.1.3-beta.17 C7 the
- *  warning row too), nor (#436) the second row of a footer Codex wraps onto
- *  two rows as recorded. */
+ *  warning row too), nor (#436) the further rows of a footer Codex wraps as
+ *  recorded. */
 export function codexComposerRows(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null): number | null {
   if (!lines || lines.length === 0) return null
   const shown = shownRows(lines)
@@ -1271,8 +1359,10 @@ export interface CodexFooterReading {
 
 /** CXF38: the footer reading, from the one footer row the typing gate reads
  *  (layout: the row under the composer, Codex's shape and place, nothing
- *  blocking; a footer Codex wrapped onto two rows gives none). Display only:
- *  nothing is typed by it. null when no footer shows there. */
+ *  blocking). 2.1.3-beta.42 (#845): a footer Codex wrapped onto more rows
+ *  gives its first one, so the model, the level and Plan mode (that row, or
+ *  the row under the footer) are read there too. Display only: nothing is
+ *  typed by it. null when no footer shows there. */
 export function codexFooterReading(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null): CodexFooterReading | null {
   const { screen, footer, planMode } = layout(lines, models)
   if ((screen !== 'ready' && screen !== 'busy') || footer === null) return null

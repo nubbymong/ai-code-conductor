@@ -510,6 +510,38 @@ describe('7. a stale spinner title, then the app\'s own key and text', () => {
   }, 15_000)
 })
 
+// 2.1.3-beta.42 (#859): the recorded end of a turn on Windows: the title at rest, one spinner frame, and no more.
+describe('7. a turn that ends on one lone frame', () => {
+  const OSC = (title: string): string => `\x1b]0;${title}\x07`
+  const ended = (): ReturnType<typeof pictureCodex> => {
+    const codex = pictureCodex(SID)
+    screen.feedCodexScreen(SID, `${OSC('work')}${OSC(SPIN)}`)
+    codex.state.title = SPIN
+    return codex
+  }
+
+  it('a picture asked right away goes whole within its own 5 s wait', async () => {
+    const codex = ended()
+    expect(await screen.submitCodexClipboard(SID, KEY, SENTENCE, { readyWaitMs: 5_000, placeholderWaitMs: 4_000 })).toEqual({ outcome: 'sent' })
+    expect(codex.sent).toEqual([KEY, ` ${SENTENCE}`, '\r'])
+    codex.dispose()
+  }, 30_000)
+
+  it('a wait too short for it gives up, and the log says a spinner title stood alone, with no word of the screen', async () => {
+    const codex = ended()
+    expect(await screen.submitCodexClipboard(SID, KEY, SENTENCE, { readyWaitMs: 300, placeholderWaitMs: 1_000 })).toEqual({ outcome: 'busy' })
+    expect(await screen.submitCodexText(SID, NOTE, { readyWaitMs: 300 })).toEqual({ delivered: false, reason: 'busy-timeout' })
+    const gaveUp = infos().filter((l) => l.includes('the wait for a ready prompt gave up'))
+    expect(gaveUp).toHaveLength(2)
+    for (const line of gaveUp) {
+      expect(line).toMatch(/gave up: a spinner title, set \d+\.\d s ago, one frame after a title at rest; /)
+      expect(line).not.toContain('Tip')
+    }
+    expect(codex.sent).toEqual([])
+    codex.dispose()
+  }, 30_000)
+})
+
 describe('7. a turn that really runs is never read as idle', () => {
   function skewClock(): { jump: (ms: number) => void; restore: () => void } {
     const real = Date.now.bind(Date)
