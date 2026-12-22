@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-22T22:42:43.468Z",
-  "head": "ed4783ebcf80d5eeb300d1f240ea3c4382a1ddfc",
-  "tree": "80474aa7bdde3cd0e8143704c7a9f28521bd72ed",
+  "generatedAt": "2026-12-22T22:58:00.775Z",
+  "head": "fef8d656c3b88c4fccf53c9e4986777f8e0ae3a1",
+  "tree": "382ad47d1859ecc0ab9ba17e7c9420422d7533ae",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6227,
-  "excludedFileCount": 1148,
-  "scannedFileCount": 5079,
+  "trackedFileCount": 6229,
+  "excludedFileCount": 1149,
+  "scannedFileCount": 5080,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1368,
-  "pathDigest": "aca909f9b3581f99cab7cd7f3c1ecfc4ca174d64b28bae3d398cc0a9587caa26",
+  "matchedPathCount": 1369,
+  "pathDigest": "be41e9549a529397153647e17adf69713a6e5146138a740530425a92644d2f59",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -7612,6 +7612,13 @@
         "P13"
       ],
       "lineCount": 17
+    },
+    {
+      "path": "tests/unit/native/tk-db-price-names.native.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 3
     },
     {
       "path": "tests/unit/native/tk-db-schema.native.test.ts",
