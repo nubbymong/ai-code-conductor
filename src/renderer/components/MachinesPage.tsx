@@ -390,7 +390,9 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
         const seq = focusMachine.seq
         if (asked.current !== seq) {
           asked.current = seq
-          void (remote.listRead() ?? remote.refresh()).then(() => setReadFor(seq))
+          // The list's read alone settles the request: the reads a refresh makes after it are not waited for.
+          if (!remote.listRead()) void remote.refresh()
+          void (remote.listRead() ?? Promise.resolve()).then(() => setReadFor(seq))
         }
         return
       }
