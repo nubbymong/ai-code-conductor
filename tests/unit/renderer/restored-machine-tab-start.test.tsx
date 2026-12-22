@@ -11,7 +11,8 @@
  * the same address) takes it too (remote-helper/conversation-from-status.test.ts).
  *
  * The whole path through the window is real here: the saved record, the restore,
- * the session store, the config store, and the view's own start.
+ * the session store, the config store, and the view's own start. The rule is one
+ * for every assistant, so the tab here is the default assistant's.
  */
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -19,6 +20,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import type { SavedSession, SessionState } from '../../../src/shared/types'
 import { IDENTITY_COLOR_KEYS } from '../../../src/shared/identity-colors'
+import { DEFAULT_PROVIDER_ID } from '../../../src/shared/providers/ids'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -151,7 +153,7 @@ const CONV = '0f8fad5b-d9cb-469f-a165-70867728950e'
 const OWN = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~/work', hasPassword: false }
 const RECORD: SavedSession = {
   id: 's-1', configId: 'cfg-1', label: 'api-server', workingDirectory: '~/work', color: '#89B4FA', identityColorKey: IDENTITY_COLOR_KEYS[0],
-  sessionType: 'ssh', provider: 'codex', codexOptions: { permissionsPreset: 'standard' }, sshConfig: OWN,
+  sessionType: 'ssh', provider: DEFAULT_PROVIDER_ID, sshConfig: OWN,
   resumeUuid: CONV, resumeCwd: '/home/dev/work', remoteVia: 'helper', remoteDid: 'd'.repeat(32),
 }
 const saved = (): SessionState => ({ sessions: [RECORD], activeSessionId: 's-1', savedAt: 1_700_000_000_000 })
@@ -169,13 +171,13 @@ beforeEach(() => {
   spawn.mockClear()
   useSessionStore.setState({ sessions: [], activeSessionId: null, isRestoring: true })
   useAccountGateStore.setState({ queue: [], predetermined: [], restored: [], notNowIds: [] })
-  useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, codexEnabled: true, codexAnswered: true }, updateSettings: vi.fn(async () => undefined) })
+  useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, updateSettings: vi.fn(async () => undefined) })
   useProviderAccountsStore.setState({ snapshot: snapshot(), loaded: true })
   useCommandBarStore.setState({ reconcile: vi.fn() })
   // The config now names another machine than the one the tab was started on.
   useConfigStore.setState({
     configs: [{
-      id: 'cfg-1', label: 'api-server', workingDirectory: '~/work', color: '#89B4FA', sessionType: 'ssh', provider: 'codex',
+      id: 'cfg-1', label: 'api-server', workingDirectory: '~/work', color: '#89B4FA', sessionType: 'ssh', provider: DEFAULT_PROVIDER_ID,
       sshConfig: { ...OWN, host: 'pi.lan' },
     } as never],
   })
@@ -196,7 +198,7 @@ describe('a restored tab on another machine', () => {
     // The view as App.tsx starts it: the destination and the rest are the tab's own record.
     act(() => {
       root.render(React.createElement(TerminalView as any, {
-        sessionId: s.id, configId: s.configId, ssh: s.sshConfig, isActive: true, provider: s.provider, codexOptions: s.codexOptions,
+        sessionId: s.id, configId: s.configId, ssh: s.sshConfig, isActive: true, provider: s.provider,
       }))
     })
     await settle()
