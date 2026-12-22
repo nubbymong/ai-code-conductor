@@ -46,6 +46,9 @@ interface Options {
   asksOnEnter?: 'full access' | 'approval'
   /** Codex is in its Plan mode: the footer says so at its right. */
   planMode?: boolean
+  /** It comes into Plan mode at this time, or once write `n` is made. */
+  planModeFrom?: number
+  planModeAfterWrite?: number
   /** As measured on Linux: of a write that starts with a key and is longer than
    *  1,024 bytes, only the key is read until the next write comes. */
   stallsAfterAKey?: boolean
@@ -84,7 +87,8 @@ function codex(o: Options = {}) {
     const row = composer === '' ? { text: `${P} Ask Codex to do anything`, typed: P } : plain(`${P} ${shows}`)
     if (/^\/[a-z]*$/.test(composer)) return [...head, ...status, row, plain('  /model        choose what model and reasoning effort to use'), plain('  /permissions  choose what Codex is allowed to do')]
     const hint = running() && composer !== '' ? [plain('  tab to queue message')] : []
-    const mode = o.planMode ? `${' '.repeat(40)}Plan mode (shift+tab to cycle)` : ''
+    const planNow = o.planMode || (o.planModeFrom !== undefined && t >= o.planModeFrom) || (o.planModeAfterWrite !== undefined && writes.length > o.planModeAfterWrite)
+    const mode = planNow ? `${' '.repeat(40)}Plan mode (shift+tab to cycle)` : ''
     return [...head, ...status, row, plain(`  gpt-5.5 medium ${DOT} /tmp/work${mode}`), ...hint]
   }
 
@@ -404,5 +408,47 @@ describe('a text that waits for the turn to end', () => {
     expect(await submitToCodexComposer(TEXT, s.deps, { readyWaitMs: 5_000 })).toEqual({ delivered: false, reason: 'busy-timeout' })
     expect(await submitToCodexComposer(TEXT, s.deps, { readyWaitMs: 1_000, explain: true })).toEqual({ delivered: false, reason: 'busy-timeout', why: 'working' })
     expect(s.writes).toEqual([])
+  })
+})
+
+describe('a turn of Plan mode takes no text, on whichever read it is seen', () => {
+  it('seen only on the second read of the ready wait: it waits', async () => {
+    const s = codex({ planModeFrom: 200, turnEndsAt: 30_000 })
+    expect(await take(s)).toEqual({ delivered: true })
+    expect(s.writes).toEqual([TEXT, ENTER])
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
+  })
+
+  // A "/" popup stands in the footer's place, so the mode shows again from the
+  // next screen that has a footer: after a long text's Backspace, or its text.
+  it('seen after a long text\'s Backspace: no paste, and the text goes after the turn', async () => {
+    const long = `carry on ${'abcdefghij '.repeat(110).trimEnd()}`
+    const s = codex({ planModeAfterWrite: 1, turnEndsAt: 30_000 })
+    expect(await take(s, long, { paste: true })).toEqual({ delivered: true })
+    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, long, ENTER])
+    expect(s.sent).toEqual([{ text: long, inTurn: false }])
+  })
+
+  it('seen once the text is typed: no Enter, the text taken back, sent after the turn', async () => {
+    const s = codex({ planModeAfterWrite: 1, turnEndsAt: 30_000 })
+    expect(await take(s)).toEqual({ delivered: true })
+    expect(s.writes).toEqual(['/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`, TAKE_BACK_KEY, TEXT, ENTER])
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
+  })
+
+  it('where a turn may run unseen, a prompt reading ready in Plan mode takes the idle rule: in a turn, no Enter goes out', async () => {
+    const s = codex({ unseen: true, planMode: true })
+    const result = await take(s, TEXT, {}, { turnMayGoUnseen: true })
+    expect(result).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes[0]).toBe(TEXT)
+    expect(s.writes.join('')).not.toContain(ENTER)
+    expect(s.sent).toEqual([])
+    expect(s.composer).toBe('')
+  })
+
+  it('and with no turn there, the text is sent', async () => {
+    const s = codex({ planMode: true, turnEndsAt: 0 })
+    expect(await take(s, TEXT, {}, { turnMayGoUnseen: true })).toEqual({ delivered: true })
+    expect(s.writes).toEqual([TEXT, ENTER])
   })
 })
