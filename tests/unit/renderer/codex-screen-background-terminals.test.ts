@@ -130,6 +130,20 @@ describe('a dim row is Codex\'s line only when what it says from the number on i
   })
 })
 
+describe('the model offer Codex 0.179.0 draws above its composer on a resumed conversation', () => {
+  const offer = plain(`${String.fromCharCode(0x2736)} GPT-6.1 ${DOT} Try in this thread`)
+
+  it('does not hide the line above it, or the status row', () => {
+    expect(count(screen(idle(2), offer))).toBe(2)
+    expect(count(screen(status(1), offer))).toBe(1)
+    expect(count(screen(idle(3), plain(''), offer))).toBe(3)
+  })
+
+  it('is not a line of its own: with nothing above it, none', () => {
+    expect(count(screen(offer))).toBe(0)
+  })
+})
+
 describe('a narrow pane gives the number it still shows, or none', () => {
   it('the idle line cut at the edge', () => {
     expect(count(screen(idle(12, 30)))).toBe(12)
