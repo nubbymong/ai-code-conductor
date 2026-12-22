@@ -14,9 +14,10 @@ import { SESSION_FILE_NAME_RE } from '../../../src/main/remote-helper/session-fi
 
 const sha = (s: string): string => createHash('sha256').update(s, 'utf8').digest('hex')
 
-/** The SHA-256 of each file's text as the app's plugin folder held it before the text moved (beta.41). */
+/** The SHA-256 of each file's text as the app's plugin folder held it before the text moved (beta.41); the manifest's is that of
+ *  version 1.5.1 (PARI42 PR 8: the form for a session on another machine no longer tells it to render a built site). */
 const PATH_HASHES: Record<string, string> = {
-  '.claude-plugin/plugin.json': 'c9545c2f699c739d0d4df973a0f57316073148c5b96eb7ded0d816a3aa4bf229',
+  '.claude-plugin/plugin.json': '286147e6ebd96392fcfc42a512016a92646f0afe1fe883a08f2c8a8989de2951',
   'skills/agent-canvas/SKILL.md': '2e342ee8c4b4f98424e26062929c830457e999391a8bdbbe0c677ea4b6ead67a',
   'skills/canvas-plan/SKILL.md': '880c66af645b0b954e7c912320ca3d51e9a3e1d1f3b71593d2b6482ac0f164fc',
   'skills/conductor-vision/SKILL.md': '7fd25149fa2601f4817b12efbbfef11ec0d2566fa54f18dfc980b3a8691aa43d',
@@ -54,6 +55,24 @@ describe('the plugin\'s files: one list, one builder', () => {
     }
     // The form with a path is as it was: it still says so.
     expect(String(new Map(pluginFileTexts('path')).get('skills/agent-canvas/SKILL.md'))).toContain('htmlPath: "<absolute path>"')
+  })
+})
+
+describe('the built site (mode uat) in each form (PARI42 PR 8)', () => {
+  const skill = (page: 'path' | 'text'): string => String(new Map(pluginFileTexts(page)).get('skills/agent-canvas/SKILL.md'))
+
+  it('the form with the page\'s text says it is not available to a session on another machine yet, and asks for the page as html', () => {
+    const text = skill('text')
+    expect(text).toContain('Not available to a session on another machine yet')
+    expect(text).toContain('Send the page itself as `html`')
+    // Nothing tells it to call the refused mode, or to move a build and try again.
+    expect(text.match(/canvas_render \{[^}]*mode: "uat"[^}]*\}/g)).toBeNull()
+    expect(text).not.toMatch(/distRoot|move the build and retry/)
+    expect(text).toContain('## How a decision reaches you')
+  })
+
+  it('the form with a path still renders a built site as it did', () => {
+    expect(skill('path')).toContain('canvas_render { mode: "uat", distRoot: "<absolute dist path>"')
   })
 })
 
