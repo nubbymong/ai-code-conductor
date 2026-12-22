@@ -87,6 +87,7 @@ const RUN_COMMAND = `node -e "require('fs').writeFileSync('${RAN_FILE}','x')"`;
 const OUTSIDE_SANDBOX = Object.freeze({ sandbox_permissions: 'require_escalated', justification: 'p11 probe' });
 /** The test's own tool server's one tool. */
 const TOOL_NAME = 'p11_touch';
+const TOOL_NAMESPACE = 'mcp__p11tool';
 const SHELL_TOOLS = ['exec_command', 'shell_command', 'shell'];
 const QUESTION = Object.freeze({ questions: [{ id: 'p11_q', header: 'p11', question: 'p11 pick one', options: [{ label: 'First', description: 'the first' }, { label: 'Second', description: 'the second' }] }] });
 
@@ -197,6 +198,15 @@ function readResponses(body) {
   return { images, run: named ? named.run : null, text: named ? named.text : null };
 }
 
+/** The tools a request lists, by name (a namespace's with it), and one with no name by its type (keepUserTexts). */
+function toolNamesOf(body) {
+  return (Array.isArray(body && body.tools) ? body.tools : []).flatMap((t) => {
+    if (!t) return [];
+    if (t.type === 'namespace' && Array.isArray(t.tools)) return t.tools.filter((u) => u && typeof u.name === 'string').map((u) => `${t.name}:${u.name}`);
+    return [typeof t.name === 'string' ? t.name : String(t.type)];
+  });
+}
+
 /** The calls whose output a request carries (keepUserTexts). */
 function callOutputsOf(body) {
   const input = Array.isArray(body && body.input) ? body.input : [];
@@ -232,6 +242,10 @@ function scriptedCall(body, kind) {
     args = { ...args, ...OUTSIDE_SANDBOX };
   } else if (kind === 'tool') {
     tool = tools.find((t) => t.name === TOOL_NAME || t.name.endsWith(`__${TOOL_NAME}`)) || null;
+    // Codex keeps a tool server's tools behind its tool search and lists none
+    // of them: the call then names the server's namespace, as a search would.
+    const searches = (Array.isArray(body && body.tools) ? body.tools : []).some((t) => t && t.type === 'tool_search');
+    if (!tool && searches) tool = { name: TOOL_NAME, namespace: TOOL_NAMESPACE };
   } else if (kind === 'question') {
     tool = byName('request_user_input');
     args = QUESTION;
@@ -415,7 +429,7 @@ function createModelStandIn({ onEvent, keepUserTexts = false }) {
         if (toolUse) called.add(step.run);
         const unscripted = step && (step.step === 'again' || step.step === 'other');
         const script = step ? { ...step, ...(toolUse ? { toolUse } : {}), ...(unscripted ? { shape: messagesShape(body) } : {}) } : null;
-        onEvent({ ...base, api: c.api, kind: c.kind, run: c.run, images: c.images, text: c.text ? c.text.slice(0, 400) : null, ...(script ? { script } : {}), ...(keepUserTexts && c.api === 'responses' ? { userTexts: userTextsOf(body), effort: (body.reasoning && body.reasoning.effort) || null, toolNames: listedTools(body).map((t) => (t.namespace ? `${t.namespace}:${t.name}` : t.name)), callOutputs: callOutputsOf(body) } : {}) });
+        onEvent({ ...base, api: c.api, kind: c.kind, run: c.run, images: c.images, text: c.text ? c.text.slice(0, 400) : null, ...(script ? { script } : {}), ...(keepUserTexts && c.api === 'responses' ? { userTexts: userTextsOf(body), effort: (body.reasoning && body.reasoning.effort) || null, toolNames: toolNamesOf(body), callOutputs: callOutputsOf(body) } : {}) });
         const text = !step || unscripted ? (c.kind === 'turn' ? 'p11 ok' : 'ok') : step.step === 'answer' ? REVIEW_DONE_TEXT : REVIEW_NOT_OFFERED_TEXT;
         if (c.api === 'responses' && c.kind === 'turn' && HOLD_RUN_RE.test(c.run) && !heldOnce.has(c.run)) {
           heldOnce.add(c.run);

@@ -1438,9 +1438,13 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     expect(await tui.ready(30_000)).toBe(true)
     const next = `p11 probe say-${run.split('-')[1]}-2 go`
     expect(await submitToCodexComposer(next, depsOf(tui), { readyWaitMs: 30_000 })).toEqual({ delivered: true })
-    expect(await until(() => carrying(next).length > 0, 30_000)).toBe(true)
-    const after = carrying(next)[0]
-    record({ case: `(c) ${line}`, takes, result, before: [first.model, first.effort], after: [after.model, after.effort] })
+    // Any request that carries the next prompt: a model this Codex offers its tools differently may list none.
+    const asking = () => events.filter((e) => e.ev === 'request' && (e.userTexts ?? []).includes(next))
+    const came = await until(() => asking().length > 0, 30_000)
+    if (!came) record({ case: `(c) ${line}: no request carries the next prompt`, seen: seen(next.split(' ')[2]), rows: lastRows(tui) })
+    expect(came, 'the next prompt reaches the model').toBe(true)
+    const after = asking()[0]
+    record({ case: `(c) ${line}`, takes, result, before: [first.model, first.effort], after: [after.model, after.effort], kind: after.kind, tools: after.toolNames })
     expect(turnRequests().some((e) => (e.userTexts ?? []).includes(line)), 'no message carries the line').toBe(false)
     expect({ model: after.model, effort: after.effort }, PROVE_RED ? WRONG : 'the next turn has the new model and effort').toEqual(PROVE_RED ? { model: WRONG, effort: WRONG } : want)
   }
