@@ -522,6 +522,26 @@ describe('at a start: the account\'s line', () => {
     expect(accountSettingsFindingsFor('acct-1')).toBeNull()
   })
 
+  it('a run that takes no settings, and takes the old copy out, takes its line away too', () => {
+    give('one')
+    at()
+    fs.unlinkSync(mine())
+    const rm = fs.rmSync
+    const failing = vi.spyOn(fs, 'rmSync').mockImplementation(((file: fs.PathLike, opts?: fs.RmOptions) => {
+      if (String(file) === copy()) throw Object.assign(new Error('no'), { code: 'EPERM' })
+      rm(file, opts)
+    }) as typeof fs.rmSync)
+    try {
+      at()
+    } finally {
+      failing.mockRestore()
+    }
+    expect(ids()).toEqual(['instructions-copy-left'])
+    bringSettingsAtStart({ part, userHome: userDir, home, providerAccountId: 'acct-1', displayName: 'Prog', leftOut: [], settings: false })
+    expect(held()).toBeNull()
+    expect(ids()).toEqual([])
+  })
+
   it('names the account\'s file when that is the one the app cannot read, and only where there was something to bring', () => {
     give('one')
     fs.writeFileSync(copy(), 'the account\'s')
