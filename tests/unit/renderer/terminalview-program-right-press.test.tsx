@@ -707,6 +707,7 @@ describe('a copy a program sends to the terminal', () => {
     { what: 'a press with Option held, on a Mac', counts: false, tab: { ssh: true, platform: 'darwin' }, input: (term) => pressAndRelease(term.screen, { altKey: true }) },
     { what: 'a click while the program does not use the mouse', counts: false, tab: { ssh: true, tracking: 'none' }, input: (term) => pressAndRelease(term.screen) },
     { what: 'a right press while the program does not use the mouse', counts: false, tab: { ssh: true, tracking: 'none' }, input: (term) => pressAndRelease(term.screen, { button: 2 }) },
+    { what: 'a right press with nothing selected in a Claude Code tab, which opens the app\'s menu too', counts: true, tab: { ssh: true, provider: 'claude' }, input: (term) => pressAndRelease(term.screen, { button: 2 }) },
     { what: 'a right press on a selection of the app', counts: false, tab: { ssh: true, provider: 'claude' }, input: async (term) => { H.state.selection = 'picked text'; await pressAndRelease(term.screen, { button: 2 }) } },
     { what: 'a right press with Shift, which opens the app\'s menu', counts: false, tab: { ssh: true, platform: 'darwin', provider: 'claude' }, input: (term) => pressAndRelease(term.screen, { button: 2, shiftKey: true }) },
     { what: 'a press with Ctrl on a selection, on a Mac (the menu gesture)', counts: false, tab: { ssh: true, platform: 'darwin' }, input: async (term) => { H.state.selection = 'picked text'; await pressAndRelease(term.screen, { ctrlKey: true }) } },

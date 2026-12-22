@@ -384,12 +384,12 @@ describe('app knowledge and tips after P3.15', () => {
     expect(all).not.toContain("does not reach this computer's clipboard yet")
     expect(all).toContain('A program in a terminal can also copy for you, by sending the text to the terminal (OSC 52).')
     expect(all).toContain('only from the tab in front of its focused window, and only within two seconds of your own click or right press there that the program is given, or of Ctrl+C or, in a Codex session, Ctrl+O: text only, at most 100,000 bytes')
-    expect(all).toContain('A program is given your clicks only while it uses the mouse, and never a press with Shift (Option on a Mac), which selects in the app, nor a right-click the app takes for its own menu or copy.')
+    expect(all).toContain('A program is given your clicks only while it uses the mouse, and never a press with Shift (Option on a Mac), which selects in the app. A right-click counts, also where it opens the app\'s menu, unless Shift is held or text is selected in the app.')
     expect(all).toContain('It never lets a program read your clipboard.')
     expect(all).toContain('a tab on another machine then says Copy not taken, once')
     // What telling Codex it is reached over the network also changes, where a
     // user can meet it.
-    expect(all).toContain('a sign-in Codex asks for from inside that tab (a company gateway\'s, say) shows a code to approve in a browser anywhere, rather than opening a browser on that machine')
+    expect(all).toContain('a sign-in Codex asks for from inside that tab (a company gateway\'s, say) shows a code to approve in a browser anywhere, where the gateway offers it, rather than opening a browser on that machine')
     expect(PROGRAM_COPY_GESTURE_MS).toBe(2_000)
     expect(PROGRAM_COPY_MAX_BYTES).toBe(100_000)
   })
