@@ -196,6 +196,13 @@ describe('the card of a tab on a machine', () => {
   // A Codex config starts only with Codex on.
   beforeAll(() => { useSettingsStore.setState((s) => ({ settings: { ...s.settings, codexEnabled: true } })) })
 
+  it('a plain new launch of a config on Default starts with no yes, and a start of that tab on Default asks for nothing', () => {
+    const tab = buildLaunchSession(cfg('default'))!
+    expect(tab).not.toHaveProperty('fullAccessGiven')
+    expect(asked(tab)).toBeUndefined()
+    expect(asked({ ...tab, ...rights(tab, false).keep })).toBeUndefined()
+  })
+
   it('is written with the tab record\'s yes or no, and the tab made from it starts with it', () => {
     for (const given of [true, false]) {
       const card = cardOf({ fullAccessGiven: given })
