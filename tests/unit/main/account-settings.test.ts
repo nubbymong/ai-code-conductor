@@ -248,6 +248,29 @@ describe('a part whose account file is the program\'s own', () => {
     expect(logged).toHaveLength(1)
   })
 
+  it('says what stays out, or stays the account\'s own, when it changes, written or not, and once', () => {
+    fs.writeFileSync(source(), 'a=1')
+    account()
+    const start = (leftOut: string[], mine: string[] = [], unloadable?: string[]) => {
+      own.mockImplementationOnce(() => ({ text: null, leftOut, own: mine, ...(unloadable ? { unloadable } : {}) }))
+      bring()
+      return logged.length
+    }
+    expect(start(['model_provider'])).toBe(1)
+    expect(logged[0]).toContain('left out model_provider')
+    expect(start(['model_provider'])).toBe(1)
+    expect(start(['model_provider', 'features.hooks'])).toBe(2)
+    expect(logged[1]).toContain('features.hooks')
+    expect(start(['model_provider', 'features.hooks'])).toBe(2)
+    expect(start(['model_provider', 'features.hooks'], ['approval_policy'])).toBe(3)
+    expect(logged[2]).toContain('kept the account\'s own approval_policy')
+    expect(start([], [], ['lost'])).toBe(4)
+    expect(logged[3]).toContain('lost')
+    expect(start([])).toBe(4)
+    expect(start(['model_provider'])).toBe(5)
+    expect(holds()).toBe(ACCOUNT)
+  })
+
   it('says a result that did not read back is the app\'s fault, and leaves the file as it was', () => {
     fs.writeFileSync(source(), 'a=1')
     account()
