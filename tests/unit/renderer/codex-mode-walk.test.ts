@@ -246,7 +246,7 @@ function wrongIn(w: World, known: boolean): string[] {
   if (known && kept !== 'default' && rec.modePick?.goes !== 'nextStart' && REACH[kept] > w.bound) out.push(`P1 the next start (${kept}) may do more than the last choice`)
   if (known && !w.held && w.last !== null && kept !== w.last) out.push(`P2 ${w.last} was picked and typed, and ${kept} is kept`)
   if (!w.held && w.turnSince && pill.title.includes('Asked for')) out.push(`P3 a turn began after the pick and the title still says it was asked for: ${pill.title}`)
-  if (kept !== 'default' && pill.id !== kept && !pill.title.includes(`A restart goes back to ${label(rec, kept)}`)) out.push(`P4 a restart gives ${kept}, the pill says ${pill.label}: ${pill.title}`)
+  if (kept !== 'default' && pill.id !== kept && !pill.title.includes(`A restart gives ${label(rec, kept)}`)) out.push(`P4 a restart gives ${kept}, the pill says ${pill.label}: ${pill.title}`)
   if (kept === 'default' && pill.from === 'session' && !DEFAULT_WORDS.some((words) => pill.title.includes(words))) out.push(`P4 a restart on Default says nothing: ${pill.title}`)
   return out
 }
@@ -374,17 +374,17 @@ describe("Codex's mode control: the cases a review found (#847)", () => {
 
   it('W6. the title says what a restart gives, also before anything is written and while a turn keeps other rights', () => {
     const before = run('default', false, [PICK('read-only')])
-    expect(before.title).toContain('A restart goes back to Read-only')
+    expect(before.title).toContain('A restart gives Read-only')
     const w = step(step(begin('standard', false), PICK('unrestricted'))!, { kind: 'begin', when: 'merged' })!
     const rec = settled(w).rec
     expect(control.current(rec).label).toBe('Standard')
-    expect(control.current(rec).title).toContain('A restart goes back to Unrestricted')
+    expect(control.current(rec).title).toContain('A restart gives Unrestricted')
   })
 
   it('1e. Auto, then a workspace with the network: Auto stays, and the title says a restart gives it', () => {
     const out = run('auto', true, [CODEX('network')])
     expect(out.kept).toBe('auto')
-    expect(out.title).toContain('A restart goes back to Auto')
+    expect(out.title).toContain('A restart gives Auto')
   })
 
   // The model holds one report back at most and this takes two, so it is played by hand: on a new conversation a turn

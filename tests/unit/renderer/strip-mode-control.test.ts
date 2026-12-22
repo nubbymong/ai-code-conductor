@@ -78,7 +78,7 @@ describe("Codex's mode control: what a pick does (#847)", () => {
     const hint = (s: Session, id: string) => control().modes(s).find((m) => m.id === id)!.hint
     expect(hint(codex(), 'auto')).toContain('Needs a restart: Codex has no command for it in a session')
     expect(hint(codex({ ptyExited: true }), 'auto')).not.toContain('Needs a restart')
-    expect(control().current(codex({ codexOptions: { permissionsPreset: 'auto' } })).title).toContain('Restart session to apply')
+    expect(control().current(codex({ codexOptions: { permissionsPreset: 'auto' } })).title).toBe('As started. A restart gives Auto')
   })
 
   it('a version older than 0.164.0, or not known, opens /permissions for a mode with a line', () => {
@@ -117,7 +117,7 @@ describe("Codex's mode control: what the pill says (#847)", () => {
     const full = { codexOptions: { permissionsPreset: 'unrestricted' as const }, launchedCodexPreset: 'unrestricted' as const }
     expect(control().current(codex(full))).toMatchObject({ label: 'Unrestricted', tone: 'danger', from: 'launch', title: 'As started' })
     // A pick made since says what a restart gives, before anything is written too.
-    expect(control().current(codex({ launchedCodexPreset: 'unrestricted' })).title).toBe('As started. A restart goes back to Standard')
+    expect(control().current(codex({ launchedCodexPreset: 'unrestricted' })).title).toBe('As started. A restart gives Standard')
     expect(control().current(codex({ rights: { unknown: true } }))).toMatchObject({ id: null, label: 'Not known' })
     // The conversation's setting is read and the running turn is not: the pill does not name the setting as what runs.
     expect(control().current(codex({ rights: { conv: rights({ sandbox: 'read-only' }), unknown: true } }))).toMatchObject({ id: null, label: 'Not known' })
@@ -144,18 +144,26 @@ describe("Codex's mode control: what the pill says (#847)", () => {
 
   it('says what a restart does where it differs from what runs', () => {
     const wider = control().current(codex({ codexOptions: { permissionsPreset: 'read-only' }, rights: { conv: rights() } }))
-    expect(wider.title).toContain('A restart goes back to Read-only')
+    expect(wider.title).toContain('A restart gives Read-only')
     const onDefault = control().current(codex({ codexOptions: { permissionsPreset: 'default' }, launchedCodexPreset: 'default', rights: { conv: rights() } }))
     expect(onDefault.title).toContain("A restart takes config.toml's sandbox")
     const given = control().current(codex({ codexOptions: { permissionsPreset: 'default' }, launchedCodexPreset: 'default', fullAccessGiven: true }))
     expect(given.title).toContain('This conversation restarts as Standard')
     // A Custom reading says it too, also where the kept mode has the same sandbox; Default keeps its own words.
-    expect(control().current(codex({ rights: { conv: rights({ wider: true }) } })).title).toContain('A restart goes back to Standard')
-    expect(control().current(codex({ codexOptions: { permissionsPreset: 'default' }, launchedCodexPreset: 'default', rights: { conv: rights({ wider: true }) } })).title).not.toContain('goes back')
+    expect(control().current(codex({ rights: { conv: rights({ wider: true }) } })).title).toContain('A restart gives Standard')
+    expect(control().current(codex({ codexOptions: { permissionsPreset: 'default' }, launchedCodexPreset: 'default', rights: { conv: rights({ wider: true }) } })).title).not.toContain('A restart gives')
   })
 })
 
 describe("Codex's mode control: Plan mode and Default's words (#847)", () => {
+  it('with Auto picked on a Standard session the title says once what a restart gives', () => {
+    const picked = { codexOptions: { permissionsPreset: 'auto' as const }, modePick: { n: 1, mode: 'auto', goes: 'nextStart' as const } }
+    expect(control().current(codex({ ...picked, rights: { conv: rights() } }))).toMatchObject({ label: 'Standard', restart: true, title: 'A restart gives Auto' })
+    expect(control().current(codex(picked)).title).toBe('As started. A restart gives Auto')
+    // Where the pill already reads Auto, nothing else in the title says a restart is needed.
+    expect(control().current(codex({ ...picked, rights: { conv: rights({ asks: 'never' }) } }))).toMatchObject({ label: 'Auto', restart: true, title: 'Restart session to apply' })
+  })
+
   it("the footer decides on Plan mode where it was read; a running turn's own plan stands", () => {
     const off = { model: null, level: null, planMode: false } as unknown as Session['codexFooter']
     const planned = rights({ sandbox: 'read-only', plan: true })
@@ -233,7 +241,7 @@ describe("Codex's mode control: what the tab keeps once the record says it (#847
     // More than the start's: not kept, and the pill says what a restart does.
     const reviewed = { rights: { conv: rights({ reviewer: 'assistant' }) } }
     expect(first(reviewed)).toBeNull()
-    expect(control().current(codex(reviewed)).title).toContain('A restart goes back to Standard')
+    expect(control().current(codex(reviewed)).title).toContain('A restart gives Standard')
     // The first line of a start says what it was started with: Plan mode's read-only rights too.
     expect(first(readOnly, on('plan'))).toBeNull()
     // A start on Default has no mode of its own, and Default stays.
