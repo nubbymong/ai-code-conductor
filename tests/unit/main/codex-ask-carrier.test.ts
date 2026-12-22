@@ -148,6 +148,32 @@ beforeEach(() => {
   h.provider = fakeProvider()
 })
 
+// 2.1.3-beta.42: the launch builder is told the version of the program it
+// runs, on every system (the line of a session with nothing of the app's that
+// runs Codex embedded depends on it).
+describe('every local launch carries the version of the program it runs', () => {
+  it('[host] as the last check of that program read it, and none for one not checked', async () => {
+    const { noteCodexProven } = await import('../../../src/main/providers/codex/discovery')
+    // Off Windows, where no sandbox is read from the program: the version goes all the same.
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
+    try {
+      noteCodexProven({ state: 'found', executable: '/proven/codex', version: '0.179.0' } as never)
+      start()
+      expect((h.built[0].codexSandbox as { version?: string | null }).version).toBe('0.179.0')
+      killPty(SID)
+      noteCodexProven({ state: 'found', executable: '/another/codex', version: '0.179.0' } as never)
+      SID = `askc${String(++seq).padStart(20, '0')}`
+      start()
+      expect((h.built[1].codexSandbox as { version?: string | null }).version ?? null).toBeNull()
+      killPty(SID)
+    } finally {
+      noteCodexProven({ state: 'not-found' } as never)
+      Object.defineProperty(process, 'platform', platform)
+    }
+  })
+})
+
 describe('every Ask launch scopes the help folder\'s AGENTS.md', () => {
   it('[host] an Ask launch passes the byte bound of the AGENTS.md written there', () => {
     start({ isAsk: true })

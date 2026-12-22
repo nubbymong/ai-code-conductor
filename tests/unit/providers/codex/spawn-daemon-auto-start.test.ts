@@ -129,6 +129,37 @@ describe('which launches carry the key (codexDaemonAutoStartOffArgs)', () => {
   })
 })
 
+// 2.1.3-beta.42: a session of the app runs Codex embedded, never in its shared
+// background server. Where no entry of the app's already runs it so, the flag
+// says so, from the version that knows it.
+describe('a launch with nothing that runs Codex embedded', () => {
+  const NONE = ['-m', 'gpt-5.5']
+
+  it.each(['0.156.0', '0.157.1', '0.171.0', '0.177.4', '0.179.0'])('takes --no-daemon at %s', (version) => {
+    expect(codexDaemonAutoStartOffArgs(NONE, undefined, version)).toEqual(['--no-daemon'])
+    expect(codexDaemonAutoStartOffArgs([...NONE, '-c', 'tui.fullscreen_transcript=true'], '--search', version)).toEqual(['--no-daemon'])
+  })
+
+  it.each(['0.153.4', '0.155.1', null, undefined, '', 'unknown'])('takes nothing at %s, which does not know the flag or is not known', (version) => {
+    expect(codexDaemonAutoStartOffArgs(NONE, undefined, version)).toEqual([])
+  })
+
+  it('an entry that runs Codex embedded takes the key, as before, at every version', () => {
+    for (const version of ['0.155.1', '0.179.0', null]) expect(codexDaemonAutoStartOffArgs([...NONE, '-c', 'model_reasoning_effort=high'], undefined, version), String(version)).toEqual(['-c', KEY])
+  })
+
+  it('is not given twice where the user gives it', () => {
+    expect(codexDaemonAutoStartOffArgs(NONE, '--search --no-daemon', '0.179.0')).toEqual([])
+  })
+
+  it('here: the version of the program the launch runs decides', () => {
+    const launch = (version?: string) => buildCodexSpawn({ sessionId: SID, realmLaunch: linuxLaunch, codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' }, codexSandbox: { windows: false, ...(version ? { version } : {}) } }).args
+    expect(launch('0.179.0')).toEqual([...NONE, '--no-daemon'])
+    expect(launch('0.155.1')).toEqual(NONE)
+    expect(launch()).toEqual(NONE)
+  })
+})
+
 describe('the direct route', () => {
   it('an app -c: the key once, after every app -c and before the user\'s arguments', () => {
     const out = buildCodexSpawn({ sessionId: SID, realmLaunch: linuxLaunch, codexOptions: { ...EFFORT, extraArgs: '--add-dir=/srv/shared --search' } })
@@ -1177,7 +1208,12 @@ describe('a start on Default that leaves Unrestricted (resumePermissions)', () =
     withConversation(({ realm, script, note }) => {
       const out = buildCodexSpawn({ sessionId: SID, realmLaunch: realm, codexOptions: LEAVING, useResumePicker: true })
       note(out.pickFile)
-      expect(out.args).toEqual([script, ...HEAD, '-c', KEY])
+      // The words are not on the line until a pick takes them, so they do not
+      // decide the server: a new conversation from the list gets the line as is.
+      expect(out.args).toEqual([script, ...HEAD])
+      const newer = buildCodexSpawn({ sessionId: SID, realmLaunch: realm, codexOptions: LEAVING, useResumePicker: true, codexSandbox: { windows: false, version: '0.179.0' } })
+      note(newer.pickFile)
+      expect(newer.args).toEqual([script, ...HEAD, '--no-daemon'])
       expect(JSON.parse(out.env.CCC_CODEX_RESUME_WORDS)).toEqual(RIGHTS)
       const plain = buildCodexSpawn({ sessionId: SID, realmLaunch: { ...realm, env: { ...realm.env, CCC_CODEX_RESUME_WORDS: '["--sandbox","danger-full-access"]' } }, codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' }, useResumePicker: true })
       note(plain.pickFile)
@@ -1198,6 +1234,13 @@ describe('a start on Default that leaves Unrestricted (resumePermissions)', () =
       const named = buildCodexSpawn({ sessionId: SID, realmLaunch: realm, cwd, codexOptions: { ...LEAVING, permissionsPreset: 'unrestricted' }, resume: { uuid: UUID, cwd } })
       expect(named.args.slice(0, 8)).toEqual(['resume', UUID, ...HEAD, '--sandbox', 'danger-full-access', '--ask-for-approval', 'never'])
       expect(named.args.join(' ')).not.toContain('workspace-write')
+    })
+  })
+
+  it('an exact resume with nothing to add runs without the shared server, by the version', () => {
+    withConversation(({ realm, cwd }) => {
+      const out = buildCodexSpawn({ sessionId: SID, realmLaunch: realm, cwd, codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' }, resume: { uuid: UUID, cwd }, codexSandbox: { windows: false, version: '0.179.0' } })
+      expect(out.args).toEqual(['resume', UUID, ...HEAD, '--no-daemon'])
     })
   })
 
