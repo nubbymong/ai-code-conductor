@@ -591,7 +591,7 @@ const EVENT_COUNTS = ['spent', 'held', 'refused'] as const
  * whole number when given, and the message (`size` bytes as it came) within
  * HOOK_EVENT_JSON_MAX. Null otherwise. `kinds` (2.1.3-beta.18): the kinds the
  * session takes, the `hookKinds` its launch declared, as its holder takes
- * them; the nine (HELPER_HOOK_KINDS) for a session whose launch declared none.
+ * them; the defaults (HELPER_HOOK_KINDS) for a session whose launch declared none.
  * `counts` (2.1.3-beta.31): the connection acked INBOX_CAP, so `spent`,
  * `held` and `refused` may ride the event, each a whole number when given; on
  * any other connection an event that carries one of them is refused. An

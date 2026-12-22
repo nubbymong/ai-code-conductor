@@ -161,7 +161,7 @@ function gatewayHooksIn(hooks: Record<string, unknown[]>, sessionId: string): { 
  * writeLocalSessionSettings and injectHooks), so always before the holder
  * answers term.launched. Once the session's holder has launched it and before
  * the launch line reaches it,
- * this swaps the app's own entries of the nine events, PreToolUse included
+ * this swaps the app's own entries of the events it asks for, PreToolUse included
  * (2.1.3-beta.14), for the hook mode and keeps every hook the session
  * inherited as it was. No gateway URL or token is left in the file. A file
  * switched already holds no gateway hooks, so a second switch leaves it as it

@@ -186,7 +186,7 @@ export class ClaudeProvider implements SessionProvider {
   statusPostUrl(sessionId: string, mcpPort: number, includeConductorMcp: boolean): string {
     return statusPostUrl(sessionId, mcpPort, includeConductorMcp)
   }
-  /** 2.1.3-beta.18 (ADR-030 S12): the nine hook events its per-session
+  /** 2.1.3-beta.18 (ADR-030 S12): the hook events its per-session
    *  settings file injects (session-helper/protocol.ts HELPER_HOOK_KINDS, the
    *  same set as session-hooks-writer.ts MVP_EVENTS), which a held session's
    *  holder takes with no `hookKinds` in its launch; its connections report

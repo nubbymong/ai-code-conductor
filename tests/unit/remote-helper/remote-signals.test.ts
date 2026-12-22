@@ -53,7 +53,8 @@ const MACHINE: RemoteMachineRecord = {
 }
 const SSH_TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: false }
 const INSTALL = 'f'.repeat(32)
-const NINE = ['PreToolUse', 'PostToolUse', 'Notification', 'SessionStart', 'Stop', 'UserPromptSubmit', 'SubagentStart', 'SubagentStop', 'StopFailure']
+// The events asked of a host whose Claude Code version is not known: the nine, and #861's four (Interrupt is asked from 2.1.335 only).
+const ASKED = ['PreToolUse', 'PostToolUse', 'Notification', 'SessionStart', 'Stop', 'UserPromptSubmit', 'SubagentStart', 'SubagentStop', 'StopFailure', 'PermissionRequest', 'PostToolUseFailure', 'Elicitation', 'ElicitationResult']
 
 /** What the provider's status line mapping was handed, each time. */
 let statusInputs: Array<Record<string, unknown>> = []
@@ -206,8 +207,8 @@ describe('a helper tab\'s own files on its host', () => {
     const h = helper(id)
     const settings = JSON.parse(written.get('settings.json')!)
     expect(settings.statusLine).toEqual({ type: 'command', command: `'${h.helperPath}' status --store '${h.store}' --session ${sid}` })
-    expect(Object.keys(settings.hooks).sort()).toEqual([...NINE].sort())
-    for (const kind of NINE) expect(settings.hooks[kind]).toEqual([{ matcher: '', hooks: [{ type: 'command', command: `'${h.helperPath}' hook --store '${h.store}' --session ${sid}`, timeout: 10 }] }])
+    expect(Object.keys(settings.hooks).sort()).toEqual([...ASKED].sort())
+    for (const kind of ASKED) expect(settings.hooks[kind]).toEqual([{ matcher: '', hooks: [{ type: 'command', command: `'${h.helperPath}' hook --store '${h.store}' --session ${sid}`, timeout: 10 }] }])
     expect(JSON.parse(written.get('mcp.json')!)).toEqual({ mcpServers: { conductor: { type: 'stdio', command: h.helperPath, args: ['mcp', '--store', h.store, '--session', sid] } } })
     // Nothing of this computer: no address, port, token, secret or local path.
     const all = [...written.values()].join('\n')
@@ -277,7 +278,7 @@ describe('a helper tab\'s own files on its host', () => {
     const pty = remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30)
     await until('the launch', () => holder.launch !== null)
     const settings = JSON.parse(filesOf(ssh.calls.find((c) => c.script === 'files')!).get('settings.json')!)
-    for (const kind of NINE) expect(settings.hooks[kind]).toHaveLength(1)
+    for (const kind of ASKED) expect(settings.hooks[kind]).toHaveLength(1)
     const sid = remoteSessionId(id)
     expect(logs.filter((l) => l.includes('was not read'))).toEqual([
       `[remote-helper] ${sid}: home .claude/settings.json on rocky.lan was not read (size), so nothing it sets is in the session's settings`,

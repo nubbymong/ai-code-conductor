@@ -137,7 +137,7 @@ export interface ConnectionOptions {
    *  declares, SessionProvider.heldHookKinds; a session whose CLI runs the
    *  hook mode from its own environment declares them in its launch too, as
    *  `hookKinds`): only an event of one of these is reported. Absent: the
-   *  nine (HELPER_HOOK_KINDS). */
+   *  holder's defaults (HELPER_HOOK_KINDS). */
   hookKinds?: readonly string[]
   /** This connection carries the session's tool streams: `mcp` is acked when
    *  the holder offers it. The manager sets it only when the app gives it the

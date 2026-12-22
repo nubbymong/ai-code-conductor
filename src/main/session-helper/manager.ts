@@ -389,7 +389,7 @@ export interface HelperHookDeps {
   taking(): boolean
   /** Claude Code: point the tab's per-session settings file at the helper's
    *  hook mode, for every injected event (session-hooks-writer.ts
-   *  switchHooksToHelper). Its holder takes the nine (HELPER_HOOK_KINDS),
+   *  switchHooksToHelper). Its holder takes its defaults (HELPER_HOOK_KINDS),
    *  with no `hookKinds` in its launch. Not used with byLaunch.
    *  2.1.3-beta.34: asked just before the holder's launch (helper-pty.ts
    *  beforeLaunch); `onSwitched` is handed the way back of a switch made,
@@ -408,7 +408,7 @@ export interface HelperHookDeps {
    *  declares (SessionProvider.heldHookKinds), for every provider: the only
    *  kinds its sessions' connections report (ConnectionOptions.hookKinds),
    *  and with byLaunch the kinds its launch declares. None declared, or not
-   *  ones a holder takes: its connections report the nine, and a byLaunch
+   *  ones a holder takes: its connections report those, and a byLaunch
    *  provider's hooks stay as they are. */
   kinds?(): readonly string[] | undefined
   /** 2.1.3-beta.18 (ADR-030 S12): its hooks are switched by its launch, not by
@@ -565,7 +565,7 @@ interface HookRoute {
   launchHooks?(conn: HolderConnection, env: Readonly<Record<string, string>>): { env: Record<string, string>; hookKinds: readonly string[] } | undefined
   /** The kinds its package declares (HelperHookDeps.kinds), the only ones its
    *  connections report (ConnectionOptions.hookKinds); with byLaunch, the
-   *  kinds its launch declares too. Absent: the nine. */
+   *  kinds its launch declares too. Absent: the holder's defaults. */
   kinds?: readonly string[]
   event(e: HookEventFrame): void
   ended(): void
@@ -2124,7 +2124,7 @@ export class SessionHelperManager implements MachinesSource {
    * as before. Every session's connections report an event only of a kind
    * its package declares (ConnectionOptions.hookKinds; a take-over's, the
    * kinds its provider declares now): a Codex session's, the kinds its launch
-   * declared; a Claude Code session's, the nine its settings file injects.
+   * declared; a Claude Code session's, the ones its settings file injects.
    */
   private hookRoute(ctx: AgentSpawnContext, sid: string, takenOver = false, unseen = false, after?: HookRoute, spec?: LaunchSpec): HookRoute | undefined {
     if (ctx.run) return undefined

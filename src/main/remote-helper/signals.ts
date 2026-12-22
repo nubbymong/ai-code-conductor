@@ -119,7 +119,7 @@ export interface RemoteSignalDeps {
 
 /** What of a launch its signals are routed by: its keep-lists, and the hook
  *  kinds its CLI's events are named by (2.1.3-beta.25 phase 2; absent: the
- *  nine, HELPER_HOOK_KINDS). */
+ *  holder's defaults, HELPER_HOOK_KINDS). */
 type LaunchKeeps = Pick<RemoteLaunch, 'statusKeep' | 'hookKeep' | 'hookKinds'>
 
 /** What one tab's signals are routed by. */
@@ -173,7 +173,7 @@ export class RemoteSignals {
   /** What the tab's connections ask for: hooks and the status line when the
    *  launch keeps any of them, tool streams when it names the app's tool
    *  server; and the hook kinds they report (2.1.3-beta.25 phase 2), when the
-   *  launch names its own (ConnectionOptions.hookKinds; absent: the nine). */
+   *  launch names its own (ConnectionOptions.hookKinds; absent: the holder's defaults). */
   get asks(): { hooks: boolean; mcp: boolean; status: boolean; hookKinds?: readonly string[] } {
     const kinds = this.launch.hookKinds
     return {
