@@ -536,7 +536,7 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     // 2.1.3-beta.42 (#852): the seven choices, what Default leaves to Codex,
     // and the one start that leaves Unrestricted.
     expect(c).toMatch(/Default, Read-only, Standard, Plan mode, Approve for me, Auto and Unrestricted, and a new config starts on Default/)
-    expect(c).toMatch(/On Default, from Codex 0\.160\.0, a conversation that is already there keeps its own permissions/)
+    expect(c).toMatch(/On Default, what a conversation that is already there may do is Codex's own rule: Codex 0\.179\.0 keeps its approval setting, and Full access if it had that, but can take its sandbox from config\.toml again/)
     expect(c).toMatch(/a tab moved from Unrestricted to Default resumes its conversation as Standard, so it does not keep full access/)
     expect(c).toMatch(/Compact on the status line types Codex's own \/compact/)
     expect(c).toMatch(/On Codex 0\.164\.0 or later a pick in Model or Effort types Codex's \/model line with the model and its reasoning level, so it applies at once; on an older Codex, one whose version the app did not read when the session started \(a session it restored, until its next Restart\), or a session on another machine, either opens Codex's own model and effort picker \(see Known issues\)/)

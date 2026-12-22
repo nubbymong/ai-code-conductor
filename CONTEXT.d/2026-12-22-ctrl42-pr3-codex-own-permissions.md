@@ -11,7 +11,7 @@
   choice: an approval given at the start stays in force whatever the session is
   changed to, and Unrestricted needs none. codex/conductor-tools.ts had no
   other reader and went.
-- Leaving Unrestricted: a resumed conversation keeps its own permissions, so a
+- Leaving Unrestricted: a resumed conversation can keep full access, so a
   tab saves what its last start was given, and a start on Default asks Standard
   for a conversation it resumes when that was Unrestricted or is not known,
   once. The rule is the Codex renderer package's (conversationRights); the view
@@ -21,6 +21,14 @@
   session of its own yet is not counted as attaching.
 - The conformance job reads the real Codex's record for these launch lines
   (tests/integration/codex-rights-conformance.ts).
+- Measured on the real Codex in CI: 0.179.0 keeps a resumed conversation's
+  approval setting and full access, and takes a Standard conversation's sandbox
+  from config.toml; 0.153.4 and 0.155.1 read config.toml again. 0.179.0 asks a
+  folder that was said no to whether to open it restricted, and asks nothing
+  in a folder with no project marker. The words above claim only this.
+- Open: those 0.179.0 results differ from what the change was planned on, so
+  the cases that expect the planned ones are left as they are and are red on
+  that version until decided.
 - ADR-009 note: this changes Codex's launch arguments here and on a machine
   (two flags left out for one choice, one entry added on Windows, one that says
   who answers, a set of tool approvals removed), what a start that leaves
