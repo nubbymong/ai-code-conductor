@@ -664,8 +664,20 @@ jobs:
         if: steps.scope.outputs.suite != 'false'
         run: npm run typecheck
 
+      # #839: the native tests write their databases to TEMP, on the runner's
+      # system disk unless told otherwise. They get the runner's own temp
+      # folder (the next step's env, that step only). Printed first: how long 50
+      # small flushed writes take in the old folder and in the new one, so a red
+      # test can be read beside what the disks did just before.
+      - name: Time flushed writes in the old and the new temp folder
+        if: steps.scope.outputs.suite != 'false'
+        run: node scripts/ci/flush-write-timing.mjs "$env:TEMP" "${{ runner.temp }}"
+
       - name: Unit tests (native / SQLite under Electron-as-Node)
         if: steps.scope.outputs.suite != 'false'
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: npm run test:unit:native
 
       - name: Build

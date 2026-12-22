@@ -120,10 +120,11 @@ describe('the one-time clean-up of the logs index (LOG1)', () => {
   const hits = (d: TranscriptsDb, word: string): string[] =>
     d.searchMessages(word, 5000).map((h) => `${h.runId}:${h.idx}:${h.snippet}`).sort()
 
-  const stepToVacuum = (d: TranscriptsDb, maxIds: number): number => {
+  const stepToVacuum = (d: TranscriptsDb, maxIds: number, onStep?: () => void): number => {
     let removed = 0
     for (let guard = 0; guard < 10_000; guard++) {
       const s = d.cleanupStep(maxIds)
+      onStep?.()
       removed += s.removed
       if (s.state !== 'pending') {
         expect(s.state).toBe('vacuum')
@@ -221,7 +222,10 @@ describe('the one-time clean-up of the logs index (LOG1)', () => {
     const copy = join(dir, 'copy.db')
     copyFileSync(dbPath, copy)
     db = openTranscriptsDb(dbPath)
-    stepToVacuum(db, 256)
+    // 1024 ids a step: three steps over this file, each its own commit, so stepping is proven with less disk work (#839).
+    let steps = 0
+    stepToVacuum(db, 1024, () => { steps += 1 })
+    expect(steps).toBeGreaterThanOrEqual(3)
     db.close()
     db = undefined
     const whole = openTranscriptsDb(copy)
