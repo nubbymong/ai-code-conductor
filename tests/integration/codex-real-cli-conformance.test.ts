@@ -142,7 +142,7 @@ import {
   HELP_CAPTURES, formatCapture, compareCapture, parseFeaturesList, argvShape, flagsMissingFromHelp,
   helpNamesSubcommand, disabledFeatures, expectedVersion, expectedOnPlatform, withRunPaths, withoutLastStdoutLine,
   OFF_LIST_KEY, LEGACY_LIST_FROM_VERSION, offListKeyProblem, stderrSaid,
-  passedNames, warningLines, appWarnings, warningProblems, ALLOWED_APP_WARNINGS, type AllowedAppWarning,
+  passedNames, warningLines, appWarnings, panelWarnings, warningProblems, ALLOWED_APP_WARNINGS, type AllowedAppWarning,
 } from './codex-conformance-lib'
 import { CODEX_LOGIN_BROWSER_PROVEN } from '../../src/main/providers/codex/cli-env'
 import { bringAccountSettings } from '../../src/main/account-settings'
@@ -1316,7 +1316,9 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
       }
       if (read.length !== count) problems.push(`the count says ${count}, and ${read.length} warnings were read`)
     }
-    problems.push(...warningProblems({ version: VERSION, run: 'tab', passed }, appWarnings(read.join('\n'), passed)))
+    // Each page of the panel is a warning; with no count there is no panel, and the rows of the screen are read as they are.
+    const said = count === null ? { found: appWarnings(read.join('\n'), passed), problems: [] } : panelWarnings(read, passed)
+    problems.push(...said.problems, ...warningProblems({ version: VERSION, run: 'tab', passed }, said.found))
     let narrow: string[] = []
     if (count !== null) {
       await readyEmpty(10_000)

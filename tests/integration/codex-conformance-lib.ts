@@ -403,6 +403,16 @@ export function appWarnings(text: string, passed: PassedNames): AppWarning[] {
   })
 }
 
+/** The warnings F2's panel shows, one a page. The panel leaves out the
+ *  "Warning:" stderr has, so each page is judged as a warning whatever its
+ *  words; a page that shows no words is a problem, since nothing was read. */
+export function panelWarnings(pages: readonly string[], passed: PassedNames): { found: AppWarning[]; problems: string[] } {
+  return {
+    found: appWarnings(pages.map((page) => `Warning: ${page}`).join('\n'), passed),
+    problems: pages.flatMap((page, i) => (page.trim() === '' ? [`page ${i + 1} of the warnings panel shows no words`] : [])),
+  }
+}
+
 /** A warning the app's launch lines are known to draw, reviewed by name. A
  *  tab is an interactive launch; a background run is one of `codex exec`'s. */
 export interface AllowedAppWarning {
