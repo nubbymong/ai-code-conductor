@@ -803,6 +803,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
      *  xterm's onKey), which no output of a program can make. */
     let gestureAt: number | null = null
     const noteGesture = (): void => { gestureAt = performance.now() }
+    /** A release still waited for is not coming (the window lost the focus, or
+     *  another press began): a later one is not this tab's. */
+    const forgetRelease = (): void => { window.removeEventListener('mouseup', noteGesture, true) }
     let handleGestureDown: ((e: MouseEvent) => void) | null = null
     /** A write was dropped: a tab on another machine says so, once, since the
      *  copy is lost with it. A program on this computer has the clipboard
@@ -2644,11 +2647,13 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // program is given alone (pressGoesToProgram). A copy key is read from
       // xterm's onKey, above.
       handleGestureDown = (e: MouseEvent) => {
+        forgetRelease()
         if (!term || !term.element?.contains(e.target as Node) || !pressGoesToProgram(e, term, window.electronPlatform)) return
         if (e.button === 2) noteGesture()
         window.addEventListener('mouseup', noteGesture, { capture: true, once: true })
       }
       container.addEventListener('mousedown', handleGestureDown, true)
+      window.addEventListener('blur', forgetRelease)
 
       // SANITIZE EVERY NATIVE PASTE ROUTE — sanitizeClipboardForPaste is only a
       // true chokepoint if nothing can paste around it. readClipboardText() covers
@@ -2714,7 +2719,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       if (handleContextMenu) container.removeEventListener('contextmenu', handleContextMenu, true)
       if (handleMenuMouseDown) container.removeEventListener('mousedown', handleMenuMouseDown, true)
       if (handleGestureDown) container.removeEventListener('mousedown', handleGestureDown, true)
-      window.removeEventListener('mouseup', noteGesture, true)
+      window.removeEventListener('blur', forgetRelease)
+      forgetRelease()
       if (handlePaste) container.removeEventListener('paste', handlePaste, true)
       if (handleWheel) container.removeEventListener('wheel', handleWheel)
       // #85: the next terminal for this session starts at the live bottom, so
