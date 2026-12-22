@@ -50,10 +50,11 @@ count from the process's birth (its start time is known, `pids.rs`), at the cost
 **#833 (device check, two tabs): not changed.** A tab's own end removes its session folder with one `unsession` once the holder has answered `term.end`
 (`session.ts` `ending()`, `removeFolder`). The holder answers before it drops its record (`serve.rs` `carry_out_end`: `say_ended`, then `store::remove`), and
 `unsession` keeps a folder whose holder still has a record (`held`; the next Check takes it). End (`endKept`) asks again after `held`
-(`END_FOLDER_RETRY_MS`); the tab's own end does not, by design (`end-folder-held.test.ts`). That order is the only way the folder can be left that the code
-shows, and the live case then waits 10 s for something that only a later Check does. It is not proven: the failed run's log holds no line from the app, so
-"the folder was not removed (its holder still runs)" was not seen. The mend is the record dropped before the answer (`carry_out_end`: `store::remove`, then `say_ended`), a change
-to the holder's order in Rust that the plan allows. It is not made in this PR: its red has to hold the store's lock across the end and watch for the answer,
-and the answer can then wait behind a scan of the store (up to `LOCK_WAIT`, 10 s), a delay that has to be measured and stated before it ships. The lane's
-next PR carries it, with its red run on CI. A retry in the app for the tab's own end is not the mend: it would hide the order, not mend it. The live case is
-left as it is.
+(`END_FOLDER_RETRY_MS`); the tab's own end does not, by design (`end-folder-held.test.ts`). By the code this is not only a test fault: a removal that
+arrives before the record is dropped leaves a user's session folder on their machine until the next Check. Where the removal's own run over ssh succeeds,
+that order is the one way the code shows for the folder to be left, and the live case then waits 10 s for something that only a later Check does. That this
+is what the failed run met is not proven: its log holds no line from the app, so "the folder was not removed (its holder still runs)" was not seen. The mend
+is the record dropped before the answer (`carry_out_end`: `store::remove`, then `say_ended`), a change to the holder's order in Rust that the plan allows.
+It is not made in this PR: its red has to hold the store's lock across the end and watch for the answer, and the answer can then wait behind a scan of the
+store (up to `LOCK_WAIT`, 10 s), a delay that has to be measured and stated before it ships. The lane's next PR carries it, with its red run on CI. A retry
+in the app for the tab's own end is not the mend: it would hide the order, not mend it. The live case is left as it is.
