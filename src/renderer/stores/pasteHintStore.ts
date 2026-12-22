@@ -132,13 +132,13 @@ function without<T>(map: Record<string, T>, id: string): Record<string, T> {
 export const usePasteHintStore = create<PasteHintState>((set, get) => {
   /** What comes on show when the notice up goes: the next start note that
    *  waits its turn (taken from the queue), else the one that waits for an
-   *  answer, else nothing. */
+   *  answer, else nothing. #853: one that waits behind comes after that one. */
   const next = (sessionId: string, held: TabNotice | undefined): TabNotice | undefined => {
     const q = get().queued[sessionId]
-    if (!q || q.length === 0) return held
+    if (!q || q.length === 0 || (q[0].behind && held)) return held
     set((s) => ({ queued: q.length > 1 ? { ...s.queued, [sessionId]: q.slice(1) } : without(s.queued, sessionId) }))
     // One that waited behind and needs an answer is held from here on.
-    if (q[0].behind && q[0].ms === null && !get().held[sessionId]) set((s) => ({ held: { ...s.held, [sessionId]: q[0] } }))
+    if (q[0].behind && q[0].ms === null) set((s) => ({ held: { ...s.held, [sessionId]: q[0] } }))
     return q[0]
   }
   /** Its time is up: the one that waits comes back, or the toast goes. */
