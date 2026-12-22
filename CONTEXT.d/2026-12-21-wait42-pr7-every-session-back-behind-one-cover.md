@@ -21,8 +21,9 @@ read the clock, so a time that passed asleep is given back once.
 **The size.** The front tab's size (`noteShownSize` / `lastShownSize`, with `onShownSize(listener)` added to `coveredPane.ts`) is handed to each tab whose pane
 has the same shape; a tab of another shape fits its own pane. A tab started behind gets no resize at its first click.
 
-**The word shown.** `TerminalView` says `pty:tabShown` only for a tab on screen with neither the cover nor a page that holds the launch dialogs over it.
-The tab in front says it once when both are gone (`hooks/useTellFrontShown.ts`, `stores/restoreCoverStore.ts`, one flag for the hook and the view). Main takes a kept session over without the word (pinned in the session-helper take-over test);
+**The word shown.** `TerminalView` says `pty:tabShown` only for a tab on screen with nothing over it: not the cover, not a page that holds the launch
+dialogs, and none due and not yet drawn. The tab in front says it once when none of these stands (`hooks/useTellFrontShown.ts`,
+`stores/restoreCoverStore.ts`, one flag for the hook and the view). Main takes a kept session over without the word (pinned in the session-helper take-over test);
 its five minutes still start from the word, so they start when somebody can see the tab.
 
 **Boot gates** (`utils/bootGates.ts`). One new turn, `restoring`, and `resume` moves with it: after logsWipe, the first-run flow, Codex re-confirmation, the
@@ -47,7 +48,7 @@ update tip and the Machines tour step give the new order: the question before th
 **CI.** `session-restore.spec.ts` ran in no job. The snap-e2e job now runs it, retries off and one worker, a retried or flaky test failing the job as its
 neighbours do; its fourth test is the update's way (a set saved for an update by an older version reopens with nothing asked).
 `first-launch-whats-new.spec.ts` ran in no job either and now runs after it on the same terms: it reads the resume prompt before the release notes. The job's
-timeouts grow by their 9 and 3.5 minutes: 228 / 261 / 275 (`snap-e2e-job.test.ts` reads the specs' slots and sums them to 183). `crash-keepers.spec.ts` reads the take-overs before any
+timeouts grow with the slots of the specs it runs (`tests/unit/scripts/snap-e2e-job.test.ts` reads the slots and holds the job's figures). `crash-keepers.spec.ts` reads the take-overs before any
 tab is shown; `remote-app-machine.spec.ts` E4 reads the route behind the cover, and E4b (Linux entries, where the job gives the sshd's folder) resumes with
 the machine silent: its sshd process is stopped with SIGSTOP, so the connection is taken and never answered. The app's own connect limit (8 s) ends the
 try before the run's limit for a session (10 s); the cover keeps the tab with No answer and counts it, goes by itself, and after SIGCONT the tab attaches to
@@ -61,11 +62,14 @@ start's 10 s), the peak of the app's memory at most
 ticks). A build with no cover has its tabs opened a tab every 0.3 s, as a fast clicker opens them. `lib/restore.cjs` is pure and unit-tested; what could not
 be read says not measured, never 0. The numbers are in the PR, from the CI run on this tip, beside the plan's estimate.
 
-**ADR-009 note (no adversarial pass in this PR: the owner holds it for the RC round).** No new channel and no new argument; `src/main` and
-`src/preload` change in one place each since the third round below (one more field on a push that already exists), in `src/shared` the Feature Guide's
+**ADR-009 note (no adversarial pass in this PR: the owner holds it for the RC round).** No new channel and no new argument. Since the third round below,
+`src/main` changes in two files (`remote-helper/index.ts` says one more field, `running`, on a push that already exists; `remote-helper/session.ts` tells it
+whether a start waited), a comment changes in `session-helper/manager.ts`, and `src/preload/index.ts` types the field. In `src/shared` the Feature Guide's
 words only (`app-knowledge.ts`), no `webPreferences`, no runtime dependency. Boundaries touched, named so the pass can start from them: (1) the renderer's
-calls of the existing `pty:tabShown` (two call sites: the tab's own first look with no cover over it, and the front tab when the cover goes); (2) the renderer
-paths that spawn a PTY (`useStartNowStore.start`, now also called by the run); (3) `TerminalView.tsx`, 11 lines (the guard); (4) the perf harness's inspector
+calls of the existing `pty:tabShown` (two call sites, both held by one flag: the tab's own first look, and the front tab once nothing is over it; the flag
+stays set for the cover, the splash, a page that holds the launch dialogs and a page that is due and not yet drawn), and main's new `running` on the flow
+state; (2) the renderer paths that spawn a PTY (`useStartNowStore.start`, now also called by the run); (3) `TerminalView.tsx` (the guard on the word shown,
+and the one predicate for the launch step); (4) the perf harness's inspector
 probe, which wraps main's `pty:spawn` handler and `webContents.send` on a test machine only (the harness refuses any other); (5) the app's sign-in
 question (`RemoteSignInDialog`): the same two channels and the same answer, its queue now in a store the run reads (the kind and the machine, no secret is in
 it), and not drawn under the splash or while the sessions are being restored; main's own time limit for an answer is unchanged and longer than the cover's. What must stay true: the run
@@ -77,8 +81,8 @@ starts nothing a first click would not: the same call, the same options, a tab t
 kept sessions, an update's and the prompt's all come back through the same run. (5) Three rows on the WP1 remote-parity ledger (the three places the run
 asks whether a tab is on a machine: `machineKeyOf`, `wouldAskTab`, `openSignInWord`) went in two commits of their own (ruling D).
 
-**Tests.** Red first, then green: `restore-run.test.ts` (32), `tab-shown-word.test.tsx`, `terminalview-hidden-before-fit.test.tsx`, the boot-gate tests,
-`restore-run-app.test.ts` (19), `restore-run-wiring.test.ts` (18, source pins), `restoring-cover.test.tsx` (15, with the motion pin), `notes-run-arm.test.tsx`
+**Tests.** Red first, then green: `restore-run.test.ts` (36), `tab-shown-word.test.tsx`, `terminalview-hidden-before-fit.test.tsx`, the boot-gate tests,
+`restore-run-app.test.ts` (23), `restore-run-wiring.test.ts` (18, source pins), `restoring-cover.test.tsx` (15, with the motion pin), `notes-run-arm.test.tsx`
 (3), `tests/unit/scripts/perf-restore.test.ts` (31), new cases in `RemoteSignInDialog.test.tsx` and `onboarding-provider-flow.test.tsx`, and the existing files
 each moved (the waiting-part net counts 62 mounts in 38 files, the Restoring cover registered in `waiting-places.test.tsx`).
 **Mutants** (the plan's eight, each red under its test, run one at a time over eleven of the lane's test files with `--fsModuleCache=false`): four at a time
@@ -112,3 +116,8 @@ the old order or named Start the rest; and the run is told of a tab's first outp
   new one and the snap-e2e job runs them (9 and 4.5 minutes; `snap-e2e-job.test.ts` holds the job's figures).
 - Words: three is what a run has under way, not a ceiling; neither What's New nor the Feature Guide gives a time for a start.
 
+**On the aggregate, after the merge** (each red first).
+- At the cover's 30 s a tab never begun, on a machine that had answered another tab, read No answer. The machine's own state decides now for a tab never
+  begun. A tab that was begun is judged as before, so one begun shortly before the cover's end, and not yet heard from, still reads No answer.
+- The front tab was told it was shown in the 120 ms between the release notes closing and the GitHub page opening over it. The flag now stays set while a
+  page is due and not yet drawn (`pageDueNotDrawn` in `utils/bootGates.ts`).
