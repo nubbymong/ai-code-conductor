@@ -559,6 +559,16 @@ describe('a lone spinner frame after a title at rest is no turn after CODEX_TITL
     expect(w.watch.read(SPIN_B)).toBe(SPIN_B)
   })
 
+  it('a title too long to keep ends the count: the one frame after it keeps the long limit', () => {
+    const w = watched()
+    w.watch.feed(OSC0(REST))
+    w.watch.feed(OSC0('x'.repeat(CODEX_TITLE_TEXT_MAX + 1)))
+    w.watch.feed(OSC0(SPIN_A))
+    w.move(CODEX_TITLE_LONE_MS + 1)
+    expect(w.watch.alone()).toBe(false)
+    expect(w.watch.read(SPIN_A)).toBe(SPIN_A)
+  })
+
   it('a title begun and cancelled sets nothing: the lone frame stays lone', () => {
     const w = watched()
     w.watch.feed(OSC0(REST))
