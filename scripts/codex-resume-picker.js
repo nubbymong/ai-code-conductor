@@ -131,7 +131,7 @@ async function main() {
     if (idx >= 1 && idx <= conversations.length) {
       const conv = conversations[idx - 1]
       const id = lib.isResumeId(conv.id) ? conv.id : null
-      launchCodex(id, conv.sourceCwd)
+      launchCodex(id, conv.sourceCwd, conv.file)
       return
     }
     launchCodex(null)
@@ -152,7 +152,7 @@ function noteUnrecorded(notice) {
 // for the chosen conversation. A conversation from another worktree starts
 // there, as Claude's picker does, and so does its fresh fallback; a new
 // conversation starts here.
-function launchCodex(resumeUuid, sourceCwd) {
+function launchCodex(resumeUuid, sourceCwd, rollout) {
   const forwarded = getForwardedArgs()
   const cmd = resolveCodexCmd()
   if (!cmd) {
@@ -176,8 +176,10 @@ function launchCodex(resumeUuid, sourceCwd) {
   // Every Codex the picker starts gets the app's flags as they came: the
   // app passes no launch-time guidance (its canvas skills are in the
   // account's own skills folder), so nothing depends on the folder.
-  // A resumed conversation also gets the app's resume words (lib.resumeWords).
-  const result = run(lib.buildResumeArgs(resumeUuid, forwarded, lib.resumeWords(process.env)))
+  // A resumed conversation that may have had full access last also gets the
+  // app's resume words (lib.resumeWords); `rollout` is its file.
+  const words = lib.mayHaveFullAccess(rollout) ? lib.resumeWords(process.env) : []
+  const result = run(lib.buildResumeArgs(resumeUuid, forwarded, words))
 
   // spawnSync failed to launch (ENOENT, EACCES, etc.). status is null when
   // this happens; result.error carries the cause. Surface and exit non-zero

@@ -268,7 +268,7 @@ function listedConversation(head, wt) {
   // P3.12 (row 32): the name the app wrote next to the rollout, if any.
   const name = readRolloutName(head.fp)
   const parsed = head.parsed
-  return { id: parsed.id, cwd: parsed.cwd, model: parsed.model, effort: parsed.effort, label: parsed.label, mtime: head.mtime, sourceCwd: wt.path, worktreeLabel: worktreeLabelFor(wt), ...(name ? { name } : {}) }
+  return { id: parsed.id, cwd: parsed.cwd, model: parsed.model, effort: parsed.effort, label: parsed.label, mtime: head.mtime, sourceCwd: wt.path, worktreeLabel: worktreeLabelFor(wt), file: head.fp, ...(name ? { name } : {}) }
 }
 
 function walkRollouts(home, maxDays, where, platform) {
@@ -848,14 +848,42 @@ function resolveRetargetCwd(resumeId, sourceCwd, currentCwd, isDirFn, platform) 
 
 // -- resumeWords ----------------------------------------------------
 // What the app adds to a conversation the picker resumes, on top of the
-// flags every start gets (2.1.3-beta.42: a tab leaving Unrestricted goes on
-// as Standard there). From CCC_CODEX_RESUME_WORDS, a JSON list of strings;
+// flags every start gets (2.1.3-beta.42: Standard, in place of the full access
+// it may have had last). From CCC_CODEX_RESUME_WORDS, a JSON list of strings;
 // none when it is absent or not such a list.
 function resumeWords(env) {
   try {
     const words = JSON.parse((env || {}).CCC_CODEX_RESUME_WORDS || '[]')
     return Array.isArray(words) && words.every((w) => typeof w === 'string') ? words : []
   } catch { return [] }
+}
+
+// -- mayHaveFullAccess ----------------------------------------------
+// Whether the conversation of this rollout may have had full access last
+// (2.1.3-beta.42: the picker then adds the app's resume words). Its last
+// turn_context decides, or full access set after it, read from the end of the
+// file. No only where that plainly shows a sandbox: sandbox_policy (up to
+// 0.155.1) or else the permission_profile, which alone is written at 0.179.0.
+const RIGHTS_TAIL_BYTES = 4 * 1024 * 1024
+const sandboxed = (p) => (p?.sandbox_policy ? ['read-only', 'workspace-write'].includes(p.sandbox_policy.type) : p?.permission_profile?.type === 'managed' && p.permission_profile.file_system?.type === 'restricted')
+function mayHaveFullAccess(file) {
+  let fd = null
+  try {
+    fd = fs.openSync(file, 'r')
+    const size = fs.fstatSync(fd).size
+    const tail = Buffer.alloc(Math.min(RIGHTS_TAIL_BYTES, size))
+    fs.readSync(fd, tail, 0, tail.length, size - tail.length)
+    const lines = tail.toString('utf-8').split('\n')
+    for (let i = lines.length - 1; i >= 0; i--) {
+      let record
+      try { record = JSON.parse(lines[i]) } catch { continue }
+      if (record?.type === 'turn_context') return !sandboxed(record.payload)
+      if (record?.payload?.type === 'thread_settings_applied' && !sandboxed(record.payload.thread_settings)) return true
+    }
+  } catch { /* cannot be read */ } finally {
+    if (fd !== null) { try { fs.closeSync(fd) } catch {} }
+  }
+  return true
 }
 
 // -- buildResumeArgs ------------------------------------------------
@@ -950,7 +978,7 @@ function isResumeId(id) {
 }
 
 module.exports = {
-  parseRollout, walkRollouts, walkRolloutsAsync, realPathLookup, realPathDriveOf, buildResumeArgs, resumeWords, shouldFallback, shouldUseShell, launchTarget, launchRefusal, isResumeId,
+  parseRollout, walkRollouts, walkRolloutsAsync, realPathLookup, realPathDriveOf, buildResumeArgs, resumeWords, mayHaveFullAccess, shouldFallback, shouldUseShell, launchTarget, launchRefusal, isResumeId,
   samePath, parseWorktrees, listWorktrees, worktreeLabelFor, displayText, buildPickerRows, loadWorkNames, readRolloutName, pickDecision, writePick, recordPick, folderIdOf, childEnv, isDirectory, resolveRetargetCwd, timeAgo,
   openElsewhereIds, fallbackNotice,
 }
