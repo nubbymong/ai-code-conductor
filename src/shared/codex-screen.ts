@@ -967,7 +967,7 @@ export function codexScreenLessCountAlone(lines: ScreenLine[]): ScreenLine[] {
 }
 
 const nonBlank = (l: ScreenLine): boolean => l.text.trim() !== ''
-const blocked = (lines: ScreenLine[]): boolean => lines.some((l) => BLOCKING_RE.some((re) => re.test(l.text))) || codexSandboxScreen(lines) !== null
+const blocked = (lines: ScreenLine[]): boolean => lines.some((l) => BLOCKING_RE.some((re) => re.test(l.text))) || codexSandboxScreen(lines) !== null || codexFolderQuestion(lines)
 
 /** CXSB (2.1.3-beta.35): Codex's three Windows sandbox screens, by the words
  *  codex-rs/tui/src/chatwidget/windows_sandbox_prompts.rs gives them
