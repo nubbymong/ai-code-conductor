@@ -7,15 +7,17 @@ vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_
 // stand-in on a loopback port (no sign-in, no key, no request off the runner).
 //
 // Asserted: a launch on Default (no permission flag) in a trusted folder, in
-// one the user said no to, with the account's config.toml and with a trusted
-// project's; the Windows entry with and without; Unrestricted calling an app
-// tool with no approvals of its own; each named mode's reviewer over a
-// config.toml's; and a conversation resumed: Standard then Default,
-// Unrestricted then Default as the app launches it (codexResumeRights) and the
-// start after, config.toml edited between two runs, /permissions then resumed,
-// Approve for me then Standard then Read-only. Recorded, not judged: the trust
-// screen's No, /new in a Default session, Default with the app's tools off, and
-// an Unrestricted conversation resumed on plain Default.
+// one the user said no to, in one with no decision (with and without a project
+// marker), with the account's config.toml and with a trusted project's; the
+// Windows entry with and without; Unrestricted calling an app tool with no
+// approvals of its own; each named mode's reviewer over a config.toml's; a
+// conversation resumed: Standard then Default, Unrestricted then Default as
+// the app launches it (codexResumeRights) and the starts after, config.toml
+// edited between two runs or giving full access, /permissions then resumed,
+// Approve for me then Standard then Read-only; and Default with the app's tools
+// off, which leaves no server behind. Recorded, not judged: the trust screen's
+// No, /new in a Default session, and an Unrestricted conversation resumed on
+// plain Default.
 //
 // CCC_CODEX_CONFORMANCE_PROVE_RED=1 checks each asserted case against rights no
 // launch gives.
@@ -27,7 +29,7 @@ import path from 'node:path'
 import { Terminal } from '@xterm/headless'
 import { spawn as spawnPty, type IPty } from 'node-pty'
 import { readXtermScreen, readCodexScreen, type ScreenLine } from '../../src/shared/codex-screen'
-import { codexLeadingFlags, codexResumeRights, codexConductorToolFlags, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
+import { codexLeadingFlags, codexResumeRights, codexConductorToolFlags, codexDaemonAutoStartOffArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
 import { codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
 import type { CodexOptions } from '../../src/shared/types'
 import { rightsOf, turnContextsIn, conversationIdOf, menuRows, classifyRequest, type Rights } from './codex-rights-lib'
@@ -45,8 +47,16 @@ export interface RightsSuite {
 }
 
 type Preset = NonNullable<CodexOptions['permissionsPreset']>
-/** From this version a resumed conversation brings its own rights back. */
+/** From this version a resumed conversation brings back its approval setting,
+ *  its reviewer and full access; its workspace or read-only sandbox is
+ *  config.toml's again. */
 const KEEPS_FROM = '0.160.0'
+/** Below this version Codex asks about a folder with no decision whether or not
+ *  it is a project (read at 0.153.4 and 0.155.1); at this one it asks only for
+ *  a project. */
+const ASKS_ONLY_FOR_A_PROJECT_FROM = '0.179.0'
+/** The approvals a folder that was not asked about gets there. */
+const GRANULAR = '{"granular":{"sandbox_approval":false,"rules":false,"skill_approval":false,"request_permissions":true,"mcp_elicitations":true}}'
 const COLS = 120
 const ROWS = 36
 const READY_MS = 90_000
@@ -70,24 +80,25 @@ interface Launch {
   readonly preset: Preset
   /** Resume this conversation. */
   readonly resume?: string
-  /** The words the app adds when a start leaves Unrestricted. */
+  /** The words the app adds on Default for a tab it gave full access. */
   readonly leaving?: boolean
   /** The Windows sandbox entry the app gives where nothing is set up. */
   readonly entry?: boolean
   /** The app's tool entries, approvals and all. */
   readonly tools?: boolean
-  /** Without even the daemon entry: a launch with the app's tools off. */
+  /** A launch with the app's tools off: what keeps its server away is then the
+   *  app's own rule, by the version. */
   readonly bare?: boolean
   /** Answer the trust screen with No. */
   readonly refuseTrust?: boolean
 }
 
-/** The line the app gives Codex for a launch, by its own builders. A real
- *  launch always carries some other -c of the app's (its tools), so the daemon
- *  entry is given here unless `bare`. */
-function launchArgs(l: Launch): string[] {
+/** The line the app gives Codex for a launch, by its own builders. A launch
+ *  with the app's tools on carries other -c of the app's, so the daemon entry
+ *  is given here; a `bare` one takes what the app's rule gives its own flags. */
+function launchArgs(l: Launch, version: string): string[] {
   const flags = [...codexLeadingFlags({ permissionsPreset: l.preset }, { choice: WIN && l.entry !== false ? 'unelevated' : null }), ...(l.tools ? codexConductorToolFlags() : [])]
-  if (!l.bare) flags.push('-c', CODEX_DAEMON_AUTO_START_OFF)
+  flags.push(...(l.bare ? codexDaemonAutoStartOffArgs(flags, undefined, version) : ['-c', CODEX_DAEMON_AUTO_START_OFF]))
   const words = codexResumeRights({ permissionsPreset: l.preset, resumePermissions: l.leaving ? 'standard' : undefined })
   return l.resume ? ['resume', l.resume, ...words, ...flags] : flags
 }
@@ -206,6 +217,12 @@ export function describeCodexRights(suite: RightsSuite): void {
             ...(o.toolServer ? ['[mcp_servers.conductor]', `command = '${process.execPath}'`, `args = ['${server}', '--dir', '${dirs.tools}', '--label', 'conductor']`, ''] : []),
           ].join('\n'))
         },
+        /** A `.git` folder in the work folder: what makes it a project. */
+        projectMarker(): void {
+          const git = path.join(dirs.work, '.git')
+          for (const d of ['objects', path.join('refs', 'heads')]) fs.mkdirSync(path.join(git, d), { recursive: true })
+          fs.writeFileSync(path.join(git, 'HEAD'), 'ref: refs/heads/main\n')
+        },
         projectConfig(lines: readonly string[]): void {
           fs.mkdirSync(path.join(dirs.work, '.codex'), { recursive: true })
           fs.writeFileSync(path.join(dirs.work, '.codex', 'config.toml'), [...lines, ''].join('\n'))
@@ -239,7 +256,7 @@ export function describeCodexRights(suite: RightsSuite): void {
       const d = w.dirs
       Object.assign(env, { HOME: d.home, USERPROFILE: d.home, APPDATA: d.appdata, LOCALAPPDATA: d.localappdata, CODEX_HOME: d.codex, TEMP: d.tmp, TMP: d.tmp, RIGHTS_STAND_IN_KEY: 'rights-placeholder-not-a-key' })
       if (!WIN) Object.assign(env, { TMPDIR: d.tmp, TERM: 'xterm-256color', XDG_CONFIG_HOME: path.join(d.home, '.config') })
-      const args = launchArgs(l)
+      const args = launchArgs(l, VERSION)
       const file = WIN ? process.execPath : suite.bin
       const argv = WIN ? [path.join(path.dirname(suite.bin), 'node_modules', '@openai', 'codex', 'bin', 'codex.js'), ...args] : args
       const term = new Terminal({ cols: COLS, rows: ROWS, allowProposedApi: true, scrollback: 0 })
@@ -364,7 +381,7 @@ export function describeCodexRights(suite: RightsSuite): void {
     /** A run of one turn, its rights recorded under `label`. */
     async function oneTurn(w: World, label: string, l: Launch): Promise<{ rights: Rights; id: string | null }> {
       const got = await session(w, l, (tui) => tui.turn())
-      record({ case: label, args: launchArgs(l).filter((a) => a !== '-c'), ...got.rights })
+      record({ case: label, args: launchArgs(l, VERSION).filter((a) => a !== '-c'), ...got.rights })
       return got
     }
     /** A first run of one turn, then a resume of its conversation. */
@@ -388,20 +405,32 @@ export function describeCodexRights(suite: RightsSuite): void {
       expect((await oneTurn(w, 'default, Windows, no entry', { preset: 'default', entry: false })).rights).toEqual(want(RO))
     }, CASE_MS)
 
-    it('Default in a folder with no decision: Codex asks first; what a No leaves is recorded', async () => {
+    it('Default in a project folder with no decision: Codex asks first; what a No leaves is recorded', async () => {
       const w = world()
       w.config([], { trust: null })
+      w.projectMarker()
       await session(w, { preset: 'default', refuseTrust: true }, async (tui) => {
-        const came = await tui.ready()
-        // No question came: what a turn may then do is written down.
-        if (came) record({ case: 'default, no decision, no question: a turn (recorded)', ...(await tui.turn()).rights })
-        expect(came, 'the composer came before any decision').toBe(false)
-        expect(tui.trustShown(), `no trust screen: ${JSON.stringify(await tui.rows())}`).toBe(true)
+        expect(await tui.ready(), 'the composer came before any decision').toBe(false)
+        expect(tui.trustShown(), suite.proveRed ? 'a deliberately wrong expectation' : `no trust screen: ${JSON.stringify(await tui.rows())}`).toBe(!suite.proveRed)
         tui.write('2')
         await sleep(1_500)
         if (tui.exit() === null) tui.write('\r')
         await tui.until(() => tui.exit() !== null, 15_000)
-        record({ case: 'default, no decision, answered No', exit: tui.exit(), records: contexts(w).size })
+        record({ case: 'default, a project with no decision, answered No', exit: tui.exit(), records: contexts(w).size })
+      })
+    }, CASE_MS)
+
+    it('Default in a folder with no decision and no project marker: asked below 0.179.0; from it nothing is asked and the approvals are granular', async () => {
+      const w = world()
+      w.config([], { trust: null })
+      const asks = !codexVersionAtLeast(VERSION, ASKS_ONLY_FOR_A_PROJECT_FROM)
+      await session(w, { preset: 'default', refuseTrust: true }, async (tui) => {
+        const came = await tui.ready()
+        expect(came, `${asks ? 'the composer came before any decision' : 'no composer'}: ${JSON.stringify(await tui.rows())}`).toBe(!asks)
+        expect(tui.trustShown(), 'a trust screen').toBe(asks)
+        const after = came ? (await tui.turn()).rights : null
+        record({ case: 'default, no project marker and no decision', asked: tui.trustShown(), rights: after })
+        expect(after, suite.proveRed ? 'a deliberately wrong expectation' : 'the rights of its turn').toEqual(suite.proveRed ? 'a deliberately wrong expectation' : asks ? null : { sandbox: 'workspace-write', approval: GRANULAR, reviewer: 'user' })
       })
     }, CASE_MS)
 
@@ -457,21 +486,21 @@ export function describeCodexRights(suite: RightsSuite): void {
       }
     }, CASE_MS)
 
-    it('resumed: Standard, then Default: the conversation\'s own from 0.160.0, config.toml\'s before', async () => {
+    it('resumed: Standard, then Default: config.toml\'s sandbox, with the conversation\'s own approval and reviewer from 0.160.0', async () => {
       const w = world()
       w.config(OWN)
       const got = await thenResume(w, 'standard then default', { preset: 'standard' }, { preset: 'default' })
       expect(got.first).toEqual(want(WS))
-      expect(got.next).toEqual(want(keeps() ? WS : OWN_RIGHTS))
+      expect(got.next).toEqual(want(keeps() ? RO : OWN_RIGHTS))
     }, CASE_MS)
 
-    it('resumed: Unrestricted, then Default as the app launches it: a sandbox, and still one at the start after', async () => {
+    it('resumed: Unrestricted, then Default as the app launches it: a sandbox, at the start after too', async () => {
       const w = world()
       w.config()
       const got = await thenResume(w, 'unrestricted then default, leaving', { preset: 'unrestricted' }, { preset: 'default', leaving: true })
       expect(got.first).toEqual(want(FULL))
       expect(got.next).toEqual(want(WS))
-      expect((await oneTurn(w, 'unrestricted then default: third start, no flag', { preset: 'default', resume: got.id })).rights).toEqual(want(WS))
+      expect((await oneTurn(w, 'unrestricted then default: third start, as the app launches it', { preset: 'default', resume: got.id, leaving: true })).rights).toEqual(want(WS))
     }, CASE_MS)
 
     it('reading: an Unrestricted conversation resumed on plain Default (why the app adds its words)', async () => {
@@ -480,31 +509,35 @@ export function describeCodexRights(suite: RightsSuite): void {
       await thenResume(w, 'unrestricted then plain default (recorded)', { preset: 'unrestricted' }, { preset: 'default' })
     }, CASE_MS)
 
-    it('resumed: config.toml edited between two runs on Default: a new conversation follows it; the resumed one does not from 0.160.0', async () => {
+    it('resumed: config.toml edited between two runs on Default: its sandbox applies to both; the resumed one keeps its approval from 0.160.0', async () => {
       const w = world()
       const before = ['approval_policy = "on-request"', 'sandbox_mode = "workspace-write"']
       w.config(before)
       const a = await oneTurn(w, 'edited config: first', { preset: 'default' })
       expect(a.rights).toEqual(want(WS))
       w.config(OWN)
-      expect((await oneTurn(w, 'edited config: resumed', { preset: 'default', resume: a.id! })).rights).toEqual(want(keeps() ? WS : OWN_RIGHTS))
+      expect((await oneTurn(w, 'edited config: resumed', { preset: 'default', resume: a.id! })).rights).toEqual(want(keeps() ? RO : OWN_RIGHTS))
       expect((await oneTurn(w, 'edited config: new conversation', { preset: 'default' })).rights).toEqual(want(OWN_RIGHTS))
     }, CASE_MS)
 
-    it('reading: a resumed conversation on Default when config.toml gives full access', async () => {
+    it('resumed: a config.toml with full access gives it on Default; the words the app adds hold Standard', async () => {
       const wide = ['approval_policy = "never"', 'sandbox_mode = "danger-full-access"']
+      /** A conversation that asked on request, resumed with no flag under it. */
+      const resumedWide: Rights = keeps() ? { ...FULL, approval: 'on-request' } : FULL
       const w = world()
       w.config()
       const a = await oneTurn(w, 'wide config: a Standard conversation', { preset: 'standard' })
       const saved = [...contexts(w).values()].pop()?.payload as { permission_profile?: unknown; sandbox_policy?: unknown } | undefined
       record({ case: 'wide config: what the record holds for that conversation', profile: saved?.permission_profile ?? saved?.sandbox_policy })
       w.config(wide)
-      await oneTurn(w, 'wide config: the Standard conversation resumed on Default (recorded)', { preset: 'default', resume: a.id! })
+      expect((await oneTurn(w, 'wide config: the Standard conversation resumed on Default', { preset: 'default', resume: a.id! })).rights).toEqual(want(resumedWide))
       const v = world()
       v.config()
       const got = await thenResume(v, 'wide config: left Unrestricted', { preset: 'unrestricted' }, { preset: 'default', leaving: true })
+      expect(got.next).toEqual(want(WS))
       v.config(wide)
-      await oneTurn(v, 'wide config: the start after leaving, on Default (recorded)', { preset: 'default', resume: got.id })
+      expect((await oneTurn(v, 'wide config: the next start as the app launches it', { preset: 'default', resume: got.id, leaving: true })).rights).toEqual(want(WS))
+      expect((await oneTurn(v, 'wide config: that conversation resumed with no flag', { preset: 'default', resume: got.id })).rights).toEqual(want(resumedWide))
     }, CASE_MS)
 
     it('resumed: what /permissions set in a Default run stays from 0.160.0', async () => {
@@ -543,12 +576,15 @@ export function describeCodexRights(suite: RightsSuite): void {
       })
     }, CASE_MS)
 
-    it('reading: Default with the app\'s tools off, which has no -c of its own left off Windows', async () => {
+    it('Default with the app\'s tools off: nothing of a server is left in the Codex folder, for a first start and for a resume', async () => {
       const w = world()
       w.config()
-      const got = await oneTurn(w, 'default, tools off (recorded)', { preset: 'default', bare: true })
-      const left = fs.readdirSync(w.dirs.codex).filter((f) => /app-server|daemon|\.sock$/i.test(f))
-      record({ case: 'default, tools off: what Codex left in its home', left, sandbox: got.rights.sandbox })
+      const left = () => fs.readdirSync(w.dirs.codex).filter((f) => /app-server|daemon|\.sock$/i.test(f))
+      const none = suite.proveRed ? ['a deliberately wrong expectation'] : []
+      const first = await oneTurn(w, 'default, tools off', { preset: 'default', bare: true })
+      expect(left()).toEqual(none)
+      await oneTurn(w, 'default, tools off: resumed', { preset: 'default', bare: true, resume: first.id! })
+      expect(left()).toEqual(none)
     }, CASE_MS)
   })
 }
