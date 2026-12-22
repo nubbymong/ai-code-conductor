@@ -1,0 +1,336 @@
+// #861: neither assistant sends an event when a permission is given, so an
+// approved command that still runs would read Needs you until it ends. A
+// question also ends once the session's screen shows it no longer does: read
+// only while one is open and something can have ended it (a key into the
+// session, or an event that names no answer), at the next output, at most once
+// in 500 ms. The reading is a member of the assistant's package.
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+
+vi.mock('../../../src/main/config-manager', () => ({ readConfig: () => null }))
+vi.mock('../../../src/main/pty-manager', () => ({ getActivePtySessionIds: () => [] }))
+vi.mock('../../../src/main/ipc/channel-handlers', () => ({ pushAttention: vi.fn() }))
+vi.mock('../../../src/main/session-signals/hooks', () => ({ onHookEvent: () => () => {} }))
+
+const { routeAttentionEvent, startAttentionSource, _resetAttentionSourceForTest } = await import('../../../src/main/attention-source')
+const { questionScreenKey, QUESTION_READ_DELAY_MS } = await import('../../../src/main/question-watch')
+const { emitSessionOutput } = await import('../../../src/main/session-output')
+const { walkCleanup } = await import('../../../src/main/sessions/release-table')
+const { ClaudeProvider } = await import('../../../src/main/providers/claude')
+const { CodexProvider } = await import('../../../src/main/providers/codex')
+const { setClaudeMarkerSender, resolveClaudeMarkerAnswer } = await import('../../../src/main/canvas/claude-marker-typing')
+const screens = await import('../shared/claude-screens')
+import type { AttentionFacts } from '../../../src/main/attention-source'
+import type { ScreenQuestionReading } from '../../../src/main/providers/types'
+import type { HookEvent } from '../../../src/shared/hook-types'
+
+const SID = 'screen-1'
+const TURN = 't-1'
+const Q: ScreenQuestionReading = { shows: 'question' }
+const GONE: ScreenQuestionReading = { shows: 'none', composer: true }
+const NEITHER: ScreenQuestionReading = { shows: null }
+
+let clock = 0
+const ev = (event: string, o: { agent?: string; call?: string; tool?: string; turn?: string | null } = {}): HookEvent => {
+  const turn = o.turn === null ? undefined : o.turn
+  const payload = { ...(o.tool ? { tool_name: o.tool } : {}), ...(o.call ? { tool_use_id: o.call } : {}), ...(turn ? { turn_id: turn } : {}), ...(o.agent ? { agent_id: o.agent } : {}) }
+  return { sessionId: SID, event: event as HookEvent['event'], ...(o.tool ? { toolName: o.tool } : {}), ...(o.agent ? { agentId: o.agent } : {}), payload, ts: ++clock }
+}
+
+const win = { webContents: { send: () => {} }, isDestroyed: () => false }
+/** The session's terminal draws something, as the app's one output pipeline sends it. */
+const draw = (): void => { emitSessionOutput(win, SID, 'x') }
+const later = (ms = QUESTION_READ_DELAY_MS + 50): Promise<unknown> => vi.advanceTimersByTimeAsync(ms)
+/** Draws, then lets the read that follows happen. */
+const drawn = async (): Promise<void> => { draw(); await later() }
+
+function session(facts: AttentionFacts) {
+  let reading: ScreenQuestionReading | null = null
+  let reads = 0
+  let mark = false
+  const opts = {
+    assistantOf: () => facts,
+    push: (_s: string, on: boolean) => { mark = on },
+    readScreen: async () => { reads++; return reading },
+    setTimer: () => 0 as unknown as ReturnType<typeof setTimeout>,
+    clearTimer: () => {},
+  }
+  return {
+    send: (...events: HookEvent[]) => { for (const e of events) routeAttentionEvent(e, opts) },
+    shows: (r: ScreenQuestionReading | null) => { reading = r },
+    reads: () => reads,
+    marked: () => mark,
+    key: (data = '1') => questionScreenKey(SID, data),
+  }
+}
+
+const ASSISTANTS: Array<[name: string, facts: AttentionFacts, turn: string | null]> = [
+  ['Claude Code', new ClaudeProvider(), null],
+  ['Codex', new CodexProvider(), TURN],
+]
+
+beforeEach(() => { vi.useFakeTimers(); clock = 0 })
+afterEach(() => { _resetAttentionSourceForTest(); vi.useRealTimers() })
+
+describe.each(ASSISTANTS)('a question ends once the screen no longer shows it: %s', (_name, facts, turn) => {
+  const asks = (call: string, agent?: string): HookEvent[] => [
+    ev('PreToolUse', { agent, tool: 'Bash', call, turn }),
+    ev('PermissionRequest', { agent, tool: 'Bash', turn }),
+  ]
+
+  it('an approved command still running: the mark goes with the question, not with the command', async () => {
+    const s = session(facts)
+    s.send(...asks('c1'))
+    s.shows(Q)
+    await drawn()
+    expect(s.marked()).toBe(true)
+    s.shows(GONE)
+    s.key('\r')
+    await drawn()
+    expect(s.marked()).toBe(false)
+  })
+
+  it('the question is read once when it comes, and then only after a key or an event, at the next output', async () => {
+    const s = session(facts)
+    await drawn()
+    s.key()
+    await drawn()
+    expect(s.reads()).toBe(0)
+    s.shows(Q)
+    s.send(...asks('c1'))
+    await later()
+    expect(s.reads(), 'read when it comes, whether or not more is drawn').toBe(1)
+    await drawn()
+    await drawn()
+    expect(s.reads(), 'nothing can have ended it').toBe(1)
+    s.key()
+    await later(5_000)
+    expect(s.reads(), 'a key alone reads nothing: the next output does').toBe(1)
+    for (let i = 0; i < 4; i++) { draw(); await later(100) }
+    await later()
+    expect(s.reads(), 'at most one read in 500 ms').toBe(2)
+    await drawn()
+    expect(s.reads(), 'the screen said: a question').toBe(2)
+  })
+
+  it('a screen that has not yet shown the question ends nothing', async () => {
+    const s = session(facts)
+    s.shows(GONE)
+    s.send(...asks('c1'))
+    await drawn()
+    s.key()
+    await drawn()
+    expect(s.marked()).toBe(true)
+    s.shows(Q)
+    await drawn()
+    s.shows(GONE)
+    s.key()
+    await drawn()
+    expect(s.marked()).toBe(false)
+  })
+
+  it('an event that names no answer brings a read: another agent\'s, a Stop with an agent still at work, a SubagentStop', async () => {
+    for (const event of [ev('PreToolUse', { agent: 'a2', tool: 'Read', call: 'r1', turn }), ev('SubagentStop', { agent: 'a2' }), { ...ev('Stop', { turn }), payload: { background_tasks: [{ type: 'workflow' }] } }]) {
+      _resetAttentionSourceForTest()
+      const s = session(facts)
+      s.shows(Q)
+      s.send(...asks('c1', 'a1'))
+      await drawn()
+      s.shows(GONE)
+      s.send(event)
+      await drawn()
+      expect(s.marked(), event.event).toBe(false)
+    }
+  })
+
+  it('with two questions, one screen without one may be the moment between them: a second, after new output, ends them', async () => {
+    const s = session(facts)
+    s.shows(Q)
+    s.send(...asks('c1', 'a1'), ...asks('c2', 'a2'))
+    await drawn()
+    s.shows(GONE)
+    s.key()
+    await drawn()
+    expect(s.marked(), 'one screen without a question').toBe(true)
+    await later(5_000)
+    expect(s.marked(), 'and nothing new drawn').toBe(true)
+    await drawn()
+    expect(s.marked()).toBe(false)
+  })
+
+  it('the second question shows after the first is answered: the mark stands, and goes when it is answered too', async () => {
+    const s = session(facts)
+    s.shows(Q)
+    s.send(...asks('c1', 'a1'), ...asks('c2', 'a2'))
+    await drawn()
+    s.shows(GONE)
+    s.key()
+    await drawn()
+    s.shows(Q)
+    await drawn()
+    expect(s.marked()).toBe(true)
+    s.shows(GONE)
+    s.key()
+    await drawn()
+    await drawn()
+    expect(s.marked()).toBe(false)
+  })
+
+  it('a screen that says neither, and no reading, keep the mark and are read again', async () => {
+    const s = session(facts)
+    s.shows(Q)
+    s.send(...asks('c1'))
+    await drawn()
+    s.shows(NEITHER)
+    s.key()
+    await drawn()
+    await drawn()
+    expect(s.marked()).toBe(true)
+    s.shows(GONE)
+    await drawn()
+    expect(s.marked()).toBe(false)
+  })
+
+  it('a read that gave nothing after the answer is asked again, with nothing more drawn', async () => {
+    const s = session(facts)
+    s.shows(Q)
+    s.send(...asks('c1'))
+    await drawn()
+    s.shows(null)
+    s.key('\r')
+    draw()
+    await later()
+    s.shows(GONE)
+    await later(2_000)
+    expect(s.marked()).toBe(false)
+  })
+
+  it('a session whose screen gives no reading keeps the rule of its events, and is not read for ever', async () => {
+    const s = session(facts)
+    s.send(...asks('c1'))
+    await later(60_000)
+    const reads = s.reads()
+    expect(reads).toBeLessThanOrEqual(8)
+    await later(60_000)
+    expect(s.reads()).toBe(reads)
+    expect(s.marked()).toBe(true)
+  })
+
+  it('the run ending takes its watch with it', async () => {
+    const s = session(facts)
+    s.shows(Q)
+    s.send(...asks('c1'))
+    await drawn()
+    walkCleanup(new Proxy({}, { get: () => () => {} }) as never, SID)
+    s.key()
+    await drawn()
+    expect(s.reads()).toBe(1)
+  })
+})
+
+describe('a focus report is no key', () => {
+  it('leaves the watch as it was', async () => {
+    const s = session(new ClaudeProvider())
+    s.shows(Q)
+    s.send(ev('PermissionRequest', { tool: 'Bash' }))
+    await drawn()
+    s.key('\x1b[I')
+    s.key('\x1b[O')
+    await drawn()
+    expect(s.reads()).toBe(1)
+  })
+})
+
+describe('each package reads its own screen', () => {
+  const row = (text: string) => ({ text, typed: text })
+  const G = String.fromCharCode(0x203a)
+  const D = String.fromCharCode(0xb7)
+  const COMPOSER = [`${G} Explain this codebase`, '', `  gpt-6-astra medium ${D} /work/project`]
+  const APPROVAL = ['  Would you like to run the following command?', '  $ rm x', `${G} 1. Yes, proceed (y)`, '  2. No, and tell Codex what to do differently (esc)', '  Press enter to confirm or esc to cancel']
+  const FOLDER = ['  Folder access', '  /work/project', `${G} 1. Open restricted`, '  2. Quit', `  enter continue ${D} esc back`]
+
+  it('Codex, on the screen it reads for the run', async () => {
+    const codex = new CodexProvider()
+    const screen = codex.runScreen
+    screen.open(SID, { cols: 130, rows: 30, write: () => {}, current: () => true, clamp: (d) => d })
+    const read = async (rows: string[]): Promise<ScreenQuestionReading | null> => {
+      screen.feed(SID, '\x1b[2J\x1b[H' + rows.join('\r\n'))
+      const got = screen.readQuestion!(SID)
+      await vi.advanceTimersByTimeAsync(10)
+      return got
+    }
+    expect(await read(APPROVAL)).toEqual({ shows: 'question' })
+    expect(await read(COMPOSER)).toEqual({ shows: 'none', composer: true })
+    expect(await read(FOLDER)).toEqual({ shows: 'question', unhooked: true })
+    expect(await read([...COMPOSER, '  a row under it', '  and another'])).toEqual({ shows: null, composer: true })
+    expect(await read(['just some text'])).toEqual({ shows: null })
+    screen.close(SID)
+    expect(await screen.readQuestion!(SID)).toBeNull()
+  })
+
+  const held = (rows: Array<{ text: string; typed: string }>, cut = false) => async () => ({ cols: 120, rows: rows.length, cut, title: null, lines: rows })
+
+  it('Claude Code, on the holder\'s screen where a helper holds the run', async () => {
+    const screen = new ClaudeProvider().runScreen!
+    expect(await screen.readQuestion!(SID, held(screens.TOOL_QUESTION))).toEqual({ shows: 'question' })
+    expect(await screen.readQuestion!(SID, held(screens.READY))).toEqual({ shows: 'none', composer: true })
+    expect(await screen.readQuestion!(SID, held([row('nothing of it')]))).toEqual({ shows: null })
+    expect(await screen.readQuestion!(SID, held(screens.READY, true))).toBeNull()
+    expect(await screen.readQuestion!(SID, async () => { throw new Error('gone') })).toBeNull()
+  })
+
+  it('Claude Code, else on the session\'s own terminal view, asked as its other reads are', async () => {
+    const screen = new ClaudeProvider().runScreen!
+    let answer: { ok: boolean; reason?: string } | null = null
+    const asked: string[] = []
+    setClaudeMarkerSender((ask) => {
+      asked.push(ask.mode)
+      if (!answer) return false
+      const reply = answer
+      queueMicrotask(() => resolveClaudeMarkerAnswer({ requestId: ask.requestId, ...reply }))
+      return true
+    })
+    try {
+      answer = { ok: true }
+      expect(await screen.readQuestion!(SID)).toEqual({ shows: 'none', composer: true })
+      answer = { ok: false, reason: 'not at the prompt (why: blocking-words (20 rows read, 0 under the prompt box))' }
+      expect(await screen.readQuestion!(SID)).toEqual({ shows: 'question' })
+      answer = { ok: false, reason: 'not at the prompt (why: no-prompt-box (20 rows read, 0 under the prompt box))' }
+      expect(await screen.readQuestion!(SID)).toEqual({ shows: null })
+      answer = { ok: false, reason: 'not at the prompt (why: no-rows (0 rows read, 0 under the prompt box))' }
+      expect(await screen.readQuestion!(SID)).toBeNull()
+      answer = null
+      expect(await screen.readQuestion!(SID)).toBeNull()
+      expect(new Set(asked)).toEqual(new Set(['read']))
+    } finally { setClaudeMarkerSender(null) }
+  })
+})
+
+describe('the app\'s wiring', () => {
+  it('a new run of a CLI that asks before its hooks is read at its output until its composer is seen', async () => {
+    const codex = new CodexProvider()
+    let mark = false
+    let reads = 0
+    startAttentionSource({
+      assistantOf: () => codex,
+      push: (_s, on) => { mark = on },
+      readScreen: async (id) => { reads++; return codex.runScreen.readQuestion!(id) },
+      screenRuns: (sink) => codex.runScreen.onRun!(sink),
+    })
+    const G = String.fromCharCode(0x203a)
+    const D = String.fromCharCode(0xb7)
+    const show = async (rows: string[]): Promise<void> => {
+      emitSessionOutput(win, SID, '\x1b[2J\x1b[H' + rows.join('\r\n'), { screen: codex.runScreen })
+      await later(2_000)
+    }
+    const open = (): void => codex.runScreen.open(SID, { cols: 130, rows: 30, write: () => {}, current: () => true, clamp: (d) => d })
+    open()
+    await show(['  Folder access', '  /work/project', `${G} 1. Open restricted`, '  2. Quit', `  enter continue ${D} esc back`])
+    expect(mark).toBe(true)
+    await show([`${G} Explain this codebase`, '', `  gpt-6-astra medium ${D} /work/project`])
+    expect(mark).toBe(false)
+    const n = reads
+    await show([`${G} Explain this codebase`, '', `  gpt-6-astra medium ${D} /work/project`])
+    expect(reads, 'nothing more is read after the composer').toBe(n)
+    codex.runScreen.close(SID)
+  })
+})
