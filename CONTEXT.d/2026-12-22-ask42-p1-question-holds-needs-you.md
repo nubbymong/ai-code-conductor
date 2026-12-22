@@ -29,7 +29,11 @@
   (`question-watch.ts`). It is read only while a question waits: when the
   question comes; after a key into the session or an event that names no answer,
   at the next output; and for 2 s after a key while it still shows. At most one
-  read in 500 ms. A question ends this way once the screen has shown it. With
+  read in 500 ms. A screen that says neither, or could not be read, is read
+  again. What is drawn while a screen that shows the question is read brings one
+  more read, once for each key or event, so a screen that keeps drawing is not
+  read for as long as the question stands. A question ends this way once the
+  screen has shown it. With
   more than one open, a screen with none is followed by one more reading 500 ms
   later, drawn or not. After a key, while a question has not been seen yet, the
   screen is read on its own for up to 3 s (six reads at most); if none shows it,
@@ -48,8 +52,10 @@
   logged; where the events carry no input (another machine) and more than one
   call fits, the end of one of them ends nothing. A call with another id does not
   end a question whose own call is known. Where there is no input and the CLI
-  does not wait for its hooks (Codex on another machine), no open call is
-  certain: the request's own PreToolUse may still come, and joins them.
+  does not wait for its hooks (Codex on another machine), no call is certain:
+  those open at the request, and each PreToolUse of that agent, turn and tool in
+  the package's window, may be the one. The mark goes with the last of them;
+  while the window lasts, a question the screen has shown is left to the screen.
 - Taken out, as the screen says it: the guess that an interrupt at another
   agent's question dismisses the oldest approval.
 - A question that ends with no event, Claude Code: Esc (an older one than
@@ -68,7 +74,11 @@
 - Known limits: a question the screen reader does not know as one (it then ends
   by its events alone); a permission decided with no question shown, above; with
   no input to tell calls apart, a call that ends between a request and its own
-  PreToolUse, before any read has shown the question, takes the mark with it.
+  PreToolUse, before any read has shown the question, takes the mark with it; an
+  Esc that reaches the session before the app has heard of the question is not
+  counted (no watch stands yet), so the question is never seen on the screen and
+  the mark stays until the next key or event. It takes an answer faster than the
+  CLI's hook.
 - Requests with 20 agents: not measured. None of the added events is sent per
   tool call (a permission asked or denied, a failed call, an MCP question, Esc),
   so the number a minute is close to what it was (about two per tool call).
@@ -77,7 +87,9 @@
   sends none and another machine's list is cut at 16, so the screen stays the
   live source.
 - CI: the real Claude Code (Windows legs of `claude-conformance`) and the real
-  Codex approval cases in the conformance job.
+  Codex approval cases in the conformance job; in each, also a call a hook of the
+  user's own turns down with no question shown, and the known issue's way round
+  it (a letter typed and deleted).
 - ADR-009 note: the hook events asked of Claude Code, the helper's list of kinds,
   the fields kept of another machine's event (tool_use_id, the types in
   background_tasks, Codex's agent_id), the gateway's answer to four events, the
