@@ -348,8 +348,8 @@ export interface RemoteAccountUsage {
    *  reported for that account (usage/remote-tab-usage.ts
    *  helperFrameBuckets), as its session's live reading. Each carries
    *  `readingAt` when the status said when it was read (a machine's own
-   *  clock); the reading is then filed with that time, never now. Absent:
-   *  not kept. */
+   *  clock, from a provider whose statuses say it): that provider's source
+   *  files the reading with that time, never now. Absent: not kept. */
   tabReading?(tabId: string, profileId: string, buckets: UsageBucket[]): void | Promise<void>
   /** 2.1.3-beta.42 (PARI42 PR 8): the saved copy of the limits the tab's machine keeps, both of its account names agreed, with the
    *  time it was read there by this computer's clock (`at`): filed under that account by a frame's checks. Absent: not kept. */
