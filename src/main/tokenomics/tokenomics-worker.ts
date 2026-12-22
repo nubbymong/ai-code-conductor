@@ -406,7 +406,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
     return next !== null && !samePrice(pricing[stored], pricing[next]) ? next : null
   }
   /** The list of the last re-key that ran to its end, or '' after one that
-   *  failed: the same list again has nothing left to move, so is not read for. */
+   *  failed. The same list again has nothing left to move: no read. */
   let rekeyedList = ''
   /** A new price list: it prices what is read and shown from now on, and
    *  (#843) puts right the names of turns stored before it held their model.

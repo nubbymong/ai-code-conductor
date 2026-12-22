@@ -31,11 +31,12 @@ function toPriceModel(model: string, priceKeys: string[]): string {
 }
 
 /** #843: the price name a stored turn takes now, or null when its stored name
- *  stays (the worker also leaves one that charges the same). toPriceModel is the one rule: its answer is taken only when the list
- *  holds it and it matches the model more closely than the stored name (the
- *  model's own name, or a longer name it starts with). A list that is empty or
- *  shorter therefore never moves a turn to a worse name, and a turn already
- *  under its model's own name is never moved. */
+ *  stays (the worker also leaves one that charges the same). toPriceModel is
+ *  the one rule: its answer is taken only when the list holds it and it matches
+ *  the model more closely than the stored name (the model's own name, or a
+ *  longer name it starts with). A list that is empty or shorter therefore
+ *  never moves a turn to a worse name, and a turn already under its model's
+ *  own name is never moved. */
 export function closerPriceModel(model: string, stored: string, priceKeys: string[]): string | null {
   const next = toPriceModel(model, priceKeys)
   // Not held by the list: toPriceModel gives the model's own name back for "no price".

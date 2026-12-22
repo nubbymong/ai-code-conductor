@@ -24,9 +24,10 @@
   same list is read again.
 - The re-key was chosen over changing the totals' upserts: it runs before
   anything is read with the new list, so later turns land on the new name (or,
-  at the same price, stay in a row under the stored one), and one rule covers live reading, the rebuild and an account's stamp. A list
-  that could not be written leaves later turns of those rows under the old
-  name until the next list, which puts them right together.
+  at the same price, stay in a row under the stored one), and one rule covers
+  live reading, the rebuild and an account's stamp. A list that could not be
+  written leaves later turns of those rows under the old name until the next
+  list, which puts them right together.
 - No assistant is named: the rows that can move are the ones stored under
   another name than their model, which only a by-prefix price name produces.
 - An open Tokenomics page is told (the existing index-complete message) when a
@@ -37,8 +38,8 @@
 - Left open: a turn whose model matched no name at all is stored under its own
   name and is not moved, so a dated id of a new family stays without a price
   until the list holds that exact id. Haiku 5.5's price by prompt length is
-  unchanged. A turn under a dated id (read while such a list was loaded, or
-  moved there because the two were charged differently) has no price under the
-  built-in table alone, until the fetched list is read. Nothing of this plan is
-  left for a later PR.
+  unchanged. A total stored under a dated id (opened while such a list was
+  loaded, or moved there because the two were charged differently) has no price
+  under the built-in table alone, until the fetched list is read. Nothing of
+  this plan is left for a later PR.
 - No path of ADR-009 is touched.
