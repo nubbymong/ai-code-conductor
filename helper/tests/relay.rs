@@ -923,6 +923,54 @@ fn a_session_has_at_most_its_bound_of_tool_streams_and_a_closed_one_makes_room()
     end(&held.0);
 }
 
+/// Lines that make a replay larger than what a connection holds on any system
+/// (a Linux socket takes about 200 KB, a macOS one about 16 KB, the pipe 64
+/// KiB, and the reader takes 64 KiB at once besides): a connection that has
+/// read an attach's reply and nothing more leaves the holder writing the
+/// replay, and the attach is not over.
+const FILLING_LINES: u32 = 40_000;
+
+/// Have the fake CLI write `FILLING_LINES` lines and read them on `app`.
+fn fill(app: &mut Conn) {
+    app.client.send_raw(1, format!("flood {FILLING_LINES}\r").as_bytes()).expect("type into the terminal");
+    let needle = b"flood done";
+    let until = Instant::now() + WAIT;
+    let mut looked = 0;
+    while !app.screen[looked..].windows(needle.len()).any(|w| w == needle) {
+        // What is new each time, the needle's length kept back.
+        looked = app.screen.len().saturating_sub(needle.len());
+        match app.client.recv(until.saturating_duration_since(Instant::now())) {
+            Ok(Some(Frame { channel: 1, body: Body::Raw(bytes) })) => app.screen.extend_from_slice(&bytes),
+            Ok(Some(Frame { body: Body::Json(v), .. })) => app.got.push(v),
+            Ok(Some(_)) => {}
+            Ok(None) | Err(_) => panic!("the flood never finished: {} bytes came, {:?}", app.screen.len(), texts(&app.got)),
+        }
+    }
+    // Enough that the next attach's replay cannot be written in one go.
+    assert!(app.screen.len() >= 400_000, "the flood was {} bytes", app.screen.len());
+}
+
+#[test]
+fn once_attached_a_connection_takes_the_tool_stream_opened_next() {
+    let _serial = one_at_a_time();
+    let store_dir = Folder::new("store-whole");
+    let work = Folder::new("work-whole");
+    let sid = "relay-whole-01";
+    let held = Held(hold(&store_dir, sid));
+    let mut app = app_attached(&held.0, &work);
+    app.wait_text("FAKE-CLI READY");
+    fill(&mut app);
+    detach(&mut app);
+
+    let mut second = Conn::connect(&held.0, &APP_ACK);
+    attach(&mut second);
+    let mut relay = Conn::relay(&held.0, 3);
+    // The holder has handled the relay's open before the app reads on.
+    settled(&mut relay);
+    second.expect(&mcp_open(1));
+    end(&held.0);
+}
+
 #[test]
 fn when_the_app_lets_go_every_stream_ends_and_each_relay_is_told() {
     let _serial = one_at_a_time();
