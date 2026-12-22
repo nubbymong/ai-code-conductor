@@ -28,11 +28,12 @@ describe('resolveModelInfo — behaviour-identity snapshots (pin today)', () => 
   it('alias matches resolve exactly, including opus[1m]', () => {
     // The family aliases always point at the NEWEST model in the family, so
     // this target moves with each new Opus (#385 added claude-opus-5; P4.11
-    // claude-opus-5-5 and claude-sonnet-5-5, which Claude Code's opus and
-    // sonnet aliases resolve to on the Anthropic API).
-    expect(resolveModelInfo(reg, 'opus[1m]').id).toBe('claude-opus-5-5')
-    expect(resolveModelInfo(reg, 'opus').id).toBe('claude-opus-5-5')
-    expect(resolveModelInfo(reg, 'sonnet').id).toBe('claude-sonnet-5-5')
+    // claude-opus-5-5 and claude-sonnet-5-5; #841 claude-opus-5-6 and
+    // claude-sonnet-5-6, which Claude Code's opus and sonnet aliases resolve to
+    // on the Anthropic API).
+    expect(resolveModelInfo(reg, 'opus[1m]').id).toBe('claude-opus-5-6')
+    expect(resolveModelInfo(reg, 'opus').id).toBe('claude-opus-5-6')
+    expect(resolveModelInfo(reg, 'sonnet').id).toBe('claude-sonnet-5-6')
     expect(resolveModelInfo(reg, 'fable').family).toBe('fable')
   })
   it('exact + longest-prefix id matching picks the specific entry', () => {
@@ -46,15 +47,15 @@ describe('resolveModelInfo — behaviour-identity snapshots (pin today)', () => 
       expect(info.label, id).toBe(label)
       expect(info.matchKind, id).toBe('exact')
     }
-    // Fallback prices from Anthropic's current model reference (per MTok).
+    // Fallback prices from Anthropic's pricing page (per MTok).
     const price = (id: string) => reg.models.find((m) => m.id === id)?.fallbackPricing
     expect(price('claude-opus-5-5')).toEqual({ input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 })
-    expect(price('claude-sonnet-5-5')).toEqual({ input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 })
+    expect(price('claude-sonnet-5-5')).toEqual({ input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 })
   })
   it('substring pattern order is load-bearing: generic opus text lands on the first opus entry', () => {
     // Unchanged invariant (first opus entry wins); the registry is ordered
-    // newest-first per family, so that entry is now claude-opus-5-5.
-    expect(resolveModelInfo(reg, 'foo-opus-bar').id).toBe('claude-opus-5-5')
+    // newest-first per family, so that entry is now claude-opus-5-6.
+    expect(resolveModelInfo(reg, 'foo-opus-bar').id).toBe('claude-opus-5-6')
     expect(resolveModelInfo(reg, 'foo-opus-bar').matchKind).toBe('pattern')
   })
   it('codex family groups under the "codex" chart label (intended change vs old verbatim labels)', () => {
@@ -94,8 +95,8 @@ describe('resolveModelInfo: the most specific pattern wins', () => {
   // Each family's newest entry (it holds the family alias), then its older ones.
   const FAMILIES: [string, string, string[]][] = [
     ['fable', 'claude-fable-5-2', ['claude-fable-5-1', 'claude-fable-5']],
-    ['opus', 'claude-opus-5-5', ['claude-opus-5', 'claude-opus-4-8-fast', 'claude-opus-4-8', 'claude-opus-4-7', 'claude-opus-4-6', 'claude-opus-4-5']],
-    ['sonnet', 'claude-sonnet-5-5', ['claude-sonnet-5', 'claude-sonnet-4-6', 'claude-sonnet-4-5']],
+    ['opus', 'claude-opus-5-6', ['claude-opus-5-5', 'claude-opus-5', 'claude-opus-4-8-fast', 'claude-opus-4-8', 'claude-opus-4-7', 'claude-opus-4-6', 'claude-opus-4-5']],
+    ['sonnet', 'claude-sonnet-5-6', ['claude-sonnet-5-5', 'claude-sonnet-5', 'claude-sonnet-4-6', 'claude-sonnet-4-5']],
     ['haiku', 'claude-haiku-5-5', ['claude-haiku-4-5']],
   ]
   // The forms a partner platform gives an id, and how each is placed.
@@ -267,7 +268,7 @@ describe('resolveModelInfo: the most specific pattern wins', () => {
     // In the bundled file: a name with two families in it stays in the family
     // of the first entry in list order that matches, though the other's
     // pattern is the longer.
-    expect(resolveModelInfo(reg, 'my-sonnet-opus-mix')).toMatchObject({ id: 'claude-opus-5-5', family: 'opus', matchKind: 'pattern' })
+    expect(resolveModelInfo(reg, 'my-sonnet-opus-mix')).toMatchObject({ id: 'claude-opus-5-6', family: 'opus', matchKind: 'pattern' })
   })
 
   it('an entry the user or Sentinel added takes no name from a shipped entry, however long its pattern', () => {
@@ -359,8 +360,8 @@ describe('resolveModelInfo: a dated id, and a version written with a dot', () =>
 
   it('every model with a two-part version, written with a dot behind a gateway\'s name, is its own entry', () => {
     const twoPart = reg.models.filter((m) => m.id.startsWith('claude-') && /\d-\d/.test(m.id))
-    // Fable 5.2 and 5.1, Opus 5.5 to 4.5, Sonnet 5.5 to 4.5, Haiku 5.5 and 4.5.
-    expect(twoPart.length).toBe(13)
+    // Fable 5.2 and 5.1, Opus 5.6 to 4.5, Sonnet 5.6 to 4.5, Haiku 5.5 and 4.5.
+    expect(twoPart.length).toBe(15)
     for (const m of twoPart) {
       const name = `anthropic/${m.id.replace(/(\d)-(\d)/, '$1.$2')}`
       expect(resolveModelInfo(reg, name), name).toMatchObject({
@@ -392,7 +393,7 @@ describe('resolveModelInfo: a dated id, and a version written with a dot', () =>
 
   it('every model with a two-part version, written with a dot and nothing around it, is its own entry by its id', () => {
     const twoPart = reg.models.filter((m) => m.id.startsWith('claude-') && /\d-\d/.test(m.id))
-    expect(twoPart.length).toBe(13)
+    expect(twoPart.length).toBe(15)
     for (const m of twoPart) {
       const dotted = m.id.replace(/(\d)-(\d)/, '$1.$2')
       for (const name of [dotted, `${dotted}-20260101`, `${dotted}[1m]`]) {
@@ -500,11 +501,11 @@ describe('resolveModelInfo: a dated id, and a version written with a dot', () =>
     // No entry lists a Claude 3 model, so its family's plain pattern places it,
     // written with a dot or with a hyphen.
     for (const name of ['claude-3.5-sonnet', 'claude-3-5-sonnet-20241022', 'claude-3.5-sonnet-20241022', 'claude-3.7-sonnet', 'claude-3-7-sonnet-20250219', 'anthropic/claude-3.5-sonnet']) {
-      expect(resolveModelInfo(reg, name), name).toMatchObject({ id: 'claude-sonnet-5-5', matchKind: 'pattern' })
+      expect(resolveModelInfo(reg, name), name).toMatchObject({ id: 'claude-sonnet-5-6', matchKind: 'pattern' })
     }
     expect(resolveModelInfo(reg, 'claude-3.5-haiku')).toMatchObject({ id: 'claude-haiku-5-5', matchKind: 'pattern' })
     expect(resolveModelInfo(reg, 'claude-3-5-haiku-20241022')).toMatchObject({ id: 'claude-haiku-5-5', matchKind: 'pattern' })
-    expect(resolveModelInfo(reg, 'claude-3-opus-20240229')).toMatchObject({ id: 'claude-opus-5-5', matchKind: 'pattern' })
+    expect(resolveModelInfo(reg, 'claude-3-opus-20240229')).toMatchObject({ id: 'claude-opus-5-6', matchKind: 'pattern' })
     // Every id in the bundled file that is written with a dot: itself, and its dated id.
     const dotted = reg.models.filter((m) => /\d\.\d/.test(m.id))
     expect(dotted.map((m) => m.id)).toEqual(['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.2'])
