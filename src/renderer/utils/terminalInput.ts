@@ -52,12 +52,14 @@ export function isControlReportOnly(data: string): boolean {
 //     Two cases differ, and only while the program tracks the mouse:
 //       the program copies AND pastes (press 'copies-and-pastes') and drew
 //         nothing selected at the press → LEAVE: its own press is all that
-//         happens (it pastes). Shift (above) still opens the menu.
+//         happens. It pastes on its prompt; while it shows a list, a popup or an
+//         approval, or with its own paste setting off, it may do nothing (the
+//         app cannot tell). Shift (above) still opens the menu.
 //       it only copies (press 'copies'), or it does both and drew something
 //         selected (it may copy it, or ignore a press outside its pane) →
 //         MENU-UNLESS-COPIED: the menu is still the way to paste, but not on a
-//         press that copied (watchProgramCopy). No press ends with nobody
-//         doing anything.
+//         press that copied (watchProgramCopy), so with something drawn
+//         selected no press ends with nobody doing anything.
 //   - no selection + no tracking + classicMode → PASTE, the PuTTY behaviour the
 //     setting promises (classicTerminalCopyPaste, default on). Only on the
 //     input area, though: resolveContextMenuIntent turns a PASTE whose click

@@ -7,9 +7,13 @@
   `terminalInput.ts` reads it for any assistant: where it does both and drew
   nothing selected at the press, the click is left to it; otherwise the menu
   opens unless the press showed a sign of a copy (a clipboard write, OSC 52, or
-  a highlight taken off text that did not change). No click ends with nobody
-  doing anything. The clipboard is never read, and nothing written to it is
-  decoded. No name check; plain shells and Claude Code as before.
+  a highlight taken off text that did not change). With something drawn
+  selected, no click ends with nobody doing anything. Where the click is left to
+  Codex and it shows a list, a popup or an approval, or its own
+  `right_click_paste` setting is off, a plain right click may do nothing, and
+  Shift and right click still opens the menu. The clipboard is never read, and
+  nothing written to it is decoded. No name check; plain shells and Claude Code
+  as before.
 - Whose click it was is settled at the right mousedown (the context menu comes
   at the release on Windows), and the wait for a sign is bounded by the clock.
 - A real-Codex step in `codex-conformance` (pinned leg, each OS, the newest
