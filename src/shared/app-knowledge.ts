@@ -502,7 +502,7 @@ Removing a Codex account's administrator sandbox takes one more step. codex sand
 
 In the MXC sandbox, a process a Codex command starts in the background ends with that command, so a server Codex starts there stops when its command finishes. Workaround: start a long-running server outside Codex, in a terminal of your own, and let Codex use it.
 
-A permission that a hook of your own, or Codex\'s automatic approval review, decides without a question showing on your screen can leave Needs you on the tab until that command has finished or, when it is turned down, until the turn of the agent that asked has ended. Workaround: press the left arrow key in the tab; with no question on its screen, the mark goes a few seconds later.
+A permission that a hook of your own, or Codex\'s automatic approval review, decides without a question showing on your screen can leave Needs you on the tab until that command has finished or, when it is turned down, until the turn of the agent that asked has ended. Workaround: with no question on the screen, type a letter in the tab and delete it; the mark goes a few seconds later.
 
 A Claude Code tab you keep running through this update on a session helper from an earlier version learns of a question from Claude Code\'s own notice, so Needs you comes a few seconds after the question shows. Workaround: Restart the tab once.
 
