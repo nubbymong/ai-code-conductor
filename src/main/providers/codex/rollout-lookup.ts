@@ -289,6 +289,9 @@ export function isLocalAbsolutePath(p: string): boolean {
   return typeof p === 'string' && /^(?:[A-Za-z]:[\\/]|\/(?![\\/]))/.test(p)
 }
 
+/** A folder's real path as the system spells it: the one reader of this file. */
+const nativeRealPath = (p: string): string => fs.realpathSync.native(p)
+
 /** Whether two folder spellings are one folder by their REAL paths: a session
  *  started in a symlinked folder (or a Windows junction) has the link's name
  *  as its folder, while a program that asks the system where it is running
@@ -300,7 +303,7 @@ export function isLocalAbsolutePath(p: string): boolean {
  *  share (a \\server\share or //server/share path) can hold the call up for
  *  as long as the share takes to time out, on the main thread, so neither is
  *  looked at. `real` is a parameter so the rule tests without a link. */
-export function sameFolderByRealPath(a: string, b: string, real: (p: string) => string = (p) => fs.realpathSync.native(p)): boolean {
+export function sameFolderByRealPath(a: string, b: string, real: (p: string) => string = nativeRealPath): boolean {
   if (!a || !b) return false
   if (!isLocalAbsolutePath(a) || !isLocalAbsolutePath(b)) return false
   try {
@@ -316,7 +319,7 @@ export function sameFolderByRealPath(a: string, b: string, real: (p: string) => 
  *  Anything else stays as given: a link, a mapped or substituted drive, a short
  *  name, a network path (never looked at), and a folder whose real path cannot
  *  be read. */
-export function codexStartFolder(folder: string, platform: NodeJS.Platform = process.platform, real: (p: string) => string = (p) => fs.realpathSync.native(p)): string {
+export function codexStartFolder(folder: string, platform: NodeJS.Platform = process.platform, real: (p: string) => string = nativeRealPath): string {
   if (platform !== 'win32' || !isLocalAbsolutePath(folder)) return folder
   try {
     const spelled = real(folder)
