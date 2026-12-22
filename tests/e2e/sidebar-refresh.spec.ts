@@ -915,7 +915,7 @@ const leftMachinesState = (): Record<string, unknown> => ({
   candidates: [],
   machines: LEFT_MACHINES.map((m) => ({
     did: m.did, kind: m.kind, os: 'Linux', arch: 'x86-64', reachable: true, label: m.name, name: m.name, target: `dev@${m.name}:22`, checked: true,
-    lastCheck: { at: Date.now(), ok: true }, hostName: m.name, customName: false,
+    lastCheck: { at: Date.now(), ok: true }, hostName: m.name, customName: false, helperVersion: '0.3.0', inUse: 0,
   })),
 })
 
@@ -972,8 +972,18 @@ test.describe('Left running, beside the approved "Machine setup and Left running
     const area = await ctx.app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
     const win = await ctx.app.browserWindow(ctx.page)
     await win.evaluate((w, b) => { w.setBounds(b); w.show() }, { x: area.x, y: area.y, width: Math.min(1280, area.width), height: Math.min(720, area.height) })
+    // The app read its list of machines at its start (and kept it): opening the Machines page reads it again, so the stand-in's four are the
+    // ones the cards name, as the Machines page does. The page is closed again, as the page tabs' test above closes its own.
+    await ctx.page.locator('aside [data-tour="nav-machines"]').click()
+    const machinesTab = ctx.page.locator('[data-testid="tab-pages"] [data-testid="page-tab"][data-page="machines"]')
+    await expect(machinesTab).toHaveAttribute('aria-current', 'page', { timeout: 15_000 })
+    await ctx.page.waitForTimeout(1_500)
+    await machinesTab.click()
+    await ctx.page.keyboard.press('Control+w')
+    await expect(ctx.page.getByTestId('tab-pages')).toHaveCount(0, { timeout: 10_000 })
     await ctx.page.locator('[data-testid="panel-tab-running"]').click()
     await expect(ctx.page.getByTestId('left-running-card')).toHaveCount(LEFT_CARDS.length, { timeout: 45_000 })
+    await expect(ctx.page.getByTestId('left-running-machine'), 'the cards name no machine: the app did not take the stand-in\'s list').toHaveCount(LEFT_CARDS.length, { timeout: 15_000 })
   })
 
   test.afterAll(async () => {
