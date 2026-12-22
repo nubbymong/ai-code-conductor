@@ -148,6 +148,37 @@ describe('a sign-in asks now, whatever the minute (the sign-in\'s own rule bound
     await expect(asker.now()).resolves.toEqual(REPORT(2))
     expect(a.took.at(-1)!.report).toEqual(REPORT(2))
   })
+  it('an answer of an ask that began before the one already held is dropped, however late it comes', async () => {
+    const answers: Array<(r: HelperLimitsReport) => void> = []
+    const a = tab('c1|.claude.json', () => new Promise<HelperLimitsReport>((r) => { answers.push(r) }))
+    const asker = limitsTabUp(a.t) // the first ask (a connection up), before the sign-in
+    const signedIn = asker.now() // the second, after it
+    answers[1](REPORT(2))
+    await settle()
+    answers[0](REPORT(1)) // the earlier account's answer, last
+    await settle()
+    expect(a.took.map((t) => t.report.copy!.limits[0].percent)).toEqual([2])
+    await expect(signedIn).resolves.toEqual(REPORT(2))
+    // The key keeps the newer answer: a tab up now takes it.
+    const b = tab('c1|.claude.json')
+    limitsTabUp(b.t)
+    await settle()
+    expect(b.took.map((t) => t.report.copy!.limits[0].percent)).toEqual([2])
+  })
+
+  it('of two asks at once, the older one\'s caller is answered with the newer answer', async () => {
+    const answers: Array<(r: HelperLimitsReport) => void> = []
+    const a = tab('c2|.claude.json', () => new Promise<HelperLimitsReport>((r) => { answers.push(r) }))
+    const asker = limitsTabUp(a.t)
+    const older = asker.now()
+    const newer = asker.now()
+    answers[2](REPORT(3))
+    await settle()
+    answers[1](REPORT(2))
+    await expect(older).resolves.toEqual(REPORT(3))
+    await expect(newer).resolves.toEqual(REPORT(3))
+  })
+
   it('a tab gone answers null and asks nothing', async () => {
     const a = tab('c1|.claude.json')
     const asker = limitsTabUp(a.t)
