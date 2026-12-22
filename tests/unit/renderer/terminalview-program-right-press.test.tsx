@@ -270,13 +270,14 @@ const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync
 
 /** A right click as Chromium sends it: the press, then the context menu. What
  *  reaches the screen element is what xterm would hand to the program. */
-const rightClick = async (term: any, over: { shiftKey?: boolean; ctrlKey?: boolean; release?: { shiftKey?: boolean; ctrlKey?: boolean }; after?: () => void } = {}) => {
+const rightClick = async (term: any, over: { shiftKey?: boolean; ctrlKey?: boolean; release?: { shiftKey?: boolean; ctrlKey?: boolean }; row?: number; between?: () => void; after?: () => void } = {}) => {
   let reached = 0
   const onDown = () => { reached += 1 }
   term.screen.addEventListener('mousedown', onDown)
-  const at = { bubbles: true, cancelable: true, button: 2, clientX: 200, clientY: H.SCREEN.top + 10, shiftKey: !!over.shiftKey, ctrlKey: !!over.ctrlKey }
+  const at = { bubbles: true, cancelable: true, button: 2, clientX: 200, clientY: H.SCREEN.top + 20 * (over.row ?? 0) + 10, shiftKey: !!over.shiftKey, ctrlKey: !!over.ctrlKey }
   await act(async () => {
     term.screen.dispatchEvent(new MouseEvent('mousedown', at))
+    over.between?.()
     // Windows sends the context menu on the button's release, by when a key
     // held at the press may be up.
     term.screen.dispatchEvent(new MouseEvent('contextmenu', { ...at, ...over.release }))
@@ -493,6 +494,32 @@ describe('a version the app has not read (a tab brought back when the app opened
     const term = await mount()
     const { reachedProgram } = await rightClick(term)
     expect(reachedProgram).toBe(true)
+    expect(menuOpen()).toBe(true)
+  })
+})
+
+// Only a press the program acts on is noted: every other tab's context menu
+// reads its own event and the screen as it is then, as it always did.
+describe('a tab whose program does not act on the press reads the click as before', () => {
+  it('a Claude Code tab: Shift held only at the release keeps the selection for the menu', async () => {
+    const term = await mount({ provider: 'claude' })
+    H.state.selection = 'picked text'
+    await rightClick(term, { release: { shiftKey: true } })
+    expect(menuOpen()).toBe(true)
+    expect(copied).toEqual([])
+  })
+
+  it('a tab without mouse tracking: Shift held only at the release opens the menu, not a paste', async () => {
+    const term = await mount({ version: '0.160.0', tracking: 'none' })
+    await rightClick(term, { row: 3, release: { shiftKey: true } })
+    expect(menuOpen()).toBe(true)
+    expect(term.pasted).toEqual([])
+  })
+
+  it('mouse tracking that starts between the press and the menu: the press never reached the program, so the menu opens', async () => {
+    const term = await mount({ version: '0.160.0', tracking: 'none' })
+    await rightClick(term, { between: () => { H.state.tracking = 'any' } })
+    await pass(2000)
     expect(menuOpen()).toBe(true)
   })
 })
