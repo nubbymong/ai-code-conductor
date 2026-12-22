@@ -54,6 +54,22 @@ spelling where only the letter case differs (#867).
 - Codex compares a conversation's folder by real paths (0.153.4, 0.155.1 and
   0.179.0), so one kept under another letter case resumes without a question.
 
+**After the third review.**
+
+- What the tab keeps for its next start is one rule (ADR-053), no longer told
+  case by case, and a test walks every sequence of up to three steps over every
+  start (four with `CODEX_MODE_WALK_STEPS=4`, about twenty seconds).
+- The walk found five places the rule as first written missed: the title
+  before anything is written and during a turn, a refused pick dropped from the
+  record, two changes read as one, an Unrestricted pick trusted on an old copy
+  of the record, and a running turn's rights taken for the conversation's.
+- Known limit: a turn's report that comes late, from a turn that began just
+  before the pick was typed, can end the pick early; the next start then gets
+  the narrower of the two, and the title says so.
+- Windows only, by one function: a TMPDIR is respelled under its own name, so a
+  user's own tmpdir on macOS or Linux stays. A late count of a long record no
+  longer puts back the lines of a session that has left it.
+
 **Left for later.**
 
 - PR 4: Compact and Plan mode's /plan through main's one door (D66), and the
