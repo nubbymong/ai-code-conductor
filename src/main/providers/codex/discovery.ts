@@ -25,6 +25,7 @@ import { codexCommandLine, codexShellEnv } from './cli-runner'
 import type { CodexCommand, CodexRunResult } from './cli-runner'
 import { codexCliEnv } from './cli-env'
 import { windowsPathHasTrailingDotOrSpace } from '../windows-path-names'
+import { readTomlStatements, singleLineString } from '../../toml-statements'
 
 export interface CodexExecutableIdentity {
   /** Canonical absolute path. */
@@ -319,37 +320,24 @@ export function readCodexElevatedSandbox(home: string | undefined, sfs: CodexSan
 
 /** Codex's own saved Windows sandbox in a config.toml's text (`[windows]`
  *  `sandbox = "..."`, the dotted `windows.sandbox`, or an inline `windows`
- *  table), as written there; null when none is. Review round 2: null too
- *  when the file sets it more than once, a TOML duplicate Codex refuses to
- *  load, so no one of them is taken as the account's choice. Read only: the
- *  app writes no Codex config file. */
+ *  table), as written there; null when none is. Read by the app's one TOML
+ *  reader: null too for a file it cannot read, one that sets the key twice
+ *  among them (a TOML duplicate Codex refuses to load), so no value of such a
+ *  file is taken as the account's choice. Read only: the app writes no Codex
+ *  config file. */
 export function codexSavedWindowsSandbox(toml: string | null): string | null {
   if (typeof toml !== 'string') return null
-  let found: string | null = null
-  let seen = 0
-  let table = ''
-  for (const raw of toml.split(/\r?\n/)) {
-    const line = raw.trim()
-    if (line === '' || line.startsWith('#')) continue
-    if (line.startsWith('[[')) { table = '#array'; continue }
-    const header = /^\[\s*([^\]]+?)\s*\]\s*(?:#.*)?$/.exec(line)
-    if (header) { table = header[1].replace(/["'\s]/g, ''); continue }
-    const kv = /^([A-Za-z0-9_.\s"'-]+?)\s*=\s*(.+)$/.exec(line)
-    if (!kv) continue
-    const key = (table ? `${table}.` : '') + kv[1].replace(/["'\s]/g, '')
-    const value = kv[2].trim()
-    if (key === 'windows.sandbox') {
-      const v = /^["']([A-Za-z-]+)["']/.exec(value)
-      seen++
-      found = v ? v[1] : null
-      continue
-    }
-    if (key === 'windows' && value.startsWith('{')) {
-      const v = /(?:^|[{,\s])sandbox\s*=\s*["']([A-Za-z-]+)["']/.exec(value)
-      if (v) { seen++; found = v[1] }
+  const read = readTomlStatements(toml)
+  if (!read.ok) return null
+  for (const s of read.statements) {
+    if (s.kind !== 'key') continue
+    for (const kv of [s, ...s.inner]) {
+      if (kv.inArray || kv.path.length !== 2 || kv.path[0] !== 'windows' || kv.path[1] !== 'sandbox') continue
+      const saved = singleLineString(kv)
+      return saved !== null && /^[A-Za-z-]+$/.test(saved) ? saved : null
     }
   }
-  return seen === 1 ? found : null
+  return null
 }
 
 /** The saved choice in an account folder's config.toml (null: none). */
