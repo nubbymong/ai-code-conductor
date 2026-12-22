@@ -33,7 +33,7 @@ vi.mock('../../../src/main/providers', () => {
 })
 vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {}, logError: () => {}, logDebug: () => {} }))
 
-const { setHelperAccount, noteHelperLimits, noteHelperSignInMethod, dispatchHelperStatus, noteHelperStart, endHelperAccount, _resetHelperUsageForTest } = await import('../../../src/main/session-signals/helper-status')
+const { setHelperAccount, moveHelperAccount, noteHelperLimits, noteHelperSignInMethod, dispatchHelperStatus, noteHelperStart, endHelperAccount, _resetHelperUsageForTest } = await import('../../../src/main/session-signals/helper-status')
 const { setStatusWindow } = await import('../../../src/main/session-signals/status-post')
 const { _resetTabLaunchAccountsForTest, initTabLaunchAccounts, noteTabLaunch } = await import('../../../src/main/remote-helper/tab-launch-account')
 
@@ -347,6 +347,77 @@ describe('after an attach moves the account, a copy is judged by the launch acco
     noteHelperLimits('tab-g', report(), NOW)
     await settle()
     expect(shown()).toContain('weekly_scoped:Model Name=55')
+  })
+
+  // A held profile can sign in as another account after the launch, here and in the machine's folder alike: the kept session still
+  // runs on the first account, so neither account's copy is its own.
+  it.each([
+    ['the folder reads the same new account', 'second@example.com'],
+    ['the folder reads another account', 'third@example.com'],
+  ])('a profile that has signed in as another since the launch gives no copy, when %s', async (_name, folder) => {
+    profiles = [{ id: 'profile-work', accountEmail: 'first@example.com' }]
+    setHelperAccount('tab-j', { account: 'first@example.com' }, SOURCE)
+    noteHelperStart('tab-j', 'launch', DID)
+    await settle()
+    endHelperAccount('tab-j', true)
+    profiles = [{ id: 'profile-work', accountEmail: 'second@example.com' }]
+    sent = []
+    filed = []
+    await attach('tab-j', folder)
+    noteHelperLimits('tab-j', report({ email: 'second@example.com' }), NOW)
+    await settle()
+    expect(shown()).toEqual([])
+    expect(filed).toEqual([])
+  })
+
+  it('a copy that came before the attach, of the profile\'s new account, is dropped by it', async () => {
+    profiles = [{ id: 'profile-work', accountEmail: 'first@example.com' }]
+    setHelperAccount('tab-k', { account: 'first@example.com' }, SOURCE)
+    noteHelperStart('tab-k', 'launch', DID)
+    await settle()
+    endHelperAccount('tab-k', true)
+    profiles = [{ id: 'profile-work', accountEmail: 'second@example.com' }]
+    setHelperAccount('tab-k', { account: 'second@example.com' }, SOURCE)
+    await settle()
+    noteHelperLimits('tab-k', report({ email: 'second@example.com' }), NOW)
+    expect(shown()).toContain('weekly_scoped:Model Name=55') // the start's read, until the attach is known
+    noteHelperStart('tab-k', 'attach', DID)
+    await settle()
+    expect(shown()).toEqual([])
+  })
+
+  it('a profile still signed in as it was at the launch gives its copy, whatever the folder reads now', async () => {
+    profiles = [{ id: 'profile-work', accountEmail: 'first@example.com' }]
+    setHelperAccount('tab-l', { account: 'first@example.com' }, SOURCE)
+    noteHelperStart('tab-l', 'launch', DID)
+    await settle()
+    endHelperAccount('tab-l', true)
+    sent = []
+    filed = []
+    await attach('tab-l', 'second@example.com')
+    noteHelperLimits('tab-l', report({ email: 'first@example.com' }), NOW)
+    await settle()
+    expect(shown()).toContain('weekly_scoped:Model Name=55')
+    expect(filed.map((f) => f.profile)).toEqual(['profile-work'])
+  })
+
+  // A /login typed in the session moves the tab and writes its launch again, so the new account's copy is not refused at the
+  // next attach.
+  it('a sign-in in the session writes the launch again: the new account\'s copy is taken after an attach', async () => {
+    profiles = [{ id: 'profile-work', accountEmail: 'first@example.com' }, { id: 'profile-home', accountEmail: 'home@example.com' }]
+    setHelperAccount('tab-m', { account: 'first@example.com' }, SOURCE)
+    noteHelperStart('tab-m', 'launch', DID)
+    await settle()
+    expect(moveHelperAccount('tab-m', { account: 'home@example.com' }, SOURCE, DID)).toBe('moved')
+    await settle()
+    endHelperAccount('tab-m', true)
+    sent = []
+    filed = []
+    await attach('tab-m', 'first@example.com')
+    noteHelperLimits('tab-m', report({ email: 'home@example.com' }), NOW)
+    await settle()
+    expect(shown()).toContain('weekly_scoped:Model Name=55')
+    expect(filed.map((f) => f.profile)).toEqual(['profile-home'])
   })
 
   describe('what the launch keeps on disk of the address', () => {
