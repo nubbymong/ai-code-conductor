@@ -32,6 +32,12 @@ own time; and carries the extra usage's currency and decimal places. The Windows
 the strip's fields. No live case holds an older holder: CI builds only this source, so that run waits for a released helper of 0.5.0 to
 upgrade from; the path is covered by unit tests.
 
+**A whole read of a 32 MiB session file**, as the Rust test timed it on CI run 51009237015: a made-up file of 33,501,121 bytes and
+8,796 lines, just written (so read from the system's cache), opened by the holder's walk, read whole and parsed, in a debug test
+build, not the shipped release build. ubuntu-latest (x86_64) 2.5 s; windows-2025 2.6 s; windows-11-arm 3.8 s; macos-latest (arm64)
+4.8 s; ubuntu-24.04-arm 5.2 s; the x86_64 macOS build on the arm64 macos-latest runner (under Rosetta) 8.0 s. The release build was
+not timed.
+
 **The helper's version number is not raised here** (the release step does it, as for earlier versions): until it reads 0.5.0 the
 app's version-gated start reads stay off. The holder's own `limits.read` is by capability and works with this build's helper.
 
