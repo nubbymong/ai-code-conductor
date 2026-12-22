@@ -86,7 +86,7 @@ describe('the restoring turn', () => {
   })
 
   it('a sign-in question of main waits under it: the dialog that would take a password is held at the restoring turn, like the launch dialogs', () => {
-    expect(APP).toContain("<RemoteSignInDialog suppressed={turnGate === 'restoring'} />")
+    expect(APP).toContain("<RemoteSignInDialog suppressed={splashUp || turnGate === 'restoring'} />")
   })
 
   it('whether the notes run stays ahead is the value read when it was armed, not the machines page plan of this render', () => {
