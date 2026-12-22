@@ -391,6 +391,22 @@ describe('sleep: the time that passed asleep is given back once', () => {
     expect(e.runner.view()?.chips.find((c) => c.id === 't2')?.state).toBe('kept')
   })
 
+  it('a wake heard first through a store change, before any timer fires, is given back too, and once: the timer that follows adds nothing', () => {
+    const e = env()
+    void e.runner.run({ ids: ids(3), front: 't1' })
+    e.setFront(SIZE)
+    vi.advanceTimersByTime(2_000)
+    vi.setSystemTime(Date.now() + 3_600_000)
+    // The first thing heard after the wake is a tab that came back, not the run's own timer.
+    e.say('t1', 'ready')
+    expect(e.runner.view()?.running).toBe(true)
+    expect(e.runner.view()?.chips.map((c) => c.state)).toEqual(['ready', 'starting', 'starting'])
+    vi.advanceTimersByTime(RESTORE_LIMITS.tabMs - 2_000 - 1)
+    expect(e.runner.view()?.chips.find((c) => c.id === 't2')?.state, 'its own 10 s are not over').toBe('starting')
+    vi.advanceTimersByTime(1)
+    expect(e.runner.view()?.chips.find((c) => c.id === 't2')?.state).toBe('kept')
+  })
+
   it('a second sleep gives back its own time, again once', () => {
     const e = env()
     void e.runner.run({ ids: ids(2), front: 't1' })
