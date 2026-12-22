@@ -82,8 +82,8 @@ export const ISOLATION_DID_NOT_START = 'A session did not start'
 export const ISOLATION_STARTED_UNCHECKED = 'A session started unchecked'
 /** ADR-068: a start that went ahead without all of the user's own settings. */
 export const ISOLATION_SETTINGS_NOT_ADDED = 'Settings were not added'
-/** The warnings that are about the user's own settings and nothing else. */
-const SETTINGS_FINDINGS: readonly string[] = ['settings-copy-refused', 'settings-entry-left-out']
+/** The warnings that are about the user's own settings and instructions and nothing else. */
+const SETTINGS_FINDINGS: readonly string[] = ['settings-copy-refused', 'settings-entry-left-out', 'instructions-copy-refused']
 /** The line's one control: it opens each finding whole, with what to do. */
 export const ISOLATION_WHAT_TO_DO = 'What to do'
 

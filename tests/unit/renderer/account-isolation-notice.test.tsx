@@ -389,7 +389,8 @@ describe('what a start could not bring from the user\'s own settings (ADR-068)',
   const leftOut = warning('settings-entry-left-out')
 
   it('says that settings were not added, not that the session went unchecked', async () => {
-    for (const findings of [[refused], [leftOut], [refused, leftOut]]) {
+    const instructions = warning('instructions-copy-refused')
+    for (const findings of [[refused], [leftOut], [refused, leftOut], [instructions], [refused, instructions]]) {
       mockApi([report(P1, 1, findings)])
       await mount()
       expect(container.querySelector('[data-testid="account-isolation-lead"]')?.textContent).toBe(ISOLATION_SETTINGS_NOT_ADDED)
