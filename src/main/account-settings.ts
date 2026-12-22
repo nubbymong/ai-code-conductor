@@ -406,9 +406,9 @@ export function bringAccountInstructions(part: ProviderSettingsPart, userDir: st
   const dir = path.join(home, part.accountFolder)
   const dest = path.join(dir, decl.file)
   const record = path.join(dir, COPY_RECORD_PREFIX + decl.file)
-  const skip = (why: string): null => {
-    if (loggedRefusals.get(dest) !== why) logWarn(`[profiles] ${account}: ${why}`)
-    loggedRefusals.set(dest, why)
+  const skip = (why: string, of = dest): null => {
+    if (loggedRefusals.get(of) !== why) logWarn(`[profiles] ${account}: ${why}`)
+    loggedRefusals.set(of, why)
     return null
   }
   const refuse = (file: AccountInstructionsRefusal['file'], why: AccountInstructionsRefusal['why'], words: string): AccountInstructionsRefusal => {
@@ -422,8 +422,8 @@ export function bringAccountInstructions(part: ProviderSettingsPart, userDir: st
   if (!resolvesInsideDir(home, dest)) return skip(`this account's ${decl.file} resolves outside its own home, so it was left as it is`)
   if (isLink(dest)) return skip(`this account's ${decl.file} is a link to somewhere else, so it was left as it is`)
 
-  // The user's: the first of the program's names that is a file with text, as the program reads its own folder. One that
-  // is there and cannot be taken stops here: another name does not stand in for it.
+  // The user's: the first of the program's names that is a file with text, as the program reads its own folder. A name
+  // before the last that cannot be read is passed by, as the program passes it by; one over the bound stops here.
   let wanted: Buffer | null = null
   for (const name of [...(decl.readFirst ?? []), decl.file]) {
     const src = path.join(userDir, name)
@@ -431,9 +431,12 @@ export function bringAccountInstructions(part: ProviderSettingsPart, userDir: st
     try {
       bytes = readUpTo(src, MAX_SHARED_SETTINGS_BYTES)
     } catch (e) {
-      // None there, or a folder by that name: the program passes it by too.
-      if (code(e) === 'ENOENT' || code(e) === 'EISDIR') continue
-      return refuse('user', 'unreadable', `your own ${name} could not be read (${code(e)}), so it was not brought`)
+      // A folder by that name is no file.
+      if (code(e) === 'EISDIR') continue
+      const why = `your own ${name} could not be read (${code(e)})`
+      if (name === decl.file) return refuse('user', 'unreadable', `${why}, so it was not brought`)
+      skip(`${why}, so it was passed by`, src)
+      continue
     }
     if (bytes === 'too-large') return refuse('user', 'too-large', `your own ${name} is larger than ${MAX_SHARED_SETTINGS_BYTES / 1024} KB, so it was not brought`)
     if (bytes !== null && !BLANK.test(bytes.toString('utf8'))) { wanted = bytes; break }
