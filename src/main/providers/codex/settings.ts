@@ -131,6 +131,12 @@ const SERVER_HOW = new Set(['enabled', 'required', 'tools', 'enabled_tools', 'di
 const serverOf = (p: Path): string | null => (p[0] === 'mcp_servers' && p.length > 1 ? p[1] : null)
 const howOf = (p: Path): boolean => p.length > 2 && SERVER_HOW.has(p[2])
 
+/** Codex writes a tool's two timeouts in seconds back as decimals (`5` as `5.0`), so for them a whole number and the
+ *  decimal of the same value are one value. */
+const SECONDS = new Set(['startup_timeout_sec', 'tool_timeout_sec'])
+const valueOf = (p: Path, v: TomlValue): TomlValue =>
+  v.type === 'integer' && p.length === 3 && serverOf(p) !== null && SECONDS.has(p[2]) ? { type: 'float', value: v.value } : v
+
 /** A tool's connection keys that Codex writes back (0.153.4 to 0.179.0). */
 const CONNECTION = new Set(['command', 'args', 'env', 'env_vars', 'cwd', 'url', 'bearer_token', 'bearer_token_env_var', 'http_headers',
   'env_http_headers', 'http_headers_helper', 'http_headers_helper_env_vars', 'environment_id', 'auth', 'scopes', 'oauth', 'oauth_resource'])
@@ -200,7 +206,7 @@ function leavesOf(stmt: KeyStatement): Leaf[] {
   const walk = (path: string[], value: TomlValue, raw: string): void => {
     if (value.type === 'table' && value.value.length) {
       for (const [k, v] of value.value) walk([...path, k], v, raws.get(dotted([...path, k])) ?? '')
-    } else out.push({ path, name: dotted(path), value, raw, stmt })
+    } else out.push({ path, name: dotted(path), value: valueOf(path, value), raw, stmt })
   }
   walk(stmt.path, stmt.value, stmt.raw)
   return out

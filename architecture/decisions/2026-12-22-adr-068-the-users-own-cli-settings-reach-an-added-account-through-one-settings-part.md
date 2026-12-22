@@ -127,7 +127,10 @@ with a short hash of its decoded value:
 A key Codex itself drops when it writes a tool's entry again (`codex mcp add`
 writes every one: a key it does not know, an empty list or table, a default
 written out) was not taken out by the account. Rules 5 and 8 do not count it, and
-a new value the user writes for it is brought.
+a new value the user writes for it is brought. Codex also writes a tool's two
+timeouts in seconds as decimals (`5` as `5.0`), so for those two keys a whole
+number and its decimal are one value. A `startup_timeout_ms` is written again
+under the seconds name, and after that rewrite that timeout is the account's own.
 
 A table written as one inline value takes no further key, so when U adds one, or
 changes its only one, A's statement is taken out and U's is brought again. Whose
