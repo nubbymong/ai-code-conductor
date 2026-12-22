@@ -11354,6 +11354,16 @@
       "note": "created by WP2 usage track MP9 round 1"
     },
     {
+      "path": "tests/unit/native/tk-db-price-names.native.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 test (tests/unit/native/tk-db-price-names.native.test.ts): the price names of stored turns are put right when a newer price list arrives, only to a closer match, and a turn priced by its model's own id is never written (WP1.2)",
+      "note": "created by the 2.1.3-beta.42 stored price names fix (#843); native (better-sqlite3), runs on CI and the VM"
+    },
+    {
       "path": "tests/unit/native/tk-db-schema.native.test.ts",
       "predicates": [
         "P13"

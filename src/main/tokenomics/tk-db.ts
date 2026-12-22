@@ -346,6 +346,13 @@ export interface TkDb {
   setMeta(key: string, value: string): void
   getFileCursor(path: string): TkFileCursor | null
   setFileCursor(c: TkFileCursor): void
+  /** #843: puts stored price names right after the price list changed, in the
+   *  events, the live daily and hourly totals and the per-session models (and a
+   *  rebuild's totals while one runs). `closer` gives the name a stored pair of
+   *  model and price name takes now, or null to leave it. Returns how many
+   *  pairs moved. Never throws: a failure moves nothing, is logged once, gives
+   *  null, and the next call tries again. */
+  rekeyPriceModels(closer: (model: string, stored: string) => string | null): number | null
   /** Insert events AND advance that file's cursor in ONE transaction. Two
    *  separate transactions leave a window where the rows are committed and the
    *  cursor is not; the next tick then re-reads the same bytes against a moved
@@ -941,6 +948,50 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     return { done: r.done, total: r.done, finished: true }
   })
 
+  // #843: a turn read before the price list held its model is stored under the
+  // closest older name, and so are the totals it opened (a later turn adds to a
+  // row and leaves its name). When the list changes, the names are put right.
+  // The pairs that can move are those stored under another name than the model
+  // itself, so an assistant priced by its model's own id is never looked at.
+  // Run with nothing to move it only reads the four tables, once (about 50 ms
+  // at 200,000 stored turns, with Node's SQLite on a developer PC). A rebuild
+  // under way has already copied older names into its own totals, which the
+  // same transaction corrects; the pages it has still to read are in tk_events,
+  // corrected there. The older builds' totals are left as they are.
+  /** The live tables that keep a price name: what is read and what is written. */
+  const priceNameTables = ['tk_events', DAILY, HEAT, 'tk_session_models']
+  const priceNameRows = (table: string): string => `SELECT model, priceModel FROM ${table} WHERE priceModel <> model`
+  type PriceNameMove = { model: string; stored: string; closer: string }
+  const movePriceNamesTxn = sqlite.transaction((moves: PriceNameMove[]) => {
+    const tables = [...priceNameTables, ...(rebuild ? [`${DAILY}_next`, `${HEAT}_next`] : [])]
+    for (const table of tables) {
+      const update = sqlite.prepare(`UPDATE ${table} SET priceModel = @closer WHERE model = @model AND priceModel = @stored`)
+      for (const move of moves) update.run(move)
+    }
+  })
+  let priceNameFailureLogged = false
+  const rekeyPriceModels = (closer: (model: string, stored: string) => string | null): number | null => {
+    try {
+      // Prepared per call: a rebuild swaps the rollup tables.
+      const pairs = sqlite.prepare(priceNameTables.map(priceNameRows).join(' UNION '))
+        .all() as Array<{ model: string; priceModel: string }>
+      const moves: PriceNameMove[] = []
+      for (const pair of pairs) {
+        const next = closer(pair.model, pair.priceModel)
+        if (next !== null) moves.push({ model: pair.model, stored: pair.priceModel, closer: next })
+      }
+      if (moves.length) movePriceNamesTxn(moves)
+      priceNameFailureLogged = false
+      return moves.length
+    } catch (err) {
+      if (!priceNameFailureLogged) {
+        priceNameFailureLogged = true
+        opts.log?.(`[tokenomics] stored price names not refreshed, tried again when the price list is next set: ${err instanceof Error ? err.message : String(err)}`)
+      }
+      return null
+    }
+  }
+
   // Usage track MP10: a Claude session's account, recorded once, and the rows
   // already stored for it re-attributed in the same transaction. The rollups
   // are moved by exact deltas, grouped as the live ingest keyed them (the
@@ -1068,6 +1119,7 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     setMeta: (key, value) => { setMetaStmt.run(key, value) },
     getFileCursor: (path) => (getCursorStmt.get(path) as TkFileCursor | undefined) ?? null,
     setFileCursor: (c) => { setCursorStmt.run(cursorRow(c)) },
+    rekeyPriceModels,
     insertEventsWithCursor: (events, cursor) => countingInserts(() => insertEventsWithCursorTxn(events as any, cursor)),
     eventCount,
     insertEvents: (events) => countingInserts(() => insertEventsTxn(events as any)),

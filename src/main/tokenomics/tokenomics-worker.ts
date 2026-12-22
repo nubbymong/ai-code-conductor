@@ -2,7 +2,7 @@ import * as nodeFs from 'fs'
 import * as path from 'path'
 import { createHash } from 'crypto'
 import { openTkDb, TK_REBUILD_PAGE, type TkDb, type TkFileCursor } from './tk-db'
-import { parseClaudeUsageLine, extractCwdFromLine, codexEventsFromRollout, type CodexRolloutSeed } from './tk-parse'
+import { parseClaudeUsageLine, extractCwdFromLine, codexEventsFromRollout, closerPriceModel, type CodexRolloutSeed } from './tk-parse'
 import { findConfigForCwd, isJunkCwd } from './tk-config-match'
 import type { TkConfigDim, TkEvent, TkPricing, TkSessionsRoot, TkAccountReread, TkWalkCount, TkWalkStats } from './tk-types'
 import { tkAccountKeyOk, tkSessionUuidOk, tkClaudeAccountKeyOk, TK_CODEX_EXTERNAL } from './tk-types'
@@ -217,6 +217,10 @@ function unchangedAndFullyScanned(cursor: TkFileCursor | null, st: nodeFs.Stats,
   return (cursor.scannedTo ?? cursor.lastOffset) >= st.size
 }
 
+/** Whether two entries of a price list charge the same, all four rates. */
+const samePrice = (a: TkPricing | undefined, b: TkPricing): boolean =>
+  !!a && a.input === b.input && a.output === b.output && a.cacheRead === b.cacheRead && a.cacheWrite === b.cacheWrite
+
 export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWorkerDeps = {}): TokenomicsWorker {
   const fs = deps.fs ?? nodeFs
   const maxTickBytes = deps.maxTickBytes ?? MAX_TICK_BYTES
@@ -393,7 +397,29 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
 
   const post = (m: FromTkWorker): void => host.post(m)
   const logw = (level: 'info' | 'warn' | 'error', message: string): void => post({ type: 'log', entry: { level, message } })
-  const setPricing = (p: Record<string, TkPricing>): void => { pricing = p; priceKeys = Object.keys(p) }
+  /** #843: the name a stored turn moves to under this list, or null to leave
+   *  it. Two names at the same four rates give the same figure, so the stored
+   *  one stays: a later list may hold only that one (a fetched list holds dated
+   *  ids that the built-in table has not). */
+  const priceNameMove = (model: string, stored: string): string | null => {
+    const next = closerPriceModel(model, stored, priceKeys)
+    return next !== null && !samePrice(pricing[stored], pricing[next]) ? next : null
+  }
+  /** The list of the last re-key that ran to its end, or '' after one that
+   *  failed. The same list again has nothing left to move: no read. */
+  let rekeyedList = ''
+  /** A new price list: it prices what is read and shown from now on, and
+   *  (#843) puts right the names of turns stored before it held their model.
+   *  Returns how many names moved. */
+  const setPricing = (p: Record<string, TkPricing>): number => {
+    pricing = p
+    priceKeys = Object.keys(p)
+    const list = JSON.stringify(p)
+    if (!db || list === rekeyedList) return 0
+    const moved = db.rekeyPriceModels(priceNameMove)
+    rekeyedList = moved === null ? '' : list
+    return moved ?? 0
+  }
 
   /** What a walk of the Claude projects folder found (2.1.3-beta.5): the
    *  transcripts to read, every transcript known to be there (those plus the
@@ -1598,7 +1624,10 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
     }
     if (!db) { post({ type: 'error', id: msg.type === 'query' ? msg.id : undefined, message: `worker received ${msg.type} before open` }); return }
     switch (msg.type) {
-      case 'set-pricing': setPricing(msg.pricing); return
+      case 'set-pricing':
+        // #843: stored figures changed, so an open page reads them again.
+        if (setPricing(msg.pricing) > 0) post({ type: 'index-complete', firstIndex: false, drained: false, filesFailed: sweepFailed.size, eventsTotal: db.eventCount() })
+        return
       case 'set-configs': configs = msg.configs; db.upsertConfigs(configs); return
       case 'set-codex-realm-dirs':
         setCodexRealmDirs(Array.isArray(msg.dirs) ? msg.dirs : [])

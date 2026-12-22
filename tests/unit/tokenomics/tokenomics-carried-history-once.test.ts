@@ -49,6 +49,7 @@ vi.mock('../../../src/main/tokenomics/tk-db', () => {
     openTkDb: () => ({
       getFileCursor: (p: string) => db.cursors.get(p) ?? null,
       setFileCursor: (c: Cursor) => { db.cursors.set(c.path, c) },
+      rekeyPriceModels: () => 0,
       insertEvents: (b: Array<{ dedupKey: string }>) => insert(b),
       insertEventsWithCursor: (b: Array<{ dedupKey: string }>, c: Cursor) => { db.cursors.set(c.path, c); return insert(b, c.path) },
       getSessionCwd: () => '',
