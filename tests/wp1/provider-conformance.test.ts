@@ -20,6 +20,8 @@ import { join, resolve } from 'node:path'
 
 // Importing the Codex entry point loads its spawn module, which reads the
 // live MCP port and the resources directory at call time; keep both inert.
+vi.mock('../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => '' }))
+vi.mock('../../src/main/conductor-mcp-server', () => ({ getConductorMcpPort: () => 0, mcpSessionToken: () => 'tok', issueMcpSessionToken: () => 'tok' }))
 // The settings part's launch case builds an account's home. Nothing in it may make a link or start a program on a
 // computer that runs the tests: both are made inert here, and every other call is the real one.
 vi.mock('node:fs', async (importOriginal) => {
@@ -35,8 +37,6 @@ vi.mock('node:child_process', async (importOriginal) => {
   }
   return { ...actual, ...inert, default: { ...actual, ...inert } }
 })
-vi.mock('../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => '' }))
-vi.mock('../../src/main/conductor-mcp-server', () => ({ getConductorMcpPort: () => 0, mcpSessionToken: () => 'tok', issueMcpSessionToken: () => 'tok' }))
 
 import { CAPABILITY_KEYS, CAPABILITY_PLATFORMS, WP1_REQUIRED_CAPABILITIES, PROVIDER_IDS, missingCapabilityKeys, isNeverOwnedLaunchVariable, NEVER_OWNED_LAUNCH_VARIABLES, resolveCapability } from '../../src/shared/providers'
 import type { CapabilityPlatform, ProviderCapabilities, ScopedCapabilityKey } from '../../src/shared/providers'
