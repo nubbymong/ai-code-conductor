@@ -9,6 +9,23 @@
 //   POST /v1/messages/count_tokens  Claude Code: one token
 //   POST /v1/responses              Codex
 //
+// A turn held open (2.1.3-beta.42, #851 and #853; the conformance suite types
+// into the real Codex while it works). A Codex turn whose run is named
+// `hold-<name>` gets `response.created` and then nothing until the caller of
+// createModelStandIn calls release(run), or release(run, a scripted call);
+// `stream-<name>` gets the start of a reply first, then nothing. The socket
+// stays open. Only the run's first request is held, so the request Codex makes
+// after a tool call, or with a message typed meanwhile, is answered at once.
+// The scripted calls, each by the name the held request lists (nothing is
+// released when it lists none): `command`, a shell command that writes
+// RAN_FILE (under approval policy "untrusted" Codex asks first); `tool`, the
+// tool of the test's own tool server, p11_touch, which has no annotations
+// (helper/probes/p11-tool-server.cjs); `question`, request_user_input with two
+// choices (Codex offers it in Plan mode); `plan`, update_plan, which needs no
+// approval. A held response the CLI closes itself is told as `held-closed`.
+// With keepUserTexts, a request's event also carries every user item's text,
+// whole (`userTexts`), so a test can count what was sent.
+//
 // A turn is a request that carries tools (for Claude Code, a streamed one)
 // and whose user text names a run with the probe's marker, "p11 probe
 // <run>". A turn gets the short text "p11 ok"; any other request a CLI makes
@@ -57,6 +74,16 @@ const { pngPixelHashes } = require('./png-rgba.cjs');
 
 const MARKER_RE = /p11 probe ([a-z]+-[a-z]+(?:-[a-z]+)?-\d{1,2})\b/;
 const MAX_BODY = 32 * 1024 * 1024;
+
+/** A Codex run whose first request is held open (release). */
+const HOLD_RUN_RE = /^(?:hold|stream)-/;
+/** The file the scripted command writes, in the CLI's folder: it is there only if the command ran. */
+const RAN_FILE = 'p11-ran.txt';
+const RUN_COMMAND = `node -e "require('fs').writeFileSync('${RAN_FILE}','x')"`;
+/** The test's own tool server's one tool. */
+const TOOL_NAME = 'p11_touch';
+const SHELL_TOOLS = ['exec_command', 'shell_command', 'shell'];
+const QUESTION = Object.freeze({ questions: [{ id: 'p11_q', header: 'p11', question: 'p11 pick one', options: [{ label: 'First', description: 'the first' }, { label: 'Second', description: 'the second' }] }] });
 
 /** The scripted review turn: its runs, the tool it calls and with what, the
  *  text that ends it, and its tool_use ids' prefix. */
@@ -165,6 +192,44 @@ function readResponses(body) {
   return { images, run: named ? named.run : null, text: named ? named.text : null };
 }
 
+/** Each user item's text, whole (keepUserTexts). */
+function userTextsOf(body) {
+  const input = Array.isArray(body && body.input) ? body.input : [];
+  return input.filter((it) => it && it.role === 'user').map((it) => partsOf(it.content).map((p) => (p && typeof p.text === 'string' ? p.text : '')).join(''));
+}
+
+/** The tools a Responses request lists: a function by its name, one inside a namespace with that namespace's name. */
+function listedTools(body) {
+  return (Array.isArray(body && body.tools) ? body.tools : []).flatMap((t) => {
+    if (!t) return [];
+    if (t.type === 'namespace' && Array.isArray(t.tools)) return t.tools.filter((u) => u && typeof u.name === 'string').map((u) => ({ name: u.name, namespace: t.name }));
+    return typeof t.name === 'string' ? [{ name: t.name }] : [];
+  });
+}
+
+/** The function call a held request is released with, or null when it lists no tool for it. */
+function scriptedCall(body, kind) {
+  const tools = listedTools(body);
+  const byName = (name) => tools.find((t) => t.name === name) || null;
+  let tool = null;
+  let args = {};
+  if (kind === 'command') {
+    tool = SHELL_TOOLS.map(byName).find(Boolean) || null;
+    if (tool && tool.name === 'exec_command') args = { cmd: RUN_COMMAND };
+    else if (tool && tool.name === 'shell_command') args = { command: RUN_COMMAND };
+    else args = { command: process.platform === 'win32' ? ['powershell.exe', '-NoProfile', '-Command', RUN_COMMAND] : ['bash', '-lc', RUN_COMMAND] };
+  } else if (kind === 'tool') {
+    tool = tools.find((t) => t.name === TOOL_NAME || t.name.endsWith(`__${TOOL_NAME}`)) || null;
+  } else if (kind === 'question') {
+    tool = byName('request_user_input');
+    args = QUESTION;
+  } else if (kind === 'plan') {
+    tool = byName('update_plan');
+    args = { plan: [{ step: 'p11', status: 'in_progress' }] };
+  }
+  return tool ? { ...tool, arguments: JSON.stringify(args) } : null;
+}
+
 const toolCount = (body) => (Array.isArray(body && body.tools) ? body.tools.length : 0);
 
 /** The parts of an Anthropic request's latest user turn: every user message
@@ -259,8 +324,10 @@ function anthropicToolUseReply(res, body, id, toolUse) {
   res.end();
 }
 
-// Codex fails a stream that closes without response.completed.
-function responsesReply(res, body, id, text) {
+// Codex fails a stream that closes without response.completed. The stream is
+// opened with response.created; `begin` adds the start of a reply, `text`
+// completes it with one, `call` completes it with a function call instead.
+function responsesStream(res, body, id) {
   const model = typeof body.model === 'string' ? body.model : 'p11-probe';
   const rid = `resp_p11_${id}`;
   const mid = `msg_p11_${id}`;
@@ -268,24 +335,50 @@ function responsesReply(res, body, id, text) {
   const item = (status, t) => ({ id: mid, type: 'message', status, role: 'assistant', content: t === null ? [] : [{ type: 'output_text', text: t, annotations: [] }] });
   const usage = { input_tokens: 10, input_tokens_details: { cached_tokens: 0 }, output_tokens: 1, output_tokens_details: { reasoning_tokens: 0 }, total_tokens: 11 };
   let seq = 0;
+  let said = null;
   const ev = (type, data) => sse(res, type, { type, sequence_number: seq++, ...data });
+  const end = (output) => {
+    ev('response.completed', { response: { id: rid, object: 'response', created_at: created, status: 'completed', model, output, usage } });
+    res.end();
+  };
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
   ev('response.created', { response: { id: rid, object: 'response', created_at: created, status: 'in_progress', model, output: [] } });
-  ev('response.output_item.added', { output_index: 0, item: item('in_progress', null) });
-  ev('response.content_part.added', { item_id: mid, output_index: 0, content_index: 0, part: { type: 'output_text', text: '', annotations: [] } });
-  ev('response.output_text.delta', { item_id: mid, output_index: 0, content_index: 0, delta: text });
-  ev('response.output_text.done', { item_id: mid, output_index: 0, content_index: 0, text });
-  ev('response.content_part.done', { item_id: mid, output_index: 0, content_index: 0, part: { type: 'output_text', text, annotations: [] } });
-  ev('response.output_item.done', { output_index: 0, item: item('completed', text) });
-  ev('response.completed', { response: { id: rid, object: 'response', created_at: created, status: 'completed', model, output: [item('completed', text)], usage } });
-  res.end();
+  const begin = (t) => {
+    if (said === null) {
+      said = '';
+      ev('response.output_item.added', { output_index: 0, item: item('in_progress', null) });
+      ev('response.content_part.added', { item_id: mid, output_index: 0, content_index: 0, part: { type: 'output_text', text: '', annotations: [] } });
+    }
+    said += t;
+    ev('response.output_text.delta', { item_id: mid, output_index: 0, content_index: 0, delta: t });
+  };
+  return {
+    begin,
+    text(t) {
+      begin(t);
+      ev('response.output_text.done', { item_id: mid, output_index: 0, content_index: 0, text: said });
+      ev('response.content_part.done', { item_id: mid, output_index: 0, content_index: 0, part: { type: 'output_text', text: said, annotations: [] } });
+      ev('response.output_item.done', { output_index: 0, item: item('completed', said) });
+      end([item('completed', said)]);
+    },
+    call(fc) {
+      const made = { id: `fc_p11_${id}`, type: 'function_call', status: 'completed', call_id: `call_p11_${id}`, name: fc.name, ...(fc.namespace ? { namespace: fc.namespace } : {}), arguments: fc.arguments };
+      ev('response.output_item.added', { output_index: 0, item: { ...made, status: 'in_progress' } });
+      ev('response.output_item.done', { output_index: 0, item: made });
+      end([made]);
+    },
+  };
 }
 
 /** The stand-in: `listen()` gives its port, `close()` ends it. */
-function createModelStandIn({ onEvent }) {
+function createModelStandIn({ onEvent, keepUserTexts = false }) {
   let n = 0;
   /** The review runs already answered with a tool_use. */
   const called = new Set();
+  /** The runs held now, and every run that was ever held (only a run's first request is). */
+  const held = new Map();
+  const heldOnce = new Set();
+  const replyDone = (id, run, kind) => onEvent({ ev: 'reply-done', t: Date.now(), id, run, kind });
   const srv = http.createServer((req, res) => {
     const chunks = [];
     let size = 0;
@@ -304,11 +397,25 @@ function createModelStandIn({ onEvent }) {
         if (toolUse) called.add(step.run);
         const unscripted = step && (step.step === 'again' || step.step === 'other');
         const script = step ? { ...step, ...(toolUse ? { toolUse } : {}), ...(unscripted ? { shape: messagesShape(body) } : {}) } : null;
-        onEvent({ ...base, api: c.api, kind: c.kind, run: c.run, images: c.images, text: c.text ? c.text.slice(0, 400) : null, ...(script ? { script } : {}) });
+        onEvent({ ...base, api: c.api, kind: c.kind, run: c.run, images: c.images, text: c.text ? c.text.slice(0, 400) : null, ...(script ? { script } : {}), ...(keepUserTexts && c.api === 'responses' ? { userTexts: userTextsOf(body) } : {}) });
         const text = !step || unscripted ? (c.kind === 'turn' ? 'p11 ok' : 'ok') : step.step === 'answer' ? REVIEW_DONE_TEXT : REVIEW_NOT_OFFERED_TEXT;
+        if (c.api === 'responses' && c.kind === 'turn' && HOLD_RUN_RE.test(c.run) && !heldOnce.has(c.run)) {
+          heldOnce.add(c.run);
+          const run = c.run;
+          const stream = responsesStream(res, body, id);
+          if (run.startsWith('stream-')) stream.begin('p11 streaming ');
+          held.set(run, { stream, body, id });
+          res.on('close', () => {
+            if (held.get(run) && held.get(run).id === id) {
+              held.delete(run);
+              onEvent({ ev: 'held-closed', t: Date.now(), id, run, kind: c.kind });
+            }
+          });
+          return;
+        }
         if (toolUse) anthropicToolUseReply(res, body, id, toolUse);
-        else if (c.api === 'anthropic') anthropicReply(res, body, id, text); else responsesReply(res, body, id, text);
-        onEvent({ ev: 'reply-done', t: Date.now(), id, run: c.run, kind: c.kind });
+        else if (c.api === 'anthropic') anthropicReply(res, body, id, text); else responsesStream(res, body, id).text(text);
+        replyDone(id, c.run, c.kind);
       } else if (req.method === 'POST' && path === '/v1/messages/count_tokens') {
         onEvent({ ...base, kind: 'count', run: null, images: [] });
         res.writeHead(200, { 'content-type': 'application/json' });
@@ -320,10 +427,26 @@ function createModelStandIn({ onEvent }) {
       }
     });
   });
+  /** Answer a held run: with the reply's text, or with a scripted call of a
+   *  tool its request lists. False when it is not held, or lists no such tool
+   *  (it stays held). */
+  const release = (run, call) => {
+    const h = held.get(run);
+    if (!h) return false;
+    const fc = call ? scriptedCall(h.body, call) : null;
+    if (call && !fc) return false;
+    held.delete(run);
+    if (fc) h.stream.call(fc);
+    else h.stream.text('p11 ok');
+    replyDone(h.id, run, 'turn');
+    return true;
+  };
   return {
+    release,
+    held: (run) => held.has(run),
     listen: () => new Promise((resolve, reject) => { srv.once('error', reject); srv.listen(0, '127.0.0.1', () => resolve(srv.address().port)); }),
     close: () => new Promise((resolve) => { srv.close(() => resolve()); if (srv.closeAllConnections) srv.closeAllConnections(); }),
   };
 }
 
-module.exports = { createModelStandIn, classify, readAnthropic, readResponses, pictureInfo, urlPicture, reviewStep, MARKER_RE, REVIEW_TOOL, REVIEW_INPUT, REVIEW_DONE_TEXT };
+module.exports = { createModelStandIn, classify, readAnthropic, readResponses, pictureInfo, urlPicture, reviewStep, scriptedCall, MARKER_RE, RAN_FILE, TOOL_NAME, REVIEW_TOOL, REVIEW_INPUT, REVIEW_DONE_TEXT };
