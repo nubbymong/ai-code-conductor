@@ -49,11 +49,13 @@ function session(facts: AttentionFacts) {
   let reads = 0
   let mark = false
   let slow = 0
+  let busy = false
   const opts = {
     assistantOf: () => facts,
     push: (_s: string, on: boolean) => { mark = on },
     readScreen: async () => {
       reads++
+      if (busy) draw()
       const seen = reading
       if (slow) await new Promise((r) => setTimeout(r, slow))
       return seen
@@ -66,6 +68,8 @@ function session(facts: AttentionFacts) {
     shows: (r: ScreenQuestionReading | null) => { reading = r },
     /** Each read from now on takes this long (a far machine). */
     takes: (ms: number) => { slow = ms },
+    /** The terminal draws during every read from now on. */
+    drawsWhileRead: () => { busy = true },
     reads: () => reads,
     marked: () => mark,
     key: (data = '1') => questionScreenKey(SID, data),
@@ -269,6 +273,31 @@ describe.each(ASSISTANTS)('a question ends once the screen no longer shows it: %
     s.shows(GONE)
     await later(5_000)
     expect(s.marked(), 'the second one has not been on the screen').toBe(true)
+  })
+
+  it('a screen that keeps drawing while it is read brings one more read for each key or event, not one after every read', async () => {
+    for (const ms of [20, 100, 200]) {
+      _resetAttentionSourceForTest()
+      const s = session(facts)
+      s.takes(ms)
+      s.drawsWhileRead()
+      s.shows(Q)
+      s.send(...asks('c1', 'a1'))
+      /** The reads in a minute of a screen that draws ten times a second. */
+      const minute = async (): Promise<number> => {
+        const from = s.reads()
+        for (let i = 0; i < 600; i++) { draw(); await later(100) }
+        return s.reads() - from
+      }
+      expect(await minute(), `${ms} ms, a question nobody touches`).toBe(2)
+      s.send(ev('PreToolUse', { agent: 'a2', tool: 'Read', call: 'r1', turn }))
+      expect(await minute(), `${ms} ms, after an event`).toBe(2)
+      // A key brings its reads of the next two seconds, then the one more.
+      s.key('\x1b[B')
+      expect(await minute(), `${ms} ms, after a key`).toBeLessThanOrEqual(6)
+      expect(await minute(), `${ms} ms, and then none`).toBe(0)
+      expect(s.marked()).toBe(true)
+    }
   })
 
   it('an event that comes while the screen is being read is followed by a read at the next output', async () => {
