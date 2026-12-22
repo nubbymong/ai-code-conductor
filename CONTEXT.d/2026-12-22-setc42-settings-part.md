@@ -9,9 +9,11 @@
   `userSettings` at all three places.
 - A user sees one difference: on macOS and Linux the copy of Claude Code's
   settings in an added account is 0600 (the folder was 0700 already). A POSIX
-  test holds it. Every guard, refusal word and record is as before. One word is
-  new and unreachable in practice (a build with no registered package now says
-  no settings copy was written; a start fails there first).
+  test holds it. Every guard, refusal word and record is as before, bar one path
+  no start reaches (the providers are composed before anything else): with no
+  registered package the record says no settings copy was written, and a copy
+  from an earlier start is left in place, not removed, since the file's name
+  comes from the part.
 - Held before the move by `tests/wp1/managed-launch.test.ts` ("the profile
   settings copy on disk"): the sanitised copy and the untouched source; over 128
   KB; not JSON and not an object, with the stale copy removed; source deleted;
