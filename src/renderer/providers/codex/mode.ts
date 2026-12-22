@@ -78,7 +78,8 @@ export function codexModeControl(rows: Rows): SessionModeControl {
     if (!liveRun(s)) return { id: saved, label: label(saved), title: 'Applies at the next start', from: 'saved', ...(rows[saved].tone ? { tone: rows[saved].tone } : {}) }
     const restart = waitsForRestart(s, saved)
     const rights = s.rights
-    const shown = rights?.turn ?? rights?.conv
+    // Where the record is not known the conversation's setting beside it is not what may be running (RunRightsReport).
+    const shown = rights?.unknown ? undefined : rights?.turn ?? rights?.conv
     const asked = s.modeAsked !== undefined && CODEX_PERMISSION_PRESETS.includes(s.modeAsked as CodexPermissionsPreset) ? label(s.modeAsked as CodexPermissionsPreset) : undefined
     const more: string[] = []
     if (saved === 'default' && s.fullAccessGiven === true) more.push('This conversation restarts as Standard')

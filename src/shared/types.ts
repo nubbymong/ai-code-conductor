@@ -646,8 +646,9 @@ export interface RunRights {
 }
 
 /** The rights a session's record says now: `turn` those of the running turn (absent: none runs, or not known) and `conv` those
- *  of the conversation, which the next turn takes. `unknown`: part of the record was not read, so the mode is not known. All
- *  absent: the run has written none yet. */
+ *  of the conversation, which the next turn takes. `unknown`: part of the record was not read and the running turn has not
+ *  been read since, so the mode is not known; `conv` may stand beside it and is not what runs. All absent: the run has
+ *  written none yet. */
 export interface RunRightsReport {
   turn?: RunRights
   conv?: RunRights

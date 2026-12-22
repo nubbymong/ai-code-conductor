@@ -85,12 +85,19 @@ describe('the reading', () => {
     expect(readAll([full(1), mine], since, { keepsFullAccess: true }).conv?.sandbox).toBe('read-only')
   })
 
-  it('after a passed-over part nothing is known until a line says it, and a turn line of an unread turn is not the conversation\'s', () => {
-    expect(readAll([], 0, { afterGap: true })).toEqual({ unknown: true })
-    expect(readAll([full(1)], 0, { afterGap: true })).toEqual({ turn: { sandbox: 'none', asks: 'never', reviewer: 'user' } })
-    expect(readAll([full(1, 'set')], 0, { afterGap: true }).conv?.sandbox).toBe('none')
-    const started = JSON.stringify({ timestamp: ts(1), type: 'event_msg', payload: { type: 'task_started' } })
-    expect(readAll([started, full(2)], 0, { afterGap: true }).conv?.sandbox).toBe('none')
+  // After a passed-over part, a settings line says what the conversation is on, not what the turn that may be running is on.
+  it('after a passed-over part the running turn is not known until a start, an end or a turn line is read, and the report says so though the conversation\'s setting is known', () => {
+    const at = (type: string) => JSON.stringify({ timestamp: ts(1), type: 'event_msg', payload: { type } })
+    const gap = (lines: string[]) => readAll(lines, 0, { afterGap: true })
+    const on = { sandbox: 'none', asks: 'never', reviewer: 'user' }
+    expect(gap([])).toEqual({ unknown: true })
+    expect(gap([full(1, 'set')])).toEqual({ conv: on, unknown: true })
+    expect(gap([full(1)])).toEqual({ turn: on })
+    expect(gap([at('task_complete'), full(2, 'set')])).toEqual({ conv: on })
+    expect(gap([at('turn_aborted'), full(2, 'set')])).toEqual({ conv: on })
+    expect(gap([at('task_started')])).toEqual({ unknown: true })
+    expect(gap([full(1, 'set'), at('task_started')])).toEqual({ conv: on })
+    expect(gap([at('task_started'), full(2)])).toEqual({ turn: on, conv: on })
   })
 })
 

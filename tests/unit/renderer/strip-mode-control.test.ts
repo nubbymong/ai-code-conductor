@@ -105,6 +105,8 @@ describe("Codex's mode control: what the pill says (#847)", () => {
   it('with nothing written yet it is the mode the run was started with', () => {
     expect(control().current(codex({ launchedCodexPreset: 'unrestricted' }))).toMatchObject({ label: 'Unrestricted', tone: 'danger', from: 'launch', title: 'As started' })
     expect(control().current(codex({ rights: { unknown: true } }))).toMatchObject({ id: null, label: 'Not known' })
+    // The conversation's setting is read and the running turn is not: the pill does not name the setting as what runs.
+    expect(control().current(codex({ rights: { conv: rights({ sandbox: 'read-only' }), unknown: true } }))).toMatchObject({ id: null, label: 'Not known' })
   })
 
   it('rights of no named mode are Custom, in the danger tone without a sandbox, with both in the title', () => {

@@ -127,11 +127,14 @@ export interface CodexRightsTrack {
   turn: RunRights | null
   conv: RunRights | null
   settled: boolean
+  /** A start, an end or a turn line was read: whether a turn runs, and on what, is known. */
+  turnRead: boolean
 }
 
-export const newCodexRightsTrack = (afterGap = false): CodexRightsTrack => ({ turn: null, conv: null, settled: afterGap })
+export const newCodexRightsTrack = (afterGap = false): CodexRightsTrack => ({ turn: null, conv: null, settled: afterGap, turnRead: false })
 
 export function applyCodexRights(track: CodexRightsTrack, event: CodexRightsEvent): void {
+  if (event.kind !== 'set') track.turnRead = true
   if (!('rights' in event)) {
     track.turn = null
     if (event.kind === 'start') track.settled = false
@@ -144,7 +147,7 @@ export function applyCodexRights(track: CodexRightsTrack, event: CodexRightsEven
 
 /** One watched run's reading of its record: the lines of this run (`run`), and those older than it (`older`), which count
  *  for one thing only, the full access a resume that names no rights gives back. `unknown`: a part of the record was passed
- *  over, or when the run began is not known. */
+ *  over, or when the run began is not known; the report says so until the running turn has been read since. */
 export interface CodexRunRights {
   run: CodexRightsTrack
   older: CodexRightsTrack
@@ -167,7 +170,7 @@ export function codexRightsReport(state: CodexRunRights): RunRightsReport {
   const { turn } = state.run
   const kept = state.keepsFullAccess && !turn && state.older.conv?.sandbox === 'none' ? state.older.conv : null
   const conv = state.run.conv ?? kept
-  return { ...(turn ? { turn } : {}), ...(conv ? { conv } : {}), ...(state.unknown && !turn && !conv ? { unknown: true as const } : {}) }
+  return { ...(turn ? { turn } : {}), ...(conv ? { conv } : {}), ...(state.unknown && (!state.run.turnRead || (!turn && !conv)) ? { unknown: true as const } : {}) }
 }
 
 /** A mode the app names, or `custom` for anything else. */

@@ -175,6 +175,10 @@ describe('the rights of a running session', () => {
     expect(a.said()).toEqual({ unknown: true })
     append(file, set('standard'), tokens())
     await poll()
+    expect(a.said()).toMatchObject({ conv: { sandbox: 'workspace' }, unknown: true })
+    append(file, event('task_complete'), tokens())
+    await poll()
+    expect(a.said()?.unknown).toBeUndefined()
     expect(sandboxOf(a.said())).toBe('workspace')
   })
 })
@@ -219,6 +223,39 @@ describe('the part of a large record that was passed over', () => {
     await vi.waitFor(() => expect(sandboxOf(w.said())).toBe('workspace'), { timeout: 5_000, interval: 20 })
     appendFileSync(file, filler(512 * 1024) + set('full') + '\n' + event('task_started') + '\n' + filler(3 * 1024 * 1024))
     await vi.waitFor(() => expect(sandboxOf(w.said())).toBe('none'), { timeout: 10_000, interval: 20 })
+  })
+
+  // The turn that runs on full access starts in the passed-over part; a settings line in the tail says read-only. Until the
+  // middle is read the running turn is not known, and the report says so.
+  const tailSays = (file: string) => {
+    write(file, ...long(now))
+    appendFileSync(file, filler(512 * 1024))
+    append(file, event('task_started'), turn('full'))
+    appendFileSync(file, filler(2 * 1024 * 1024))
+    append(file, set('read-only'))
+  }
+  const saidLess = (u: StatuslineData) => sandboxOf(u.rights) === 'read-only' && !u.rights?.unknown
+
+  it('a settings line in the tail never says less access than the running turn has', async () => {
+    const sessions = realm()
+    const file = rolloutFile(sessions)
+    tailSays(file)
+    const w = watch(sessions)
+    expect(w.updates[0]?.rights).toMatchObject({ conv: { sandbox: 'read-only' }, unknown: true })
+    await vi.waitFor(() => expect(w.said()?.turn?.sandbox).toBe('none'), { timeout: 10_000, interval: 20 })
+    expect(w.updates.some(saidLess)).toBe(false)
+  })
+
+  it('and where the middle cannot be read it stays not known', async () => {
+    const sessions = realm()
+    const file = rolloutFile(sessions)
+    tailSays(file)
+    const open = vi.spyOn(fsPromises, 'open').mockRejectedValue(new Error('unreadable'))
+    const w = watch(sessions)
+    await vi.waitFor(() => expect(open).toHaveBeenCalled())
+    await __codexCountsSettledForTests()
+    expect(w.said()).toMatchObject({ conv: { sandbox: 'read-only' }, unknown: true })
+    expect(w.updates.some(saidLess)).toBe(false)
   })
 
   it('lines after the passed-over part are applied again over it', async () => {
