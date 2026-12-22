@@ -134,13 +134,15 @@ export function codexModeControl(rows: Rows): SessionModeControl {
       more.unshift(planOff ? 'As started. Codex is not in Plan mode: type /plan' : 'As started')
     }
     // What a restart gives, wherever it is not what the pill shows (on Default the words above say it).
-    if (saved !== 'default' && saved !== read.id) more.push(`A restart goes back to ${label(saved)}`)
+    const gives = saved !== 'default' && saved !== read.id
+    if (gives) more.push(`A restart gives ${label(saved)}`)
     // Asked for and not yet in the record: the pill keeps what the record says.
     if (asked !== undefined && label(asked) !== read.label) more.unshift(`Asked for ${label(asked)}${pick?.goes === 'turnEnd' ? '. Waiting for Codex' : ''}`)
     // Refused while no pill was there to say so: said until the pill reads what was picked, or another pick.
     const notSent = missed !== undefined && label(missed) !== read.label ? refused?.why : undefined
     if (notSent) more.unshift(`${label(missed!)} not set: ${notSent}`)
-    if (restart) more.push(RESTART_TO_APPLY)
+    // Said once: a title that says what a restart gives does not go on to ask for one.
+    if (restart && !gives) more.push(RESTART_TO_APPLY)
     return { ...read, title: more.join('. ') || 'As Codex says', ...(restart ? { restart: true as const } : {}), ...(notSent ? { notSent } : {}) }
   }
 
