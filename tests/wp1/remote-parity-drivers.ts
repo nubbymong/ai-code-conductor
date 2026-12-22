@@ -126,6 +126,8 @@ const SECOND_RECORDED_HELPER_STATUS: Obj = {
     secondary: { used: 62, minutes: 10080, resets: 1900500000 },
   },
   at: '2030-03-17T17:46:40Z',
+  // The helper's own clock when it made the status (PARI42 PR 8), which dates each report.
+  now: Date.parse('2030-03-17T17:50:00Z'),
   // From helper 0.5.0 (PARI42 PR 8): every limit's report, the lines and the time.
   reports: [{ id: 'codex', plan: 'plus', at: '2030-03-17T17:46:40Z', primary: { used: 41, minutes: 300, resets: 1900000000 }, secondary: { used: 62, minutes: 10080, resets: 1900500000 }, credits: { has: true, unlimited: false, balance: '10' } }],
   lines: { added: 3, removed: 1 },

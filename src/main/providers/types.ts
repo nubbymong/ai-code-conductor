@@ -346,7 +346,10 @@ export interface RemoteAccountUsage {
   tabSession?(tabId: string, profileId: string | null): void | Promise<void>
   /** The windows the tab's own status frame
    *  reported for that account (usage/remote-tab-usage.ts
-   *  helperFrameBuckets), as its session's live reading. Absent: not kept. */
+   *  helperFrameBuckets), as its session's live reading. Each carries
+   *  `readingAt` when the status said when it was read (a machine's own
+   *  clock); the reading is then filed with that time, never now. Absent:
+   *  not kept. */
   tabReading?(tabId: string, profileId: string, buckets: UsageBucket[]): void | Promise<void>
   /** 2.1.3-beta.42 (PARI42 PR 8): the saved copy of the limits the tab's machine keeps, both of its account names agreed, with the
    *  time it was read there by this computer's clock (`at`): filed under that account by a frame's checks. Absent: not kept. */
@@ -524,6 +527,8 @@ export type RemoteStatusLine = Partial<Omit<StatuslineData, 'sessionId'>> & {
    *  provider's mapping sets them (a host's own keys are cut before it), and main alone turns them into the strip's fields. */
   machineLimits?: UsageBucket[]
   machineCredits?: AllowanceCredits | null
+  /** The five-hour and weekly pair's time is not known (its report has none that reads): drawn so, and filed nowhere. */
+  machineTimeUnknown?: true
 }
 
 /** A provider's launch of a session on another machine through the session

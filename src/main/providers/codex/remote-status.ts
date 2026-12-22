@@ -12,11 +12,11 @@
 //   a field too long, of another type, or holding a path is dropped. Prompts,
 //   tool inputs and results, the transcript path and the folder never come.
 // - The status line. Codex has no status command; the helper's hook mode, at
-//   each of Codex's hook events, reads the end of Codex's one session file for
-//   the conversation (helper/src/codex_status.rs) and posts only numbers and
+//   each of Codex's hook events, reads Codex's one session file for the
+//   conversation (helper/src/codex_status.rs) and posts only numbers and
 //   labels: the model, the effort, the token counts, the context window and
-//   the account's limits, and the time of the reading. No conversation text
-//   leaves the host. The app cuts the status to CODEX_REMOTE_STATUS_KEEP and
+//   the account's limits, the time of each report and the helper's own clock
+//   when it made the status. No conversation text leaves the host. The app cuts the status to CODEX_REMOTE_STATUS_KEEP and
 //   maps it as the local tail maps Codex's session file (telemetry.ts
 //   mapTokenCountToStatusline, withAllowance), field by field again here.
 //
@@ -68,6 +68,8 @@ export const CODEX_REMOTE_STATUS_KEEP: readonly string[] = [
   'limits.primary.used', 'limits.primary.minutes', 'limits.primary.resets',
   'limits.secondary.used', 'limits.secondary.minutes', 'limits.secondary.resets',
   'at',
+  // The helper's own clock when it made the status (PARI42 PR 8): a report's age is that clock less the report's time.
+  'now',
   // 2.1.3-beta.42 (PARI42 PR 8): from helper 0.5.0, the newest report of each limit by its id, the lines and the time.
   'reports[].id', 'reports[].name', 'reports[].plan', 'reports[].at',
   'reports[].primary.used', 'reports[].primary.minutes', 'reports[].primary.resets',
@@ -118,19 +120,31 @@ function creditsOf(raw: unknown): Record<string, unknown> | null | undefined {
   return c.none === true ? null : { has_credits: c.has, unlimited: c.unlimited, balance: c.balance }
 }
 
+/** A report stamped later than the status that carries it, by more than this, is of no usable time (the same clock made both). */
+const REPORT_AHEAD_MAX_MS = 60_000
+
+/**
+ * When one report was read, by this computer's clock: the age it had on the machine (the status's own clock, `machineNow`, less the
+ * report's time `at`) taken from `now` here, so a wrong clock there does no harm, and an old report is as old here. Null when
+ * either is unknown or the report is later than its status: a time not known, never now.
+ */
+function readHere(at: number, machineNow: number | undefined, now: number): number | null {
+  if (machineNow === undefined || !Number.isFinite(at) || at > machineNow + REPORT_AHEAD_MAX_MS) return null
+  return now - Math.max(0, machineNow - at)
+}
+
 /**
  * One reading of the reports a status holds (`reports`, the newest of each limit), read by the rules the local tail reads a
- * rollout by (rate-limits.ts). Their times are the machine's clock: the newest is as new as this status (`now`), and each other
- * keeps its age against it, so a wrong clock there does no harm. Null when none reads.
+ * rollout by (rate-limits.ts), each with its own age (readHere). Null when none reads.
  */
 function reportsReading(payload: Readonly<Record<string, unknown>>, now: number): AllowanceReading | null {
   if (!Array.isArray(payload.reports)) return null
+  const machineNow = count(payload.now)
   const reports = payload.reports.slice(0, REPORTS_MAX).map((raw) => {
     const r = objectAt(raw)
     const at = label(r.at, AT_RE)
     return { r, at: at ? Date.parse(at) : NaN }
   })
-  const newest = Math.max(...reports.map((x) => x.at).filter(Number.isFinite))
   // Oldest first, as the merge takes them.
   reports.sort((a, b) => (Number.isFinite(a.at) ? a.at : -Infinity) - (Number.isFinite(b.at) ? b.at : -Infinity))
   return mergeAllowanceReadings(reports.map(({ r, at }) => {
@@ -148,7 +162,7 @@ function reportsReading(payload: Readonly<Record<string, unknown>>, now: number)
       ...(secondary ? { secondary } : {}),
       ...(credits !== undefined ? { credits } : {}),
     }
-    return normaliseCodexRateLimits(raw, 'rollout', Number.isFinite(at) ? now - (newest - at) : null, now)
+    return normaliseCodexRateLimits(raw, 'rollout', readHere(at, machineNow, now), now)
   }))
 }
 
@@ -214,8 +228,10 @@ export function codexRemoteStatusLine(payload: Readonly<Record<string, unknown>>
   if (ms !== undefined) s.totalDurationMs = ms
   const reading = reportsReading(payload, now)
   if (reading) {
-    const { usageBuckets, allowanceCredits, windowsTimeUnknown: _unknown, ...allowance } = withAllowance<RemoteStatusLine>({}, reading, true)
+    const { usageBuckets, allowanceCredits, windowsTimeUnknown, ...allowance } = withAllowance<RemoteStatusLine>({}, reading, true)
     Object.assign(s, allowance)
+    // The pair's time is not known: told to main, which draws it so and files nothing.
+    if (windowsTimeUnknown) s.machineTimeUnknown = true
     if (usageBuckets) s.machineLimits = usageBuckets as RemoteStatusLine['machineLimits']
     s.machineCredits = allowanceCredits ?? null
   }
@@ -227,8 +243,11 @@ export function codexRemoteStatusLine(payload: Readonly<Record<string, unknown>>
     const plan = label(limits.plan, PLAN_RE)
     const at = label(payload.at, AT_RE)
     const atMs = at ? Date.parse(at) : NaN
+    // A holder from before the status's clock sends none: its pair is read as it always was (no time of its own).
+    const machineNow = count(payload.now)
+    const readAt = machineNow === undefined ? (Number.isFinite(atMs) ? atMs : null) : readHere(atMs, machineNow, now)
     const raw = { ...(id ? { limit_id: id } : {}), ...(plan ? { plan_type: plan } : {}), ...(primary ? { primary } : {}), ...(secondary ? { secondary } : {}) }
-    const reading = normaliseCodexRateLimits(raw, 'rollout', Number.isFinite(atMs) ? atMs : null, now)
+    const reading = normaliseCodexRateLimits(raw, 'rollout', readAt, now)
     const main = reading?.limits.find((l) => l.limitId === CODEX_DEFAULT_LIMIT_ID)
     if (main?.primary) {
       s.rateLimitCurrent = Math.round(main.primary.usedPercent)
@@ -239,6 +258,10 @@ export function codexRemoteStatusLine(payload: Readonly<Record<string, unknown>>
       s.rateLimitWeekly = Math.round(main.secondary.usedPercent)
       const iso = isoFromEpochMs(main.secondary.resetsAt)
       if (iso) s.rateLimitWeeklyResets = iso
+    }
+    if (machineNow !== undefined && (main?.primary || main?.secondary)) {
+      if (readAt === null) s.machineTimeUnknown = true
+      else s.rateLimitsAt = readAt
     }
   }
   // CXF38 part 2 (2.1.3-beta.38): a count (the conversation's token totals)

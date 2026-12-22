@@ -480,6 +480,8 @@ async function codexTabReading(tabId: string, accountId: string, buckets: UsageB
   const frame = buckets.filter((b) => b && (b.key === 'session:' || b.key === 'weekly_all:') && typeof b.percent === 'number' && Number.isFinite(b.percent))
   if (frame.length === 0) return
   const now = Date.now()
+  // The time the status said its pair was read (helper-status.ts, a machine's own clock), when it did: never now then.
+  const made = frame.map((b) => b.readingAt).filter((t): t is number => typeof t === 'number' && Number.isFinite(t))
   const held = await codexHeldWindows(accountId)
   // The tab ended, or moved to another account, while the account's reading was read.
   if (CODEX_TAB_REPORTS.get(tabId) !== tab) return
@@ -489,7 +491,7 @@ async function codexTabReading(tabId: string, accountId: string, buckets: UsageB
     void import('../../debug-logger').then((l) => l.logInfo(`[codex-usage] helper tab ${tabId}: a frame was not filed under its account, because ${why}. Later refusals of this start are not logged.`)).catch(() => {})
   })
   if (!mayFile) return
-  const reading = allowanceOfFrame(frame, now)
+  const reading = allowanceOfFrame(frame, made.length > 0 ? Math.min(now, ...made) : now)
   if (reading) tab.session.record(reading)
 }
 

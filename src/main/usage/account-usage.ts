@@ -609,7 +609,10 @@ export function recordHelperTabUsage(tabId: string, profileId: string, buckets: 
   hydrateSnapshots()
   // The checks are one function handed the held reading (usage/helper-frame-check.ts), as every provider's source uses them.
   if (!helperFrameMayBeFiled(tabId, clean, lastGoodUsage.get(profileId)?.buckets, now, (why) => noteHelperFrameRefused(tabId, why))) return
-  fileLiveReading(tabId, profileId, clean, now)
+  // A status that says when its pair was read (RemoteAccountUsage.tabReading) is filed with that time, never now.
+  const made = clean.map((b) => b.readingAt).filter((t): t is number => typeof t === 'number' && Number.isFinite(t))
+  if (made.length === 0) fileLiveReading(tabId, profileId, clean, now)
+  else fileLiveReading(tabId, profileId, clean.map(({ readingAt: _at, ...b }) => b), Math.min(now, ...made))
 }
 
 /**

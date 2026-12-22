@@ -282,6 +282,7 @@ describe('the age of a report reaches the strip and the account\'s figure', () =
       ? { id: 'codex_other', name: 'A model', at, primary: { used: 90, minutes: 10080, resets: WEEK_S } }
       : { id: 'codex', at, secondary: { used: 40, minutes: 10080, resets: WEEK_S } }],
   }, CODEX_REMOTE_STATUS_KEEP), NOW)!
+  /** When each filed frame says it was read. */
   let read: Array<Array<number | undefined>> = []
   const FILING: RemoteAccountUsage = { ...SOURCE, tabReading: (_t, _p, frame) => { read.push(frame.map((b) => b.readingAt)) } }
   beforeEach(() => { read = [] })
@@ -296,7 +297,8 @@ describe('the age of a report reaches the strip and the account\'s figure', () =
     await begin('tab-old', 'launch')
     dispatchHelperStatus('tab-old', posted(iso(HOST_NOW - TEN_HOURS)))
     await settle()
-    expect(last().rateLimitsAt).toBe(NOW - TEN_HOURS)
+    // The frame's own delivery (a later one, after the account's reading, carries the account fields alone).
+    expect(sent.filter((p) => p.rateLimitWeekly !== undefined).map((p) => p.rateLimitsAt)).toEqual([NOW - TEN_HOURS])
     expect(buckets().map((b) => b.readingAt)).toEqual([NOW - TEN_HOURS])
     expect(read).toEqual([[NOW - TEN_HOURS]])
   })

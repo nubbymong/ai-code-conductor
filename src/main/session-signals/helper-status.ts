@@ -48,7 +48,8 @@ export function dispatchHelperStatus(appPtyId: string, line: Readonly<Record<str
   if (!win) return
   const {
     transcriptPath: _path, usageBuckets: _buckets, rateLimitExtra: _extra, rateLimitExtraAt: _extraAt, accountEmail: _account,
-    remoteAccountNotShown: _accountWhy, remoteUsageNotShown: _usageWhy, allowanceCredits: _credits, machineLimits, machineCredits, ...shown
+    remoteAccountNotShown: _accountWhy, remoteUsageNotShown: _usageWhy, allowanceCredits: _credits, machineLimits, machineCredits,
+    machineTimeUnknown, ...shown
   } = line
   const data = sanitiseStatusPayload({ ...shown, sessionId: appPtyId })
   if (!data) return
@@ -59,22 +60,26 @@ export function dispatchHelperStatus(appPtyId: string, line: Readonly<Record<str
   const st = helperAccounts.get(appPtyId)
   if (st) { st.statusSeen = true; tellTabStatus(appPtyId, st) }
   const buckets = helperFrameBuckets(data)
-  if (!st || buckets.length === 0) {
+  // The provider's word that the pair's own time is not known (a machine's report with none that reads).
+  const unknown = machineTimeUnknown === true
+  const named = limits && limits.length > 0 ? limits : undefined
+  if (!st || (buckets.length === 0 && !named)) {
     if (st) noteOwnLimits(st, limits, false)
-    deliverStatus({ ...data, ...(!st && limits ? { usageBuckets: limits as StatuslineData['usageBuckets'] } : {}), ...helperAccountFields(appPtyId) }, win, { usageIsThisComputers: true })
+    deliverStatus({ ...data, ...(unknown ? { windowsTimeUnknown: true } : {}), ...(!st && limits ? { usageBuckets: limits as StatuslineData['usageBuckets'] } : {}), ...helperAccountFields(appPtyId) }, win, { usageIsThisComputers: true })
     refreshHelperUsageIfDue(appPtyId)
     return
   }
-  const key = windowsKey(buckets)
+  // A status with only limits by name is judged new or held by the same rule as one with windows.
+  const key = windowsKey(buckets.length > 0 ? buckets : named!)
   const at = helperNow()
-  const verdict = judgeFrame(st, key, data, at)
+  const verdict = judgeFrame(st, { key, data, at, limits, unknown })
   if (verdict === 'earlier') {
     // Another account's windows (kind b below): neither drawn nor filed.
     deliverStatus({ ...withoutWindows(data), ...helperAccountFields(appPtyId) }, win, { usageIsThisComputers: true })
     return
   }
-  if (verdict === 'held') {
-    // Not known to be new (kind a below): drawn muted, with no age, and filed nowhere.
+  if (verdict === 'held' || unknown) {
+    // Not known to be new (kind a below), or of a time the machine could not say: drawn muted, with no age, and filed nowhere.
     // The reading this computer holds of the account is still read again once
     // it is due, as for any frame: it files nothing.
     st.seenWindows = key
@@ -84,8 +89,7 @@ export function dispatchHelperStatus(appPtyId: string, line: Readonly<Record<str
     refreshHelperUsageIfDue(appPtyId)
     return
   }
-  noteOwnLimits(st, limits, false)
-  newFrame(appPtyId, data, buckets, key, at)
+  newFrame(appPtyId, data, buckets, limits, key, at)
 }
 
 /** The credits a provider's mapping gave: the three fields, or null for none now; undefined for anything else. */
@@ -100,14 +104,23 @@ function machineCreditsOf(v: unknown): StatuslineData['allowanceCredits'] | unde
 /** A frame whose windows are known to be new: its own windows are noted BEFORE
  *  its first delivery, so what the strip draws of this frame already has them
  *  (PARI42 D10); then the windows are filed and the strip's reading is read
- *  again once it is due. */
-function newFrame(appPtyId: string, data: StatuslineData, buckets: UsageBucket[], key: string, at: number): void {
+ *  again once it is due. A status that says when its pair was read (a machine's
+ *  own clock, data.rateLimitsAt) is shown and filed with that time, never now. */
+function newFrame(appPtyId: string, data: StatuslineData, buckets: UsageBucket[], limits: readonly UsageBucket[] | undefined, key: string, at: number): void {
   const win = getStatusWindow()
   const st = helperAccounts.get(appPtyId)
   if (!win || !st) return
-  noteOwnWindows(st, buckets, at)
+  const made = typeof data.rateLimitsAt === 'number' && Number.isFinite(data.rateLimitsAt) ? data.rateLimitsAt : undefined
+  noteOwnLimits(st, limits, false)
+  noteOwnWindows(st, buckets, made ?? at)
   deliverStatus({ ...data, ...helperAccountFields(appPtyId) }, win, { usageIsThisComputers: true })
-  if (fileHelperWindows(appPtyId, st, buckets, key)) return
+  if (buckets.length === 0) {
+    st.seenWindows = key
+    refreshHelperUsageIfDue(appPtyId)
+    return
+  }
+  const filed = made === undefined ? buckets : buckets.map((b) => ({ ...b, readingAt: made }))
+  if (fileHelperWindows(appPtyId, st, filed, key)) return
   refreshHelperUsageIfDue(appPtyId)
 }
 
@@ -144,7 +157,12 @@ function noteOwnLimits(st: HelperAccount, limits: readonly UsageBucket[] | undef
 //       with other windows comes. A launch lets go of (a) only.
 type FrameVerdict = 'earlier' | 'held' | 'new'
 
-function judgeFrame(st: HelperAccount, key: string, data: StatuslineData, at: number): FrameVerdict {
+/** A status with windows or limits by name, as it came: the key of what it shows, when (by this computer's clock), and whether
+ *  the provider said its own time is not known. */
+interface HeldFrame { key: string; data: StatuslineData; at: number; limits?: readonly UsageBucket[]; unknown: boolean }
+
+function judgeFrame(st: HelperAccount, frame: HeldFrame): FrameVerdict {
+  const { key } = frame
   if (st.earlierWindows !== undefined) {
     if (key === st.earlierWindows) {
       // A link's return that this frame was the replay of: used up with it, so
@@ -165,7 +183,7 @@ function judgeFrame(st: HelperAccount, key: string, data: StatuslineData, at: nu
     if (st.unsure) return 'held'
   }
   if (!st.start?.applied) {
-    st.pending = { key, data, at }
+    st.pending = frame
     return 'held'
   }
   if (st.unsure) {
@@ -186,7 +204,8 @@ function settleHeldFrames(appPtyId: string, st: HelperAccount, kind: 'launch' | 
     return
   }
   st.unsure = undefined
-  if (pending) newFrame(appPtyId, pending.data, helperFrameBuckets(pending.data), pending.key, pending.at)
+  // One of a time not known was drawn so already, and stays filed nowhere.
+  if (pending && !pending.unknown) newFrame(appPtyId, pending.data, helperFrameBuckets(pending.data), pending.limits, pending.key, pending.at)
 }
 
 /** 2.1.3-beta.42 (PARI42 PR 6, D35): nothing will report the allowance of a tab on a machine whose package waited for a status line
@@ -262,9 +281,9 @@ interface HelperAccount {
   /** Kind (a), below: windows shown since a replay may have come, as a key
    *  (null: the next frame's windows), held until a status with others comes. */
   unsure?: { key: string | null }
-  /** The newest frame with windows that came before this start's kind was
-   *  known, held back until it is. */
-  pending?: { key: string; data: StatuslineData; at: number }
+  /** The newest frame with windows or limits that came before this start's
+   *  kind was known, held back until it is. */
+  pending?: HeldFrame
   /** A status of this start has come (PARI42 D18): told to the usage source once the tab's session on its account is open, and at
    *  each status after it. Set by dispatchHelperStatus, whatever its windows are or whether they are held back. */
   statusSeen?: boolean

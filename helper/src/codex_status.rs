@@ -13,7 +13,8 @@
 //! Only numbers and labels leave the file: the model and effort of the
 //! newest turn, the token counts and context window of the newest count, the
 //! account's newest limits (their id, plan, use, window length and reset),
-//! and that count's time; from 0.5.0 also the newest report of each limit by
+//! and that count's time; from 0.5.0 also the helper's own clock (`now`),
+//! the newest report of each limit by
 //! its id (at most 8, with the account's credits), the lines its completed
 //! edits added and removed, and the conversation's time, the last two only
 //! for a file of at most `MAX_COUNT_FILE_BYTES`. No text of the conversation,
@@ -216,6 +217,8 @@ pub fn status_from_file(bytes: &[u8], whole: bool, started: Option<u64>, now: u6
     if members.is_empty() {
         return None;
     }
+    // The helper's own clock when this was read: the app dates each report by it, whatever its own clock says.
+    members.push(("now", Value::uint(now.min(MAX_COUNT))));
     if whole {
         if let Some(counted) = counted_in(bytes, started) {
             members.push(("lines", Value::obj(vec![("added", Value::uint(counted.added.min(MAX_COUNT))), ("removed", Value::uint(counted.removed.min(MAX_COUNT)))])));
