@@ -19,6 +19,9 @@ import * as os from 'os'
 import * as path from 'path'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { RemoteHelperPty, remoteSessionId, remoteLaunchSpec, remotePlainLaunchSpec, remoteCwd, hostLang, hostRunEnv } from '../../../src/main/remote-helper/session'
+import { remoteLaunchOf } from '../../../src/main/remote-helper'
+import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
+import type { RemoteSignalDeps } from '../../../src/main/remote-helper/signals'
 import { REACH_SCHEDULE } from '../../../src/main/remote-helper/reach'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { HolderRecord } from '../../../src/main/session-helper/protocol'
@@ -541,6 +544,74 @@ describe('remote session: no ssh on this computer', () => {
     ssh.children[1].kill()
     await until('the log line', () => logs.includes(line))
     expect(ssh.scripts()).toEqual(['hold', 'bridge'])
+    t.pty.kill()
+    await t.pty.ended
+  })
+})
+
+// 2.1.3-beta.42 (PARI42 PR 8, review): a holder from before the limits read cannot be asked over its connection; only then is the
+// installed helper's field mode asked for the same object, once per start, after the attach and never held for. A holder that offers
+// `limits` costs no ssh call of its own: its connection asks (machine-limits.ts).
+describe('remote session: the machine\'s copy of the limits and an older holder', () => {
+  const NEWER: RemoteMachineRecord = { ...MACHINE, helper: { version: '0.5.0', sha256: SHA, folder: `0.5.0-${SHA.slice(0, 12)}` } }
+  const REPORT = { now: 1766368800000, copy: null, account: { uuid: 'u1', email: 'dev@example.com' } }
+
+  function started(id: string, caps: string[] | null, machine: RemoteMachineRecord = NEWER) {
+    const sid = remoteSessionId(id)
+    const holder = new FakeHolder(sid, id, store)
+    if (caps) holder.caps = caps
+    const asked: string[] = []
+    const got: unknown[] = []
+    const ssh: FakeSsh = new FakeSsh({
+      answer: (c) => {
+        if (c.script === 'hold') return holdAnswer(c, holder)
+        if (c.script === 'reads' || c.script === 'files' || c.script === 'plugin' || c.script === 'unsession') return { stdout: result(c.values[0], {}) }
+        if (c.script !== 'field') return { code: 1 }
+        asked.push(`${c.values[6]} after ${ssh.scripts().includes('bridge') ? 'the bridge' : 'nothing'}`)
+        const printed = c.values[6] === 'usageLimits' ? `${JSON.stringify(REPORT)}\n` : ''
+        return { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${printed}` }
+      },
+      bridge: () => holder.connect(),
+    })
+    const deps: RemoteSignalDeps = {
+      toolsServed: () => true, status: () => {}, event: () => {}, serve: () => true, ended: () => {}, account: () => {},
+      limits: (_id, report) => { got.push(report) },
+    }
+    const plan = remoteLaunchOf(claudeRemoteLaunch, machine, { ssh: { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: false } }, null, () => true, sid, 100, 30)
+    const pty = new RemoteHelperPty({ appPtyId: id, machine, installId: INSTALL, runner: ssh, spec: plan.spec, plan, signals: deps, log: () => {}, reach: testReach({ runner: ssh, machine, installId: INSTALL, quickMs: [10, 10] }), sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
+    pty.onData(() => {})
+    const copyAsks = () => asked.filter((a) => a.startsWith('usageLimits'))
+    return { pty, holder, ssh, got, copyAsks }
+  }
+
+  it('an older holder: the installed helper is asked once, after the attach, and the answer reaches the tab', async () => {
+    const t = started('tab-copy-old', null)
+    await until('the copy', () => t.got.length === 1)
+    expect(t.copyAsks()).toEqual(['usageLimits after the bridge'])
+    expect(t.got).toEqual([REPORT])
+    // A new link attaches again and asks no more.
+    t.ssh.children[t.ssh.scripts().indexOf('bridge')].kill()
+    await until('attached again', () => t.holder.attaches === 2)
+    await new Promise((r) => setTimeout(r, 30))
+    expect(t.copyAsks()).toHaveLength(1)
+    t.pty.kill()
+    await t.pty.ended
+  })
+
+  it('a holder that offers the limits read costs no ssh call for the copy', async () => {
+    const t = started('tab-copy-new', ['core', 'local', 'hooks', 'mcp', 'limits'])
+    await until('attached', () => t.holder.attached !== null)
+    await new Promise((r) => setTimeout(r, 30))
+    expect(t.copyAsks()).toEqual([])
+    t.pty.kill()
+    await t.pty.ended
+  })
+
+  it('an installed helper from before the limits read is not asked', async () => {
+    const t = started('tab-copy-none', null, MACHINE)
+    await until('attached', () => t.holder.attached !== null)
+    await new Promise((r) => setTimeout(r, 30))
+    expect(t.copyAsks()).toEqual([])
     t.pty.kill()
     await t.pty.ended
   })
