@@ -1994,17 +1994,18 @@ export default function App() {
     </ErrorBoundary>
   )
 }
+/** The one writer of the front-cover flag (hooks/useTellFrontShown.ts), a child of App for the reason RestoreCoverHold is. */
+function FrontCover({ restoreRunOn, dialogsHeld, pageDue }: { restoreRunOn: boolean; dialogsHeld: boolean; pageDue: boolean }) {
+  useFrontCovered(restoreRunOn, dialogsHeld, pageDue)
+  return null
+}
+
 /**
  * The cover's hold (2.1.3-beta.42, #825): after the run ends the cover stands 0.5 s whole, 2 s with a session kept (under the splash, at least 0.8 s or until
  * it is gone), counted from the run's end, then goes. A child of App and not a hook in it: App returns early below its hooks, and a hook placed after those
  * returns is called on the render that gets past them and not on the loading render before it, so React stops the window with "Rendered more hooks than
  * during the previous render" (the first Restoring build did exactly that; every start of the built app stayed on its loading screen).
  */
-function FrontCover({ restoreRunOn, dialogsHeld, pageDue }: { restoreRunOn: boolean; dialogsHeld: boolean; pageDue: boolean }) {
-  useFrontCovered(restoreRunOn, dialogsHeld, pageDue)
-  return null
-}
-
 function RestoreCoverHold({ restoreRunOn, restoreView, splashUp, setRestoreRunOn }: {
   restoreRunOn: boolean
   restoreView: RestoreView | null
