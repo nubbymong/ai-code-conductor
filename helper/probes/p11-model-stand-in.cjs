@@ -431,7 +431,9 @@ function createModelStandIn({ onEvent, keepUserTexts = false }) {
         const script = step ? { ...step, ...(toolUse ? { toolUse } : {}), ...(unscripted ? { shape: messagesShape(body) } : {}) } : null;
         onEvent({ ...base, api: c.api, kind: c.kind, run: c.run, images: c.images, text: c.text ? c.text.slice(0, 400) : null, ...(script ? { script } : {}), ...(keepUserTexts && c.api === 'responses' ? { userTexts: userTextsOf(body), effort: (body.reasoning && body.reasoning.effort) || null, toolNames: toolNamesOf(body), callOutputs: callOutputsOf(body) } : {}) });
         const text = !step || unscripted ? (c.kind === 'turn' ? 'p11 ok' : 'ok') : step.step === 'answer' ? REVIEW_DONE_TEXT : REVIEW_NOT_OFFERED_TEXT;
-        if (c.api === 'responses' && c.kind === 'turn' && HOLD_RUN_RE.test(c.run) && !heldOnce.has(c.run)) {
+        // Codex 0.179.0 makes a request beside its turn that lists only apply_patch, and it can come first: not the turn.
+        const beside = toolNamesOf(body).join() === 'apply_patch';
+        if (c.api === 'responses' && c.kind === 'turn' && !beside && HOLD_RUN_RE.test(c.run) && !heldOnce.has(c.run)) {
           heldOnce.add(c.run);
           const run = c.run;
           const stream = responsesStream(res, body, id);

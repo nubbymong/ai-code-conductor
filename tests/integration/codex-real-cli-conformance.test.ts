@@ -1657,7 +1657,9 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     if (NOT_DRAWN_8000) expect(result.delivered, 'never drawn here').toBe(false)
     if (!result.delivered) expect(result, 'said').toMatchObject({ reason: 'not-drawn' })
     expect(carrying(text), PROVE_RED ? WRONG : 'whole and once, or never').toHaveLength(PROVE_RED ? 2 : result.delivered ? 1 : 0)
-    expect(turnRequests('say-long-1'), 'no part of it goes on its own').toHaveLength(carrying(text).length)
+    // Not said delivered: nothing of it went, whole or in part. (Delivered, 0.179.0 also makes a request
+    // of its own beside the turn, which quotes the start of the text.)
+    if (!result.delivered) expect(turnRequests('say-long-1'), 'no part of it goes on its own').toHaveLength(0)
   }), TURN_CASE_MS)
 
   it.each(APPROVALS)('(g) an approval (%s) that comes up %s is not answered', (kind, where, at) => withTui(async (tui) => {
