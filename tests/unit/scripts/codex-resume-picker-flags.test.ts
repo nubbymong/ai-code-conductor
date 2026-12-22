@@ -4,19 +4,21 @@
 // worktree, or the fresh conversation it falls back to). The app passes no
 // launch-time guidance any more (its canvas skills are in the account's own
 // skills folder), so the picker has nothing to take out for another folder.
-// Read from the scripts' text: nothing is started.
-import { describe, it, expect } from 'vitest'
-import { readFileSync } from 'fs'
+// Read from the scripts' text: nothing is started. The library's own
+// functions are run on rollout files of the test's own.
+import { describe, it, expect, afterAll } from 'vitest'
+import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync } from 'fs'
 import { join } from 'path'
+import { tmpdir } from 'os'
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const lib = require('../../../scripts/lib/codex-resume-picker-lib.js') as Record<string, unknown>
 const script = readFileSync(join(__dirname, '../../../scripts/codex-resume-picker.js'), 'utf8')
 const launch = script.slice(script.indexOf('function launchCodex('))
 
-// 2.1.3-beta.42 (#852): a conversation the picker RESUMES also gets the app's
-// resume words (a tab leaving Unrestricted goes on as Standard there); one it
-// starts gets the flags alone.
+// 2.1.3-beta.42 (#852): a conversation the picker RESUMES can also get the app's
+// resume words (Standard, in place of the full access it may have had last);
+// one it starts gets the flags alone.
 describe('the resume words the app gives for a resumed conversation', () => {
   const words = lib.resumeWords as (env: Record<string, string>) => string[]
   const args = lib.buildResumeArgs as (uuid: string | null, flags: string[], extra?: string[]) => string[]
@@ -39,10 +41,74 @@ describe('the resume words the app gives for a resumed conversation', () => {
   })
 })
 
+// #852: the words go to a picked conversation only where it may have had full
+// access last, by its own rollout, so every other pick is left to Codex.
+describe('whether a picked conversation may have had full access last', () => {
+  const mayHave = lib.mayHaveFullAccess as (file: string | undefined) => boolean
+  const root = mkdtempSync(join(tmpdir(), 'ccc-picker-rights-'))
+  afterAll(() => { rmSync(root, { recursive: true, force: true }) })
+  let made = 0
+  const file = (...records: Array<object | string>) => {
+    const p = join(root, `rollout-${++made}.jsonl`)
+    writeFileSync(p, records.map((r) => (typeof r === 'string' ? r : JSON.stringify(r))).join('\n') + '\n')
+    return p
+  }
+  const turn = (payload: object) => ({ type: 'turn_context', payload })
+  const settings = (thread_settings: object) => ({ type: 'event_msg', payload: { type: 'thread_settings_applied', thread_settings } })
+  // As recorded: both spellings at 0.153.4, the profile alone at 0.179.0.
+  const FULL = { sandbox_policy: { type: 'danger-full-access' }, permission_profile: { type: 'disabled' } }
+  const FULL_PROFILE = { permission_profile: { type: 'disabled' } }
+  const WORKSPACE = { sandbox_policy: { type: 'workspace-write' }, permission_profile: { type: 'managed', file_system: { type: 'restricted', entries: [] } } }
+  const WORKSPACE_PROFILE = { permission_profile: { type: 'managed', file_system: { type: 'restricted', entries: [] } } }
+  const READ_ONLY = { sandbox_policy: { type: 'read-only' } }
+  const meta = { type: 'session_meta', payload: { id: '019dd000-0001-7000-8000-0000000000c2', cwd: '/srv/demo' } }
+
+  it('[host] yes for full access in either spelling, and for the recorded rollout', () => {
+    for (const full of [FULL, FULL_PROFILE, { sandbox_policy: { type: 'danger-full-access' } }]) expect(mayHave(file(meta, turn(full))), JSON.stringify(full)).toBe(true)
+    expect(mayHave(join(__dirname, '../../fixtures/codex/cli/0.153.4/rollout-edit.jsonl'))).toBe(true)
+  })
+
+  it('[host] no where the last turn shows a sandbox, whatever an earlier one had', () => {
+    for (const boxed of [WORKSPACE, WORKSPACE_PROFILE, READ_ONLY]) expect(mayHave(file(meta, turn(FULL), turn(boxed))), JSON.stringify(boxed)).toBe(false)
+    expect(mayHave(file(meta, turn(WORKSPACE), '{"type":"turn_context","payload":{"sandbox_'))).toBe(false)
+    expect(mayHave(file(meta, turn(READ_ONLY), turn(FULL_PROFILE)))).toBe(true)
+  })
+
+  it('[host] yes where full access was set after the last turn', () => {
+    expect(mayHave(file(meta, turn(WORKSPACE), settings(FULL_PROFILE)))).toBe(true)
+    expect(mayHave(file(meta, turn(WORKSPACE), settings(WORKSPACE_PROFILE)))).toBe(false)
+    expect(mayHave(file(meta, turn(FULL), settings(WORKSPACE_PROFILE)))).toBe(true)
+  })
+
+  it('[host] yes where it cannot be read: no turn, a shape not known, no file, or a last turn further back than is read', () => {
+    expect(mayHave(file(meta))).toBe(true)
+    expect(mayHave(file(meta, turn({})))).toBe(true)
+    expect(mayHave(file(meta, turn({ permission_profile: { type: 'another' } })))).toBe(true)
+    expect(mayHave(join(root, 'absent.jsonl'))).toBe(true)
+    expect(mayHave(undefined)).toBe(true)
+    const filler = { type: 'response_item', payload: { text: 'x'.repeat(1024 * 1024) } }
+    expect(mayHave(file(meta, turn(WORKSPACE), filler, filler))).toBe(false)
+    expect(mayHave(file(meta, turn(WORKSPACE), filler, filler, filler, filler, filler))).toBe(true)
+  })
+
+  it('[host] a listed conversation says which file it is', () => {
+    const home = join(root, 'home')
+    const now = new Date()
+    const day = join(home, 'sessions', String(now.getUTCFullYear()), String(now.getUTCMonth() + 1).padStart(2, '0'), String(now.getUTCDate()).padStart(2, '0'))
+    mkdirSync(day, { recursive: true })
+    const at = join(day, 'rollout-listed.jsonl')
+    writeFileSync(at, JSON.stringify(meta) + '\n')
+    const walk = lib.walkRollouts as (home: string, days: number, where: string, platform: string) => Array<{ file?: string }>
+    expect(walk(home, 30, '/srv/demo', 'linux').map((r) => r.file)).toEqual([at])
+  })
+})
+
 describe('the picker forwards the app\'s flags unchanged', () => {
   it('[host] every Codex it starts, the fallback included, gets the forwarded flags as they came', () => {
     expect(launch).toContain('const forwarded = getForwardedArgs()')
-    expect(launch).toContain('run(lib.buildResumeArgs(resumeUuid, forwarded, lib.resumeWords(process.env)))')
+    expect(launch).toContain('const words = lib.mayHaveFullAccess(rollout) ? lib.resumeWords(process.env) : []')
+    expect(launch).toContain('run(lib.buildResumeArgs(resumeUuid, forwarded, words))')
+    expect(script).toContain('launchCodex(id, conv.sourceCwd, conv.file)')
     expect(launch).toContain('run(forwarded)')
   })
 
