@@ -163,11 +163,12 @@ const removeFile = (file: string): void => fs.rmSync(file, { force: true })
 
 /** The bytes of a file; null: no file. Throws for any other failure. The buffer is the bound, not a stat: one
  *  descriptor, one read of at most the cap and one byte more, so a file that grows between a stat and a read is never
- *  read whole. A byte past the cap is the refusal. Read only. */
+ *  read whole. A byte past the cap is the refusal. Read only, and the open never waits: a named pipe at the file's
+ *  place would hold it until something wrote there. */
 function readUpTo(file: string, max: number): Buffer | 'too-large' | null {
   let fd: number
   try {
-    fd = fs.openSync(file, 'r')
+    fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0))
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null
     throw e

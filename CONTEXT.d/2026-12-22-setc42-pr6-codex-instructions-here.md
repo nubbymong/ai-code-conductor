@@ -12,8 +12,8 @@
   user's is. A copy put there by hand that says the same follows from then on. A
   file over 128 KB, unreadable or not writable is one line on the account and in
   the log, never its text.
-- Lines: the product code is about +188/-10 (without the changelog and guide) and
-  the tests about +450/-2, against about 90 and 200 planned: the four refusals
+- Lines: the product code is +195/-13 (without the changelog and guide) and
+  the tests +500/-2, against about 90 and 200 planned: the four refusals
   in their own words, the last look before the write, the guards and their
   tests.
 - ADR-009 note. Touches the start of a session and an agent and writes into an
