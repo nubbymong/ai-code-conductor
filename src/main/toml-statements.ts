@@ -111,7 +111,8 @@ function scalar(text: string, at: number): TomlValue {
   if (FLOAT.test(text)) {
     const n = Number(plain)
     if (!Number.isFinite(n)) fail(at)
-    return { type: 'float', value: String(n) }
+    // String(-0) is '0': a float's zero keeps its sign.
+    return { type: 'float', value: Object.is(n, -0) ? '-0' : String(n) }
   }
   const special = INF_NAN.exec(text)
   if (special) return { type: 'float', value: special[2] === 'nan' ? 'nan' : special[1] === '-' ? '-inf' : 'inf' }
