@@ -113,11 +113,12 @@ can apply at once, as a Claude Code pick does.
   with no live run are saved for the next start. Nothing is written to a
   config.
 - **What the tab keeps for its next start** is one rule, in `observed`: the
-  pick while a record says it (Unrestricted from any report, as Codex asks
-  first and the app never sees the answer); else any record that may do less
-  than the kept mode (a Custom one by its sandbox); else the same sandbox, only
-  where the setting is new, an earlier one was read and no pick is on record. A
-  kept Default stays, and so does a pick that waits for the next start.
+  pick, once its line is typed, while a record says it (Unrestricted from any
+  report, as Codex asks first and the app never sees the answer); else any
+  record that may do less than the kept mode (a Custom one by its sandbox); else
+  the same sandbox, only where the setting is new, an earlier one was read and
+  no pick is on record. A kept Default stays, and so does a pick that waits for
+  the next start.
   `tests/unit/renderer/codex-mode-walk.test.ts` asks it after every short
   sequence over every start, against a small model of Codex.
 - **The run's version (supersedes point 6, and the far-machine part of point

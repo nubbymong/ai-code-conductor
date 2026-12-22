@@ -188,10 +188,10 @@ export function codexModeControl(rows: Rows): SessionModeControl {
     send: (s, what, waiting) => sendCodexCommand(s.id, what.kind === 'picker' ? '/permissions' : what.line as CliBarCommand, undefined, waiting)
       .then((n): ModelSent => (n === null ? { typed: true } : { typed: false, reason: n })),
     // The rule (#847). The next start gets a wider sandbox from the standing pick alone: its own answer, or a report
-    // that says it. Any other report that may do less is kept; one with the same sandbox only where it is new, an earlier
-    // one was read and no pick is on record. A kept Default stays, and so does a pick that waits for the next start. Known
-    // limit: a turn's report that comes late, from a turn begun just before the pick, can end it early; the next start
-    // then gets the narrower of the two, and the title says so.
+    // that says it once its line is typed. Any other report that may do less is kept; one with the same sandbox only
+    // where it is new, an earlier one was read and no pick is on record. A kept Default stays, and so does a pick that
+    // waits for the next start. Known limit: a turn's report that comes late, from a turn begun just before the pick,
+    // can end it early; the next start then gets the narrower of the two, and the title says so.
     observed: (s, before) => {
       const pick = standing(s.modePick)
       const conv = s.rights?.conv
@@ -199,8 +199,8 @@ export function codexModeControl(rows: Rows): SessionModeControl {
       // A setting that is new in this report.
       const read = conv && JSON.stringify(conv) !== JSON.stringify(before.rights?.conv) ? mode : undefined
       const saved = savedPreset(s)
-      // A new setting that says the standing pick; a typed Unrestricted pick from any report, as its answer keeps nothing.
-      const said = !!mode && mode === pick?.mode && (read !== undefined || (mode === 'unrestricted' && pick.goes === 'typed'))
+      // A typed pick, as a new setting says it; Unrestricted from any report, as its answer keeps nothing.
+      const said = pick?.goes === 'typed' && !!mode && mode === pick.mode && (read !== undefined || mode === 'unrestricted')
       let kept: CodexPermissionsPreset | undefined
       if (said) kept = mode as Named
       else if (conv && mode && saved !== 'default' && s.modePick?.goes !== 'nextStart') {
