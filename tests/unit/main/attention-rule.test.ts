@@ -330,6 +330,45 @@ describe('what only one CLI needs, declared by its package', () => {
     expect(s.said()).toEqual(['off'])
   })
 
+  /** Codex on another machine: its events carry no input, and a request may
+   *  come before its own call's PreToolUse. */
+  const pre = (call: string) => ev('PreToolUse', { tool: 'Bash', call, turn: TURN })
+  const post = (call: string) => ev('PostToolUse', { tool: 'Bash', call, turn: TURN })
+  const request = () => ev('PermissionRequest', { tool: 'Bash', turn: TURN })
+  /** A reading of the screen, as the watch hands it on. */
+  const screenShows = (s: ReturnType<typeof session>, shows: 'question' | 'none') =>
+    noteScreenQuestion(SID, { shows }, Number.MAX_SAFE_INTEGER, { start: false, noneOnce: false, many: false }, s.opts)
+
+  it('Codex, no input: the one other call open is not taken for certain when the request came before its own PreToolUse', () => {
+    for (const open of [['B'], ['B', 'C']]) {
+      _resetAttentionSourceForTest()
+      const s = session(codex)
+      s.send(...open.map(pre), request(), pre('A'))
+      s.said()
+      s.send(...open.map(post))
+      expect(s.said(), open.join()).toEqual([])
+      s.send(post('A'))
+      expect(s.said(), open.join()).toEqual(['off'])
+    }
+  })
+
+  it('Codex, no input: where the other call ends before that PreToolUse, a question seen on the screen is left to the screen', () => {
+    const s = session(codex)
+    s.send(pre('B'), request())
+    screenShows(s, 'question')
+    s.said()
+    s.send(post('B'))
+    expect(s.said()).toEqual([])
+    s.send(pre('A'), post('A'))
+    expect(s.said()).toEqual(['off'])
+    s.send(pre('C'), request())
+    screenShows(s, 'question')
+    s.send(post('C'))
+    s.said()
+    screenShows(s, 'none')
+    expect(s.said(), 'it was the asker: the screen says so').toEqual(['off'])
+  })
+
   it('a finished turn is marked after a wait only for a CLI that says nothing of its own', () => {
     const c = session(claude)
     c.send(ev('Stop'))
