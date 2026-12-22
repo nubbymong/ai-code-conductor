@@ -445,9 +445,10 @@ const ONE_READ = [
   'sk() { r "f$1" skip "$2"; }',
   'one() { j=$1; x=$2; if [ $hm = 1 ]; then x=$x/$3; [ -e "$x" ] || return 0; [ -f "$x" ] || { sk $j type; return 0; }; else IFS=/; set -- $3; IFS=$o',
   'while [ $# -gt 0 ]; do x=$x/$1; shift; if [ -L "$x" ]; then sk $j link; return 0; fi; [ -e "$x" ] || return 0; if [ $# -gt 0 ]; then [ -d "$x" ] || { sk $j type; return 0; }; else [ -f "$x" ] || { sk $j type; return 0; }; fi; ow "$x"; e=$?; if [ $e = 1 ]; then sk $j owner; return 0; fi; if [ $e != 0 ]; then sk $j mode; return 0; fi; done; fi',
-  // A file there that cannot be read is said to be there, never read as an empty one.
-  `[ -r "$x" ] || { sk $j mode; return 0; }; n=$(wc -c < "$x"); n=$((n+0)); [ "$n" -le ${HOST_READ_MAX} ] || { sk $j size; return 0; }`,
-  'r "f$j" ok "$(od -A n -v -t x1 "$x" | tr -d "[:space:]")"; }',
+  // A file there that cannot be read is said to be there, never read as an empty one: nor is one whose size cannot be
+  // told, or one whose read gave other than that many bytes (two hex digits each).
+  `[ -r "$x" ] || { sk $j mode; return 0; }; n=$(wc -c < "$x"); [ -n "$n" ] || { sk $j mode; return 0; }; n=$((n+0)); [ "$n" -le ${HOST_READ_MAX} ] || { sk $j size; return 0; }`,
+  'set -- "$(od -A n -v -t x1 "$x" | tr -d "[:space:]")"; [ ${#1} -eq $((n*2)) ] || { sk $j mode; return 0; }; r "f$j" ok "$1"; }',
 ]
 
 /** 2.1.3-beta.19 section 3: a field read's file, a path

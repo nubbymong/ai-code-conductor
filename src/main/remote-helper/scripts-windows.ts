@@ -695,6 +695,8 @@ const W_OWN = `function AiccOw($p,$f){$e=1;try{if($f){$s=[IO.File]::GetAccessCon
  * (`size`; a link's own size is not its file's). A file that does not open
  * reads as no bytes, as the sh table's `od` gives none.
  */
+// No check of the length read, as the sh table makes one: OpenRead lets no other process write the file while it is
+// open, and a local read of at most HOST_READ_MAX bytes returns them all; a read that fails throws, and is `mode`.
 const W_ONE = String.raw`function AiccOne($ix,$bs,$pt,$hm){$x=$bs;$y='';$k=1;if($hm){$x+='\'+$pt.Replace('/','\');if([IO.Directory]::Exists($x)){$y='type'}elseif(![IO.File]::Exists($x)){$k=0}}else{$e=$pt.Split('/');$c=0;foreach($p in $e){if($k -and !$y){$c++;$x+='\'+$p;$a=[int]([IO.FileInfo]$x).Attributes;if($a -eq -1){$k=0}elseif($a -band 1024){$y='link'}elseif(($c -lt $e.Length) -ne [bool]($a -band 16)){$y='type'}else{$z=AiccOw $x ($c -eq $e.Length);if($z -eq 1){$y='owner'}elseif($z){$y='mode'}}}}};$v='';if($k -and !$y){try{$s=[IO.File]::OpenRead($x);try{if($s.Length -gt ` + `${HOST_READ_MAX}){$y='size'}else{$b=[byte[]]::new($s.Length);$z=$s.Read($b,0,$b.Length);$v=[BitConverter]::ToString($b,0,$z).Replace('-','').ToLower()}}finally{$s.Dispose()}}catch{$y='mode'}};if($k){if($y){AiccOut ('f'+$ix) ('skip '+$y)}else{AiccOut ('f'+$ix) ('ok '+$v)}}}`
 
 /**
