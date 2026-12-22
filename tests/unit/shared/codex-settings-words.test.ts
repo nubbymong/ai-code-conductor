@@ -81,6 +81,12 @@ describe('the known issues of this release', () => {
     expect(issues).toContain('Yes, and always allow access')
   })
 
+  it('a tab kept through the update: its mode reads Not known, and a question open then is not raised again (#871)', () => {
+    expect(issues).toContain('A Codex session kept through that update also reads Not known for its mode')
+    expect(issues).toContain('A question that was on screen while the app was updated does not raise Needs you again')
+    expect(issues).toContain('look at each tab once after the update')
+  })
+
   it('going back to an earlier version', () => {
     expect(issues).toContain('Going back to an earlier version:')
     expect(issues).toContain('your Claude Code accounts still work')
