@@ -1443,6 +1443,9 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
     expect(pushes.at(-1), PROVE_RED ? WRONG : 'Needs you is raised').toBe(!PROVE_RED)
     const shown = await until(() => screen().some((l) => l.text.includes('Which one?')), 30_000)
     record({ case: 'question: on the screen', shown: shown === true, read: readCodexScreen(screen(), null, { title }).screen, rows: rowsShown() })
+    expect(shown === true, PROVE_RED ? WRONG : JSON.stringify(rowsShown())).toBe(!PROVE_RED)
+    // The answer is the person's: nothing is recorded as answered before the first Enter.
+    expect(recorded('PostToolUse', 'request_user_input') !== null, PROVE_RED ? WRONG : 'no answer before an Enter').toBe(PROVE_RED)
     let post: Record<string, unknown> | null = null
     for (let i = 0; i < 4 && !post; i++) { write('\r'); post = await until(() => recorded('PostToolUse', 'request_user_input'), 5_000) }
     record({ case: 'question: answered', post: post !== null, events: records().map((r) => [r.hook_event_name, r.tool_name ?? null]), rows: post ? undefined : rowsShown() })
@@ -1450,7 +1453,8 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
     routeNew()
     expect(pushes.at(-1), PROVE_RED ? WRONG : 'the answer clears it').toBe(PROVE_RED)
     expect(records().some((r) => r.hook_event_name === 'PermissionRequest'), 'a question asks no approval').toBe(PROVE_RED)
-    await until(() => events.find((e) => e.run === 'ask-question-1' && e.step === 'answer') ?? null, 30_000)
+    const answered = await until(() => events.find((e) => e.run === 'ask-question-1' && e.step === 'answer') ?? null, 30_000)
+    expect(answered?.step, eventsOf('ask-question-1')).toBe(PROVE_RED ? WRONG : 'answer')
   }, TOOL_CASE_MS)
 
   it('a reply that quotes Codex\'s background line counts no background terminal', async () => {
