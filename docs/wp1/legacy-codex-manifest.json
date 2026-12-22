@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-22T22:06:07.548Z",
-  "head": "3fa7694f72570f34bb6f6c5032815c1f7f9bb4b1",
-  "tree": "5df74a11842dec6b85f79e6456ad912018e1c70f",
+  "generatedAt": "2026-12-22T22:42:43.468Z",
+  "head": "ed4783ebcf80d5eeb300d1f240ea3c4382a1ddfc",
+  "tree": "80474aa7bdde3cd0e8143704c7a9f28521bd72ed",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -6163,7 +6163,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 242
+      "lineCount": 243
     },
     {
       "path": "tests/unit/main/codex-history-copy-not-link.test.ts",
