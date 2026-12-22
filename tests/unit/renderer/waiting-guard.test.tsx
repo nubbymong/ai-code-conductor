@@ -76,13 +76,16 @@ describe('the check each file ends with (assertNoWaitingLeft)', () => {
     await expect(assertNoWaitingLeft()).resolves.toBeUndefined()
   })
 
-  it('sees a part left mounted on the copy of Waiting the file loaded first, after the file reset its modules', async () => {
+  it('reads the copy an import gets now: after vi.resetModules() a part left on the earlier copy is counted by that copy only (the one limit)', async () => {
     const root = await mount(<WaitColumn word="Loading" />)
-    // vi.resetModules() makes the next import a fresh copy of Waiting.tsx with no moments of its own: the part above is on the copy this
-    // file's imports got, and a check that reads only the copy loaded last (the fresh one) sees 0 here and lets the leak through.
+    // vi.resetModules() makes the next import a fresh copy of Waiting.tsx with no moments of its own. The part above is on the copy this file's
+    // static import got: its own waitDeadlinesLeft counts it, and the guard, which reads the copy loaded last, does not. A file that resets its
+    // modules and mounts a waiting part therefore checks its own copy in an afterEach (logs-follow.test.tsx). The guard cannot take the first copy
+    // at the start of every file: importing Waiting.tsx starts the window's listeners (lib/windowMotion.ts), which changed what every jsdom file saw.
     vi.resetModules()
-    await expect(assertNoWaitingLeft()).rejects.toThrow(/ends with a waiting part still mounted: \d+ of its moments/)
+    expect(waitDeadlinesLeft(), "the file's own copy still holds the part's moments").toBeGreaterThan(0)
+    expect(await waitingMomentsLeft(), 'the guard reads the copy loaded last').toBe(0)
     await act(async () => root.unmount())
-    await expect(assertNoWaitingLeft()).resolves.toBeUndefined()
+    expect(waitDeadlinesLeft()).toBe(0)
   })
 })

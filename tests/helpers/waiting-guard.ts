@@ -10,40 +10,24 @@
  * It runs after the file's own afterAll hooks (hooks of a setup file are registered first and after-hooks run in reverse), and only in a
  * file whose environment has a window: a node file mounts nothing.
  *
- * A file that calls vi.resetModules() gets a fresh copy of Waiting.tsx, with a timer and a count of its own, from its next import. So the
- * count is read on TWO copies: the one the file's own imports got (taken in beforeAll, before any test can reset the modules) and the one an
- * import gets when the file ends. They are the same copy for a file that never resets. The one thing this does not see is a part left mounted
- * on a copy that was neither the first nor the last, in a file that resets its modules more than once.
+ * THE ONE LIMIT. The guard reads the copy of Waiting.tsx an import gets when the file ends. A file that calls vi.resetModules() gets a fresh
+ * copy, with a timer and a count of its own, from its next import: a part it left mounted on the copy loaded before is not read. Such a file
+ * that mounts a waiting part checks its own copy in an afterEach, against its own static import of waitDeadlinesLeft (logs-follow.test.tsx
+ * does). The guard cannot take that copy at the start of every file: importing Waiting.tsx imports lib/windowMotion.ts, which starts the
+ * window's focus and blur listeners as it loads (and a settle timer on each such event), so the early import changed what every jsdom file
+ * saw (two files that count timers after a focus event failed on it, in the Windows unit parts).
  */
-import { afterAll, beforeAll } from 'vitest'
+import { afterAll } from 'vitest'
 
-type Reading = () => number
-
-/** The count of the copy of Waiting.tsx the registry holds now; undefined where there is none to read (a node file, or a file that replaced one of its imports and mounts no real part). */
-async function readingOfNow(): Promise<Reading | undefined> {
-  if (typeof window === 'undefined') return undefined
+/** How many moments of waiting parts the copy of Waiting.tsx an import gets now has registered; 0 where there is none to read (a node file, or a file that replaced one of its imports and mounts no real part). */
+export async function waitingMomentsLeft(): Promise<number> {
+  if (typeof window === 'undefined') return 0
   try {
     const { waitDeadlinesLeft } = await import('../../src/renderer/components/ui/Waiting')
-    return typeof waitDeadlinesLeft === 'function' ? waitDeadlinesLeft : undefined
+    return typeof waitDeadlinesLeft === 'function' ? waitDeadlinesLeft() : 0
   } catch {
-    return undefined
+    return 0
   }
-}
-
-/** The copy the file's own imports got: taken before any test of the file can reset the modules. */
-let firstCopy: Reading | undefined
-
-beforeAll(async () => { firstCopy = await readingOfNow() })
-
-/** How many moments of waiting parts are registered now, on the copy the file started with and on the one an import gets now (once, when they are the same); 0 where no copy can be read. */
-export async function waitingMomentsLeft(): Promise<number> {
-  const copies = new Set<Reading>()
-  if (firstCopy) copies.add(firstCopy)
-  const lastCopy = await readingOfNow()
-  if (lastCopy) copies.add(lastCopy)
-  let left = 0
-  for (const copy of copies) left += copy()
-  return left
 }
 
 /** Throws when a waiting part is still mounted: what each file's own afterAll asks. Exported so the failing branch has a test of its own. */
