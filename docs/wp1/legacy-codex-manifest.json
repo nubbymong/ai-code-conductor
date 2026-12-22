@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-22T17:34:21.276Z",
-  "head": "e51b44b98894ad87c302b732235018c26b2e2982",
-  "tree": "0bbea5cb9c1f932dcd0c44f05606967e773ddb21",
-  "scannedWorkingTree": false,
+  "generatedAt": "2026-12-22T20:10:48.659Z",
+  "head": "922da2cc45b5fbd2ea1b24e9722913611a20d78b",
+  "tree": "f2d1917c1af1bfc5fb679908d7f086354769d007",
+  "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6207,
-  "excludedFileCount": 1142,
-  "scannedFileCount": 5065,
+  "trackedFileCount": 6211,
+  "excludedFileCount": 1143,
+  "scannedFileCount": 5068,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1359,
-  "pathDigest": "0b25eed5ceaf85a7a8412c46f8ee76525b8cf9daa0f2dba5c9fd89750f72f06e",
+  "matchedPathCount": 1360,
+  "pathDigest": "5df591a0651c564c2e3d983bc26920ba72aab7258d3e692911426f083219b27c",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -1250,7 +1250,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 195
+      "lineCount": 199
     },
     {
       "path": "helper/src/field.rs",
@@ -2207,7 +2207,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 69
+      "lineCount": 70
     },
     {
       "path": "src/main/providers/codex/app-server-client.ts",
@@ -2364,7 +2364,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 83
+      "lineCount": 84
     },
     {
       "path": "src/main/providers/codex/mcp-config.ts",
@@ -2460,7 +2460,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 255
+      "lineCount": 256
     },
     {
       "path": "src/main/providers/codex/remote-review.ts",
@@ -2512,7 +2512,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 66
+      "lineCount": 69
     },
     {
       "path": "src/main/providers/codex/run-screen-doors.ts",
@@ -3873,7 +3873,7 @@
         "P07",
         "P11"
       ],
-      "lineCount": 49
+      "lineCount": 52
     },
     {
       "path": "src/renderer/providers/codex/run.ts",
@@ -5839,7 +5839,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 33
+      "lineCount": 36
     },
     {
       "path": "tests/unit/main/attention-source-codex.test.ts",
@@ -6158,7 +6158,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 30
+      "lineCount": 32
     },
     {
       "path": "tests/unit/main/codex-name-sidecar.test.ts",
@@ -7678,7 +7678,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 93
+      "lineCount": 94
     },
     {
       "path": "tests/unit/providers/codex/analysis-features.test.ts",
@@ -8021,7 +8021,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 94
+      "lineCount": 97
     },
     {
       "path": "tests/unit/providers/codex/resume-warm-wiring.test.ts",
@@ -8173,7 +8173,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 7
+      "lineCount": 11
     },
     {
       "path": "tests/unit/providers/codex/telemetry-bounded-reads.test.ts",
@@ -8237,7 +8237,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 11
+      "lineCount": 12
     },
     {
       "path": "tests/unit/providers/codex/telemetry-rollout-report.test.ts",
@@ -9014,6 +9014,16 @@
         "P13"
       ],
       "lineCount": 6
+    },
+    {
+      "path": "tests/unit/renderer/codex-mode-walk.test.ts",
+      "predicates": [
+        "P01",
+        "P05",
+        "P07",
+        "P13"
+      ],
+      "lineCount": 53
     },
     {
       "path": "tests/unit/renderer/codex-models.test.ts",
@@ -10083,7 +10093,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 102
+      "lineCount": 131
     },
     {
       "path": "tests/unit/renderer/strip-usage-consistency.test.ts",
@@ -10573,7 +10583,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 812,
+      "lineCount": 817,
       "truncated": true
     },
     {
