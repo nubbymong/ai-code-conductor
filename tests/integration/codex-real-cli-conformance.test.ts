@@ -1289,7 +1289,9 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     live: () => tui.alive(),
     now: () => Date.now(),
     sleep,
+    // As the app has them for a session on this system.
     pasteReadsAsKeys: process.platform === 'win32',
+    turnMayGoUnseen: process.platform === 'darwin',
     log: (msg) => note(`turn door: ${msg}`),
     ...over,
   })

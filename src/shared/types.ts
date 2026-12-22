@@ -835,7 +835,13 @@ export type SubmitNotDeliveredReason = 'busy-timeout' | 'prompt-on-screen' | 'to
  *  the key. Absent for a question that was up for the whole wait, when
  *  nothing was written. A caller that writes the same text again later must
  *  not do so on `typed`: the agent could get it twice. */
-export type SubmitTextResult = { delivered: true } | { delivered: false; reason: SubmitNotDeliveredReason; typed?: true }
+export type SubmitTextResult = { delivered: true } | { delivered: false; reason: SubmitNotDeliveredReason; typed?: true; why?: SubmitNotSentWhy }
+
+/** 2.1.3-beta.42 (#853): what was in the way of a text that was not sent, for
+ *  a caller with a rule for a running turn: the CLI was working, something
+ *  was already typed at its prompt, it was still starting, or its screen did
+ *  not read. A question on screen is said by the reason (`prompt-on-screen`). */
+export type SubmitNotSentWhy = 'working' | 'text-at-prompt' | 'starting' | 'unreadable'
 
 /** 2.1.3-beta.25 plan phase 3: the CLI commands the
  *  status strip (Compact) and the command bar (the model pill) have main type
