@@ -234,9 +234,10 @@ export interface CodexLaunchSandbox {
  *  npm launcher's cmd.exe line, the resume list, a held launch, another
  *  machine) carries the same words from this one place. 2.1.3-beta.42
  *  (#852): 'default' gives no sandbox, approval policy or reviewer, so
- *  Codex's own settings (config.toml) decide for a new conversation; a
- *  conversation already there keeps how it asks, and full access if it was
- *  given that, and from 0.160.0 takes its sandbox from config.toml again. */
+ *  Codex's own settings (config.toml) decide for a new conversation. From
+ *  0.160.0 a conversation already there keeps how it asks, and full access if
+ *  it was given that, and takes its sandbox from config.toml again; before it,
+ *  config.toml decides all three. */
 export function codexLeadingFlags(co: Pick<CodexOptions, 'model' | 'reasoningEffort' | 'permissionsPreset'>, sandbox?: CodexLaunchSandbox | null): string[] {
   const flags: string[] = []
   if (co.model) flags.push('-m', co.model)

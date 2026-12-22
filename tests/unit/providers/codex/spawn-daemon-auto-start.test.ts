@@ -1047,9 +1047,10 @@ describe('the scan: every launch kind\'s -c entries against the closed list the 
 // ---------------------------------------------------------------------------
 // 2.1.3-beta.42 (#852): the words each permissions choice puts on the line.
 // 'default' gives Codex no permission flag, so its own settings decide for a
-// new conversation, and a conversation already there keeps how it asks, and
-// full access if it was given that (from 0.160.0 its sandbox is config.toml's
-// again); every named choice gives its sandbox, its approval policy and who answers its
+// new conversation. From 0.160.0 a conversation already there keeps how it
+// asks, and full access if it was given that (its sandbox is config.toml's
+// again); before it, config.toml decides all three. Every named choice gives its
+// sandbox, its approval policy and who answers its
 // questions (approvals_reviewer), on every route a launch takes: the direct
 // one, the npm launcher's cmd.exe line, a held launch, an exact resume, the
 // resume list, and a session on another machine of either kind.
