@@ -421,6 +421,16 @@ describe('Tell session', () => {
     for (const f of [calls.gracefulExit, calls.allowClose, calls.cancelClose, on.keep, on.all, on.cancel]) expect(f).not.toHaveBeenCalled()
   })
 
+  it('a note that may already be at the session says May already be sent, not Not told', async () => {
+    calls.submit.mockResolvedValue({ outcome: 'not-sent', reason: 'prompt-on-screen', typed: true })
+    show('a', S.BUSY)
+    await open('close', [A, B])
+    click(part('a', 'tell'))
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(part('a', 'told').textContent).toBe('May already be sent')
+    expect(useRestartFlowStore.getState().told).toEqual({})
+  })
+
   it('a throw is Not told too', async () => {
     calls.submit.mockRejectedValue(new Error('no door'))
     show('a', S.BUSY)

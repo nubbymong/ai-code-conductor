@@ -391,6 +391,13 @@ describe('Tell session', () => {
     expect(setTold).toHaveBeenCalledWith('s1', 'run-1')
   })
 
+  it('written before the answer: May already be sent, the bar\'s words, and no Told', async () => {
+    const setTold = vi.fn(); const notify = vi.fn()
+    expect(await tellSession('s1', null, 'run-1', { setTold, notify }, async () => ({ outcome: 'not-sent', reason: 'prompt-on-screen', typed: true } as any))).toBe(false)
+    expect(setTold).not.toHaveBeenCalled()
+    expect(notify).toHaveBeenCalledWith('s1', expect.objectContaining({ text: 'May already be sent' }))
+  })
+
   it('not sent: Not told, and no Told', async () => {
     const setTold = vi.fn(); const notify = vi.fn()
     expect(await tellSession('s1', null, 'run-1', { setTold, notify }, async () => ({ outcome: 'not-sent', reason: 'session-gone' } as any))).toBe(false)
