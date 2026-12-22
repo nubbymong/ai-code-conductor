@@ -1590,12 +1590,14 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     expect(stillAsked, 'the question is still there').toBe(true)
   }, 'short'), TURN_CASE_MS)
 
-  it('(g) in a folder so long that Plan mode may not be drawn, the question stays unanswered', (ctx) => withTui(async (tui) => {
+  it('(g) in a folder too long for the footer, nothing is typed where Plan mode is on screen, and the question stays unanswered', (ctx) => withTui(async (tui) => {
     const run = 'hold-question-long-1'
     await heldInPlanMode(tui, run)
     await tui.settled()
     const label = codexPlanModeUnderComposer(tui.screen())
     const under = lastRows(tui).slice(-4)
+    // Whether the name is on the screen, from the rows themselves and not from the reader under test.
+    const drawn = under.slice(under.findIndex((r) => r.startsWith('\u203a Ask Codex')) + 1).some((r) => /Plan mode(?: \([^)]*\))?(?: \u00b7.*)?$/.test(r.trimEnd()))
     let offered: boolean | null = null
     const ask = async () => {
       if (offered !== null) return
@@ -1620,7 +1622,8 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     await tui.settled()
     const answered = answeredIn(run)
     const stillAsked = TURN_QUESTIONS.question.test(tui.shown())
-    record({ case: '(g) question, long folder', label, under, result, offered, writes, answered, stillAsked, seen: seen(run), rows: lastRows(tui) })
+    record({ case: '(g) question, long folder', label, drawn, under, result, offered, writes, answered, stillAsked, seen: seen(run), rows: lastRows(tui) })
+    if (drawn) expect(writes, PROVE_RED ? WRONG : 'nothing is typed into the turn').toBe(PROVE_RED ? -1 : 0)
     if (!offered) ctx.skip()
     expect(answered, PROVE_RED ? WRONG : 'nothing was answered').toBe(PROVE_RED)
     expect(stillAsked, 'the question is still there').toBe(true)

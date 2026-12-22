@@ -300,3 +300,42 @@ describe('a question with choices and its submit step are questions (as recorded
     expect(readCodexScreen(screen, null, { title: 'work' }).screen).toBe('ready')
   })
 })
+
+// Codex 0.153.4 and 0.155.1 draw Plan mode after a folder they cut, one space after the cut mark, at the footer's right
+// margin: the conformance job's long-folder case on Linux, Windows and macOS, 120 columns.
+const CUT = String.fromCharCode(0x2026)
+const cutFooter = (folder: string): string => `  gpt-5.5 medium ${DOT} ${folder}${CUT} ${MODE}`
+const LINUX_LONG = 'a-folder-name-long-enough-that-the-foote'
+const MACOS_TEMP = '/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/'
+const WINDOWS_TEMP = String.raw`~\AppData\Local\Temp` + '\\'
+const WINDOWS_LONG = String.raw`\a-folder-name-long-enoug`
+const CUT_FOOTERS: ReadonlyArray<readonly [string, string]> = [
+  ['Linux, 0.153.4', cutFooter(`/tmp/ccc-vitest-57394423-Wg0YcD/ccc-turn-y63Znv/${LINUX_LONG}`)],
+  ['Linux, 0.155.1', cutFooter(`/tmp/ccc-vitest-38c79871-Z34Wzg/ccc-turn-sPETws/${LINUX_LONG}`)],
+  ['Windows, 0.153.4', cutFooter(`${WINDOWS_TEMP}ccc-vitest-b94c05f8-SRPzo2${String.raw`\ccc-turn-YGgUPP`}${WINDOWS_LONG}`)],
+  ['Windows, 0.155.1', cutFooter(`${WINDOWS_TEMP}ccc-vitest-9d29475e-3q7fmP${String.raw`\ccc-turn-PIH8Zl`}${WINDOWS_LONG}`)],
+  ['macOS, 0.153.4', cutFooter(`${MACOS_TEMP}ccc-vitest-679dee71-Wz8VDJ/ccc-`)],
+  ['macOS, 0.155.1', cutFooter(`${MACOS_TEMP}ccc-vitest-70ebc250-PMyxFb/ccc-`)],
+]
+
+describe.each(CUT_FOOTERS)('Plan mode after a folder Codex cut, as recorded on %s', (_name, footer) => {
+  const screen = [plain(`${P} p11 probe hold-question-long-1 go`), plain(`${String.fromCharCode(0x2022)} Working (1s ${String.fromCharCode(0x2022)} esc to interrupt)`), EMPTY, plain(footer)]
+
+  it('is read by every reader of Plan mode', () => {
+    expect(footer).toHaveLength(118)
+    expect(codexPlanModeUnderComposer(screen)).toBe(true)
+    expect(codexPlanModeOnScreen(screen)).toBe(true)
+    expect(codexFooterReading(screen)?.planMode).toBe(true)
+  })
+})
+
+describe('a folder whose own name ends in the words', () => {
+  it('is not Plan mode, also where the footer fills the row', () => {
+    const head = `  gpt-5.5 medium ${DOT} /tmp/`
+    const tail = `/the ${MODE}`
+    const screen = [plain(RULE), EMPTY, plain(RULE), plain(`${head}${'x'.repeat(118 - head.length - tail.length)}${tail}`)]
+    expect(codexPlanModeUnderComposer(screen)).toBe(false)
+    expect(codexPlanModeOnScreen(screen)).toBe(false)
+    expect(codexFooterReading(screen)?.planMode).toBe(false)
+  })
+})
