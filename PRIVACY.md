@@ -2,7 +2,7 @@
 
 **AI Code Conductor** (the "app")
 
-Last updated: 4 October 2026
+Last updated: 22 December 2026
 
 ## The short version
 
@@ -163,15 +163,40 @@ The Tokenomics cost index is separate and is not affected by that switch.
   is final: it has no Restore): a session
   runs in it only after you confirm that launch, it is never used for a code
   review or Sentinel's analysis, and the app never signs in to it; signing
-  out of it asks you first. Two things are read regardless: the conversation files in
-  `~/.codex/sessions` (for the local Tokenomics index, like the ones in each
-  Codex account's folder), and, when the app's built-in tool server starts or
+  out of it asks you first. What is read there regardless: the conversation
+  files in `~/.codex/sessions` (for the local Tokenomics index, like the ones in
+  each Codex account's folder); when the app's built-in tool server starts or
   stops, Codex's `config.toml` in your own Codex folder, from which the app
   removes an entry that older versions of this app added, if one is still
-  there. Checking which Codex version is
+  there; and, for the Codex accounts you add in the app, your `config.toml` and
+  your `AGENTS.md`, as the next point says. Checking which Codex version is
   installed runs it against a new, empty folder, never your own, and so does
   Sentinel's read of the models the installed Codex offers (`codex debug
   models --bundled`, the list built into Codex, with no sign-in).
+- **Your own Codex settings and instructions reach each account you add.**
+  Before a Codex session, agent or Insights report starts on such an account,
+  the app copies the settings in your own `config.toml` into that account's own
+  `config.toml`. Your tool connections (MCP servers) and `notify` come along: a
+  tool runs with that account, and a token written in your settings is copied
+  with it. Left out is whatever decides who signs in or which address Codex
+  sends to (another model provider and the models chosen for it, addresses,
+  sign-in settings), and so are hooks and profiles; no sign-in is copied. Each
+  added account has a switch in its details on the Accounts page, Use the tools
+  from your own Codex settings, on by default; off, the tools and `notify` are
+  not copied, and what was copied is taken out at the account's next start,
+  except a tool you changed in that account. Before every Codex run on such an
+  account (a session, an agent, a code review, Sentinel's analysis or an
+  Insights report) the app also copies your `AGENTS.md`
+  (`AGENTS.override.md` when you have one with text in it) into that account's
+  folder, unless the account has one of its own, so Codex sends your
+  instructions to OpenAI with that run, as it does on your own sign-in. For
+  this, your two files are only read. On a machine you added, the files used are
+  that machine's own. Before a session starts on an added account there, the app
+  reads that machine's `config.toml` and the account's over SSH, combines them
+  in memory on this computer and writes the result back into the account's
+  folder there, keeping no copy of either file here. That machine's `AGENTS.md`
+  is not read here: the account's folder there links to it, or on a Windows
+  machine holds a copy of it.
 - **Insights for a Codex account.** A report on a Codex account reads that
   account's own conversation files (its sessions folder) on this computer, counts
   its sessions itself, and sends a summary of them (the figures, the previous
@@ -187,7 +212,8 @@ The Tokenomics cost index is separate and is not affected by that switch.
   as set out above, on that account. The written analysis that compares them
   is one more run, on one account: the primary Claude Code account when it
   produced figures, otherwise the first account that did. It is sent the
-  comparison the app computed, and nothing else: each account's name as the
+  comparison the app computed (a run on Codex also reads the `AGENTS.md` in
+  that account's folder, as above) and nothing else: each account's name as the
   roll-up shows it (which can be its email), its reporting period, its
   figures, and the first three items of each of its top lists. For a Codex
   account those lists are its most-used tool and MCP server names (a name that
@@ -250,7 +276,7 @@ The Tokenomics cost index is separate and is not affected by that switch.
 | `api.github.com`, `github.com` | Checks for app updates and downloads them; powers the optional GitHub integration | On update checks, and when you use the GitHub features |
 | `raw.githubusercontent.com` | Fetches a public model-pricing table (LiteLLM's open dataset) so cost figures are accurate | At most once every 24 hours, cached locally |
 | `raw.githubusercontent.com` | Reads the app's own list of models (the file `model-registry.v1.json` on the `model-data` branch of this app's public repository), so a newly released model can be picked without an app update. A plain read with no sign-in: nothing about you, your accounts or your sessions is sent | Once each time the app starts, in the background; the last good copy is kept in the app's config folder |
-| `support.claude.com`, `raw.githubusercontent.com`, `api.github.com` | Sentinel (off by default), for the assistants in use: Anthropic's public Claude Code model list and Claude Code's public changelog (the anthropics/claude-code repository), and Codex's public release notes (the openai/codex repository's releases, read one version at a time from GitHub's API), all read without any sign-in. Its analysis of an update is a run of the assistant in use (with both on, the one Ask Conductor runs on, Claude Code by default): Claude Code in its analysis account, or Codex in the Codex account chosen for it in Settings, Sentinel (when none is chosen, or the chosen one cannot run, the account Codex reviews run on), with that account's own sign-in, as any run of it. The analysis is sent only the changelog or release notes, in an empty folder of its own that is removed after: Claude Code's runs with no tools, keeps no transcript and loads none of your own settings or instruction files (their proxy and certificate settings alone are passed on, so it can connect as your sessions do); Codex's runs with no tool that runs a command, reads the web or connects an app (its file-editing tool is refused by its read-only sandbox) and loads no project instructions | Only while Sentinel is on: the model list when the app starts; the changelog or release notes, and the analysis, when the installed version has changed since Sentinel last checked, and when you press Re-run in its panel |
+| `support.claude.com`, `raw.githubusercontent.com`, `api.github.com` | Sentinel (off by default), for the assistants in use: Anthropic's public Claude Code model list and Claude Code's public changelog (the anthropics/claude-code repository), and Codex's public release notes (the openai/codex repository's releases, read one version at a time from GitHub's API), all read without any sign-in. Its analysis of an update is a run of the assistant in use (with both on, the one Ask Conductor runs on, Claude Code by default): Claude Code in its analysis account, or Codex in the Codex account chosen for it in Settings, Sentinel (when none is chosen, or the chosen one cannot run, the account Codex reviews run on), with that account's own sign-in, as any run of it. The analysis is sent only the changelog or release notes (Codex also reads the `AGENTS.md` in its account's folder, which on an account you added is a copy of yours unless the account has its own), in an empty folder of its own that is removed after: Claude Code's runs with no tools, keeps no transcript and loads none of your own settings or instruction files (their proxy and certificate settings alone are passed on, so it can connect as your sessions do); Codex's runs with no tool that runs a command, reads the web or connects an app (its file-editing tool is refused by its read-only sandbox) and loads no project instructions | Only while Sentinel is on: the model list when the app starts; the changelog or release notes, and the analysis, when the installed version has changed since Sentinel last checked, and when you press Re-run in its panel |
 | OpenAI: `chatgpt.com`, and with Codex 0.155.1 also `sdmntprsouthcentralus.oaiusercontent.com` (OpenAI's content storage) | Codex's own usage check for a Codex account with no session open, run by the Codex command-line tool in that account's folder with that account's own sign-in. Codex reads the account's usage allowance and credits count, and on the same start refreshes its list of models and checks its plugin cache, as it does whenever it runs | Only in the app's slow background check of idle accounts: one request at a time, at least 10 minutes apart, each account at most once every 3 hours, about a second each. Opening the Accounts page sends nothing. Never for an API-key account, for your own Codex folder, or for an account a session or review is using |
 | OpenAI: `chatgpt.com` | Codex's own model list for a Codex account with no session open, run by the Codex command-line tool (`codex debug models`) in that account's folder with that account's own sign-in, so the Codex model picker offers the models that account is offered. Codex fetches the list unless it fetched it in the last few minutes, and keeps it in that account's folder as it does whenever it runs; the app keeps only the models' names and levels (see above) | Right after that account's usage check, at most once every 6 hours for each account; and, in one idle account, whenever you press Re-run in Sentinel's panel or the app checks for Codex and finds it: Check again or Add it to PATH for me, the Set up Codex page opening or your return to it from its terminal, the end of a Codex install or update tab, the app's own update of Codex, and the Codex row in Settings, Accounts looking again by itself while it shows Codex as not found. Never for an API-key account, for your own Codex folder, or for an account a session or review is using |
 | OpenAI: `chatgpt.com`, and the sign-in pages it sends you to | A Codex account's chatgpt.com sign-in in the app: its sign-in window, and that account's view of chatgpt.com in the browser pane, with that account's own sign-in. The sign-in is kept in that account's own browser storage in the app, apart from every other account, and nothing is copied from your own browser; beside it the app keeps a note of which account is signed in, its email and when, never a password, token or cookie value | Only when you sign a Codex account in to chatgpt.com, or open chatgpt.com in a Codex session's browser pane. Sign out of chatgpt.com, or archiving the account, clears that storage |
@@ -274,7 +300,8 @@ downloads Codex from its own registry, exactly as if you had typed the command
 yourself.
 
 Nothing in the list above carries your code, your prompts, your conversations,
-or your files.
+or your files, apart from the `AGENTS.md` that Codex reads for Sentinel's
+analysis (see its row).
 
 Separately, the **Claude Code and Codex command-line tools that the app launches
 are independent programs** with their own network behaviour and their own
