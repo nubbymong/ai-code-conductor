@@ -7,7 +7,7 @@
  * - its own files on the host: the host's settings files are read first (one
  *   exec, as data), the holder is started, then one exec writes settings.json
  *   (the status mode as its status line; the host's own hooks first, then the
- *   hook mode's nine, an identical entry once) and mcp.json (the helper's
+ *   hook mode's own, an identical entry once) and mcp.json (the helper's
  *   relay) into the session's own folder, before the launch. They name the
  *   helper's path, its store and the session id only: no address, port,
  *   token or path of this computer. A file the host would not let be read is
