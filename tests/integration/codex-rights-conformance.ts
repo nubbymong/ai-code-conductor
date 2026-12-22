@@ -21,7 +21,7 @@ vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_
 //
 // CCC_CODEX_CONFORMANCE_PROVE_RED=1 checks each asserted case against rights no
 // launch gives.
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
@@ -185,6 +185,13 @@ export function describeCodexRights(suite: RightsSuite): void {
       port = (server.address() as { port: number }).port
     }, 30_000)
 
+    // Each case's folders go at its end. A folder that stays is no failure, and
+    // a slow delete goes on by itself.
+    afterEach(async () => {
+      const gone = Promise.all(bases.splice(0).map((base) => fs.promises.rm(base, { recursive: true, force: true }).catch(() => { /* a leftover temp folder is harmless */ })))
+      await Promise.race([gone, sleep(5_000)])
+    })
+
     afterAll(async () => {
       if (server) { server.closeAllConnections(); await new Promise<void>((r) => server!.close(() => r())) }
       if (suite.out) {
@@ -192,7 +199,6 @@ export function describeCodexRights(suite: RightsSuite): void {
         fs.writeFileSync(path.join(suite.out, 'rights.json'), JSON.stringify({ version: VERSION, kind: KIND, os: OS_TAG, readings }, null, 2))
         if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, [`## Rights: Codex ${VERSION} (${KIND}) on ${OS_TAG}`, '', ...readings.map((r) => `- ${JSON.stringify(r)}`), ''].join('\n'))
       }
-      for (const base of bases) { try { fs.rmSync(base, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ } }
     }, 60_000)
 
     /** A home and a work folder of this case's own. */
