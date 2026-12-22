@@ -5,6 +5,12 @@
   run. The wrappers now have no such variable: the command goes from the
   environment variable straight to Invoke-Expression, inside a child scope that
   also clears the environment variable.
+- A Claude Code or Codex tab's script still set its own failure flag before
+  the command, so a stopped one left that flag behind. It sets none before now:
+  the line that runs after the command sets it, and no flag counts as failed
+  (asked for first, as a profile's strict mode refuses to read a variable that
+  was never set). Seen in both PowerShells with a stopped, a working, a failing
+  and a throwing command, with and without strict mode.
 - The plain form keeps a `try`, so an error that stops a statement stops the
   rest of the command as before.
 - Seen in Windows PowerShell 5.1 and PowerShell 7 with the old and the new

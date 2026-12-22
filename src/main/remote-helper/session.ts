@@ -1613,7 +1613,7 @@ const PS_TAKE_COMMAND = `(& { $env:${POST_CONNECT_ENV}; Remove-Item -LiteralPath
  */
 export const POWERSHELL_PLAIN_SCRIPT = `try { Invoke-Expression ${PS_TAKE_COMMAND} } finally { }`
 
-/** The command's last step's own success (`$?`), read on a line after it, as sh reads the status of a command's last step; an error that stops it leaves `$aicc_failed` set. */
+/** The command's last step's own success (`$?`), read on a line after it, as sh reads the status of a command's last step; an error that stops it leaves `$aicc_failed` as the script had it. */
 const PS_RUN_COMMAND = `try { Invoke-Expression (${PS_TAKE_COMMAND} + [char]10 + '$global:aicc_failed = -not $?') } catch { Write-Host $_ }`
 
 /**
@@ -1679,10 +1679,12 @@ export function powershellCliScript(m: RemoteMachineRecord, folder: string, name
   const say = (text: string): string => `Write-Host ''; Write-Host ${powershellLiteral(text)}`
   const mine = 'Remove-Variable -Name aicc_failed -Scope Global -ErrorAction SilentlyContinue'
   return [
-    '$aicc_failed = $true',
-    // The command's last step's own success ($?), read on a line after it (PS_RUN_COMMAND).
+    // The command's last step's own success ($?), read on a line after it (PS_RUN_COMMAND). No flag is set before it:
+    // Ctrl+C stops the whole script, and the shell stays (-NoExit), so a flag set here would stay in it (#865). No flag
+    // afterwards (an error stopped the command) is a failure; it is asked for first, as a profile's strict mode refuses
+    // to read a variable that was never set.
     PS_RUN_COMMAND,
-    `if ($aicc_failed) { ${say(`[The post-connect command failed, so ${name} was not started. ${WINDOWS_PLAIN_SHELL} If the command can fail for a harmless reason, end it with ; $null in the config's After connecting, run, and ${name} starts anyway.]`)} }`,
+    `if (-not (Test-Path -LiteralPath variable:aicc_failed) -or $aicc_failed) { ${say(`[The post-connect command failed, so ${name} was not started. ${WINDOWS_PLAIN_SHELL} If the command can fail for a harmless reason, end it with ; $null in the config's After connecting, run, and ${name} starts anyway.]`)} }`,
     `elseif (-not (Test-Path -LiteralPath ${powershellLiteral(folder)} -PathType Container) -or -not $(try { [IO.Directory]::SetCurrentDirectory(${powershellLiteral(folder)}); $true } catch { $false })) { ${say(`[The session's folder could not be opened, so ${name} was not started. ${WINDOWS_PLAIN_SHELL}]`)} }`,
     `else { Set-Location -LiteralPath ${powershellLiteral(folder)}; ${mine}; ${start} }`,
     mine,
