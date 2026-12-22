@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-22T15:15:58.494Z",
-  "head": "ba8ebd3b9451a83f33729c787534880b5fb5e87a",
-  "tree": "1f8e5c264c63e41c33aaa00edb99c0d18c622e23",
-  "scannedWorkingTree": true,
+  "generatedAt": "2026-12-22T15:18:59.977Z",
+  "head": "830ee3004630e8c609cb07f78facfcb11177c2c0",
+  "tree": "9172b99231766c52dc1af67f8eb5956edebdd982",
+  "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6193,
-  "excludedFileCount": 1143,
-  "scannedFileCount": 5050,
+  "trackedFileCount": 6190,
+  "excludedFileCount": 1138,
+  "scannedFileCount": 5052,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -2529,7 +2529,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 109
+      "lineCount": 108
     },
     {
       "path": "src/main/providers/codex/settings.ts",
@@ -6019,7 +6019,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 48
+      "lineCount": 47
     },
     {
       "path": "tests/unit/main/codex-composer-submit.test.ts",
