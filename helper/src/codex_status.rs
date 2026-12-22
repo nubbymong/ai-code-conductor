@@ -1558,7 +1558,100 @@ mod tests {
         assert!(watch.due(t + s(61)).is_some(), "a subagent's stop ends nothing");
         assert!(!watch.looked_at(None));
         watch.hook("Stop", &event(false), t + s(62));
-        assert!(watch.due(t + s(120)).is_none(), "the turn ended");
+        assert!(watch.due(t + s(76)).is_none(), "not before its time");
+        assert!(watch.due(t + s(77)).is_some(), "one last look, 15 seconds after the Stop");
+        assert!(watch.looked_at(Some(20)), "the last look reads whatever the size");
+        assert!(watch.due(t + s(200)).is_none(), "and none after that");
+    }
+
+    /// Codex may write a turn's last figures after its Stop hook has read the
+    /// file, so one more look follows the Stop, and its status may be posted
+    /// until a new turn begins.
+    #[test]
+    fn one_last_look_follows_a_stop_and_a_new_turn_drops_it() {
+        let (env, file) = watched();
+        let mut watch = Watch::new(&env, false).expect("a watch");
+        let event = Value::obj(vec![("session_id", Value::str(CONVERSATION)), ("transcript_path", Value::str(&file))]);
+        let nameless = Value::obj(vec![("session_id", Value::str(CONVERSATION))]);
+        let t = Instant::now();
+        let s = Duration::from_secs;
+        // A look still out at the Stop notes a size and posts nothing: the last look reads that size again.
+        watch.hook("UserPromptSubmit", &event, t);
+        let (_, before) = watch.due(t + s(15)).expect("due");
+        watch.hook("Stop", &event, t + s(16));
+        assert!(watch.looked_at(Some(50)));
+        assert!(!watch.still(before), "the look of the turn posts nothing after its Stop");
+        let (_, last) = watch.due(t + s(31)).expect("the last look");
+        assert!(watch.still(last), "its figures are the newest");
+        assert!(watch.looked_at(Some(50)), "read though the size is the same");
+        watch.hook("UserPromptSubmit", &event, t + s(40));
+        assert!(!watch.still(last), "a new turn has begun: what it read is older than that turn's status");
+        // A new turn drops a look still owed, whether or not its event names the file, and so does another conversation's start.
+        for (at, kind, payload) in [(100, "UserPromptSubmit", &nameless), (200, "PreToolUse", &nameless), (300, "SessionStart", &event)] {
+            watch.hook("UserPromptSubmit", &event, t + s(at));
+            watch.hook("Stop", &event, t + s(at + 1));
+            watch.hook(kind, payload, t + s(at + 2));
+            assert!(watch.due(t + s(at + 90)).is_none(), "{kind} drops it");
+        }
+        // A subagent's event begins no turn and drops nothing.
+        let agent = Value::obj(vec![("session_id", Value::str(CONVERSATION)), ("transcript_path", Value::str(&file)), ("agent_id", Value::str("a1"))]);
+        watch.hook("UserPromptSubmit", &event, t + s(400));
+        watch.hook("Stop", &event, t + s(401));
+        watch.hook("PostToolUse", &agent, t + s(402));
+        assert!(watch.due(t + s(420)).is_some(), "the look owed stands");
+        // The Stop's own event names the file where no earlier one did.
+        let mut quiet = Watch::new(&env, false).expect("a watch");
+        quiet.hook("Stop", &event, t);
+        assert!(quiet.due(t + LOOK_EVERY).is_some(), "the last look");
+    }
+
+    /// How long the holder's read of a whole session file takes, printed for
+    /// the runner it ran on. No limit on the time: a slow runner fails nothing.
+    /// Written to standard error itself, which the test runner does not capture.
+    #[test]
+    fn a_whole_read_of_a_32_mib_session_file_prints_its_time() {
+        use std::io::Write;
+        let user = crate::test_folder::fresh(&std::env::temp_dir().join(format!("aicc-codex-status-timed-{}", std::process::id())));
+        let day = crate::test_folder::made(&user.join(".codex").join("sessions").join("2026").join("12").join("02"));
+        let file = day.join(format!("rollout-2026-12-02T00-59-00-{CONVERSATION}.jsonl"));
+        let head = measured();
+        let message = format!(r#"{{"timestamp":"2026-12-02T00:00:50.000Z","type":"response_item","payload":{{"type":"message","role":"assistant","content":[{{"type":"output_text","text":"{}"}}]}}}}"#, "word ".repeat(800));
+        let mut text = head.join("\n") + "\n";
+        let mut lines = head.len();
+        // Messages of about 4 KiB, a token count after every tenth, up to just under the most a whole read takes.
+        while (text.len() as u64) < MAX_COUNT_FILE_BYTES - 64 * 1024 {
+            for _ in 0..10 {
+                text.push_str(&message);
+                text.push('\n');
+            }
+            text.push_str(&head[5]);
+            text.push('\n');
+            lines += 11;
+        }
+        assert!((text.len() as u64) <= MAX_COUNT_FILE_BYTES, "the whole of it is read");
+        std::fs::write(&file, &text).expect("write");
+        let home = user.to_str().expect("a UTF-8 path").to_string();
+        let env = |name: &str| match name {
+            STATUS_FROM_ENV => Some(STATUS_FROM_CODEX.to_string()),
+            "HOME" | "USERPROFILE" => Some(home.clone()),
+            _ => None,
+        };
+        let payload = Value::obj(vec![("session_id", Value::str(CONVERSATION)), ("transcript_path", Value::str(file.to_str().expect("a UTF-8 path")))]);
+        let named = named_file(&payload, env).expect("the file named");
+        let began = Instant::now();
+        let status = status_of(&named, Some(BEGAN), Look::Whole).expect("a status");
+        let took = began.elapsed();
+        let build = if cfg!(debug_assertions) { "debug" } else { "release" };
+        let _ = writeln!(
+            std::io::stderr(),
+            "codex session file whole read: {} bytes, {lines} lines, {} ms ({} {}, {build} build)",
+            text.len(),
+            took.as_millis(),
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        );
+        assert!(status.get("lines").is_some() && status.get("reports").is_some(), "read as a whole file");
+        std::fs::remove_dir_all(&user).expect("clean up");
     }
 
     /// A look that began before a turn's Stop reads an older file than the
