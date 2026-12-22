@@ -67,6 +67,10 @@ describe('the known issues of this release', () => {
   it('hooks of your own settings, with the way round: the account folder is under codex-realms', () => {
     expect(issues).toContain('Hooks in your own Codex settings')
     expect(issues).toContain('under codex-realms in')
+    // The easy way to an account's folder: its log folder is opened from Settings, and config.toml is one up.
+    const hooks = issues.split('\n').find((line) => line.startsWith('Hooks in your own Codex settings')) ?? ''
+    expect(hooks).toContain('Settings, General, Debug Logging')
+    expect(hooks).toContain('one folder up')
     // Tool connections and notify do come along, and AGENTS.md reaches the account: neither is an issue.
     expect(issues).not.toMatch(/MCP servers, hooks and notify/)
     expect(issues).not.toMatch(/AGENTS\.md does not reach/)
