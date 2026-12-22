@@ -165,7 +165,7 @@ describe('toml statements', () => {
   })
 
   it.each([
-    // What Codex's parser loads, TOML 1.1's additions among it.
+    // What the parser those programs use loads, TOML 1.1's additions among it.
     ['an inline table over lines, with comments and a trailing comma', 'a = {\n  b = 1, # c\n  d\n  =\n  2,\n}\n'],
     ['an empty inline table and array', 'a = {}\nb = []\nc = [\n]\n'],
     ['a table defined after its sub-table', '[a.b]\n[a]\nc = 1\n'],
