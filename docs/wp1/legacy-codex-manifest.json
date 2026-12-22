@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-22T13:54:07.277Z",
-  "head": "9db03713b7a2dee74395c27be410673310b8e34c",
-  "tree": "7c512f3ee9719c918ed1a4b1dbc28017eb20c087",
-  "scannedWorkingTree": false,
+  "generatedAt": "2026-12-22T15:13:02.454Z",
+  "head": "c73be49743ff609fa17cb491dc03eb7cba23b869",
+  "tree": "7b269d7518d594138485155ce0d5b11e3b27356a",
+  "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6173,
-  "excludedFileCount": 1133,
-  "scannedFileCount": 5040,
+  "trackedFileCount": 6178,
+  "excludedFileCount": 1134,
+  "scannedFileCount": 5044,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -141,7 +141,7 @@
   "unscopedMentions": [],
   "unreadable": [],
   "matchedPathCount": 1342,
-  "pathDigest": "f173bf2d30811ffb2c89434c5675779c5d1d280ded48c70d0094ee0094f43d61",
+  "pathDigest": "aba36fecdc34481d9e42d0f4d241137ceabc14c5d0083625b8ca6680ad12c821",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -1597,14 +1597,6 @@
       "lineCount": 1
     },
     {
-      "path": "src/main/attention-source.ts",
-      "predicates": [
-        "P05",
-        "P14"
-      ],
-      "lineCount": 54
-    },
-    {
       "path": "src/main/canvas-mcp-tool.ts",
       "predicates": [
         "P14"
@@ -1742,14 +1734,6 @@
       "lineCount": 31
     },
     {
-      "path": "src/main/codex-idle-attention.ts",
-      "predicates": [
-        "P01",
-        "P14"
-      ],
-      "lineCount": 21
-    },
-    {
       "path": "src/main/codex-review-mcp-tool.ts",
       "predicates": [
         "P01",
@@ -1859,7 +1843,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 54
+      "lineCount": 50
     },
     {
       "path": "src/main/insights-codex.ts",
@@ -2309,7 +2293,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 100
+      "lineCount": 104
     },
     {
       "path": "src/main/providers/codex/index.ts",
@@ -2320,7 +2304,7 @@
         "P09",
         "P14"
       ],
-      "lineCount": 428,
+      "lineCount": 432,
       "truncated": true
     },
     {
@@ -2521,7 +2505,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 109
+      "lineCount": 117
     },
     {
       "path": "src/main/providers/codex/spawn.ts",
@@ -4163,7 +4147,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 282
+      "lineCount": 285
     },
     {
       "path": "src/shared/container-command.ts",
@@ -5293,7 +5277,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 355
+      "lineCount": 370
     },
     {
       "path": "tests/integration/codex-right-press.test.ts",
@@ -5777,12 +5761,21 @@
       "lineCount": 33
     },
     {
+      "path": "tests/unit/main/attention-rule.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 9
+    },
+    {
       "path": "tests/unit/main/attention-source-codex.test.ts",
       "predicates": [
         "P01",
+        "P07",
         "P13"
       ],
-      "lineCount": 44
+      "lineCount": 36
     },
     {
       "path": "tests/unit/main/attention-source-question.test.ts",
@@ -5790,7 +5783,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 23
+      "lineCount": 30
     },
     {
       "path": "tests/unit/main/canvas-always-on.test.ts",
@@ -6026,6 +6019,15 @@
     },
     {
       "path": "tests/unit/main/codex-extra-args-launch.test.ts",
+      "predicates": [
+        "P01",
+        "P07",
+        "P13"
+      ],
+      "lineCount": 19
+    },
+    {
+      "path": "tests/unit/main/codex-folder-question.test.ts",
       "predicates": [
         "P01",
         "P07",
@@ -6780,7 +6782,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 99
+      "lineCount": 94
     },
     {
       "path": "tests/unit/main/pty-codex-logs.test.ts",
@@ -7887,7 +7889,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 64
+      "lineCount": 67
     },
     {
       "path": "tests/unit/providers/codex/remote-status-cost.test.ts",
