@@ -400,6 +400,8 @@ describe('the review-only Claude launch (WP1.38, WP1.46)', () => {
     expect(r).toEqual({
       ok: true, home: `C:\\res\\profiles\\${PID}`, executable: EXE, baseEnv: { PATH: 'C:\\Windows' },
       realmEnv: { set: { USERPROFILE: `C:\\res\\profiles\\${PID}` } }, sessionsDir: `C:\\res\\profiles\\${PID}\\.claude\\projects`,
+      // A review takes none of the user's own settings (ADR-068).
+      userHome: null,
     })
     expect(t.p.profileRealmLaunch).toHaveBeenCalledWith(PID)
     expect(t.versionRuns).toEqual(['--version'])
