@@ -8,7 +8,8 @@
 //
 // Mounted once in SessionStatusStrip.tsx, keyed by the session's view. The
 // pill shows what the member reads; after a line is typed it keeps the old
-// mode until the session says the new one.
+// mode until the session says the new one. What was picked, and whether an
+// answer still counts, is the member's (its record of the latest pick).
 import React, { useEffect, useRef, useState } from 'react'
 import { ItemMenu, type MenuEntry } from '../ui/ItemMenu'
 import { tryGetRendererProvider } from '../../providers/core'
@@ -41,10 +42,7 @@ export function ModeControl({ session, onNote }: { session: Session; onNote: (no
   const updateSession = useSessionStore((s) => s.updateSession)
   const [open, setOpen] = useState(false)
   const [pill, setPill] = useState<HTMLButtonElement | null>(null)
-  // A choice saved for the next start of a session that is not running: its note stays until the view is mounted again.
-  const [saved, setSaved] = useState(false)
   const mounted = useRef(true)
-  const picks = useRef(0)
   useEffect(() => {
     mounted.current = true
     return () => { mounted.current = false }
@@ -53,35 +51,46 @@ export function ModeControl({ session, onNote }: { session: Session; onNote: (no
   if (!control || modes.length === 0) return null
   const now = control.current(session)
 
-  /** Hand `what` to the harness's door; `typed` runs once it was typed. */
-  const send = (what: ModelSend, done: (typed: boolean) => void, said?: string) => {
-    const pick = ++picks.current
-    const latest = () => mounted.current && pick === picks.current
-    const settle = (s: ModelSent) => {
-      done(s.typed)
-      if (latest()) onNote(s.typed ? said ?? null : s.reason)
-    }
+  /** What the record takes of an answer to line pick `n`, read from the record as it then is. False: a later pick stands,
+   *  and nothing of this answer is said or followed. */
+  const take = (answer: (rec: Session) => Partial<Session> | null): boolean => {
+    const rec = useSessionStore.getState().sessions.find((s) => s.id === session.id)
+    const patch = rec ? answer(rec) : null
+    if (patch) updateSession(session.id, patch)
+    return patch !== null
+  }
+  const say: typeof onNote = (note, stays) => { if (mounted.current) onNote(note, stays) }
+  /** Hand `what` to the harness's door: `answer` takes whether it was typed, `waits` that it waits for the turn. */
+  const send = (what: ModelSend, answer: (s: ModelSent) => void, waits: (note: string) => void) => {
     let returned = false
     let early: string | null = null
-    const sent = control.send(session, what, (note) => { if (!returned) early = note; else if (latest()) onNote(note, true) })
+    const sent = control.send(session, what, (note) => { if (returned) waits(note); else early = note })
     returned = true
-    if (isPromise(sent)) { onNote(early, early !== null); void sent.then(settle, () => {}) } else settle(sent)
+    if (!isPromise(sent)) { answer(sent); return }
+    if (early === null) say(null); else waits(early)
+    void sent.then(answer, () => {})
   }
   const apply = (answer: ModeApply<Partial<Session>>) => {
     switch (answer.kind) {
       case 'line': {
-        updateSession(session.id, { ...answer.before, modeAsked: answer.asked })
-        send({ kind: 'line', line: answer.line }, (typed) => {
-          if (!typed) { updateSession(session.id, { modeAsked: undefined }); return }
-          if (answer.keep) updateSession(session.id, answer.keep)
-          // The second line's refusal is said; what was asked is then not on its way.
-          if (answer.then !== undefined && mounted.current) send({ kind: 'line', line: answer.then }, (second) => { if (!second) updateSession(session.id, { modeAsked: undefined }) }, answer.note)
-        }, answer.then === undefined ? answer.note : undefined)
+        const { pick, then, note } = answer
+        updateSession(session.id, answer.before)
+        const waits = (n: string) => { if (take((rec) => control.waiting(rec, pick))) say(n, true) }
+        const type = (line: string, next?: string) => send({ kind: 'line', line }, (s) => {
+          if (!take((rec) => control.answered(rec, pick, s.typed, next !== undefined))) return
+          if (!s.typed) { say(s.reason); return }
+          // A second line follows the first only where the first was typed.
+          if (next !== undefined) { if (mounted.current) type(next) } else say(note ?? null)
+        }, waits)
+        type(answer.line, then)
         return
       }
-      case 'picker': send({ kind: 'picker' }, () => {}); return
-      case 'nextStart': updateSession(session.id, answer.save); setSaved(true); onNote(null); return
-      case 'refused': onNote(answer.why)
+      case 'picker':
+        if (answer.before) updateSession(session.id, answer.before)
+        send({ kind: 'picker' }, (s) => say(s.typed ? null : s.reason), (n) => say(n, true))
+        return
+      case 'nextStart': updateSession(session.id, answer.save); say(null); return
+      case 'refused': say(answer.why)
     }
   }
 
@@ -101,7 +110,7 @@ export function ModeControl({ session, onNote }: { session: Session; onNote: (no
       >
         {now.label}
       </button>
-      {(saved || now.restart) && <PillNote text={RESTART_TO_APPLY} testId="strip-mode-note" />}
+      {now.restart && <PillNote text={RESTART_TO_APPLY} testId="strip-mode-note" />}
       {open && pill && <ItemMenu label="Permissions" at={pill} testId="mode-menu" items={modeMenu(modes, now, (id) => apply(control.apply(session, id)))} onClose={() => setOpen(false)} />}
     </>
   )

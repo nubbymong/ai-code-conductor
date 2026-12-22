@@ -368,8 +368,9 @@ export interface Session {
   /** 2.1.3-beta.42 (#847): what the run's own record says it may do (StatuslineData.rights); runtime only, cleared with the
    *  run. Absent: it has written nothing yet. */
   rights?: import('../../shared/types').RunRightsReport
-  /** 2.1.3-beta.42 (#847): the mode a line typed into this run asked for, until its record says it. Runtime only. */
-  modeAsked?: string
+  /** 2.1.3-beta.42 (#847): the latest pick of the strip's mode menu in this run, written by the harness's mode control
+   *  alone (shared/providers/mode-control.ts ModePick). Runtime only. */
+  modePick?: import('../../shared/providers/mode-control').ModePick
   /** #854 (ADR-069): this tab has said once that a program's copy was not
    *  taken. Not persisted. */
   programCopyHinted?: boolean
@@ -619,7 +620,7 @@ export const NEW_RUN_CLEARED = {
   // run's start stamps its own.
   launchedCliVersion: undefined,
   rights: undefined,
-  modeAsked: undefined,
+  modePick: undefined,
   // Graceful-fail: the previous run's live indicators must not linger on the
   // restarted card. Clearing effortLive re-hides the effort pill (and fastMode
   // the bolt) until the new run's first statusline tick confirms them.

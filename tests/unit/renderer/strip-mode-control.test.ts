@@ -45,15 +45,22 @@ const codex = (over: Partial<Session> = {}): Session => ({
 } as Session)
 
 describe("Codex's mode control: what a pick does (#847)", () => {
+  const keep = (p: string) => ({ codexOptions: { model: 'gpt-5.5', permissionsPreset: p } })
+  const asked = (mode: string) => ({ n: expect.any(Number), mode, goes: 'typing' })
+
   it('a running Codex 0.164.0 or later takes the exact line of each mode, one main types', () => {
     const line = (id: string) => control().apply(codex(), id)
-    const keep = (p: string) => ({ codexOptions: { model: 'gpt-5.5', permissionsPreset: p } })
-    expect(line('read-only')).toEqual({ kind: 'line', line: '/permissions :read-only', asked: 'read-only', keep: keep('read-only'), note: 'Read-only from the next message' })
-    expect(line('standard')).toEqual({ kind: 'line', line: '/permissions :workspace', asked: 'standard', keep: keep('standard'), note: 'Standard from the next message' })
-    expect(line('plan')).toEqual({ kind: 'line', line: '/permissions :read-only', then: '/plan', asked: 'plan', keep: keep('plan'), note: 'Plan mode from the next message' })
-    expect(line('approve-for-me')).toEqual({ kind: 'line', line: '/permissions :approve-for-me', asked: 'approve-for-me', keep: keep('approve-for-me'), note: 'Approve for me from the next message' })
+    const is = (l: string, mode: string, more: Record<string, unknown> = {}, note?: string) =>
+      ({ kind: 'line', line: l, pick: expect.any(Number), before: { modePick: asked(mode), ...more }, ...(note ? { note } : {}) })
+    // A pick that narrows is kept at once; one that does not is kept once it was typed (answered).
+    expect(line('read-only')).toEqual(is('/permissions :read-only', 'read-only', keep('read-only'), 'Read-only from the next message'))
+    expect(line('standard')).toEqual(is('/permissions :workspace', 'standard', {}, 'Standard from the next message'))
+    expect(line('plan')).toEqual({ ...is('/permissions :read-only', 'plan', keep('plan'), 'Plan mode from the next message'), then: '/plan' })
+    expect(line('approve-for-me')).toEqual(is('/permissions :approve-for-me', 'approve-for-me', {}, 'Approve for me from the next message'))
     // Unrestricted is not kept: the tab is marked, and Codex asks.
-    expect(line('unrestricted')).toEqual({ kind: 'line', line: '/permissions :danger-full-access', asked: 'unrestricted', before: { fullAccessGiven: true }, note: 'Confirm in Codex' })
+    expect(line('unrestricted')).toEqual(is('/permissions :danger-full-access', 'unrestricted', { fullAccessGiven: true }, 'Confirm in Codex'))
+    // Each pick is named apart from the last.
+    expect((line('standard') as { pick: number }).pick).not.toBe((line('standard') as { pick: number }).pick)
     // Main's door takes every one of them, and nothing else is typed.
     for (const id of ['read-only', 'standard', 'plan', 'approve-for-me', 'unrestricted']) {
       const a = line(id) as { line: string; then?: string }
@@ -62,8 +69,9 @@ describe("Codex's mode control: what a pick does (#847)", () => {
   })
 
   it('Default and Auto have no command: they are saved for the next start', () => {
-    expect(control().apply(codex(), 'default')).toEqual({ kind: 'nextStart', save: { codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' } } })
-    expect(control().apply(codex(), 'auto')).toEqual({ kind: 'nextStart', save: { codexOptions: { model: 'gpt-5.5', permissionsPreset: 'auto' } } })
+    for (const id of ['default', 'auto']) {
+      expect(control().apply(codex(), id)).toEqual({ kind: 'nextStart', save: { ...keep(id), modePick: { n: expect.any(Number), mode: id, goes: 'nextStart' } } })
+    }
   })
 
   it("Auto's row says why it needs a restart", () => {
@@ -91,6 +99,9 @@ describe("Codex's mode control: what a pick does (#847)", () => {
   it('Default picked while the record shows no sandbox marks the tab as one that restarts as Standard', () => {
     const full = codex({ rights: { conv: rights({ sandbox: 'none', asks: 'never' }) } })
     expect(control().apply(full, 'default')).toMatchObject({ kind: 'nextStart', save: { fullAccessGiven: true } })
+    // The conversation's counts beside a running turn's: it is what a resume gives back.
+    const both = codex({ rights: { turn: rights(), conv: rights({ sandbox: 'none', asks: 'never' }) } })
+    expect(control().apply(both, 'default')).toMatchObject({ save: { fullAccessGiven: true } })
     expect(control().apply(codex({ rights: { conv: rights() } }), 'default')).not.toHaveProperty('save.fullAccessGiven')
   })
 })
@@ -140,25 +151,49 @@ describe("Codex's mode control: what the pill says (#847)", () => {
 
 describe("Codex's mode control: what the tab keeps once the record says it (#847)", () => {
   const observed = (over: Partial<Session>, was: Partial<Session> = {}) => control().observed!(codex(over), codex(was))
+  const typed = (mode: string) => ({ n: 1, mode, goes: 'typed' as const })
+  const kept = (p: string) => ({ codexOptions: { model: 'gpt-5.5', permissionsPreset: p } })
+  const standard = { rights: { conv: rights() } }
 
   it('Unrestricted is kept only once the record shows it, and not on a No', () => {
-    expect(observed({ modeAsked: 'unrestricted', rights: { conv: rights() } }, { modeAsked: 'unrestricted', rights: { conv: rights() } })).toBeNull()
-    expect(observed({ modeAsked: 'unrestricted', rights: { conv: rights({ sandbox: 'none', asks: 'never' }) } })).toEqual({
-      codexOptions: { model: 'gpt-5.5', permissionsPreset: 'unrestricted' }, modeAsked: undefined,
-    })
-    // Codex's No leaves what was: nothing is kept.
-    expect(observed({ modeAsked: 'unrestricted', rights: { conv: rights({ sandbox: 'read-only' }) } })).not.toHaveProperty('codexOptions.permissionsPreset', 'unrestricted')
+    const pick = { modePick: typed('unrestricted') }
+    expect(observed({ ...pick, ...standard }, { ...pick, ...standard })).toBeNull()
+    expect(observed({ ...pick, rights: { conv: rights({ sandbox: 'none', asks: 'never' }) } }, { ...pick, ...standard })).toEqual({ ...kept('unrestricted'), modePick: undefined })
+    // Codex's No writes nothing: the next turn begins without full access, and the pick is over. Nothing is kept.
+    expect(observed({ ...pick, rights: { conv: rights(), turn: rights() } }, { ...pick, ...standard })).toEqual({ modePick: undefined })
   })
 
   it('Approve for me is kept as itself', () => {
-    expect(observed({ modeAsked: 'approve-for-me', rights: { conv: rights({ reviewer: 'assistant' }) } })).toMatchObject({ codexOptions: { permissionsPreset: 'approve-for-me' } })
+    expect(observed({ modePick: typed('approve-for-me'), rights: { conv: rights({ reviewer: 'assistant' }) } }, standard)).toEqual({ ...kept('approve-for-me'), modePick: undefined })
   })
 
   it('a mode typed in the tab is kept when it may do no more than the kept one; on Default, Default stays', () => {
-    expect(observed({ rights: { conv: rights({ sandbox: 'read-only' }) } })).toMatchObject({ codexOptions: { permissionsPreset: 'read-only' } })
-    expect(observed({ rights: { conv: rights({ sandbox: 'none', asks: 'never' }) } })).toBeNull()
-    expect(observed({ codexOptions: { permissionsPreset: 'default' }, rights: { conv: rights({ sandbox: 'read-only' }) } })).toBeNull()
-    expect(observed({ rights: { conv: rights({ wider: true }) } })).toBeNull()
+    const readOnly = { rights: { conv: rights({ sandbox: 'read-only' }) } }
+    expect(observed(readOnly, standard)).toEqual(kept('read-only'))
+    expect(observed({ rights: { conv: rights({ sandbox: 'none', asks: 'never' }) } }, standard)).toBeNull()
+    expect(observed({ codexOptions: { permissionsPreset: 'default' }, ...readOnly }, standard)).toBeNull()
+    expect(observed({ rights: { conv: rights({ wider: true }) } }, standard)).toBeNull()
+  })
+
+  it('the record says nothing over the kept choice when it was not read before, or its mode did not change', () => {
+    // The first settings a run writes are what it started with, not a change.
+    expect(observed({ codexOptions: { permissionsPreset: 'plan' }, rights: { conv: rights({ sandbox: 'read-only' }) } })).toBeNull()
+    expect(observed({ codexOptions: { permissionsPreset: 'auto' }, ...standard })).toBeNull()
+    // Plan mode switched over a sandbox the app has one name for is no change of mode.
+    expect(observed({ codexOptions: { permissionsPreset: 'read-only' }, rights: { conv: rights({ plan: true }) } }, standard)).toBeNull()
+  })
+
+  it('a choice that waits for a restart is not undone by the record', () => {
+    const pick = { codexOptions: { permissionsPreset: 'auto' as const }, modePick: { n: 1, mode: 'auto', goes: 'nextStart' as const } }
+    expect(observed({ ...pick, rights: { conv: rights({ sandbox: 'read-only' }) } }, { ...pick, ...standard })).toBeNull()
+  })
+
+  it('an answer to an older pick changes nothing', () => {
+    const now = codex({ modePick: { n: 7, mode: 'read-only', goes: 'typing' } })
+    for (const typedLine of [true, false]) expect(control().answered(now, 6, typedLine)).toBeNull()
+    expect(control().waiting(now, 6)).toBeNull()
+    expect(control().waiting(now, 7)).toEqual({ modePick: { n: 7, mode: 'read-only', goes: 'turnEnd' } })
+    expect(control().answered(now, 7, false)).toEqual({ modePick: undefined })
   })
 })
 
@@ -216,12 +251,23 @@ describe("the strip's mode pill (#847)", () => {
     expect(sent()).toEqual(['/permissions :read-only', '/plan'])
   })
 
-  it('a refused line keeps nothing and says why', async () => {
+  it('a refused line says why; a pick that does not narrow keeps nothing', async () => {
+    submitCommand.mockImplementation(() => Promise.resolve({ delivered: false, reason: 'not-ready' }))
+    record = codex({ codexOptions: { permissionsPreset: 'read-only' }, launchedCodexPreset: 'read-only' })
+    await mount()
+    await pick('standard')
+    expect(record.codexOptions.permissionsPreset).toBe('read-only')
+    expect(record.modePick).toBeUndefined()
+    expect(notes.at(-1)).toBeTruthy()
+  })
+
+  // The next start never has more than the last pick asked for, whatever became of its line.
+  it('a pick that narrows is kept though its line was refused', async () => {
     submitCommand.mockImplementation(() => Promise.resolve({ delivered: false, reason: 'not-ready' }))
     await mount()
     await pick('read-only')
-    expect(record.codexOptions.permissionsPreset).toBe('standard')
-    expect(record.modeAsked).toBeUndefined()
+    expect(record.codexOptions.permissionsPreset).toBe('read-only')
+    expect(record.modePick).toBeUndefined()
     expect(notes.at(-1)).toBeTruthy()
   })
 
@@ -233,6 +279,123 @@ describe("the strip's mode pill (#847)", () => {
     expect(record.fullAccessGiven).toBe(true)
     expect(pill().textContent).toBe('Standard')
     expect(notes.at(-1)).toBe('Confirm in Codex')
+  })
+
+  // Each case below holds main's answers back and gives them in turn.
+  const held = () => {
+    const answers: Array<(r: { delivered: boolean; reason?: string }) => void> = []
+    submitCommand.mockImplementation(() => new Promise((resolve) => { answers.push(resolve) }))
+    return async (i: number, delivered = true) => {
+      await act(async () => { answers[i]!(delivered ? { delivered } : { delivered, reason: 'session-gone' }) })
+      await mount()
+    }
+  }
+  /** The record says new rights, as the status hook takes them. */
+  const told = async (now: Session['rights']) => {
+    const before = record
+    record = { ...record, rights: now }
+    const patch = control().observed!(record, before)
+    if (patch) record = { ...record, ...patch }
+    await mount()
+  }
+  const full = () => rights({ sandbox: 'none', asks: 'never' })
+  const kept = () => record.codexOptions.permissionsPreset
+  const note = () => host.querySelector('[data-testid="strip-mode-note"]')?.textContent ?? null
+  const start = async (id: string, over: Partial<Session> = {}) => { record = codex({ id, rights: { conv: rights() }, ...over }); await mount() }
+  const onReadOnly: Partial<Session> = { codexOptions: { permissionsPreset: 'read-only' }, launchedCodexPreset: 'read-only', rights: { conv: rights({ sandbox: 'read-only' }) } }
+
+  it('Unrestricted asked, then Default picked, then confirmed in Codex: Default stays, restarting as Standard', async () => {
+    const answer = held()
+    await start('p-1')
+    await pick('unrestricted')
+    await answer(0)
+    await pick('default')
+    await told({ conv: full() })
+    expect(kept()).toBe('default')
+    expect(record.fullAccessGiven).toBe(true)
+  })
+
+  it('Standard waiting for the turn, then Auto for the next start: Auto stays', async () => {
+    const answer = held()
+    await start('p-2', onReadOnly)
+    await pick('standard')
+    await pick('auto')
+    await answer(0)
+    await told({ conv: rights() })
+    expect(kept()).toBe('auto')
+    expect(note()).toBe('Restart session to apply')
+  })
+
+  it('an older line not typed leaves the newer pick standing and says nothing', async () => {
+    const answer = held()
+    await start('p-3')
+    await pick('read-only')
+    await pick('unrestricted')
+    const said = notes.length
+    await answer(0, false)
+    expect(record.modePick).toMatchObject({ mode: 'unrestricted' })
+    expect(notes).toHaveLength(said)
+    await answer(1)
+    await told({ conv: full() })
+    expect(kept()).toBe('unrestricted')
+  })
+
+  it('Plan mode waiting, then Standard: /plan is not typed after it', async () => {
+    const answer = held()
+    await start('p-4')
+    await pick('plan')
+    await pick('standard')
+    await answer(0)
+    await answer(1)
+    expect(sent()).toEqual(['/permissions :read-only', '/permissions :workspace'])
+    expect(kept()).toBe('standard')
+  })
+
+  it('after a No in Codex the pick is over once a turn begins', async () => {
+    const answer = held()
+    await start('p-5')
+    await pick('unrestricted')
+    await answer(0)
+    expect(pill().title).toContain('Asked for Unrestricted')
+    await told({ conv: rights(), turn: rights() })
+    expect(pill().title).not.toContain('Asked for')
+    expect(kept()).toBe('standard')
+  })
+
+  it('the restart note of a choice for the next start goes with a later typed pick', async () => {
+    const answer = held()
+    await start('p-6')
+    await pick('auto')
+    expect(note()).toBe('Restart session to apply')
+    await pick('read-only')
+    await answer(0)
+    expect(note()).toBeNull()
+  })
+
+  it('a pick kept once typed is kept from the session as it then is', async () => {
+    const answer = held()
+    await start('p-7', onReadOnly)
+    await pick('standard')
+    record = { ...record, codexOptions: { ...record.codexOptions, model: 'picked-later' } }
+    await answer(0)
+    expect(record.codexOptions).toEqual({ model: 'picked-later', permissionsPreset: 'standard' })
+  })
+
+  it('a line waiting for the turn says so; the same mode picked again sends no second line', async () => {
+    const answer = held()
+    const held1 = submitCommand.getMockImplementation()!
+    submitCommand.mockImplementation((...args: unknown[]) => { (args[1] as (() => void) | undefined)?.(); return held1(...args) })
+    await start('p-8')
+    await pick('read-only')
+    expect(record.modePick).toMatchObject({ mode: 'read-only', goes: 'turnEnd' })
+    expect(pill().title).toContain('Asked for Read-only. Waiting for Codex')
+    expect(notes.at(-1)).toBe('Waiting for Codex')
+    await pick('read-only')
+    expect(sent()).toEqual(['/permissions :read-only'])
+    expect(notes.at(-1)).toBe('A command is already on its way to Codex, so nothing more was sent.')
+    expect(record.modePick).toMatchObject({ mode: 'read-only', goes: 'turnEnd' })
+    await answer(0)
+    expect(record.modePick).toMatchObject({ goes: 'typed' })
   })
 
   it('a tab of no known version opens Codex’s own /permissions', async () => {

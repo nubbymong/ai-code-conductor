@@ -8,14 +8,18 @@
 // /permissions line; on an older or unknown version it opens Codex's menu; a
 // mode with no command (Default, Auto) and any pick with no live run are saved
 // for the next start. A pick is kept for the tab, never written to a config.
+//
+// The latest pick is on the session's record (modePick), written and read here
+// alone: an answer to an older pick changes nothing, and nothing gives the next
+// start more access than the latest pick asked for.
 import type { PermissionChoice } from '../core'
 import type { Session, SessionModeControl } from '../../stores/sessionStore'
 import { CODEX_PERMISSION_PRESETS, type CodexPermissionsPreset, type CliBarCommand, type RunRights } from '../../../shared/types'
-import type { ModeReading } from '../../../shared/providers/mode-control'
+import type { ModePick, ModeReading } from '../../../shared/providers/mode-control'
 import type { ModelSent } from '../../../shared/providers/model-control'
 import { NOT_OFFERED } from '../../../shared/providers/model-control'
 import { codexModeOf, liveRun, takesLine, type CodexMode } from './run'
-import { sendCodexCommand } from '../../lib/codexComposer'
+import { sendCodexCommand, SENDING_ALREADY } from '../../lib/codexComposer'
 import { RESTART_TO_APPLY } from '../../components/strip/stripParts'
 
 type Rows = Readonly<Record<CodexPermissionsPreset, Omit<PermissionChoice, 'value'>>>
@@ -39,8 +43,22 @@ const ASKS_WORDS: Record<RunRights['asks'], string> = { 'on-request': 'on reques
 const savedPreset = (s: Session): CodexPermissionsPreset => s.codexOptions?.permissionsPreset ?? 'standard'
 const keep = (s: Session, preset: CodexPermissionsPreset): Partial<Session> => ({ codexOptions: { ...s.codexOptions, permissionsPreset: preset } })
 
-/** Default and Auto are set at a start alone: a live run that is not on the kept one gets it at a restart. */
+/** A pick is named by its turn in this window: an answer that names an older one is over. */
+let picks = 0
+/** A line of the pick is still to be typed. */
+const onItsWay = (p: ModePick): boolean => p.goes === 'typing' || p.goes === 'turnEnd'
+/** What a kept choice may give a next start: Default may give back a conversation's full access. */
+const keptReach = (p: CodexPermissionsPreset): number => (p === 'default' ? REACH.unrestricted : REACH[p])
+/** The run's record already says `mode`. */
+function says(s: Session, mode: string): boolean {
+  const shown = s.rights?.unknown ? undefined : s.rights?.turn ?? s.rights?.conv
+  return shown !== undefined && codexModeOf(shown) === mode
+}
+
+/** A choice for the next start gets to a live run at a restart. So do Default and Auto kept by a run not started on them:
+ *  they are set at a start alone. */
 function waitsForRestart(s: Session, saved: CodexPermissionsPreset): boolean {
+  if (s.modePick?.goes === 'nextStart') return s.modePick.mode !== s.launchedCodexPreset
   return (saved === 'default' || saved === 'auto') && s.launchedCodexPreset !== undefined && s.launchedCodexPreset !== saved
 }
 
@@ -67,12 +85,13 @@ export function codexModeControl(rows: Rows): SessionModeControl {
 
   function current(s: Session): ModeReading {
     const saved = savedPreset(s)
-    if (!liveRun(s)) return { id: saved, label: label(saved), title: 'Applies at the next start', from: 'saved', ...(rows[saved].tone ? { tone: rows[saved].tone } : {}) }
+    if (!liveRun(s)) return { id: saved, label: label(saved), title: 'Applies at the next start', from: 'saved', ...(s.modePick?.goes === 'nextStart' ? { restart: true as const } : {}), ...(rows[saved].tone ? { tone: rows[saved].tone } : {}) }
     const restart = waitsForRestart(s, saved)
     const rights = s.rights
     // Where the record is not known the conversation's setting beside it is not what may be running (RunRightsReport).
     const shown = rights?.unknown ? undefined : rights?.turn ?? rights?.conv
-    const asked = s.modeAsked !== undefined && CODEX_PERMISSION_PRESETS.includes(s.modeAsked as CodexPermissionsPreset) ? label(s.modeAsked as CodexPermissionsPreset) : undefined
+    const pick = s.modePick && s.modePick.goes !== 'nextStart' ? s.modePick : undefined
+    const asked = CODEX_PERMISSION_PRESETS.find((p) => p === pick?.mode)
     const more: string[] = []
     if (saved === 'default' && s.fullAccessGiven === true) more.push('This conversation restarts as Standard')
     let read: Pick<ModeReading, 'id' | 'label' | 'tone' | 'from'>
@@ -95,10 +114,9 @@ export function codexModeControl(rows: Rows): SessionModeControl {
       more.unshift(planOff ? 'As started. Codex is not in Plan mode: type /plan' : 'As started')
     }
     // Asked for and not yet in the record: the pill keeps what the record says.
-    const waiting = asked !== undefined && asked !== read.label
-    if (waiting) more.unshift(`Asked for ${asked}`)
+    if (asked !== undefined && label(asked) !== read.label) more.unshift(`Asked for ${label(asked)}${pick?.goes === 'turnEnd' ? '. Waiting for Codex' : ''}`)
     if (restart) more.push(RESTART_TO_APPLY)
-    return { ...read, title: more.join('. ') || 'As Codex says', ...(restart ? { restart: true as const } : {}), ...(waiting ? { asked } : {}) }
+    return { ...read, title: more.join('. ') || 'As Codex says', ...(restart ? { restart: true as const } : {}) }
   }
 
   /** A row's hover; Auto's on a live run says why it waits for a restart. */
@@ -113,30 +131,54 @@ export function codexModeControl(rows: Rows): SessionModeControl {
       const preset = CODEX_PERMISSION_PRESETS.find((p) => p === id)
       if (!preset) return { kind: 'refused', why: NOT_OFFERED }
       const line = LINES[preset]
-      // Default picked while the record shows no sandbox: the conversation keeps that (#852), so the tab is marked as
-      // one that restarts as Standard.
-      const leavesFull = preset === 'default' && (s.rights?.turn ?? s.rights?.conv)?.sandbox === 'none'
-      if (!liveRun(s) || !line) return { kind: 'nextStart', save: { ...keep(s, preset), ...(leavesFull ? { fullAccessGiven: true } : {}) } }
-      if (!takesLine(s)) return { kind: 'picker' }
+      // Default picked while the turn or the conversation runs with no sandbox: a resume would keep that (#852), so the
+      // tab is marked as one that restarts as Standard.
+      const leavesFull = preset === 'default' && (s.rights?.turn?.sandbox === 'none' || s.rights?.conv?.sandbox === 'none')
+      if (!liveRun(s) || !line) {
+        return { kind: 'nextStart', save: { ...keep(s, preset), modePick: { n: ++picks, mode: preset, goes: 'nextStart' }, ...(leavesFull ? { fullAccessGiven: true } : {}) } }
+      }
+      // Codex's own menu is where the mode is chosen: an earlier choice for the next start is over.
+      if (!takesLine(s)) return { kind: 'picker', ...(s.modePick ? { before: { modePick: undefined } } : {}) }
+      if (s.modePick?.mode === preset && onItsWay(s.modePick)) return { kind: 'refused', why: SENDING_ALREADY }
+      const n = ++picks
+      const modePick: ModePick = { n, mode: preset, goes: 'typing' }
       // Unrestricted: Codex asks first and the app never answers, so it is kept only once the record shows it
       // (observed); the tab is marked as one the app gave full access before the line goes (conversationRights).
-      if (preset === 'unrestricted') return { kind: 'line', line, asked: preset, before: { fullAccessGiven: true }, note: 'Confirm in Codex' }
-      return { kind: 'line', line, asked: preset, ...(preset === 'plan' ? { then: '/plan' } : {}), keep: keep(s, preset), note: `${label(preset)} from the next message` }
+      if (preset === 'unrestricted') return { kind: 'line', line, pick: n, before: { modePick, fullAccessGiven: true }, note: 'Confirm in Codex' }
+      // A pick that may do less than the kept one is kept at once, whatever becomes of its line; any other once typed.
+      const narrower = REACH[preset] < keptReach(savedPreset(s)) ? keep(s, preset) : {}
+      return { kind: 'line', line, pick: n, before: { modePick, ...narrower }, ...(preset === 'plan' ? { then: '/plan' } : {}), note: `${label(preset)} from the next message` }
+    },
+    waiting: (s, n) => (s.modePick?.n === n ? { modePick: { ...s.modePick, goes: 'turnEnd' } } : null),
+    answered: (s, n, typed, more) => {
+      const p = s.modePick
+      if (p?.n !== n) return null
+      if (!typed) return { modePick: undefined }
+      const preset = CODEX_PERMISSION_PRESETS.find((m) => m === p.mode)
+      const kept = preset && preset !== 'unrestricted' ? keep(s, preset) : {}
+      return { ...kept, modePick: more ? { ...p, goes: 'typing' } : says(s, p.mode) ? undefined : { ...p, goes: 'typed' } }
     },
     send: (s, what, waiting) => sendCodexCommand(s.id, what.kind === 'picker' ? '/permissions' : what.line as CliBarCommand, undefined, waiting)
       .then((n): ModelSent => (n === null ? { typed: true } : { typed: false, reason: n })),
     observed: (s, before) => {
+      const pick = s.modePick && s.modePick.goes !== 'nextStart' ? s.modePick : undefined
+      // Codex's No writes nothing: a turn that begins without full access, after the line was typed, ends the pick.
+      if (pick?.mode === 'unrestricted' && pick.goes === 'typed' && !before.rights?.turn && s.rights?.turn && s.rights.turn.sandbox !== 'none') return { modePick: undefined }
       const conv = s.rights?.conv
-      if (!conv || JSON.stringify(conv) === JSON.stringify(before.rights?.conv)) return null
+      const was = before.rights?.conv
+      if (!conv || JSON.stringify(conv) === JSON.stringify(was)) return null
       const mode = codexModeOf(conv)
-      const asked = s.modeAsked
       // Plan mode sets the read-only rights first and /plan after: still on the way.
-      if (asked === 'plan' && mode === 'read-only') return null
-      const done = asked !== undefined ? { modeAsked: undefined } : {}
-      if (asked === mode && mode !== 'custom') return { ...keep(s, mode), ...done }
+      if (pick?.mode === 'plan' && mode === 'read-only' && pick.goes !== 'typed') return null
+      const preset = CODEX_PERMISSION_PRESETS.find((m) => m === pick?.mode)
+      if (pick && preset && mode === preset) return { ...keep(s, preset), ...(pick.goes === 'typed' ? { modePick: undefined } : {}) }
+      // What the record says stands over the kept choice only when it was read before, its mode changed, and no choice
+      // waits for a restart.
+      if (!was || codexModeOf(was) === mode) return null
+      const done = pick?.goes === 'typed' ? { modePick: undefined } : {}
       const saved = savedPreset(s)
       // A /permissions mode typed in the tab: kept when it may do no more than the kept one; on Default, Default stays.
-      const kept = mode !== 'custom' && saved !== 'default' && mode !== saved && REACH[mode] <= REACH[saved] ? keep(s, mode) : {}
+      const kept = s.modePick?.goes !== 'nextStart' && mode !== 'custom' && saved !== 'default' && mode !== saved && REACH[mode] <= REACH[saved] ? keep(s, mode) : {}
       const patch = { ...kept, ...done }
       return Object.keys(patch).length > 0 ? patch : null
     },

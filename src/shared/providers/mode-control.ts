@@ -41,18 +41,26 @@ export interface ModeReading {
   readonly from: 'session' | 'launch' | 'saved'
   /** The saved choice is applied at a start, not to this run. */
   readonly restart?: true
-  /** The mode picked and not yet read from the session, by its label. */
-  readonly asked?: string
+}
+
+/** The latest pick of the mode menu, as the harness's control keeps it on the
+ *  session's record: what was asked for, and how it goes (a line being typed,
+ *  one waiting for the running turn, typed, or saved for the next start). `n`
+ *  names it: an answer that names an older pick changes nothing. */
+export interface ModePick {
+  readonly n: number
+  readonly mode: string
+  readonly goes: 'typing' | 'turnEnd' | 'typed' | 'nextStart'
 }
 
 /** What a pick does: the model control's answers. A line may be followed by
- *  one more (`then`), typed only when the first one was. `asked`: the mode
- *  the line asks for, kept on the record until the session says it. `before`:
- *  what the record takes before the line is typed; `keep`: once it was typed.
- *  `note`: what the strip says of it then. */
+ *  one more (`then`), typed only when the first one was. `before`: what the
+ *  record takes before anything is typed. `pick`: the name of this pick, which
+ *  its answers carry back. `note`: what the strip says once it was typed. */
 export type ModeApply<Patch> =
-  | Exclude<ModelApply<Patch>, { readonly kind: 'line' }>
-  | { readonly kind: 'line'; readonly line: string; readonly then?: string; readonly before?: Patch; readonly keep?: Patch; readonly asked: string; readonly note?: string }
+  | Exclude<ModelApply<Patch>, { readonly kind: 'line' } | { readonly kind: 'picker' }>
+  | { readonly kind: 'picker'; readonly before?: Patch }
+  | { readonly kind: 'line'; readonly line: string; readonly then?: string; readonly before: Patch; readonly pick: number; readonly note?: string }
 
 export interface ModeControl<Rec, Patch> {
   readonly modes: (rec: Rec) => readonly ModeChoice[]
@@ -61,6 +69,13 @@ export interface ModeControl<Rec, Patch> {
   /** The harness's existing typing door, for a line or its picker. `waiting`
    *  is told what to show while the line waits for the running turn. */
   readonly send: (rec: Rec, what: ModelSend, waiting?: (note: string) => void) => ModelSent | Promise<ModelSent>
+  /** A line of pick `pick` waits for the running turn: what the record takes
+   *  of that, or null where a later pick stands. */
+  readonly waiting: (rec: Rec, pick: number) => Patch | null
+  /** A line of pick `pick` was typed, or was not (`more`: another line of it
+   *  follows): what the record takes, or null where a later pick stands, and
+   *  then nothing of the answer is said or followed. */
+  readonly answered: (rec: Rec, pick: number, typed: boolean, more?: boolean) => Patch | null
   /** The record changed what the session itself says it may do (`before`: the
    *  record as it was): what the tab keeps of it for its next start, or null. */
   readonly observed?: (rec: Rec, before: Rec) => Patch | null
