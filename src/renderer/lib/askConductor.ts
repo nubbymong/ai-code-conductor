@@ -279,7 +279,7 @@ function handQuestionToRunning(id: string, provider: Session['provider'] | undef
     // or a question handed over in its first moments), not closed (review
     // RASK-5).
     const tab = useSessionStore.getState().sessions.find((s) => s.id === id)
-    if (mainAnswered && reason === 'session-gone' && askSessionIsLive(tab)) {
+    if (mainAnswered && !typed && reason === 'session-gone' && askSessionIsLive(tab)) {
       useAskNoticeStore.getState().show({ sessionId: id, kind: 'not-delivered', reason, starting: true })
       return
     }

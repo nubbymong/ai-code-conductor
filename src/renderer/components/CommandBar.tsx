@@ -601,6 +601,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
    *  counted as ended. */
   const sendBroadcastAgain = (ids: readonly string[], text: string, keepCopy: boolean, cast: Broadcast) => {
     latestBroadcast.set(sessionId, cast)
+    cast.told = '' // the answer to a press is news, whatever it says: the toast it was pressed on may be gone by then
     const live = new Set(liveBroadcastPick(useSessionStore.getState().sessions, ids))
     const gone: PromptButtonResult = { outcome: 'not-sent', reason: 'session-gone' }
     const say = (tally: BroadcastTally) => sayBroadcast(tally, text, keepCopy, cast)
