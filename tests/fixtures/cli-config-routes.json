@@ -74,7 +74,7 @@
       "0.177.1": "Any -c key outside suppress_unstable_features_warning, tui.fullscreen_transcript and boolean features.<name> runs the CLI embedded (daemon_startup.rs config_exclusion); --profile and --no-daemon do too. The warning row shows only while automatic server start is on; features.daemon_auto_start=false turns it off (startup_orchestration.rs).",
       "0.177.4": "As 0.177.1 (the same files, byte for byte)."
     },
-    "keptBy": "Unchanged by this read: the app's own -c keys run the CLI embedded, and features.daemon_auto_start=false, last of the app's keys, keeps the warning off (session-flags.ts). A launch with none of the app's -c keys (no effort, built-in tools off, hooks off, not on Windows) keeps whatever the CLI does with its server, as before.",
+    "keptBy": "Unchanged by this read: the app's own -c keys run the CLI embedded, and features.daemon_auto_start=false, last of the app's keys, keeps the warning off (session-flags.ts). A launch with none of the app's -c keys (no effort, built-in tools off, hooks off, not on Windows) keeps whatever the CLI does with its server where the CLI's version is not known; from 0.156.0 it gets --no-daemon (2026-12-22).",
     "byRoute": {
       "-c": "embedded, no warning (as today)",
       "profile": "embedded on 0.177.x (--profile is an exclusion); the warning hidden only with features.daemon_auto_start=false in the file",
@@ -2645,7 +2645,7 @@
         }
       },
       "route": "-c",
-      "reason": "--no-daemon (from 0.156.0) runs the CLI embedded with no warning on its own, but 0.153.4 and 0.155.1, both supported, exit on it; a version gate is not a route, and the floor is not raised in this lane. It also stays while any other key does, since those keys are what run the CLI embedded",
+      "reason": "--no-daemon (from 0.156.0) runs the CLI embedded with no warning on its own, but 0.153.4 and 0.155.1, both supported, exit on it; a version gate is not a route, and the floor is not raised in this lane. It also stays while any other key does, since those keys are what run the CLI embedded. A launch with none of those keys gets --no-daemon where the version is known to take it (ADR-049, 2026-12-22)",
       "liftedBy": "0.156.0 as the oldest supported version: --no-daemon replaces it"
     }
   ]

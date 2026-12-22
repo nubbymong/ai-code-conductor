@@ -15,7 +15,10 @@
   answers Codex's questions, and a new session on Default says none. No
   flag sets it to the user (`--approve-for-me` sets `auto_review` only, with
   the sandbox and the approval policy), and it is on the legacy list (read
-  at rust-v0.175.0, 0.177.1, 0.177.4 and 0.179.0).
+  at rust-v0.175.0, 0.177.1, 0.177.4 and 0.179.0). Also one exception to
+  decision point 4: a launch that carries none of the app's `-c` keys gets
+  `--no-daemon` where the CLI's version is known to be 0.156.0 or later, so
+  that it runs embedded, with the environment of its own tab.
 - Related: ADR-009 (the lane touches PTY argv construction; its note is in
   the lane's fragment). Numbered 049 because ADR-048 (a held agent session
   outlives the app) is the last ADR before this one on the beta.38 branch.
@@ -77,4 +80,5 @@ profile. Every key is on the legacy list at 0.177.4. The record is
   the other readings of the question; each needs its own decision.
 - A launch with none of the app's keys (no effort, tools off, hooks off, not
   on Windows) is not forced embedded. Only `--no-daemon` would do it, and it
-  waits for the floor in point 5.
+  waits for the floor in point 5. Replaced 2026-12-22: it gets `--no-daemon`
+  where the version is known to take it (Added to, above).
