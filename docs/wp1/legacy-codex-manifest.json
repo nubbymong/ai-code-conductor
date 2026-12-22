@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-22T22:06:07.548Z",
-  "head": "3fa7694f72570f34bb6f6c5032815c1f7f9bb4b1",
-  "tree": "5df74a11842dec6b85f79e6456ad912018e1c70f",
-  "scannedWorkingTree": false,
+  "generatedAt": "2026-12-22T22:45:45.131Z",
+  "head": "431eaf04e450a28993744b23bf57b2bcc76b6326",
+  "tree": "2defd8f9f709e5ea6d13e29221565c927899e0ac",
+  "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6227,
-  "excludedFileCount": 1148,
-  "scannedFileCount": 5079,
+  "trackedFileCount": 6229,
+  "excludedFileCount": 1149,
+  "scannedFileCount": 5080,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1368,
-  "pathDigest": "aca909f9b3581f99cab7cd7f3c1ecfc4ca174d64b28bae3d398cc0a9587caa26",
+  "matchedPathCount": 1369,
+  "pathDigest": "1c3a5b2ff3cba717b893b556abcb52a9179b0549641b2fa7210f5ab39acc92e8",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -177,7 +177,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 84
+      "lineCount": 85
     },
     {
       "path": "README.md",
@@ -206,7 +206,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 245
+      "lineCount": 257
     },
     {
       "path": "docs/dev-alongside-prod.md",
@@ -4005,14 +4005,14 @@
         "P11",
         "P12"
       ],
-      "lineCount": 326
+      "lineCount": 344
     },
     {
       "path": "src/renderer/training-steps.ts",
       "predicates": [
         "P11"
       ],
-      "lineCount": 128
+      "lineCount": 129
     },
     {
       "path": "src/renderer/types/electron.d.ts",
@@ -4149,7 +4149,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 319
+      "lineCount": 323
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -10232,7 +10232,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 36
+      "lineCount": 38
     },
     {
       "path": "tests/unit/renderer/titlebar-provider-status.test.tsx",
@@ -10647,7 +10647,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 819,
+      "lineCount": 821,
       "truncated": true
     },
     {
@@ -10728,6 +10728,15 @@
         "P13"
       ],
       "lineCount": 357
+    },
+    {
+      "path": "tests/unit/shared/codex-settings-words.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P13"
+      ],
+      "lineCount": 23
     },
     {
       "path": "tests/unit/shared/codex-text-typed-wrap.test.ts",
