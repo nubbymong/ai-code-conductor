@@ -148,7 +148,7 @@ describe('a Codex session on another machine: the note in its own words', () => 
     draw()
     expect(note()?.textContent).toBe('Model limits: not available')
     const title = note()!.getAttribute('title')!
-    expect(title).toBe('Not available: the limits by model are read on this computer, which holds no reading of the account this tab runs as on its machine. The 5-hour and weekly bars beside it are Codex\'s own, from that machine.')
+    expect(title).toBe('Not available: this computer holds no reading of the account this tab runs as on its machine. The 5-hour and weekly bars beside it are Codex\'s own, from that machine.')
     expect(bars()).toEqual(['5h rate limit used', 'Weekly rate limit used'])
   })
 
@@ -173,7 +173,7 @@ describe('a Codex session on another machine: the note in its own words', () => 
     }
     helperTab({ rateLimitCurrent: 30, usageBuckets: [], remoteUsageNotShown: 'own-sign-in' })
     draw()
-    expect(note()!.getAttribute('title')).toBe('Not available: this machine uses its own sign-in. The weekly limits by model and the extra usage are read on this computer, which does not hold the account this tab runs as.')
+    expect(note()!.getAttribute('title')).toBe('Not available: this machine uses its own sign-in. This computer does not hold the account this tab runs as.')
   })
 })
 
