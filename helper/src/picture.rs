@@ -797,14 +797,14 @@ mod flock {
     }
 
     /// A lock on the folder `dir`: exclusive and non-waiting.
-    fn on_folder(dir: &Path, between: &dyn Fn()) -> Result<Lock, Miss> {
+    fn on_folder(dir: &Path, between: &dyn Fn(&File)) -> Result<Lock, Miss> {
         let file = open_folder(dir).map_err(|_| Miss::Changed)?;
         match file.try_lock() {
             Ok(()) => {}
             Err(TryLockError::WouldBlock) => return Err(Miss::Busy),
             Err(TryLockError::Error(_)) => return Err(Miss::Refused),
         }
-        between();
+        between(&file);
         match names_same(dir, &file) {
             Ok(true) => Ok(Lock { _file: file, kind: LockKind::Folder }),
             Ok(false) | Err(_) => Err(Miss::Changed),
@@ -817,7 +817,7 @@ mod flock {
     /// The folder is held open from before the file is made, a real folder of
     /// this user's own open to nobody else, and after the lock the path must
     /// still name it: a folder (or a link) put in its place meanwhile is refused.
-    fn on_file(dir: &Path, between: &dyn Fn()) -> Result<Lock, Grab> {
+    fn on_file(dir: &Path, between: &dyn Fn(&File)) -> Result<Lock, Grab> {
         let folder = open_folder(dir).map_err(|_| Grab::Io)?;
         let folder_md = folder.metadata().map_err(|_| Grab::Io)?;
         if folder_md.uid() != crate::store::euid() || folder_md.mode() & 0o077 != 0 {
@@ -834,7 +834,7 @@ mod flock {
             Err(TryLockError::WouldBlock) => return Err(Grab::Busy),
             Err(TryLockError::Error(_)) => return Err(Grab::Io),
         }
-        between();
+        between(&file);
         // The path must still name the folder opened above, and in it the file locked.
         if !matches!(names_same(dir, &folder), Ok(true)) {
             return Err(Grab::Io);
@@ -857,13 +857,14 @@ mod flock {
 
     /// The lock in `dir`, a run folder. `Busy` when another holds it.
     pub(super) fn take(dir: &Path, how: How) -> Result<Lock, Grab> {
-        take_with(dir, how, &|| {})
+        take_with(dir, how, &|_| {})
     }
 
     /// `take`, with `between` run each time right after a lock is taken and
-    /// before the check that the path still names what was locked: a test
-    /// puts another folder, or a link, in the folder's place there.
-    pub(super) fn take_with(dir: &Path, how: How, between: &dyn Fn()) -> Result<Lock, Grab> {
+    /// before the check that the path still names what was locked, handed
+    /// what was locked: a test puts another folder, or a link, in the
+    /// folder's place there.
+    pub(super) fn take_with(dir: &Path, how: How, between: &dyn Fn(&File)) -> Result<Lock, Grab> {
         if how == How::Auto {
             // Only the system's own refusal of a lock on a folder sends the
             // turn to the file: a lock on the file does not exclude one on the
@@ -1776,7 +1777,7 @@ mod tests {
             use crate::picture::flock::take_with;
             let nest = Nest::new("swap-folder");
             let swapped = std::cell::Cell::new(false);
-            let hook = || {
+            let hook = |_: &fs::File| {
                 if !swapped.replace(true) {
                     nest.put_a_folder_in_its_place("aside");
                 }
@@ -1792,7 +1793,7 @@ mod tests {
             use crate::picture::flock::take_with;
             let nest = Nest::new("swap-link");
             let swapped = std::cell::Cell::new(false);
-            let hook = || {
+            let hook = |_: &fs::File| {
                 if !swapped.replace(true) {
                     nest.put_a_link_in_its_place("aside");
                 }
@@ -1807,7 +1808,7 @@ mod tests {
             use crate::picture::flock::take_with;
             let nest = Nest::new("swap-always");
             let calls = std::cell::Cell::new(0u32);
-            let hook = || {
+            let hook = |_: &fs::File| {
                 let n = calls.get();
                 calls.set(n + 1);
                 nest.put_a_folder_in_its_place(&format!("aside-{n}"));
@@ -1826,7 +1827,7 @@ mod tests {
             use crate::picture::flock::take_with;
             let nest = Nest::new("swap-file");
             let swapped = std::cell::Cell::new(false);
-            let hook = || {
+            let hook = |_: &fs::File| {
                 if !swapped.replace(true) {
                     nest.put_a_link_in_its_place("aside");
                 }
@@ -1856,6 +1857,36 @@ mod tests {
                 let c = Turn::with(run.0.clone(), how);
                 assert!(c.take(6, 8).is_ok(), "{how:?}: a new holder was told busy after the turn was let go, while a forked child still held the descriptor");
                 drop(child);
+            }
+        }
+
+        /// A lock refused after it was taken (the folder, or the folder that
+        /// holds the lock file, was changed under it) must not stay taken
+        /// either: a child forked by another thread holds a copy of that
+        /// descriptor too. The copy is made at the seam, where the lock is
+        /// already held and not yet checked.
+        #[test]
+        fn a_lock_refused_after_it_was_taken_is_given_back_while_a_forked_child_still_holds_the_descriptor() {
+            use crate::picture::flock::take_with;
+            for (how, name) in [(How::Auto, "refused-folder"), (How::FileOnly, "refused-file")] {
+                let nest = Nest::new(name);
+                let child = std::cell::RefCell::new(None::<fs::File>);
+                let hook = |held: &fs::File| {
+                    if child.borrow().is_none() {
+                        *child.borrow_mut() = Some(held.try_clone().expect("the child's copy"));
+                        nest.put_a_folder_in_its_place("aside");
+                    }
+                };
+                // The folder is tried again and the new one locked; the file fallback answers `io`.
+                let taken = take_with(&nest.run, how, &hook);
+                assert_eq!(taken.is_ok(), how == How::Auto, "{how:?}: the take after the folder was changed");
+                drop(taken);
+                assert!(child.borrow().is_some(), "{how:?}: the hook never ran");
+                // What was locked first, under the name it has now.
+                let aside = nest.root.join("aside");
+                let first = if how == How::Auto { aside } else { aside.join(LOCK_FILE) };
+                let again = fs::File::open(&first).expect("what was locked first");
+                assert!(again.try_lock().is_ok(), "{how:?}: a refused lock stayed taken while a forked child held the descriptor");
             }
         }
 
