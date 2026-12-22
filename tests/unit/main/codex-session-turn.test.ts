@@ -18,6 +18,7 @@ const { PASTE_START, PASTE_END } = await import('../../../src/main/providers/cod
 const { clampAnsiChunk } = await import('../../../src/main/watchdog/watchdog-manager')
 const { codexDoorMembers } = await import('../../../src/main/providers/codex/run-screen-doors')
 const { tallyBroadcast, broadcastNote, resendIdsOf } = await import('../../../src/renderer/lib/commandBroadcast')
+const { sendCodexCommand, SENDING_ALREADY } = await import('../../../src/renderer/lib/codexComposer')
 
 const P = '\u203a'
 const DOT = '\u00b7'
@@ -167,6 +168,27 @@ describe('a model and a reasoning level picked while a turn runs go as one line,
     expect(typed).toEqual([want])
     // No pick is told it was refused: each answers as the line that went did.
     expect(results).toEqual(lines.map(() => ({ delivered: true })))
+  }, 20_000)
+})
+
+describe('picks made in the window while a turn runs (sendCodexCommand), the last one winning', () => {
+  const A = '/model gpt-5.5 --reasoning=medium'
+  const B = '/model gpt-5.2 --reasoning=medium'
+
+  it('A, B, then A again leaves Codex with A, and a double click on one pick sends once', async () => {
+    const codex = fakeCodex()
+    await drawn()
+    const asked: string[] = []
+    const pick = (line: string) => sendCodexCommand(SID, line, {
+      submit: (args) => { asked.push(args.command); return submit(args.command, { whileWorking: 'after', command: true }) },
+    })
+    const sent = [pick(A), pick(B), pick(A)]
+    expect(await pick(A)).toBe(SENDING_ALREADY)
+    await new Promise((r) => setTimeout(r, 600))
+    codex.endTurn()
+    expect(await Promise.all(sent)).toEqual([null, null, null])
+    expect(asked).toEqual([A, B, A])
+    expect(codex.submitted.map((x) => x.text)).toEqual([A])
   }, 20_000)
 })
 
