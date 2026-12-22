@@ -1,0 +1,19 @@
+## 2026-12-22 -- One right click in a Codex session does one thing (#854)
+
+- Codex copies its own selection on a right press from 0.156.0 (the selection
+  is drawn in reverse video) and pastes with nothing selected from 0.158.0, on
+  Windows and Linux, never over SSH. The app opened its menu on the same click.
+- The package says it (`rightPress` in the descriptor); one rule in
+  `terminalInput.ts` reads it for any assistant: where it does both, the click
+  is left to it; where it only copies, the menu opens unless the press showed a
+  sign of a copy (a clipboard write, OSC 52, or a highlight taken off text that
+  did not change). The clipboard is never read, and nothing written to it is
+  decoded. No name check; plain shells and Claude Code as before.
+- A real-Codex step in `codex-conformance` (pinned leg, each OS, the newest
+  supported version) checks the signs: `tests/integration/codex-right-press.test.ts`.
+- The version is the one the app knows for the run: a tab restored or resumed
+  when the app opened has none, so it behaves as before until restarted.
+- Left for later PRs of the plan: what Codex's own review found in the merged
+  beta.42 work; a copy made on another machine reaching this computer's
+  clipboard (with its ADR and adversarial pass); Needs you for
+  request_user_input (#855) and background tasks on screen for Codex (#857).
