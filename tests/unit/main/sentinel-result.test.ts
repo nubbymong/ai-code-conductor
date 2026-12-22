@@ -200,3 +200,15 @@ describe('the checks\' words', () => {
     expect(['unreachable', 'notes', 'failed', 'unreadable'].some((c) => isAccountFailure(c as never))).toBe(false)
   })
 })
+
+// 2.1.3-beta.42 (#845): a mild finding (a deprecation that still works: info, from the analysis, with a surface).
+describe('a mild finding of the analysis raises no mark (#845)', () => {
+  it('the row reads 1 info, there is no mark and the dot stays green', () => {
+    const mild = finding('info', { id: 'codex-update:0.179.0:0123456789ab', provider: OTHER, title: 'Deprecated, still works: a launch key' })
+    const s = snap([mild])
+    expect(harnessResult(s, OTHER)).toMatchObject({ state: 'info', word: '1 info', high: 0, warn: 0 })
+    expect(harnessMark(s, OTHER)).toBeNull()
+    expect(sentinelDot(s, BOTH)).toEqual({ state: 'ok', tip: 'Sentinel: 1 info' })
+    expect(harnessFindings(s, OTHER).map((f) => f.id)).toEqual([mild.id])
+  })
+})

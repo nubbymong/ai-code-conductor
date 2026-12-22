@@ -689,13 +689,31 @@ describe('the head', () => {
   })
 })
 
+// 2.1.3-beta.42 (#845): the details of an info finding say what there is to do about it (a mild finding's note:
+// nothing), which before stood in the copied report alone. A warning's details are as they were.
+describe('a mild finding says in its details that there is nothing to do (#845)', () => {
+  const NOTE = 'Nothing is broken and there is nothing for you to do. An update of the app moves off it once there is another way.'
+  const texts = (id: string) => [...q(`[data-find="${id}"] .svc-fold`)!.querySelectorAll('.sen-ev-t')].map((e) => e.textContent)
+
+  it('an info finding shows its note above the evidence; a warning shows its evidence alone; no note, no line', async () => {
+    await show(snapOf({ findings: [finding('i1', 'info', { badgeText: NOTE }), finding('w1', 'warn', { badgeText: 'Sessions will not start.' }), finding('i2', 'info')] }))
+    press(toggle(A))
+    expect(texts('i1')).toEqual([NOTE, finding('i1', 'info').evidence])
+    expect(texts('w1')).toEqual([finding('w1', 'warn').evidence])
+    expect(texts('i2')).toEqual([finding('i2', 'info').evidence])
+    expect(q('[data-find="w1"]')!.textContent).not.toContain('Sessions will not start.')
+    // Copy stays with the evidence.
+    expect(q('[data-find="i1"] [data-testid="sentinel-finding-evidence"] .sen-ev-t')!.textContent).toBe(finding('i1', 'info').evidence)
+  })
+})
+
 describe('states, not sentences', () => {
-  it('no text in the overlay runs past 3 words, evidence and finding names aside', async () => {
+  it('no text in the overlay runs past 3 words, evidence, a mild finding\'s note and finding names aside', async () => {
     accts.rows = { [A]: [row('acc-1', 'Home'), row('acc-2', 'Work', { order: 1 })] }
     useSettingsStore.setState({ settings: { ...useSettingsStore.getState().settings, [SENTINEL_ACCOUNT_SETTING[A]]: 'acc-1' } })
     await show(snapOf({
       harnesses: { [A]: rec({ failed: 'signed-out', account: { id: 'acc-1', auto: false } }), [B]: rec({ installed: '0.131.0', versionState: 'untested', modelsFound: 5, modelsKnown: 4 }) },
-      findings: [finding('h1', 'high'), finding('w1', 'warn', { status: 'muted' }), finding('b1', 'info', { provider: B })],
+      findings: [finding('h1', 'high'), finding('w1', 'warn', { status: 'muted' }), finding('b1', 'info', { provider: B, badgeText: 'Nothing is broken and there is nothing for you to do.' })],
     }))
     for (const h of [A, B]) {
       press(toggle(h))
