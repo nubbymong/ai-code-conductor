@@ -46,7 +46,7 @@ export interface QuestionWatchState {
   start: boolean
   /** One screen without a question, while more than one was open. */
   noneOnce: boolean
-  /** More than one question was open since one was last on the screen. */
+  /** More than one question has been open while this watch stood. */
   many: boolean
   /** Set for the last of a key's own reads: the questions raised up to this
    *  mark that no read has shown are over if this one shows none. */
@@ -160,7 +160,6 @@ export function watchQuestionScreen(sessionId: string, deps: QuestionWatchDeps, 
   w.misses = 0
   if ((how.open ?? 0) > 1) w.state.many = true
   if (how.now) {
-    w.state.noneOnce = false
     w.soon = true
     schedule(sessionId, w)
   }

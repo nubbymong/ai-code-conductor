@@ -279,7 +279,6 @@ export function noteScreenQuestion(sid: string, reading: ScreenQuestionReading, 
   if (reading.shows === 'question') {
     for (const q of hooked) if ((q.seq ?? 0) <= asOf) q.shown = true
     state.noneOnce = false
-    state.many = hooked.length > 1
     return otherwise
   }
   // Neither: the screen does not say.
