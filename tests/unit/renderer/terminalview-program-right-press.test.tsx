@@ -225,6 +225,8 @@ const { default: TerminalView } = await import('../../../src/renderer/components
 let container: HTMLDivElement
 let root: Root
 let copied: string[] = []
+/** The props of the mounted view, for a tab switched away from. */
+let viewProps: Record<string, unknown> = {}
 
 const settleMount = async () => {
   for (let i = 0; i < 6; i++) {
@@ -250,7 +252,8 @@ const mount = async (tab: Tab = {}) => {
   H.state.link = null
   Object.assign(H.sessionState.sessions[0], { provider, launchedCliVersion: tab.version, sessionType: tab.ssh ? 'ssh' : 'local' })
   const ssh = tab.ssh ? { host: 'box', port: 22, username: 'someone', remotePath: '/w' } : undefined
-  act(() => { root.render(React.createElement(TerminalView as any, { sessionId: 's-1', isActive: true, provider, ssh })) })
+  viewProps = { sessionId: 's-1', isActive: true, provider, ssh }
+  act(() => { root.render(React.createElement(TerminalView as any, viewProps)) })
   await settleMount()
   const term = H.MockTerminal.last
   expect(term?.screen).toBeTruthy()
@@ -258,6 +261,9 @@ const mount = async (tab: Tab = {}) => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] })
   return term
 }
+
+/** Another tab is chosen: this one stays mounted and is no longer the active one. */
+const leaveTab = () => act(() => { root.render(React.createElement(TerminalView as any, { ...viewProps, isActive: false })) })
 
 /** The clock moved on by `ms`, and whatever the app did in that time. */
 const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
@@ -368,12 +374,23 @@ describe('a program that only copies (macOS, and a version before the paste)', (
     expect(menuOpen()).toBe(true)
   })
 
+  // The first wait (400 ms) runs out before the copy shows, and must still open
+  // nothing: only the latest press decides.
   it('a second press drops the first wait: one menu decision, the latest', async () => {
     const term = await mount({ platform: 'darwin', version: '0.160.0', lit: SELECTED })
     await rightClick(term)
-    await pass(50)
-    await rightClick(term, { after: () => { setTimeout(() => { H.state.lit = [] }, 60) } })
-    await pass(900)
+    await pass(200)
+    await rightClick(term, { after: () => { setTimeout(() => { H.state.lit = [] }, 300) } })
+    await pass(1000)
+    expect(menuOpen()).toBe(false)
+  })
+
+  it('a tab left during the wait opens no menu', async () => {
+    const term = await mount({ platform: 'darwin', version: '0.160.0', lit: SELECTED })
+    await rightClick(term)
+    await pass(100)
+    leaveTab()
+    await pass(1000)
     expect(menuOpen()).toBe(false)
   })
 })
