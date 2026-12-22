@@ -283,7 +283,7 @@ describe('the analysis of a Codex update (P3.9)', () => {
     // breaks the launch. 2.1.3-beta.39 (SENT39): and every key the app passes is
     // on that list, which its CI proves, so the deprecation itself is not a break.
     expect(p).toContain('-m <model>, -c key=value overrides (from 0.175.0 Codex takes -c only for keys on its frozen legacy-field list; every key the Conductor passes is on that list:')
-    expect(p).toMatch(/its CI proves each one loads, so the deprecation of -c and --config is NOT a break, but a release that drops one of these keys from the list, or stops taking -c, is\), --sandbox, --ask-for-approval and the resume subcommand/)
+    expect(p).toMatch(/its CI proves each one loads, so the deprecation of -c and --config is NOT a break \(it belongs in deprecations\), but a release that drops one of these keys from the list, or stops taking -c, is\), --sandbox, --ask-for-approval and the resume subcommand/)
     // 2.1.3-beta.35 (CXSB): the Windows sandbox key, the MXC check, the setup marker and the setup screens.
     expect(p).toContain('on Windows the windows.sandbox=mxc|elevated|unelevated key, the MXC check `codex sandbox --permission-profile`, the .sandbox/setup_marker.json version and the sandbox setup screens')
     expect(p).toContain('3. Session files: the rollout JSONL files under CODEX_HOME/sessions')
@@ -1024,5 +1024,34 @@ describe('a deprecation that still works is a mild finding (#845)', () => {
     expect(r.findings.map((f) => [f.severity, f.badgeText])).toEqual([['warn', 'Sessions will not start.']])
     // The same passage twice in one list is one finding too.
     expect(read(reply([], [mild(BROKE), mild(BROKE, 'Said again')])).findings).toHaveLength(1)
+  })
+})
+
+// 2.1.3-beta.42 (#845): both prompts ask for the two lists. Nothing in them forbids the second one.
+describe('the question asks for breaks and for deprecations that still work (#845)', () => {
+  const ASKS = 'Also list in deprecations any change that deprecates, warns about or plans to remove something the four surfaces name that still works in this version. The text need not name the exact key or flag. It breaks nothing yet, so never list one change in both lists.'
+  const prompts = () => (['claude', 'codex'] as const).map((subject) => buildAnalysisPrompt('## 1.0.0\n- a change', subject, 'ab12cd34ef56ab78')!)
+
+  it('holds the same paragraph in both, after the surfaces and before what to ignore, naming no assistant', () => {
+    for (const p of prompts()) {
+      expect(p.split(ASKS)).toHaveLength(2)
+      expect(p.indexOf(ASKS)).toBeGreaterThan(p.indexOf('4. Config'))
+      expect(p.indexOf(ASKS)).toBeLessThan(p.indexOf('Ignore everything else'))
+    }
+    expect(ASKS).not.toMatch(/claude|codex|anthropic|openai/i)
+    expect([...ASKS].every((c) => c.charCodeAt(0) < 128)).toBe(true)
+  })
+
+  it('asks for both lists, their sizes and their empty answer, and says nothing that rules the second list out', () => {
+    for (const p of prompts()) {
+      expect(p).toContain('In breakingChanges list the changes that would SEVERELY BREAK the Conductor (stop it working) by hitting one of these four surfaces, and no lesser ones:')
+      expect(p).toContain('{"breakingChanges": [ ... ], "deprecations": [ ... ]} where each item of breakingChanges is')
+      expect(p).toContain('An item of deprecations is the same without whatBreaks.')
+      expect(p).toContain('List at most 5 in breakingChanges and 3 in deprecations. A list with nothing to report is empty: {"breakingChanges": [], "deprecations": []}.')
+      expect(p).not.toContain('{"breakingChanges": []}')
+      expect(p).not.toMatch(/\bONLY\b/)
+      expect(p).not.toContain('informational')
+      expect(p).toContain('performance, cosmetic changes, and anything that only affects')
+    }
   })
 })
