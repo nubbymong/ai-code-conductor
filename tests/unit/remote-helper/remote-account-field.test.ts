@@ -21,7 +21,7 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest'
 import { scriptCommand, scriptText, FIELD_VALUE_MAX } from '../../../src/main/remote-helper/scripts'
-import { readHostForStart, fieldAnswerOf, hostFieldProblem, type HostAccountRead } from '../../../src/main/remote-helper/host-reads'
+import { readHostForStart, readLimitsCopyOnHost, fieldAnswerOf, hostFieldProblem, type HostAccountRead } from '../../../src/main/remote-helper/host-reads'
 import { remoteLaunchOf } from '../../../src/main/remote-helper'
 import { remoteSessionId } from '../../../src/main/remote-helper/session'
 import { CLAUDE_ACCOUNT_FIELD, claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
@@ -236,46 +236,48 @@ describe('readHostForStart: every start reads the host files and the account sid
 })
 
 // 2.1.3-beta.42 (PARI42 PR 8, scope 5.5): a holder from before the limits read offers no `limits` and is never asked over its
-// connection; the installed helper's field mode (0.5.0 or newer) is asked at the start for the same closed object, beside the
-// account read, so such a tab shows the copy as of its start or last attach.
-describe('an older holder: the start asks the installed helper\'s field mode for the copy of the limits (PARI42 PR 8)', () => {
+// connection; for such a holder the installed helper's field mode (0.5.0 or newer) is asked for the same closed object, after the
+// attach (session.ts, session.test.ts), so the tab shows the copy as of its last attach. A start itself asks for no copy.
+describe('an older holder: the installed helper\'s field mode is asked for the copy of the limits (PARI42 PR 8)', () => {
   const REPORT = { now: 1766368800000, copy: null, account: { uuid: 'u1', email: 'dev@example.com' } }
   const newer = { ...MACHINE, helper: { ...MACHINE.helper, version: '0.5.0' } }
   let printed = JSON.stringify(REPORT)
-  let got: Array<{ report: unknown; after: number }>
   const answer = (c: ExecCall): FakeAnswer => (c.values[6] === 'usageLimits' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${printed}\n`, code: 0 } : fakeFieldMode(c))
-  const ctxOn = (machine: RemoteMachineRecord, ssh: FakeSsh) => ({ ...ctx(ssh), machine, signals: { account: (r: HostAccountRead) => { told.push(r) }, limits: (report: unknown) => { got.push({ report, after: told.length }) } } })
-  const keys = (ssh: FakeSsh) => ssh.calls.filter((c) => c.script === 'field').map((c) => `${c.values[5]} ${c.values[6]}`).sort()
-  beforeEach(() => { printed = JSON.stringify(REPORT); got = []; fieldAnswer = answer })
+  const ctxOn = (machine: RemoteMachineRecord, ssh: FakeSsh) => ({ runner: ssh, machine, installId: INSTALL, log: (m: string) => { logs.push(m) } })
+  const keys = (ssh: FakeSsh) => ssh.calls.filter((c) => c.script === 'field').map((c) => `${c.values[5]} ${c.values[6]}`)
+  beforeEach(() => { printed = JSON.stringify(REPORT); fieldAnswer = answer })
 
-  it('from helper 0.5.0 a second field read names usageLimits of the same file, and the tab is told it after its account', async () => {
+  it('from helper 0.5.0 one field read names usageLimits of the file, and its answer is read with the time it came', async () => {
     const ssh = host()
-    await readHostForStart(ctxOn(newer, ssh), planFor(), 'rs-tab')
-    expect(keys(ssh)).toEqual(['.claude.json oauthAccount.emailAddress', '.claude.json usageLimits'])
-    expect(got).toEqual([{ report: REPORT, after: 1 }])
+    const before = Date.now()
+    const got = await readLimitsCopyOnHost(ctxOn(newer, ssh), '.claude.json', 'rs-tab')
+    expect(keys(ssh)).toEqual(['.claude.json usageLimits'])
+    expect(got?.report).toEqual(REPORT)
+    expect(got?.at).toBeGreaterThanOrEqual(before)
   })
 
   it('an older installed helper is not asked', async () => {
     const ssh = host()
-    await readHostForStart(ctxOn(MACHINE, ssh), planFor(), 'rs-tab')
-    expect(keys(ssh)).toEqual(['.claude.json oauthAccount.emailAddress'])
-    expect(got).toEqual([])
+    expect(await readLimitsCopyOnHost(ctxOn(MACHINE, ssh), '.claude.json', 'rs-tab')).toBeNull()
+    expect(keys(ssh)).toEqual([])
   })
 
-  it('a provider that keeps no copy is not asked', async () => {
+  it('a start asks for no copy, whatever the installed helper', async () => {
     const ssh = host()
-    const { limitsCopyFile: _none, ...noCopy } = claudeRemoteLaunch
-    await readHostForStart(ctxOn(newer, ssh), planFor(noCopy as ProviderRemoteLaunch), 'rs-tab')
+    await readHostForStart({ ...ctx(ssh), machine: newer }, planFor(), 'rs-tab')
     expect(keys(ssh)).toEqual(['.claude.json oauthAccount.emailAddress'])
   })
 
-  it('an answer that does not read tells the tab nothing and never fails the start', async () => {
+  it('a file that cannot be asked for, or an answer that does not read, is none with one log line', async () => {
+    const ssh = host()
+    expect(await readLimitsCopyOnHost(ctxOn(newer, ssh), '../.claude.json', 'rs-tab')).toBeNull()
+    expect(keys(ssh)).toEqual([])
     for (const bad of ['not json', JSON.stringify({ ...REPORT, more: 1 }), `${JSON.stringify(REPORT)}${' '.repeat(9000)}`]) {
       printed = bad
-      const ssh = host()
-      await expect(readHostForStart(ctxOn(newer, ssh), planFor(), 'rs-tab')).resolves.toMatchObject({ account: { account: 'dev@example.com' } })
+      logs = []
+      expect(await readLimitsCopyOnHost(ctxOn(newer, host()), '.claude.json', 'rs-tab')).toBeNull()
+      expect(logs.filter((l) => l.includes('was not read'))).toHaveLength(1)
     }
-    expect(got).toEqual([])
   })
 })
 

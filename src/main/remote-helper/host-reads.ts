@@ -18,9 +18,11 @@
  * or nothing; the app's display gate (session-signals/status-post.ts
  * sanitiseRemoteAccountEmail) decides what of it is shown.
  *
- * 2.1.3-beta.42 (PARI42 PR 8, scope 5.5): a holder from before the limits read is never asked over its connection, so where the
- * installed helper is 0.5.0 or newer and the provider names a file holding a copy of the limits, the same start asks that
- * helper's field mode for it (`usageLimits`), beside the account read. A copy that did not answer, or does not read, is none.
+ * 2.1.3-beta.42 (PARI42 PR 8, scope 5.5): a holder from before the limits read is never asked over its connection, so for such a
+ * holder alone the installed helper's field mode (0.5.0 or newer) is asked for the same copy (`usageLimits`,
+ * readLimitsCopyOnHost). Only an attach reaches such a holder, and which holder answered is known only once it has, so the
+ * session asks after the attach (session.ts askLimits) and the start waits for nothing: one more ssh call at such an attach, and
+ * none anywhere else. A copy that did not answer, or does not read, is none.
  *
  * This file imports nothing of Electron.
  */
@@ -59,8 +61,6 @@ export interface HostReadsContext {
    *  told the account read at every start that read one. */
   signals?: {
     account(read: HostAccountRead, options?: RemoteLaunchPlan['options']): void
-    /** PARI42 PR 8: the copy of the limits an older holder cannot give, told after the account. */
-    limits?(report: HelperLimitsReport, receivedAt: number): void
     /** PARI42 PR 8 (D15): how the machine's CLI is signed in, told after the account. */
     signInMethod?(method: 'apiKey' | 'account'): void
   }
@@ -149,9 +149,12 @@ async function fieldExec(ctx: HostReadsContext, target: SshTarget, file: string,
   return { stdout: r.stdout, nonce }
 }
 
-/** PARI42 PR 8: the copy of the limits through the installed helper's field mode. Never throws: null when there is none to read,
- *  with one log line. */
-async function readLimitsField(ctx: HostReadsContext, target: SshTarget, file: string, sid: string): Promise<{ report: HelperLimitsReport; at: number } | null> {
+/** PARI42 PR 8: the copy of the limits through the installed helper's field mode, for a holder that cannot be asked over its
+ *  connection. Never throws: null when the installed helper is older than the read or there is none to read, the latter with one
+ *  log line. */
+export async function readLimitsCopyOnHost(ctx: HostReadsContext, file: string, sid: string): Promise<{ report: HelperLimitsReport; at: number } | null> {
+  if (compareVersions(ctx.machine.helper.version, HELPER_LIMITS_VERSION) < 0) return null
+  const target: SshTarget = { host: ctx.machine.host, port: ctx.machine.port, user: ctx.machine.user }
   const none = (why: string): null => {
     ctx.log(`[remote-helper] ${sid}: the copy of the limits on ${ctx.machine.host} was not read (${why})`)
     return null
@@ -226,12 +229,6 @@ export async function readHostForStart(ctx: HostReadsContext, plan: RemoteLaunch
   }
   const files = readHostFiles(ctx, target, plan, sid)
   const account = field ? readAccountField(ctx, target, field, sid) : Promise.resolve(undefined)
-  // PARI42 PR 8: the copy of the limits, from an installed helper new enough to print it.
-  let copyFile: string | null = null
-  if (ctx.signals?.limits && compareVersions(ctx.machine.helper.version, HELPER_LIMITS_VERSION) >= 0) {
-    try { copyFile = plan.via.limitsCopyFile?.(plan.options, ctx.machine) ?? null } catch { copyFile = null }
-  }
-  const copy = copyFile ? readLimitsField(ctx, target, copyFile, sid) : Promise.resolve(null)
   // PARI42 PR 8 (D15): how the CLI is signed in, from an installed helper new enough to say.
   let methodField: RemoteHostField | null = null
   if (ctx.signals?.signInMethod && compareVersions(ctx.machine.helper.version, HELPER_LIMITS_VERSION) >= 0) {
@@ -239,13 +236,10 @@ export async function readHostForStart(ctx: HostReadsContext, plan: RemoteLaunch
   }
   const method = methodField ? readSignInMethod(ctx, target, methodField, sid) : Promise.resolve(null)
   // All settle before any is used, so a failed host read leaves no exec running behind the start.
-  const [filesDone, accountRead, copyRead, methodRead] = await Promise.all([files.then((f) => ({ ok: true as const, f }), (err: unknown) => ({ ok: false as const, err })), account, copy, method])
+  const [filesDone, accountRead, methodRead] = await Promise.all([files.then((f) => ({ ok: true as const, f }), (err: unknown) => ({ ok: false as const, err })), account, method])
   if (!filesDone.ok) throw filesDone.err
   if (accountRead) {
     try { ctx.signals?.account(accountRead, plan.options) } catch { /* the app's own */ }
-  }
-  if (copyRead) {
-    try { ctx.signals?.limits?.(copyRead.report, copyRead.at) } catch { /* the app's own */ }
   }
   if (methodRead) {
     try { ctx.signals?.signInMethod?.(methodRead) } catch { /* the app's own */ }

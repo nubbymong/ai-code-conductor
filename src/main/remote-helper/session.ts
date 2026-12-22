@@ -140,7 +140,7 @@ import { listKept, machineHolds, scriptHostOf, untilEnded } from './kept'
 import { afterHashLine, exitText, localSshEnd, markedLines, newNonce, notStartedLogLine, openScriptStream, readHashLine, readScriptResult, reachOf, runScript, sshFailure, type ExecResult, type OpenExec, type SshRunner, type SshTarget } from './ssh-exec'
 import { sessionFilesInput } from './session-files'
 import { PLUGIN_FLAT_NAMES } from '../canvas/canvas-plugin-text'
-import { readHostForStart } from './host-reads'
+import { readHostForStart, readLimitsCopyOnHost } from './host-reads'
 import { RemoteSignals, type RemoteSignalDeps } from './signals'
 import { limitsTabOf } from './machine-limits'
 import type { HelperLimitsReport } from '../../shared/helper-limits'
@@ -2781,8 +2781,9 @@ export class RemoteDriver implements HelperPtyDriver {
 
   /** 2.1.3-beta.42 (PARI42 PR 8, scope 5.3): the tab's connection is up (its holder answered its attach, so the ask is at no
    *  start's expense): it asks its machine, or the container on it, for the saved copy of the limits of the sign-in folder the tab
-   *  runs on (machine-limits.ts, at most once a minute for each). Only on a connection that acked `limits`, for a provider that
-   *  names the file (ProviderRemoteLaunch.limitsCopyFile). */
+   *  runs on (machine-limits.ts, at most once a minute for each), for a provider that names the file
+   *  (ProviderRemoteLaunch.limitsCopyFile). A connection that did not ack `limits` is a holder from before the read, kept running
+   *  since before the update: the installed helper is asked for the same copy instead (readOlderHolderCopy). */
   private askLimits(conn: HolderConnection): void {
     const plan = this.current.plan
     if (conn.isClosed || !plan || !this.signals) return
@@ -2790,6 +2791,21 @@ export class RemoteDriver implements HelperPtyDriver {
     try { file = plan.via.limitsCopyFile?.(plan.options, this.o.machine) ?? null } catch { file = null }
     const tab = limitsTabOf({ conn, did: this.o.machine.did, file, take: (report, at) => this.signals?.limits(report, at) })
     if (tab) this.signals.limitsFrom(tab)
+    else if (!conn.limits && file) this.readOlderHolderCopy(file)
+  }
+
+  /** Whether this start has asked the installed helper for an older holder's copy. */
+  private olderCopyAsked = false
+
+  /** 2.1.3-beta.42 (PARI42 PR 8, scope 5.5): once per start, one ssh call after the attach that nothing waits for; an installed
+   *  helper older than the read is not asked at all (host-reads.ts readLimitsCopyOnHost). */
+  private readOlderHolderCopy(file: string): void {
+    if (this.olderCopyAsked) return
+    this.olderCopyAsked = true
+    const ctx = { runner: this.o.runner, machine: this.o.machine, installId: this.o.installId, log: this.o.log }
+    void readLimitsCopyOnHost(ctx, file, remoteSessionId(this.o.appPtyId)).then((read) => {
+      if (read && !this.closed) this.signals?.limits(read.report, read.at)
+    })
   }
 
   /** PARI42 PR 8: the machine's copy of the limits asked at once on the tab's connection (a sign-in inside a container tab). */

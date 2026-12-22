@@ -10,9 +10,10 @@ or time). D8's reason now says a container tab is read and the start binding rea
 (last in `HOLDER_CAPS`) and answers `limits.read` with `limits.report`: a closed shape, at most 16 limits, 128 bytes a text, 8 KiB a
 report, percentages 0 to 100, from a regular file of the user's own of at most 5 MiB under the home folder, by the field mode's walk.
 The app asks when a tab connects and when its windows change, at most once a minute for a machine (or container) and folder, and files
-the copy only when its account id and its email agree with the tab's. A start under a helper of 0.5.0 or newer asks the same through
-the field mode (name `usageLimits`), and the Codex account's sign-in method through the claim key `signIn.method`, whose answer is one
-of two words, `apiKey` or `account`. A tab on a container asks the copy once after its own sign-in notice.
+the copy only when its account id and its email agree with the tab's. A holder kept running since before the update offers no `limits`: after
+attaching to one, the installed helper (0.5.0 or newer) is asked for the same through the field mode (name `usageLimits`), once, one
+ssh call the start does not wait for. A start under such a helper also reads the Codex account's sign-in method through the claim key
+`signIn.method`, whose answer is one of two words, `apiKey` or `account`. A tab on a container asks the copy once after its own sign-in notice.
 
 **Codex.** From helper 0.5.0 the session-file read posts the newest report of each limit (at most 8, with the account's credits), the
 lines its edits changed and the conversation's time, on Windows too; the holder reads it every 15 seconds while a turn runs, only when

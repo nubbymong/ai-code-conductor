@@ -3919,9 +3919,11 @@ answered. The copy belongs to the folder's sign-in when `accountUuid` is
 canonical form, is the tab's. Either one missing or different, nothing of it
 is drawn or filed. It is one more reading for the tab, never the newest by
 rule: the higher figure in the same window, else the window that resets later.
-A holder that does not offer `limits` is never asked: the app reads the same
-object once per start or attach through the installed helper's field mode,
-`--key usageLimits`, when that helper is 0.5.0 or newer.
+A holder that does not offer `limits` is never asked: it is one kept running
+since before the update, so only an attach reaches it, and for it alone the
+app reads the same object through the installed helper's field mode,
+`--key usageLimits`, when that helper is 0.5.0 or newer: once per start,
+after the attach, one `ssh` call the start does not wait for.
 
 Code: `helper/src/limits.rs`, `helper/src/field.rs`, `helper/src/serve.rs`;
 tests: the cases in `helper/src/limits.rs`, the capability in
