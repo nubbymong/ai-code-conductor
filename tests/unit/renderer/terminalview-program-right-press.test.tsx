@@ -494,6 +494,17 @@ describe('a session on another machine', () => {
     expect(menuOpen()).toBe(true)
   })
 
+  // A write counts as the sign of a copy only where main wrote it.
+  it('the menu opens when main refused the write on the press', async () => {
+    vi.mocked((window as any).electronAPI.clipboard.writeProgramCopy).mockImplementationOnce(async () => false)
+    const term = await mount({ ssh: true, lit: SELECTED })
+    await rightClick(term, { after: () => { setTimeout(() => term.osc[52]('c;aGVsbG8='), 60) } })
+    await pass(900)
+    expect(menuOpen()).toBe(false)
+    await pass(200)
+    expect(menuOpen()).toBe(true)
+  })
+
   it('the app takes the write itself, by its one rule (the copy cases below)', async () => {
     const term = await mount({ ssh: true })
     expect(term.osc[52]('c;aGVsbG8=')).toBe(true)
