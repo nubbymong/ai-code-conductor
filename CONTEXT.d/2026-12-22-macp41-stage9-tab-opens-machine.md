@@ -17,6 +17,9 @@ and Left running" v1, its section 4 and the first row of section 5. NOT in this 
   prompt being sent, before this stage or now, because nothing about it is at the prompt.
 - No button where the tab's machine cannot be told or is no longer on the list. A machine removed between the notice and the press
   opens nothing; the notice goes.
+- A page whose list is older than the app's waits for the list being read before the press is used up, and never leaves another
+  machine's bar up. The row is lit on arrival only: not by a later read, nor on coming back to the page. With no Setup section the
+  bar's close button takes the focus.
 - A picture that failed this way is not kept or sent again by itself later.
 - Nothing raises 'update helper' today, so it has no button.
 - A tab on this computer shows none of this: the outcome comes only from the helper's route, which serves tabs on other machines,
@@ -33,11 +36,13 @@ the page: their words are below.
 
 ### The setting and its place beside a refusal
 
-Where a connection to a machine whose system the app knows is refused or not answered, the tab's note for a start that did not
-happen also says what to check, in the words of the existing table (`MACHINE_REFUSAL_PLACES` in
-shared/machine-reason-words.ts): a Mac, Remote Login (and, where it does not answer, the firewall); a Windows PC whose ssh refuses
-the app's key (not one that signs in by password), the administrator's key file. Nothing for Linux, an unknown system or another
-kind of failure. The record kept of a machine is unchanged.
+Where the app knows which system a machine is, the tab's note for a start that did not happen also says what to check, in the words
+of the existing table (`MACHINE_REFUSAL_PLACES` in shared/machine-reason-words.ts): a Mac that refuses the connection or the
+sign-in, or does not answer: Remote Login (and, where it does not answer, the firewall); a Windows PC that refuses the app's key:
+the administrators' key file. A tab on an account says it too where the read of the machine's accounts did not reach it. Nothing
+for a sign-in question that was cancelled or not answered, no key file where a password was sent and refused or for a machine that
+signs in by password, and nothing for Linux, an unknown system or another kind of failure. The exec's result carries what a failed
+sign-in was not (a password, or nothing given); no words are read for it. The record kept of a machine is unchanged.
 
 A Check's answer names no setting. Its only reader is the Machines page's toast, one cut line that goes in 4 s and takes no
 hover, so words added there reach nobody. Showing them in the machine's bar needs the view to say how far the last Check's try
