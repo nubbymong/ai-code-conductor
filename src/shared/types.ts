@@ -623,6 +623,33 @@ export interface StatuslineData {
    *  its sandbox (MXC, for the rest of the run), and since when (ms); null:
    *  none any more. */
   sandboxState?: SessionSandboxState | null
+  /** 2.1.3-beta.42 (#847): what the session's own record says it may do. Main's own, from the provider's reading: a payload
+   *  cannot set it (the status sanitiser drops every object it names). Absent: nothing new to say. */
+  rights?: RunRightsReport
+  /** 2.1.3-beta.42 (#847): the version of the program this run was started with, as main resolved it for the launch; null:
+   *  not known. Main's own; never a payload's. */
+  cliVersion?: string | null
+}
+
+/** What a run may do, in the app's words (2.1.3-beta.42, #847), as the session's own record says it. `sandbox`: what its
+ *  commands may write (`none`: no sandbox holds them). `asks`: whether it asks before it acts. `reviewer`: who answers
+ *  (`assistant`: the program's own reviewer). `wider`: the network, or writing outside the project folder and the temporary
+ *  folders. `plan`: the program's own Plan mode. Anything not known is `other`. */
+export interface RunRights {
+  sandbox: 'read-only' | 'workspace' | 'none' | 'other'
+  asks: 'on-request' | 'never' | 'other'
+  reviewer: 'user' | 'assistant' | 'other'
+  wider?: true
+  plan?: true
+}
+
+/** The rights a session's record says now: `turn` those of the running turn (absent: none runs, or not known) and `conv` those
+ *  of the conversation, which the next turn takes. `unknown`: part of the record was not read, so the mode is not known. All
+ *  absent: the run has written none yet. */
+export interface RunRightsReport {
+  turn?: RunRights
+  conv?: RunRights
+  unknown?: true
 }
 
 /** A session's sandbox screen (StatuslineData.sandboxState). */

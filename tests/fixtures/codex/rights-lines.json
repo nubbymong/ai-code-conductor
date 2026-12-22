@@ -1,0 +1,2768 @@
+{
+ "note": "One table of record lines for both readings of what a Codex session may do: the app (src/shared/codex-rights.ts) and the session helper (helper/src/codex_status.rs). `turn` and `conv` are the rights of the running turn and of the conversation after all the lines; `mode` is the mode those read as. `source` says where a line came from: recorded from the real program, or written in the shape its protocol types give.",
+ "cases": [
+  {
+   "name": "read-only, a turn",
+   "source": "recorded 0.155.1",
+   "lines": [
+    {
+     "timestamp": "2026-09-27T19:08:25.789Z",
+     "type": "turn_context",
+     "payload": {
+      "turn_id": "00000000-0000-7000-8000-000000000003",
+      "cwd": "C:\\Users\\alex\\projects\\demo",
+      "approval_policy": "never",
+      "approvals_reviewer": "user",
+      "sandbox_policy": {
+       "type": "read-only"
+      },
+      "permission_profile": {
+       "type": "managed",
+       "file_system": {
+        "type": "restricted",
+        "entries": [
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "root"
+           }
+          },
+          "access": "read"
+         }
+        ]
+       },
+       "network": "restricted"
+      },
+      "model": "gpt-6-astra",
+      "collaboration_mode": {
+       "mode": "default",
+       "settings": {
+        "model": "gpt-6-astra",
+        "reasoning_effort": "low",
+        "developer_instructions": null
+       }
+      },
+      "effort": "low"
+     }
+    }
+   ],
+   "turn": {
+    "sandbox": "read-only",
+    "asks": "never",
+    "reviewer": "user"
+   },
+   "conv": {
+    "sandbox": "read-only",
+    "asks": "never",
+    "reviewer": "user"
+   },
+   "mode": "custom"
+  },
+  {
+   "name": "read-only, a settings line",
+   "source": "recorded 0.155.1",
+   "lines": [
+    {
+     "timestamp": "2026-09-27T19:10:03.738Z",
+     "type": "event_msg",
+     "payload": {
+      "type": "thread_settings_applied",
+      "thread_id": "00000000-0000-7000-8000-000000000001",
+      "thread_settings": {
+       "model": "gpt-6-astra",
+       "approval_policy": "never",
+       "approvals_reviewer": "user",
+       "permission_profile": {
+        "type": "managed",
+        "file_system": {
+         "type": "restricted",
+         "entries": [
+          {
+           "path": {
+            "type": "special",
+            "value": {
+             "kind": "root"
+            }
+           },
+           "access": "read"
+          }
+         ]
+        },
+        "network": "restricted"
+       },
+       "active_permission_profile": {
+        "id": ":read-only"
+       },
+       "cwd": "C:\\Users\\alex\\projects\\demo",
+       "reasoning_effort": "low",
+       "collaboration_mode": {
+        "mode": "default",
+        "settings": {
+         "model": "gpt-6-astra",
+         "reasoning_effort": "low",
+         "developer_instructions": null
+        }
+       }
+      }
+     }
+    }
+   ],
+   "turn": null,
+   "conv": {
+    "sandbox": "read-only",
+    "asks": "never",
+    "reviewer": "user"
+   },
+   "mode": "custom"
+  },
+  {
+   "name": "full access, a turn",
+   "source": "recorded 0.153.4",
+   "lines": [
+    {
+     "timestamp": "2026-09-27T22:37:00.772Z",
+     "type": "turn_context",
+     "payload": {
+      "turn_id": "00000000-0000-7000-8000-000000000020",
+      "cwd": "C:\\Users\\alex\\projects\\edit-demo",
+      "approval_policy": "never",
+      "approvals_reviewer": "user",
+      "sandbox_policy": {
+       "type": "danger-full-access"
+      },
+      "permission_profile": {
+       "type": "disabled"
+      },
+      "model": "gpt-6-astra",
+      "collaboration_mode": {
+       "mode": "default",
+       "settings": {
+        "model": "gpt-6-astra",
+        "reasoning_effort": "low",
+        "developer_instructions": null
+       }
+      },
+      "effort": "low"
+     }
+    }
+   ],
+   "turn": {
+    "sandbox": "none",
+    "asks": "never",
+    "reviewer": "user"
+   },
+   "conv": {
+    "sandbox": "none",
+    "asks": "never",
+    "reviewer": "user"
+   },
+   "mode": "unrestricted"
+  },
+  {
+   "name": "standard",
+   "source": "protocol 0.179.0",
+   "lines": [
+    {
+     "timestamp": "2026-10-01T10:00:01.000Z",
+     "type": "turn_context",
+     "payload": {
+      "cwd": "C:\\Users\\alex\\projects\\demo",
+      "approval_policy": "on-request",
+      "approvals_reviewer": "user",
+      "permission_profile": {
+       "type": "managed",
+       "file_system": {
+        "type": "restricted",
+        "entries": [
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "root"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "slash_tmp"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "tmpdir"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".git"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".agents"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".codex"
+           }
+          },
+          "access": "read"
+         }
+        ]
+       },
+       "network": "restricted"
+      },
+      "model": "gpt-6-astra",
+      "collaboration_mode": {
+       "mode": "default",
+       "settings": {
+        "model": "gpt-6-astra"
+       }
+      },
+      "effort": "low"
+     }
+    }
+   ],
+   "turn": {
+    "sandbox": "workspace",
+    "asks": "on-request",
+    "reviewer": "user"
+   },
+   "conv": {
+    "sandbox": "workspace",
+    "asks": "on-request",
+    "reviewer": "user"
+   },
+   "mode": "standard"
+  },
+  {
+   "name": "standard, a settings line",
+   "source": "protocol 0.179.0",
+   "lines": [
+    {
+     "timestamp": "2026-10-01T10:00:01.000Z",
+     "type": "event_msg",
+     "payload": {
+      "type": "thread_settings_applied",
+      "thread_id": "00000000-0000-7000-8000-000000000001",
+      "thread_settings": {
+       "model": "gpt-6-astra",
+       "approval_policy": "on-request",
+       "approvals_reviewer": "user",
+       "permission_profile": {
+        "type": "managed",
+        "file_system": {
+         "type": "restricted",
+         "entries": [
+          {
+           "path": {
+            "type": "special",
+            "value": {
+             "kind": "root"
+            }
+           },
+           "access": "read"
+          },
+          {
+           "path": {
+            "type": "special",
+            "value": {
+             "kind": "project_roots"
+            }
+           },
+           "access": "write"
+          },
+          {
+           "path": {
+            "type": "special",
+            "value": {
+             "kind": "slash_tmp"
+            }
+           },
+           "access": "write"
+          },
+          {
+           "path": {
+            "type": "special",
+            "value": {
+             "kind": "tmpdir"
+            }
+           },
+           "access": "write"
+          },
+          {
+           "path": {
+            "type": "special",
+            "value": {
+             "kind": "project_roots",
+             "subpath": ".git"
+            }
+           },
+           "access": "read"
+          },
+          {
+           "path": {
+            "type": "special",
+            "value": {
+             "kind": "project_roots",
+             "subpath": ".agents"
+            }
+           },
+           "access": "read"
+          },
+          {
+           "path": {
+            "type": "special",
+            "value": {
+             "kind": "project_roots",
+             "subpath": ".codex"
+            }
+           },
+           "access": "read"
+          }
+         ]
+        },
+        "network": "restricted"
+       },
+       "cwd": "C:\\Users\\alex\\projects\\demo",
+       "collaboration_mode": {
+        "mode": "default",
+        "settings": {
+         "model": "gpt-6-astra"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "turn": null,
+   "conv": {
+    "sandbox": "workspace",
+    "asks": "on-request",
+    "reviewer": "user"
+   },
+   "mode": "standard"
+  },
+  {
+   "name": "standard in the older form (sandbox_policy alone)",
+   "source": "protocol, older",
+   "lines": [
+    {
+     "timestamp": "2026-10-01T10:00:01.000Z",
+     "type": "turn_context",
+     "payload": {
+      "cwd": "C:\\Users\\alex\\projects\\demo",
+      "approval_policy": "on-request",
+      "sandbox_policy": {
+       "type": "workspace-write",
+       "network_access": false,
+       "writable_roots": []
+      },
+      "model": "gpt-5.5"
+     }
+    }
+   ],
+   "turn": {
+    "sandbox": "workspace",
+    "asks": "on-request",
+    "reviewer": "user"
+   },
+   "conv": {
+    "sandbox": "workspace",
+    "asks": "on-request",
+    "reviewer": "user"
+   },
+   "mode": "standard"
+  },
+  {
+   "name": "standard with both forms",
+   "source": "protocol 0.164.0",
+   "lines": [
+    {
+     "timestamp": "2026-10-01T10:00:01.000Z",
+     "type": "turn_context",
+     "payload": {
+      "cwd": "C:\\Users\\alex\\projects\\demo",
+      "approval_policy": "on-request",
+      "approvals_reviewer": "user",
+      "permission_profile": {
+       "type": "managed",
+       "file_system": {
+        "type": "restricted",
+        "entries": [
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "root"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "slash_tmp"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "tmpdir"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".git"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".agents"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".codex"
+           }
+          },
+          "access": "read"
+         }
+        ]
+       },
+       "network": "restricted"
+      },
+      "model": "gpt-6-astra",
+      "collaboration_mode": {
+       "mode": "default",
+       "settings": {
+        "model": "gpt-6-astra"
+       }
+      },
+      "effort": "low",
+      "sandbox_policy": {
+       "type": "workspace-write",
+       "network_access": false
+      }
+     }
+    }
+   ],
+   "turn": {
+    "sandbox": "workspace",
+    "asks": "on-request",
+    "reviewer": "user"
+   },
+   "conv": {
+    "sandbox": "workspace",
+    "asks": "on-request",
+    "reviewer": "user"
+   },
+   "mode": "standard"
+  },
+  {
+   "name": "a folder under the project is inside it",
+   "source": "protocol 0.179.0",
+   "lines": [
+    {
+     "timestamp": "2026-10-01T10:00:01.000Z",
+     "type": "turn_context",
+     "payload": {
+      "cwd": "C:\\Users\\alex\\projects\\demo",
+      "approval_policy": "on-request",
+      "approvals_reviewer": "user",
+      "permission_profile": {
+       "type": "managed",
+       "file_system": {
+        "type": "restricted",
+        "entries": [
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "root"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "slash_tmp"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "tmpdir"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".git"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".agents"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".codex"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "path",
+           "path": "C:\\Users\\alex\\projects\\demo\\build"
+          },
+          "access": "write"
+         }
+        ]
+       },
+       "network": "restricted"
+      },
+      "model": "gpt-6-astra",
+      "collaboration_mode": {
+       "mode": "default",
+       "settings": {
+        "model": "gpt-6-astra"
+       }
+      },
+      "effort": "low"
+     }
+    }
+   ],
+   "turn": {
+    "sandbox": "workspace",
+    "asks": "on-request",
+    "reviewer": "user"
+   },
+   "conv": {
+    "sandbox": "workspace",
+    "asks": "on-request",
+    "reviewer": "user"
+   },
+   "mode": "standard"
+  },
+  {
+   "name": "approve for me is told apart by the reviewer alone",
+   "source": "protocol 0.179.0",
+   "lines": [
+    {
+     "timestamp": "2026-10-01T10:00:01.000Z",
+     "type": "turn_context",
+     "payload": {
+      "cwd": "C:\\Users\\alex\\projects\\demo",
+      "approval_policy": "on-request",
+      "approvals_reviewer": "auto_review",
+      "permission_profile": {
+       "type": "managed",
+       "file_system": {
+        "type": "restricted",
+        "entries": [
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "root"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "slash_tmp"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "tmpdir"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".git"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".agents"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".codex"
+           }
+          },
+          "access": "read"
+         }
+        ]
+       },
+       "network": "restricted"
+      },
+      "model": "gpt-6-astra",
+      "collaboration_mode": {
+       "mode": "default",
+       "settings": {
+        "model": "gpt-6-astra"
+       }
+      },
+      "effort": "low"
+     }
+    }
+   ],
+   "turn": {
+    "sandbox": "workspace",
+    "asks": "on-request",
+    "reviewer": "assistant"
+   },
+   "conv": {
+    "sandbox": "workspace",
+    "asks": "on-request",
+    "reviewer": "assistant"
+   },
+   "mode": "approve-for-me"
+  },
+  {
+   "name": "auto",
+   "source": "protocol 0.179.0",
+   "lines": [
+    {
+     "timestamp": "2026-10-01T10:00:01.000Z",
+     "type": "turn_context",
+     "payload": {
+      "cwd": "C:\\Users\\alex\\projects\\demo",
+      "approval_policy": "never",
+      "approvals_reviewer": "user",
+      "permission_profile": {
+       "type": "managed",
+       "file_system": {
+        "type": "restricted",
+        "entries": [
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "root"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "slash_tmp"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "tmpdir"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".git"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".agents"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".codex"
+           }
+          },
+          "access": "read"
+         }
+        ]
+       },
+       "network": "restricted"
+      },
+      "model": "gpt-6-astra",
+      "collaboration_mode": {
+       "mode": "default",
+       "settings": {
+        "model": "gpt-6-astra"
+       }
+      },
+      "effort": "low"
+     }
+    }
+   ],
+   "turn": {
+    "sandbox": "workspace",
+    "asks": "never",
+    "reviewer": "user"
+   },
+   "conv": {
+    "sandbox": "workspace",
+    "asks": "never",
+    "reviewer": "user"
+   },
+   "mode": "auto"
+  },
+  {
+   "name": "auto, whoever would answer",
+   "source": "protocol 0.179.0",
+   "lines": [
+    {
+     "timestamp": "2026-10-01T10:00:01.000Z",
+     "type": "turn_context",
+     "payload": {
+      "cwd": "C:\\Users\\alex\\projects\\demo",
+      "approval_policy": "never",
+      "approvals_reviewer": "auto_review",
+      "permission_profile": {
+       "type": "managed",
+       "file_system": {
+        "type": "restricted",
+        "entries": [
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "root"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "slash_tmp"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "tmpdir"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".git"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".agents"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".codex"
+           }
+          },
+          "access": "read"
+         }
+        ]
+       },
+       "network": "restricted"
+      },
+      "model": "gpt-6-astra",
+      "collaboration_mode": {
+       "mode": "default",
+       "settings": {
+        "model": "gpt-6-astra"
+       }
+      },
+      "effort": "low"
+     }
+    }
+   ],
+   "turn": {
+    "sandbox": "workspace",
+    "asks": "never",
+    "reviewer": "assistant"
+   },
+   "conv": {
+    "sandbox": "workspace",
+    "asks": "never",
+    "reviewer": "assistant"
+   },
+   "mode": "auto"
+  },
+  {
+   "name": "read-only",
+   "source": "protocol 0.179.0",
+   "lines": [
+    {
+     "timestamp": "2026-10-01T10:00:01.000Z",
+     "type": "turn_context",
+     "payload": {
+      "cwd": "C:\\Users\\alex\\projects\\demo",
+      "approval_policy": "on-request",
+      "approvals_reviewer": "user",
+      "permission_profile": {
+       "type": "managed",
+       "file_system": {
+        "type": "restricted",
+        "entries": [
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "root"
+           }
+          },
+          "access": "read"
+         }
+        ]
+       },
+       "network": "restricted"
+      },
+      "model": "gpt-6-astra",
+      "collaboration_mode": {
+       "mode": "default",
+       "settings": {
+        "model": "gpt-6-astra"
+       }
+      },
+      "effort": "low"
+     }
+    }
+   ],
+   "turn": {
+    "sandbox": "read-only",
+    "asks": "on-request",
+    "reviewer": "user"
+   },
+   "conv": {
+    "sandbox": "read-only",
+    "asks": "on-request",
+    "reviewer": "user"
+   },
+   "mode": "read-only"
+  },
+  {
+   "name": "plan mode",
+   "source": "protocol 0.179.0",
+   "lines": [
+    {
+     "timestamp": "2026-10-01T10:00:01.000Z",
+     "type": "turn_context",
+     "payload": {
+      "cwd": "C:\\Users\\alex\\projects\\demo",
+      "approval_policy": "on-request",
+      "approvals_reviewer": "user",
+      "permission_profile": {
+       "type": "managed",
+       "file_system": {
+        "type": "restricted",
+        "entries": [
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "root"
+           }
+          },
+          "access": "read"
+         }
+        ]
+       },
+       "network": "restricted"
+      },
+      "model": "gpt-6-astra",
+      "collaboration_mode": {
+       "mode": "plan",
+       "settings": {
+        "model": "gpt-6-astra"
+       }
+      },
+      "effort": "low"
+     }
+    }
+   ],
+   "turn": {
+    "sandbox": "read-only",
+    "asks": "on-request",
+    "reviewer": "user",
+    "plan": true
+   },
+   "conv": {
+    "sandbox": "read-only",
+    "asks": "on-request",
+    "reviewer": "user",
+    "plan": true
+   },
+   "mode": "plan"
+  },
+  {
+   "name": "plan mode over a workspace is not a safer name",
+   "source": "protocol 0.179.0",
+   "lines": [
+    {
+     "timestamp": "2026-10-01T10:00:01.000Z",
+     "type": "turn_context",
+     "payload": {
+      "cwd": "C:\\Users\\alex\\projects\\demo",
+      "approval_policy": "on-request",
+      "approvals_reviewer": "user",
+      "permission_profile": {
+       "type": "managed",
+       "file_system": {
+        "type": "restricted",
+        "entries": [
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "root"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "slash_tmp"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "tmpdir"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".git"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".agents"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".codex"
+           }
+          },
+          "access": "read"
+         }
+        ]
+       },
+       "network": "restricted"
+      },
+      "model": "gpt-6-astra",
+      "collaboration_mode": {
+       "mode": "plan",
+       "settings": {
+        "model": "gpt-6-astra"
+       }
+      },
+      "effort": "low"
+     }
+    }
+   ],
+   "turn": {
+    "sandbox": "workspace",
+    "asks": "on-request",
+    "reviewer": "user",
+    "plan": true
+   },
+   "conv": {
+    "sandbox": "workspace",
+    "asks": "on-request",
+    "reviewer": "user",
+    "plan": true
+   },
+   "mode": "standard"
+  },
+  {
+   "name": "read-only with the program reviewer",
+   "source": "protocol 0.179.0",
+   "lines": [
+    {
+     "timestamp": "2026-10-01T10:00:01.000Z",
+     "type": "turn_context",
+     "payload": {
+      "cwd": "C:\\Users\\alex\\projects\\demo",
+      "approval_policy": "on-request",
+      "approvals_reviewer": "auto_review",
+      "permission_profile": {
+       "type": "managed",
+       "file_system": {
+        "type": "restricted",
+        "entries": [
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "root"
+           }
+          },
+          "access": "read"
+         }
+        ]
+       },
+       "network": "restricted"
+      },
+      "model": "gpt-6-astra",
+      "collaboration_mode": {
+       "mode": "default",
+       "settings": {
+        "model": "gpt-6-astra"
+       }
+      },
+      "effort": "low"
+     }
+    }
+   ],
+   "turn": {
+    "sandbox": "read-only",
+    "asks": "on-request",
+    "reviewer": "assistant"
+   },
+   "conv": {
+    "sandbox": "read-only",
+    "asks": "on-request",
+    "reviewer": "assistant"
+   },
+   "mode": "custom"
+  },
+  {
+   "name": "full access that asks",
+   "source": "protocol 0.179.0",
+   "lines": [
+    {
+     "timestamp": "2026-10-01T10:00:01.000Z",
+     "type": "turn_context",
+     "payload": {
+      "cwd": "C:\\Users\\alex\\projects\\demo",
+      "approval_policy": "on-request",
+      "approvals_reviewer": "user",
+      "permission_profile": {
+       "type": "disabled"
+      },
+      "model": "gpt-6-astra",
+      "collaboration_mode": {
+       "mode": "default",
+       "settings": {
+        "model": "gpt-6-astra"
+       }
+      },
+      "effort": "low"
+     }
+    }
+   ],
+   "turn": {
+    "sandbox": "none",
+    "asks": "on-request",
+    "reviewer": "user"
+   },
+   "conv": {
+    "sandbox": "none",
+    "asks": "on-request",
+    "reviewer": "user"
+   },
+   "mode": "custom"
+  },
+  {
+   "name": "the network on in a workspace",
+   "source": "protocol 0.179.0",
+   "lines": [
+    {
+     "timestamp": "2026-10-01T10:00:01.000Z",
+     "type": "turn_context",
+     "payload": {
+      "cwd": "C:\\Users\\alex\\projects\\demo",
+      "approval_policy": "on-request",
+      "approvals_reviewer": "user",
+      "permission_profile": {
+       "type": "managed",
+       "file_system": {
+        "type": "restricted",
+        "entries": [
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "root"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "slash_tmp"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "tmpdir"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".git"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".agents"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".codex"
+           }
+          },
+          "access": "read"
+         }
+        ]
+       },
+       "network": "enabled"
+      },
+      "model": "gpt-6-astra",
+      "collaboration_mode": {
+       "mode": "default",
+       "settings": {
+        "model": "gpt-6-astra"
+       }
+      },
+      "effort": "low"
+     }
+    }
+   ],
+   "turn": {
+    "sandbox": "workspace",
+    "asks": "on-request",
+    "reviewer": "user",
+    "wider": true
+   },
+   "conv": {
+    "sandbox": "workspace",
+    "asks": "on-request",
+    "reviewer": "user",
+    "wider": true
+   },
+   "mode": "custom"
+  },
+  {
+   "name": "writing outside the project",
+   "source": "protocol 0.179.0",
+   "lines": [
+    {
+     "timestamp": "2026-10-01T10:00:01.000Z",
+     "type": "turn_context",
+     "payload": {
+      "cwd": "C:\\Users\\alex\\projects\\demo",
+      "approval_policy": "on-request",
+      "approvals_reviewer": "user",
+      "permission_profile": {
+       "type": "managed",
+       "file_system": {
+        "type": "restricted",
+        "entries": [
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "root"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "slash_tmp"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "tmpdir"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".git"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".agents"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".codex"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "path",
+           "path": "D:\\other"
+          },
+          "access": "write"
+         }
+        ]
+       },
+       "network": "restricted"
+      },
+      "model": "gpt-6-astra",
+      "collaboration_mode": {
+       "mode": "default",
+       "settings": {
+        "model": "gpt-6-astra"
+       }
+      },
+      "effort": "low"
+     }
+    }
+   ],
+   "turn": {
+    "sandbox": "workspace",
+    "asks": "on-request",
+    "reviewer": "user",
+    "wider": true
+   },
+   "conv": {
+    "sandbox": "workspace",
+    "asks": "on-request",
+    "reviewer": "user",
+    "wider": true
+   },
+   "mode": "custom"
+  },
+  {
+   "name": "the network on in the older form",
+   "source": "protocol, older",
+   "lines": [
+    {
+     "timestamp": "2026-10-01T10:00:01.000Z",
+     "type": "turn_context",
+     "payload": {
+      "cwd": "C:\\Users\\alex\\projects\\demo",
+      "approval_policy": "on-request",
+      "sandbox_policy": {
+       "type": "workspace-write",
+       "network_access": true
+      },
+      "model": "gpt-5.5"
+     }
+    }
+   ],
+   "turn": {
+    "sandbox": "workspace",
+    "asks": "on-request",
+    "reviewer": "user",
+    "wider": true
+   },
+   "conv": {
+    "sandbox": "workspace",
+    "asks": "on-request",
+    "reviewer": "user",
+    "wider": true
+   },
+   "mode": "custom"
+  },
+  {
+   "name": "a granular approval setting",
+   "source": "value recorded 0.179.0",
+   "lines": [
+    {
+     "timestamp": "2026-10-01T10:00:01.000Z",
+     "type": "turn_context",
+     "payload": {
+      "cwd": "C:\\Users\\alex\\projects\\demo",
+      "approval_policy": {
+       "granular": {
+        "sandbox_approval": false,
+        "rules": false,
+        "skill_approval": false,
+        "request_permissions": true,
+        "mcp_elicitations": true
+       }
+      },
+      "approvals_reviewer": "user",
+      "permission_profile": {
+       "type": "managed",
+       "file_system": {
+        "type": "restricted",
+        "entries": [
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "root"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "slash_tmp"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "tmpdir"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".git"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".agents"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".codex"
+           }
+          },
+          "access": "read"
+         }
+        ]
+       },
+       "network": "restricted"
+      },
+      "model": "gpt-6-astra",
+      "collaboration_mode": {
+       "mode": "default",
+       "settings": {
+        "model": "gpt-6-astra"
+       }
+      },
+      "effort": "low"
+     }
+    }
+   ],
+   "turn": {
+    "sandbox": "workspace",
+    "asks": "other",
+    "reviewer": "user"
+   },
+   "conv": {
+    "sandbox": "workspace",
+    "asks": "other",
+    "reviewer": "user"
+   },
+   "mode": "custom"
+  },
+  {
+   "name": "a policy the app does not know",
+   "source": "protocol",
+   "lines": [
+    {
+     "timestamp": "2026-10-01T10:00:01.000Z",
+     "type": "turn_context",
+     "payload": {
+      "cwd": "C:\\Users\\alex\\projects\\demo",
+      "approval_policy": "untrusted",
+      "approvals_reviewer": "user",
+      "permission_profile": {
+       "type": "managed",
+       "file_system": {
+        "type": "restricted",
+        "entries": [
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "root"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "slash_tmp"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "tmpdir"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".git"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".agents"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".codex"
+           }
+          },
+          "access": "read"
+         }
+        ]
+       },
+       "network": "restricted"
+      },
+      "model": "gpt-6-astra",
+      "collaboration_mode": {
+       "mode": "default",
+       "settings": {
+        "model": "gpt-6-astra"
+       }
+      },
+      "effort": "low"
+     }
+    }
+   ],
+   "turn": {
+    "sandbox": "workspace",
+    "asks": "other",
+    "reviewer": "user"
+   },
+   "conv": {
+    "sandbox": "workspace",
+    "asks": "other",
+    "reviewer": "user"
+   },
+   "mode": "custom"
+  },
+  {
+   "name": "an external sandbox",
+   "source": "protocol 0.179.0",
+   "lines": [
+    {
+     "timestamp": "2026-10-01T10:00:01.000Z",
+     "type": "turn_context",
+     "payload": {
+      "cwd": "C:\\Users\\alex\\projects\\demo",
+      "approval_policy": "never",
+      "approvals_reviewer": "user",
+      "permission_profile": {
+       "type": "external",
+       "network": "restricted"
+      },
+      "model": "gpt-6-astra",
+      "collaboration_mode": {
+       "mode": "default",
+       "settings": {
+        "model": "gpt-6-astra"
+       }
+      },
+      "effort": "low"
+     }
+    }
+   ],
+   "turn": {
+    "sandbox": "other",
+    "asks": "never",
+    "reviewer": "user"
+   },
+   "conv": {
+    "sandbox": "other",
+    "asks": "never",
+    "reviewer": "user"
+   },
+   "mode": "custom"
+  },
+  {
+   "name": "a profile the app does not know",
+   "source": "protocol",
+   "lines": [
+    {
+     "timestamp": "2026-10-01T10:00:01.000Z",
+     "type": "turn_context",
+     "payload": {
+      "cwd": "C:\\Users\\alex\\projects\\demo",
+      "approval_policy": "on-request",
+      "approvals_reviewer": "user",
+      "permission_profile": {
+       "type": "brand-new"
+      },
+      "model": "gpt-6-astra",
+      "collaboration_mode": {
+       "mode": "default",
+       "settings": {
+        "model": "gpt-6-astra"
+       }
+      },
+      "effort": "low"
+     }
+    }
+   ],
+   "turn": {
+    "sandbox": "other",
+    "asks": "on-request",
+    "reviewer": "user"
+   },
+   "conv": {
+    "sandbox": "other",
+    "asks": "on-request",
+    "reviewer": "user"
+   },
+   "mode": "custom"
+  },
+  {
+   "name": "a change while a turn runs: the turn keeps its own",
+   "source": "order",
+   "lines": [
+    {
+     "timestamp": "2026-10-01T10:00:01.000Z",
+     "type": "event_msg",
+     "payload": {
+      "type": "task_started",
+      "turn_id": "00000000-0000-7000-8000-000000000005"
+     }
+    },
+    {
+     "timestamp": "2026-10-01T10:00:02.000Z",
+     "type": "turn_context",
+     "payload": {
+      "cwd": "C:\\Users\\alex\\projects\\demo",
+      "approval_policy": "on-request",
+      "approvals_reviewer": "user",
+      "permission_profile": {
+       "type": "managed",
+       "file_system": {
+        "type": "restricted",
+        "entries": [
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "root"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "slash_tmp"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "tmpdir"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".git"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".agents"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".codex"
+           }
+          },
+          "access": "read"
+         }
+        ]
+       },
+       "network": "restricted"
+      },
+      "model": "gpt-6-astra",
+      "collaboration_mode": {
+       "mode": "default",
+       "settings": {
+        "model": "gpt-6-astra"
+       }
+      },
+      "effort": "low"
+     }
+    },
+    {
+     "timestamp": "2026-10-01T10:00:03.000Z",
+     "type": "event_msg",
+     "payload": {
+      "type": "thread_settings_applied",
+      "thread_id": "00000000-0000-7000-8000-000000000001",
+      "thread_settings": {
+       "model": "gpt-6-astra",
+       "approval_policy": "never",
+       "approvals_reviewer": "user",
+       "permission_profile": {
+        "type": "disabled"
+       },
+       "cwd": "C:\\Users\\alex\\projects\\demo",
+       "collaboration_mode": {
+        "mode": "default",
+        "settings": {
+         "model": "gpt-6-astra"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "turn": {
+    "sandbox": "workspace",
+    "asks": "on-request",
+    "reviewer": "user"
+   },
+   "conv": {
+    "sandbox": "none",
+    "asks": "never",
+    "reviewer": "user"
+   },
+   "mode": "standard"
+  },
+  {
+   "name": "the turn ends: the conversation",
+   "source": "order",
+   "lines": [
+    {
+     "timestamp": "2026-10-01T10:00:01.000Z",
+     "type": "event_msg",
+     "payload": {
+      "type": "task_started",
+      "turn_id": "00000000-0000-7000-8000-000000000005"
+     }
+    },
+    {
+     "timestamp": "2026-10-01T10:00:02.000Z",
+     "type": "turn_context",
+     "payload": {
+      "cwd": "C:\\Users\\alex\\projects\\demo",
+      "approval_policy": "on-request",
+      "approvals_reviewer": "user",
+      "permission_profile": {
+       "type": "managed",
+       "file_system": {
+        "type": "restricted",
+        "entries": [
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "root"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "slash_tmp"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "tmpdir"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".git"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".agents"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".codex"
+           }
+          },
+          "access": "read"
+         }
+        ]
+       },
+       "network": "restricted"
+      },
+      "model": "gpt-6-astra",
+      "collaboration_mode": {
+       "mode": "default",
+       "settings": {
+        "model": "gpt-6-astra"
+       }
+      },
+      "effort": "low"
+     }
+    },
+    {
+     "timestamp": "2026-10-01T10:00:03.000Z",
+     "type": "event_msg",
+     "payload": {
+      "type": "thread_settings_applied",
+      "thread_id": "00000000-0000-7000-8000-000000000001",
+      "thread_settings": {
+       "model": "gpt-6-astra",
+       "approval_policy": "never",
+       "approvals_reviewer": "user",
+       "permission_profile": {
+        "type": "disabled"
+       },
+       "cwd": "C:\\Users\\alex\\projects\\demo",
+       "collaboration_mode": {
+        "mode": "default",
+        "settings": {
+         "model": "gpt-6-astra"
+        }
+       }
+      }
+     }
+    },
+    {
+     "timestamp": "2026-10-01T10:00:04.000Z",
+     "type": "event_msg",
+     "payload": {
+      "type": "task_complete",
+      "turn_id": "00000000-0000-7000-8000-000000000005"
+     }
+    }
+   ],
+   "turn": null,
+   "conv": {
+    "sandbox": "none",
+    "asks": "never",
+    "reviewer": "user"
+   },
+   "mode": "unrestricted"
+  },
+  {
+   "name": "the old rights written again after a change do not undo it",
+   "source": "order",
+   "lines": [
+    {
+     "timestamp": "2026-10-01T10:00:01.000Z",
+     "type": "event_msg",
+     "payload": {
+      "type": "task_started",
+      "turn_id": "00000000-0000-7000-8000-000000000005"
+     }
+    },
+    {
+     "timestamp": "2026-10-01T10:00:02.000Z",
+     "type": "turn_context",
+     "payload": {
+      "cwd": "C:\\Users\\alex\\projects\\demo",
+      "approval_policy": "never",
+      "approvals_reviewer": "user",
+      "permission_profile": {
+       "type": "disabled"
+      },
+      "model": "gpt-6-astra",
+      "collaboration_mode": {
+       "mode": "default",
+       "settings": {
+        "model": "gpt-6-astra"
+       }
+      },
+      "effort": "low"
+     }
+    },
+    {
+     "timestamp": "2026-10-01T10:00:03.000Z",
+     "type": "event_msg",
+     "payload": {
+      "type": "thread_settings_applied",
+      "thread_id": "00000000-0000-7000-8000-000000000001",
+      "thread_settings": {
+       "model": "gpt-6-astra",
+       "approval_policy": "on-request",
+       "approvals_reviewer": "user",
+       "permission_profile": {
+        "type": "managed",
+        "file_system": {
+         "type": "restricted",
+         "entries": [
+          {
+           "path": {
+            "type": "special",
+            "value": {
+             "kind": "root"
+            }
+           },
+           "access": "read"
+          }
+         ]
+        },
+        "network": "restricted"
+       },
+       "cwd": "C:\\Users\\alex\\projects\\demo",
+       "collaboration_mode": {
+        "mode": "default",
+        "settings": {
+         "model": "gpt-6-astra"
+        }
+       }
+      }
+     }
+    },
+    {
+     "timestamp": "2026-10-01T10:00:04.000Z",
+     "type": "turn_context",
+     "payload": {
+      "cwd": "C:\\Users\\alex\\projects\\demo",
+      "approval_policy": "never",
+      "approvals_reviewer": "user",
+      "permission_profile": {
+       "type": "disabled"
+      },
+      "model": "gpt-6-astra",
+      "collaboration_mode": {
+       "mode": "default",
+       "settings": {
+        "model": "gpt-6-astra"
+       }
+      },
+      "effort": "low"
+     }
+    }
+   ],
+   "turn": {
+    "sandbox": "none",
+    "asks": "never",
+    "reviewer": "user"
+   },
+   "conv": {
+    "sandbox": "read-only",
+    "asks": "on-request",
+    "reviewer": "user"
+   },
+   "mode": "unrestricted"
+  },
+  {
+   "name": "after them, the end of the turn",
+   "source": "order",
+   "lines": [
+    {
+     "timestamp": "2026-10-01T10:00:01.000Z",
+     "type": "event_msg",
+     "payload": {
+      "type": "task_started",
+      "turn_id": "00000000-0000-7000-8000-000000000005"
+     }
+    },
+    {
+     "timestamp": "2026-10-01T10:00:02.000Z",
+     "type": "turn_context",
+     "payload": {
+      "cwd": "C:\\Users\\alex\\projects\\demo",
+      "approval_policy": "never",
+      "approvals_reviewer": "user",
+      "permission_profile": {
+       "type": "disabled"
+      },
+      "model": "gpt-6-astra",
+      "collaboration_mode": {
+       "mode": "default",
+       "settings": {
+        "model": "gpt-6-astra"
+       }
+      },
+      "effort": "low"
+     }
+    },
+    {
+     "timestamp": "2026-10-01T10:00:03.000Z",
+     "type": "event_msg",
+     "payload": {
+      "type": "thread_settings_applied",
+      "thread_id": "00000000-0000-7000-8000-000000000001",
+      "thread_settings": {
+       "model": "gpt-6-astra",
+       "approval_policy": "on-request",
+       "approvals_reviewer": "user",
+       "permission_profile": {
+        "type": "managed",
+        "file_system": {
+         "type": "restricted",
+         "entries": [
+          {
+           "path": {
+            "type": "special",
+            "value": {
+             "kind": "root"
+            }
+           },
+           "access": "read"
+          }
+         ]
+        },
+        "network": "restricted"
+       },
+       "cwd": "C:\\Users\\alex\\projects\\demo",
+       "collaboration_mode": {
+        "mode": "default",
+        "settings": {
+         "model": "gpt-6-astra"
+        }
+       }
+      }
+     }
+    },
+    {
+     "timestamp": "2026-10-01T10:00:04.000Z",
+     "type": "turn_context",
+     "payload": {
+      "cwd": "C:\\Users\\alex\\projects\\demo",
+      "approval_policy": "never",
+      "approvals_reviewer": "user",
+      "permission_profile": {
+       "type": "disabled"
+      },
+      "model": "gpt-6-astra",
+      "collaboration_mode": {
+       "mode": "default",
+       "settings": {
+        "model": "gpt-6-astra"
+       }
+      },
+      "effort": "low"
+     }
+    },
+    {
+     "timestamp": "2026-10-01T10:00:05.000Z",
+     "type": "event_msg",
+     "payload": {
+      "type": "turn_aborted",
+      "turn_id": "00000000-0000-7000-8000-000000000005"
+     }
+    }
+   ],
+   "turn": null,
+   "conv": {
+    "sandbox": "read-only",
+    "asks": "on-request",
+    "reviewer": "user"
+   },
+   "mode": "read-only"
+  },
+  {
+   "name": "a turn begun after the change",
+   "source": "order",
+   "lines": [
+    {
+     "timestamp": "2026-10-01T10:00:01.000Z",
+     "type": "event_msg",
+     "payload": {
+      "type": "thread_settings_applied",
+      "thread_id": "00000000-0000-7000-8000-000000000001",
+      "thread_settings": {
+       "model": "gpt-6-astra",
+       "approval_policy": "on-request",
+       "approvals_reviewer": "user",
+       "permission_profile": {
+        "type": "managed",
+        "file_system": {
+         "type": "restricted",
+         "entries": [
+          {
+           "path": {
+            "type": "special",
+            "value": {
+             "kind": "root"
+            }
+           },
+           "access": "read"
+          }
+         ]
+        },
+        "network": "restricted"
+       },
+       "cwd": "C:\\Users\\alex\\projects\\demo",
+       "collaboration_mode": {
+        "mode": "default",
+        "settings": {
+         "model": "gpt-6-astra"
+        }
+       }
+      }
+     }
+    },
+    {
+     "timestamp": "2026-10-01T10:00:02.000Z",
+     "type": "event_msg",
+     "payload": {
+      "type": "task_started",
+      "turn_id": "00000000-0000-7000-8000-000000000005"
+     }
+    },
+    {
+     "timestamp": "2026-10-01T10:00:03.000Z",
+     "type": "turn_context",
+     "payload": {
+      "cwd": "C:\\Users\\alex\\projects\\demo",
+      "approval_policy": "on-request",
+      "approvals_reviewer": "user",
+      "permission_profile": {
+       "type": "managed",
+       "file_system": {
+        "type": "restricted",
+        "entries": [
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "root"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "slash_tmp"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "tmpdir"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".git"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".agents"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".codex"
+           }
+          },
+          "access": "read"
+         }
+        ]
+       },
+       "network": "restricted"
+      },
+      "model": "gpt-6-astra",
+      "collaboration_mode": {
+       "mode": "default",
+       "settings": {
+        "model": "gpt-6-astra"
+       }
+      },
+      "effort": "low"
+     }
+    },
+    {
+     "timestamp": "2026-10-01T10:00:04.000Z",
+     "type": "event_msg",
+     "payload": {
+      "type": "task_complete",
+      "turn_id": "00000000-0000-7000-8000-000000000005"
+     }
+    }
+   ],
+   "turn": null,
+   "conv": {
+    "sandbox": "workspace",
+    "asks": "on-request",
+    "reviewer": "user"
+   },
+   "mode": "standard"
+  },
+  {
+   "name": "a turn begun, its settings not written yet",
+   "source": "order",
+   "lines": [
+    {
+     "timestamp": "2026-10-01T10:00:01.000Z",
+     "type": "turn_context",
+     "payload": {
+      "cwd": "C:\\Users\\alex\\projects\\demo",
+      "approval_policy": "on-request",
+      "approvals_reviewer": "user",
+      "permission_profile": {
+       "type": "managed",
+       "file_system": {
+        "type": "restricted",
+        "entries": [
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "root"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "slash_tmp"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "tmpdir"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".git"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".agents"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".codex"
+           }
+          },
+          "access": "read"
+         }
+        ]
+       },
+       "network": "restricted"
+      },
+      "model": "gpt-6-astra",
+      "collaboration_mode": {
+       "mode": "default",
+       "settings": {
+        "model": "gpt-6-astra"
+       }
+      },
+      "effort": "low"
+     }
+    },
+    {
+     "timestamp": "2026-10-01T10:00:02.000Z",
+     "type": "event_msg",
+     "payload": {
+      "type": "task_complete",
+      "turn_id": "00000000-0000-7000-8000-000000000005"
+     }
+    },
+    {
+     "timestamp": "2026-10-01T10:00:03.000Z",
+     "type": "event_msg",
+     "payload": {
+      "type": "thread_settings_applied",
+      "thread_id": "00000000-0000-7000-8000-000000000001",
+      "thread_settings": {
+       "model": "gpt-6-astra",
+       "approval_policy": "on-request",
+       "approvals_reviewer": "user",
+       "permission_profile": {
+        "type": "managed",
+        "file_system": {
+         "type": "restricted",
+         "entries": [
+          {
+           "path": {
+            "type": "special",
+            "value": {
+             "kind": "root"
+            }
+           },
+           "access": "read"
+          }
+         ]
+        },
+        "network": "restricted"
+       },
+       "cwd": "C:\\Users\\alex\\projects\\demo",
+       "collaboration_mode": {
+        "mode": "default",
+        "settings": {
+         "model": "gpt-6-astra"
+        }
+       }
+      }
+     }
+    },
+    {
+     "timestamp": "2026-10-01T10:00:04.000Z",
+     "type": "event_msg",
+     "payload": {
+      "type": "task_started",
+      "turn_id": "00000000-0000-7000-8000-000000000005"
+     }
+    }
+   ],
+   "turn": null,
+   "conv": {
+    "sandbox": "read-only",
+    "asks": "on-request",
+    "reviewer": "user"
+   },
+   "mode": "read-only"
+  },
+  {
+   "name": "a turn that was stopped",
+   "source": "order",
+   "lines": [
+    {
+     "timestamp": "2026-10-01T10:00:01.000Z",
+     "type": "event_msg",
+     "payload": {
+      "type": "task_started",
+      "turn_id": "00000000-0000-7000-8000-000000000005"
+     }
+    },
+    {
+     "timestamp": "2026-10-01T10:00:02.000Z",
+     "type": "turn_context",
+     "payload": {
+      "cwd": "C:\\Users\\alex\\projects\\demo",
+      "approval_policy": "on-request",
+      "approvals_reviewer": "user",
+      "permission_profile": {
+       "type": "managed",
+       "file_system": {
+        "type": "restricted",
+        "entries": [
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "root"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "slash_tmp"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "tmpdir"
+           }
+          },
+          "access": "write"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".git"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".agents"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "project_roots",
+            "subpath": ".codex"
+           }
+          },
+          "access": "read"
+         }
+        ]
+       },
+       "network": "restricted"
+      },
+      "model": "gpt-6-astra",
+      "collaboration_mode": {
+       "mode": "default",
+       "settings": {
+        "model": "gpt-6-astra"
+       }
+      },
+      "effort": "low"
+     }
+    },
+    {
+     "timestamp": "2026-10-01T10:00:03.000Z",
+     "type": "event_msg",
+     "payload": {
+      "type": "turn_aborted",
+      "turn_id": "00000000-0000-7000-8000-000000000005"
+     }
+    }
+   ],
+   "turn": null,
+   "conv": {
+    "sandbox": "workspace",
+    "asks": "on-request",
+    "reviewer": "user"
+   },
+   "mode": "standard"
+  }
+ ]
+}
