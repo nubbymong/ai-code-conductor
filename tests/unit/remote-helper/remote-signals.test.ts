@@ -219,6 +219,8 @@ describe('a helper tab\'s own files on its host', () => {
     // The CLI is pointed at its own folder's files, first on its line (after
     // the wrapper's one argument, 2.1.3-beta.21: the clipboard stand-in's
     // bin/ folder, which the wrapper puts first on PATH and shifts off).
+    // #861: the launch names no hook kinds, so a holder passes on its own: one of an earlier version its nine, with no name it does not know.
+    expect(holder.launch).not.toHaveProperty('hookKinds')
     const launch = holder.launch as { argv: string[] }
     expect(launch.argv.slice(4, 10)).toEqual([MACHINE.claudePath, `${h.folder}/bin`, '--settings', `${h.folder}/settings.json`, '--mcp-config', `${h.folder}/mcp.json`])
     expect(h.folder).toBe(`/home/dev/.aicc/${MACHINE.did}/sessions/${sid}`)
