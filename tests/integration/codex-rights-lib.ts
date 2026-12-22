@@ -58,11 +58,12 @@ export function menuRows(lines: readonly string[]): { rows: string[]; at: number
 
 export type RightsRequest =
   | { kind: 'turn'; run: string }
+  | { kind: 'search'; run: string }
   | { kind: 'tool'; run: string; call: { name: string; namespace?: string } | null }
   | { kind: 'result'; run: string; output: string }
   | { kind: 'other' }
 
-type Item = { type?: string; role?: string; call_id?: string; output?: unknown; content?: unknown }
+type Item = { type?: string; role?: string; call_id?: string; output?: unknown; content?: unknown; tools?: Tool[] }
 type Tool = { type?: string; name?: string; tools?: Array<{ name?: string }>; function?: { name?: string } }
 
 const PROMPT = /rights (turn|tool) ([A-Za-z0-9-]{1,64})/
@@ -92,8 +93,12 @@ export function classifyRequest(body: object): RightsRequest {
   if (last.type === 'function_call_output' && String(last.call_id).startsWith('call_rights_')) {
     return { kind: 'result', run, output: typeof last.output === 'string' ? last.output : JSON.stringify(last.output ?? '') }
   }
+  if (last.type === 'tool_search_output' && String(last.call_id).startsWith('call_rights_')) return { kind: 'tool', run, call: toolIn(last.tools ?? []) }
   // A turn the model has answered asks nothing again.
   if (input.slice(at + 1).some((it) => it.role === 'assistant' || it.type === 'function_call')) return { kind: 'other' }
   if (kind === 'turn') return { kind: 'turn', run }
-  return { kind: 'tool', run, call: toolIn(Array.isArray(b.tools) ? (b.tools as Tool[]) : []) }
+  const offered = Array.isArray(b.tools) ? (b.tools as Tool[]) : []
+  const call = toolIn(offered)
+  // Codex defers a server's tools behind `tool_search`: search for it first.
+  return !call && offered.some((t) => t.type === 'tool_search') ? { kind: 'search', run } : { kind: 'tool', run, call }
 }

@@ -53,6 +53,20 @@ describe('what a model request asks of the stand-in', () => {
       .toEqual({ kind: 'result', run: 'a-5', output: 'p20 tool answer' })
   })
 
+  // The real CLI (CI run 51028451422, 0.153.4 and 0.155.1) lists no server
+  // tool in the request: it offers `tool_search`, and a tool it finds is called
+  // under the namespace its answer names.
+  it('a tool Codex defers: searched for, then called as the search names it', () => {
+    const deferred = [{ type: 'function', name: 'exec_command' }, { type: 'tool_search' }]
+    expect(classifyRequest({ input: [user('rights tool b-1')], tools: deferred })).toEqual({ kind: 'search', run: 'b-1' })
+    const found = [{ type: 'namespace', name: 'mcp__conductor', tools: [{ type: 'function', name: 'p20_first' }] }]
+    const searched = [user('rights tool b-2'), { type: 'tool_search_call', call_id: 'call_rights_search_1' }, { type: 'tool_search_output', call_id: 'call_rights_search_1', tools: found }]
+    expect(classifyRequest({ input: searched, tools: deferred })).toEqual({ kind: 'tool', run: 'b-2', call: { name: 'p20_first', namespace: 'mcp__conductor' } })
+    expect(classifyRequest({ input: [...searched.slice(0, 2), { type: 'tool_search_output', call_id: 'call_rights_search_1', tools: [] }], tools: deferred })).toEqual({ kind: 'tool', run: 'b-2', call: null })
+    expect(classifyRequest({ input: [...searched, { type: 'function_call', call_id: 'call_rights_2' }, { type: 'function_call_output', call_id: 'call_rights_2', output: 'ok' }], tools: deferred }))
+      .toEqual({ kind: 'result', run: 'b-2', output: 'ok' })
+  })
+
   it('anything else, a turn already answered among it, asks nothing', () => {
     expect(classifyRequest({ input: [user('hello')], tools })).toEqual({ kind: 'other' })
     expect(classifyRequest({ input: [user('rights turn a-1'), { type: 'message', role: 'assistant', content: [] }], tools })).toEqual({ kind: 'other' })

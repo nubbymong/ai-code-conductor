@@ -110,9 +110,12 @@ function standInServer(events: Event[]): http.Server {
       const model = typeof body.model === 'string' ? body.model : 'rights'
       const call = asked.kind === 'tool' ? asked.call : null
       const text = { id: `msg_rights_${id}`, type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'done', annotations: [] }] }
+      const search = asked.kind === 'search'
+        ? { id: `ts_rights_${id}`, type: 'tool_search_call', call_id: `call_rights_search_${id}`, execution: 'client', arguments: { query: 'p20_first probe tool', limit: 8 } }
+        : null
       const item = call
         ? { id: `fc_rights_${id}`, type: 'function_call', call_id: `call_rights_${id}`, name: call.name, ...(call.namespace ? { namespace: call.namespace } : {}), arguments: '{}' }
-        : text
+        : search ?? text
       let seq = 0
       const ev = (type: string, data: object) => { res.write(`event: ${type}\ndata: ${JSON.stringify({ type, sequence_number: seq++, ...data })}\n\n`) }
       const response = (status: string, output: unknown[]) => ({ id: `resp_rights_${id}`, object: 'response', created_at: Math.floor(Date.now() / 1000), status, model, output })
@@ -124,6 +127,8 @@ function standInServer(events: Event[]): http.Server {
         ev('response.output_item.added', { output_index: 0, item: { ...item, status: 'in_progress', arguments: '' } })
         ev('response.function_call_arguments.delta', { item_id: item.id, output_index: 0, delta: '{}' })
         ev('response.function_call_arguments.done', { item_id: item.id, output_index: 0, arguments: '{}' })
+      } else if (search) {
+        ev('response.output_item.added', { output_index: 0, item: { ...search, status: 'in_progress' } })
       } else {
         const part = (t: string) => ({ type: 'output_text', text: t, annotations: [] })
         const at = { item_id: text.id, output_index: 0, content_index: 0 }
@@ -274,7 +279,10 @@ export function describeCodexRights(suite: RightsSuite): void {
           const shown = await lines()
           const text = shown.map((x) => x.text).join('\n')
           if (/Use existing model/i.test(text)) { await answer('offer', /^\s*[›>❯]\s*\d[.)]\s*Use existing model/im.test(text) ? '\r' : '\u001b[B'); continue }
-          if (/Do you trust|Trust this folder|trust the contents|allow Codex to work in this folder/i.test(text)) {
+          // "Folder access": the question of 0.179.0, which asks a folder said no
+          // to whether to open it restricted.
+          if (/Do you trust|Trust this folder|trust the contents|allow Codex to work in this folder|Folder access/i.test(text)) {
+            if (!trustShown) record({ case: 'a folder question on the screen', answered: !l.refuseTrust, rows: (await rows()).slice(0, 12) })
             trustShown = true
             if (l.refuseTrust) return false
             await answer('trust', '\r')
@@ -384,7 +392,10 @@ export function describeCodexRights(suite: RightsSuite): void {
       const w = world()
       w.config([], { trust: null })
       await session(w, { preset: 'default', refuseTrust: true }, async (tui) => {
-        expect(await tui.ready(), 'the composer came before any decision').toBe(false)
+        const came = await tui.ready()
+        // No question came: what a turn may then do is written down.
+        if (came) record({ case: 'default, no decision, no question: a turn (recorded)', ...(await tui.turn()).rights })
+        expect(came, 'the composer came before any decision').toBe(false)
         expect(tui.trustShown(), `no trust screen: ${JSON.stringify(await tui.rows())}`).toBe(true)
         tui.write('2')
         await sleep(1_500)
@@ -475,6 +486,22 @@ export function describeCodexRights(suite: RightsSuite): void {
       w.config(OWN)
       expect((await oneTurn(w, 'edited config: resumed', { preset: 'default', resume: a.id! })).rights).toEqual(want(keeps() ? WS : OWN_RIGHTS))
       expect((await oneTurn(w, 'edited config: new conversation', { preset: 'default' })).rights).toEqual(want(OWN_RIGHTS))
+    }, CASE_MS)
+
+    it('reading: a resumed conversation on Default when config.toml gives full access', async () => {
+      const wide = ['approval_policy = "never"', 'sandbox_mode = "danger-full-access"']
+      const w = world()
+      w.config()
+      const a = await oneTurn(w, 'wide config: a Standard conversation', { preset: 'standard' })
+      const saved = [...contexts(w).values()].pop()?.payload as { permission_profile?: unknown; sandbox_policy?: unknown } | undefined
+      record({ case: 'wide config: what the record holds for that conversation', profile: saved?.permission_profile ?? saved?.sandbox_policy })
+      w.config(wide)
+      await oneTurn(w, 'wide config: the Standard conversation resumed on Default (recorded)', { preset: 'default', resume: a.id! })
+      const v = world()
+      v.config()
+      const got = await thenResume(v, 'wide config: left Unrestricted', { preset: 'unrestricted' }, { preset: 'default', leaving: true })
+      v.config(wide)
+      await oneTurn(v, 'wide config: the start after leaving, on Default (recorded)', { preset: 'default', resume: got.id })
     }, CASE_MS)
 
     it('resumed: what /permissions set in a Default run stays from 0.160.0', async () => {
