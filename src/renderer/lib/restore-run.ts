@@ -5,7 +5,9 @@
  * put in the store go in, one state for the cover comes out (each session waiting, on its way, ready, or kept with a word), and it ends once.
  *
  *   ORDER    the tab that was in front first and alone, until it has its size (it starts by itself: it is the one on screen); then the rest in tab
- *            order, three under way at a time, the front tab counted. Each gets the front tab's size when its pane has the same shape.
+ *            order, three under way at a time, the front tab counted. Each gets the front tab's size when its pane has the same shape. When the
+ *            tab in front is not one of the run's own (a tab already back, as in the second run after a crash) nothing waits for it: the run's tabs
+ *            start at once, at its size.
  *   LIMITS   10 s a session, 30 s for the cover. A session that does not come back is KEPT with a word and left as it was: nothing the run started
  *            is cancelled (the deps have no way to stop a start), it goes on and comes back by itself.
  *   MACHINES a machine is asked once: its first tab begins alone; while it has not answered its other tabs wait; when it does not answer
@@ -112,7 +114,7 @@ export interface RestoreView {
 export interface RunInput {
   /** The tabs the restore put in the store, in tab order. */
   ids: readonly string[]
-  /** The tab that was in front (the one on screen). */
+  /** The tab that was in front (the one on screen). It need not be one of `ids`: a tab already back then only gives its size. */
   front: string | null
 }
 
@@ -226,6 +228,7 @@ function sameView(a: RestoreView, b: RestoreView): boolean {
 /** One run. Everything it owns is released when it ends: its timer, its listening. */
 class Active {
   private readonly recs: Rec[]
+  /** The tab on screen, whose size is handed on. It is the run's front tab only when it is one of the run's own (a record of it exists). */
   private readonly front: string | null
   private readonly machines = new Map<string, MachineState>()
   private t0 = 0
@@ -240,7 +243,7 @@ class Active {
   constructor(private readonly deps: RunDeps, input: RunInput, private readonly hooks: Hooks) {
     const seen = new Set<string>()
     const ids = input.ids.filter((id) => (seen.has(id) ? false : (seen.add(id), true)))
-    this.front = input.front !== null && ids.includes(input.front) ? input.front : (ids[0] ?? null)
+    this.front = input.front
     this.recs = ids.map((id) => ({ id, state: 'waiting' as ChipState, word: null, startedAt: null, machine: deps.machineOf(id) }))
   }
 
@@ -340,7 +343,7 @@ class Active {
     }
   }
 
-  /** The tab in front alone until it has its size (or has settled); then the rest in tab order, up to three under way. */
+  /** The tab in front, when it is one of the run's own, alone until it has its size (or has settled); then the rest in tab order, up to three under way. */
   private launch(n: number): void {
     const { deps } = this
     const front = this.recs.find((r) => r.id === this.front)
