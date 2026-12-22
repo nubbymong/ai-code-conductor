@@ -39,6 +39,9 @@ const { useSessionStore } = await import('../../../src/renderer/stores/sessionSt
 const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
 const { useAccountGateStore } = await import('../../../src/renderer/stores/accountGateStore')
 const { useLaunchAckStore } = await import('../../../src/renderer/stores/launchAckStore')
+const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
+const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
+const { snapshot, local } = await import('./accounts-snapshot-harness')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { useLogsStore } = await import('../../../src/renderer/stores/useLogsStore')
 const { useWebviewStore } = await import('../../../src/renderer/stores/webviewStore')
@@ -295,6 +298,43 @@ describe('a tab of another machine that has answered and printed nothing (2.1.3-
       await vi.advanceTimersByTimeAsync(10_000)
       await expect(ended).resolves.toMatchObject({ total: 2, ready: 1, kept: 1, keptIds: ['a'] })
       expect(app.restoreRunner.view()?.chips.find((c) => c.id === 'a')).toMatchObject({ state: 'kept', word: 'Not ready' })
+    } finally {
+      app.restoreRunner.release()
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('a tab of another machine is not asked about the sign-in of this computer (2.1.3-beta.42, #825)', () => {
+  // The default Codex sign-in here is one nobody has confirmed: a tab here asks before it starts; a tab that signs in on its machine does not.
+  beforeEach(() => {
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, codexEnabled: true, codexAnswered: true } } as never)
+    useProviderAccountsStore.setState({ snapshot: snapshot({ accounts: [{ ...local, isProviderDefault: true }] }) })
+  })
+  afterEach(() => {
+    useSettingsStore.setState({ settings: DEFAULT_SETTINGS })
+    useProviderAccountsStore.setState({ snapshot: null })
+  })
+
+  const here = () => tab('a', { provider: local.providerId })
+  const there = () => tab('b', { provider: local.providerId, sessionType: 'ssh', sshConfig: { host: 'edge-box', port: 22, username: 'me' } })
+
+  it('the tab here would ask to confirm the sign-in; the same tab on a machine would ask nothing', () => {
+    setTabs(here(), there())
+    expect(app.wouldAskTab('a')).toBe(app.ASK_WORDS.signIn)
+    expect(app.wouldAskTab('b')).toBeNull()
+  })
+
+  it('in a run the tab here is kept and the tab on the machine is begun', async () => {
+    vi.useFakeTimers()
+    try {
+      setTabs(here(), there())
+      app.hearFirstOutput(['a', 'b'])
+      const ended = app.restoreRunner.run({ ids: ['a', 'b'], front: 'a' })
+      expect(useStartNowStore.getState().ids).toEqual({ b: true })
+      markSpawned('b')
+      emit('b')
+      await expect(ended).resolves.toMatchObject({ total: 2, ready: 1, kept: 1, keptIds: ['a'] })
     } finally {
       app.restoreRunner.release()
       vi.useRealTimers()
