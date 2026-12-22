@@ -348,9 +348,10 @@ export interface Session {
    *  app update keeps (#852). The strip compares the choice for the next
    *  start with it. */
   launchedCodexPreset?: CodexOptions['permissionsPreset']
-  /** #852: whether the app gave this tab full access (saved), where the
-   *  harness keeps it (RendererProviderDescriptor.conversationRights). Never
-   *  set back while the tab lives: it is about the conversation, not the run. */
+  /** #852: yes where the app gave this tab full access, or its conversation
+   *  may have had it (saved), where the harness keeps it
+   *  (RendererProviderDescriptor.conversationRights). Never set back while the
+   *  tab lives: it is about the conversation, not the run. */
   fullAccessGiven?: boolean
   /** 2.1.3-beta.38 (lane PICKM38; ADR-053): the version of the CLI this run
    *  started, where the app knows it: stamped at a fresh start on this
