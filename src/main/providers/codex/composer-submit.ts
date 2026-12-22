@@ -534,6 +534,13 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     try { return { lines: afterEnter && deps.readScreenAfterEnter ? deps.readScreenAfterEnter() : deps.readScreen(), title } } catch { return { lines: null, title } }
   }
 
+  /** #853: a turn of Plan mode can ask a question with choices, and the app's
+   *  Enter there asks the user to send it unanswered (recorded on the real
+   *  Codex, 0.153.4 and 0.155.1): no turn of that mode takes a text. Asked on
+   *  each read that is about to be acted on; where a turn may go unseen, the
+   *  mode alone is enough. */
+  const planTurn = (shot: Shot): boolean => codexPlanModeUnderComposer(shot.lines) && (deps.turnMayGoUnseen === true || turnRunning(shot, models))
+
   // The caller's own say: still wanted (asked before each poll of the ready
   // wait and before the write).
   const wanted = (): boolean => {
@@ -750,6 +757,10 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
         log('a question came up as the "/" was typed; no further key sent')
         return notDelivered('prompt-on-screen')
       }
+      if (planTurn(shot)) {
+        log('Codex shows Plan mode; the "/" is taken back')
+        return (await removeSlash()) ? 'later' : notDelivered('not-drawn')
+      }
       if (codexCommandTyped(shot.lines, '/', models, shot.title, turn)) break
       if (shot.lines) {
         const held = codexComposerText(shot.lines)
@@ -782,6 +793,10 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
           log('a question came up before the text; no further key sent')
           return promptAfterWrite()
         }
+        if (planTurn(shot)) {
+          log('Codex shows Plan mode; no text typed')
+          return (await removeSlash()) ? 'later' : notDelivered('not-drawn')
+        }
         if (shot.lines && codexComposerText(shot.lines) === '') break
         if (deps.now() >= goneBy) {
           log('the "/" was not shown gone in time; no text typed')
@@ -807,6 +822,11 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
         return promptAfterWrite()
       }
       tallest = Math.max(tallest, codexComposerRows(shot.lines, models) ?? 0)
+      if (planTurn(shot)) {
+        log('Codex shows Plan mode; no Enter')
+        const back = await takeBackText({ wroteAt, own, entered: false, tallest, turn: true, shown: wasShown })
+        return back.cleared ? 'later' : { ...back.answer, typed: true } as ComposerSubmitResult
+      }
       const shown = shownBy(shot, turn)
       if (shown) {
         wasShown = true
@@ -898,16 +918,14 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     if (!wanted()) return withdrawn()
     let shot = await read()
     if (firstTaken(shot)) return interrupted()
-    // #853: a turn of Plan mode can ask a question with choices, and the app's
-    // Enter there asks the user to send it unanswered (recorded on the real
-    // Codex, 0.153.4 and 0.155.1): such a turn takes no text.
-    if (rule === 'take' && codexPlanModeUnderComposer(shot.lines) && turnRunning(shot, models)) rule = 'after'
+    if (rule === 'take' && planTurn(shot)) rule = 'after'
     let state = readyState(shot, models, rule === 'take')
     if (typeable(state)) {
       await deps.sleep(SUBMIT_READY_SECOND_READ_MS)
       if (!deps.live()) return notDelivered('session-gone')
       shot = await read()
       if (firstTaken(shot)) return interrupted()
+      if (rule === 'take' && planTurn(shot)) rule = 'after'
       state = readyState(shot, models, rule === 'take')
       if (typeable(state)) {
         // 3. A visible text must fit the composer to be confirmed at all.
