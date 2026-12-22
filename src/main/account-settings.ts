@@ -9,10 +9,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { atomicWriteFileSync } from './atomic-write'
 import { decodeSettingsText } from './settings-text'
-import { recordSettingsSanitise } from './managed-launch-state'
+import { recordSettingsSanitise, recordAccountSettingsFindings } from './managed-launch-state'
 import { isSelfReferentialLink, resolvesInsideDir, isLink } from './path-checks'
 import { logInfo, logWarn } from './debug-logger'
 import type { ComposedSettings, ProviderSettingsPart } from './providers/core'
+import type { PreflightFinding } from '../shared/providers'
 
 /** The largest file of the user's own that is read, matching the cap the project-settings scan uses. It sits on the
  *  start's path, which is synchronous, so the bound is on blocked main-thread time rather than on disk. */
@@ -269,4 +270,44 @@ function keepAccountFile(part: ProviderSettingsPart, userDir: string, home: stri
   // Recorded after the write, so a report never claims what is not on disk.
   recordSettingsSanitise(home, { removed: composed.leftOut })
   return outcome
+}
+
+/** The lines the Accounts page draws for what a start could not bring (ADR-068). Fixed words: nothing of either file is
+ *  ever in one, only a line number, the name of a tool entry and the program's own name. An earlier start's keys may
+ *  still be in the account's file, so the words say only that nothing was added. */
+export function accountSettingsFindings(outcome: AccountSettingsOutcome | null, displayName: string): PreflightFinding[] {
+  const out: PreflightFinding[] = []
+  const r = outcome?.refused
+  if (r) {
+    const whose = r.file === 'user' ? `your own ${displayName} settings` : `this account's ${displayName} settings`
+    const then = r.file === 'user' ? 'nothing from them was added at this start' : 'your own settings were not added'
+    const max = r.file === 'user' ? MAX_SHARED_SETTINGS_BYTES : MAX_ACCOUNT_SETTINGS_BYTES
+    const big = r.why === 'too-large'
+    const subject = !big && r.line !== undefined ? `Line ${r.line} of ${whose}` : `${whose[0].toUpperCase()}${whose.slice(1)}`
+    out.push({
+      id: 'settings-copy-refused',
+      severity: 'warning',
+      title: 'Your own settings were not added',
+      detail: big ? `${subject} are larger than ${max / 1024} KB, so ${then}.` : `${subject} could not be read, so ${then}.`,
+      action: big ? 'Make the file smaller, then restart the session.' : `Check ${r.line !== undefined ? 'that line' : 'the file'}, then restart the session.`,
+    })
+  }
+  const bad = outcome?.unloadable ?? []
+  if (bad.length > 0) {
+    const one = bad.length === 1
+    out.push({
+      id: 'settings-entry-left-out',
+      severity: 'warning',
+      title: `${one ? 'A tool' : 'Some tools'} in your own settings ${one ? 'was' : 'were'} left out`,
+      detail: `${displayName} cannot load the tool ${one ? 'entry' : 'entries'} ${bad.map((n) => `"${n}"`).join(', ')} in your own settings, which ${one ? 'has' : 'have'} no command and no address.`,
+      action: 'Add its command or address, or take the entry out, then restart the session.',
+    })
+  }
+  return out
+}
+
+/** The accounts service's writer: brings the user's own settings into an account before a program starts in it, and
+ *  keeps what could not be done as that account's line. */
+export function bringSettingsAtStart(o: { part: ProviderSettingsPart; userHome: string; home: string; providerAccountId: string; displayName: string; leftOut: readonly string[] }): void {
+  recordAccountSettingsFindings(o.providerAccountId, accountSettingsFindings(bringAccountSettings(o.part, o.userHome, o.home, o.leftOut), o.displayName))
 }

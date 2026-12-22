@@ -525,7 +525,8 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
               )}
             </div>
           ))}
-        {profile && data.profiles.on && <AccountIsolationNotice profileId={item.account.id} />}
+        {/* A profile by its own id (only while its program is on); every other account by the id it is kept under. */}
+        {profile ? data.profiles.on && <AccountIsolationNotice profileId={item.account.id} /> : item.registry && <AccountIsolationNotice profileId={item.registry.id} />}
       </RightBarSection>
 
       <RightBarSection heading="Throwaway" testId="accounts-bar-throwaway">

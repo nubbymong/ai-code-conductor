@@ -80,6 +80,10 @@ function findingsOfSeverity(reports: readonly Report[], severity: PreflightFindi
 /** What the line says first: whether the session started. */
 export const ISOLATION_DID_NOT_START = 'A session did not start'
 export const ISOLATION_STARTED_UNCHECKED = 'A session started unchecked'
+/** ADR-068: a start that went ahead without all of the user's own settings. */
+export const ISOLATION_SETTINGS_NOT_ADDED = 'Settings were not added'
+/** The warnings that are about the user's own settings and nothing else. */
+const SETTINGS_FINDINGS: readonly string[] = ['settings-copy-refused', 'settings-entry-left-out']
 /** The line's one control: it opens each finding whole, with what to do. */
 export const ISOLATION_WHAT_TO_DO = 'What to do'
 
@@ -117,7 +121,9 @@ export function AccountIsolationNotice({ profileId }: { profileId: string }) {
   const prominent = [...read.blocked, ...read.warnings]
   if (prominent.length === 0) return null
   // A refusal beside an unchecked check still reads as a refusal.
-  const lead = read.blocked.length > 0 ? ISOLATION_DID_NOT_START : ISOLATION_STARTED_UNCHECKED
+  const lead = read.blocked.length > 0 ? ISOLATION_DID_NOT_START
+    : read.warnings.every((f) => SETTINGS_FINDINGS.includes(f.id)) ? ISOLATION_SETTINGS_NOT_ADDED
+    : ISOLATION_STARTED_UNCHECKED
   const open = openFor === profileId
 
   return (

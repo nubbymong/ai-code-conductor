@@ -18,6 +18,8 @@
 // Keyed by the profile HOME path: both writers know that, and only one of them
 // knows the profile id.
 
+import type { PreflightFinding } from '../shared/providers'
+
 /** What the sanitiser removed from a profile's app-owned settings copy. */
 export interface SettingsSanitiseRecord {
   removed: readonly string[]
@@ -69,7 +71,21 @@ export function lastAmbientStripFor(home: string): readonly string[] | null {
   return lastAmbientStrip.get(home) ?? null
 }
 
+/** ADR-068: what the newest start on an account the app keeps could not bring from the user's own settings, by account
+ *  id: that account's line on the Accounts page. A start that brings everything takes it away. */
+const accountSettingsFindings = new Map<string, { findings: readonly PreflightFinding[]; at: number }>()
+
+export function recordAccountSettingsFindings(accountId: string, findings: readonly PreflightFinding[]): void {
+  if (findings.length === 0) accountSettingsFindings.delete(accountId)
+  else accountSettingsFindings.set(accountId, { findings, at: Date.now() })
+}
+
+export function accountSettingsFindingsFor(accountId: string): { findings: readonly PreflightFinding[]; at: number } | null {
+  return accountSettingsFindings.get(accountId) ?? null
+}
+
 export function _resetManagedLaunchStateForTest(): void {
   lastSettingsSanitise.clear()
   lastAmbientStrip.clear()
+  accountSettingsFindings.clear()
 }
