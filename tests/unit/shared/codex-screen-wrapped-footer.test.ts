@@ -1307,3 +1307,113 @@ describe('Codex 0.179.0: a footer on three rows and more, as run 51115403201 rec
     expect(codexFooterReading(own)).toBeNull()
   })
 })
+
+// 2.1.3-beta.42 (#845): under its footer Codex draws rows of its own, at the footer's indent (bottom_pane/passive_hints.rs
+// and footer.rs, app/side.rs, at rust-v0.153.4, rust-v0.155.1 and rust-v0.179.0). Under a wrapped footer with the title
+// begun, such a row must never read as more title: the screen would read ready and empty over it.
+const ELLIPSIS = String.fromCharCode(0x2026)
+/** Codex's own rows that begin at the footer's indent: the side conversation, a paste on its way, the hints after a
+ *  key (interrupt, queue, quit, edit, agents, shortcuts) and the history search. */
+const CODEX_OWN_ROWS = [
+  `Side from main thread ${DOT} ctrl + c to close`,
+  `Side from main ${DOT} ctrl+c to stop & leave`,
+  `Side 2/3 from parent (A2) ${DOT} ctrl+c to close`,
+  'alt+s for side',
+  'alt+s for Dot',
+  '+ react to latest',
+  'Paste pending.',
+  'Paste pending. Review the draft before sending.',
+  'ctrl+x to interrupt',
+  'ctrl + c to interrupt',
+  'ctrl+x twice to interrupt',
+  'ctrl+x ctrl+s to interrupt',
+  'ctrl + c again to quit',
+  'ctrl+c again to quit',
+  '^c again to quit',
+  `${String.fromCharCode(0x2303)}c again to quit`,
+  'esc again to edit previous message',
+  'esc esc to edit previous message',
+  'tab to queue',
+  'ctrl+q to queue message',
+  'alt+a for agents',
+  'f7 for shortcuts',
+  'reverse-i-search: p11',
+]
+/** A footer at `width` with the title begun on row one, on two rows or three, its last row ending at cell `end`,
+ *  cut with an ellipsis or whole. Each row after the first is one word that would not have fitted above it. */
+function titledFooter(rows: 2 | 3, width: number, end: number, cut: boolean): ScreenLine[] {
+  const head = `  o3 low ${DOT} /a ${DOT} `
+  const one = `${head}${'t'.repeat(Math.max(1, width - 4 - head.length))}`
+  const middle = `  ${'m'.repeat(width - 4)}`
+  const last = `  ${'u'.repeat(end - 2 - (cut ? 1 : 0))}${cut ? ELLIPSIS : ''}`
+  return [one, ...(rows === 3 ? [middle] : []), last].map(sized(width))
+}
+
+describe('a row of Codex\'s own under a wrapped footer is never more title (#845)', () => {
+  it('the footers these cases use read ready by themselves (a vacuous pass is no pass)', () => {
+    for (const rows of [2, 3] as const) {
+      for (const cut of [false, true]) {
+        const footer = titledFooter(rows, 50, 46, cut)
+        expect(footer.at(-1)!.end, `${rows} ${cut}`).toBe(46)
+        expect(readCodexScreen([...ruled(50), ...footer]), `${rows} ${cut}`).toEqual({ screen: 'ready', text: '' })
+        expect(codexFooterReading([...ruled(50), ...footer, underRow(50, AGENTS_ONLY, COUNT_1)]), `${rows} ${cut}`)
+          .toEqual({ model: 'o3', level: 'low', planMode: false })
+      }
+    }
+  })
+
+  it('a titled footer of two or three rows, cut or ending whole at cell 46 of 50, refuses each of them', () => {
+    for (const words of CODEX_OWN_ROWS) {
+      for (const rows of [2, 3] as const) {
+        for (const cut of [false, true]) {
+          // At cell 46, and where the row's first word is just too long for the row above it.
+          for (const end of [46, 50 - words.split(' ')[0].length]) {
+            const footer = [...titledFooter(rows, 50, end, cut), sized(50)(`  ${words}`)]
+            const what = `${words} | rows ${rows}, cut ${cut}, end ${end}`
+            refused(what, 50, footer)
+            expect(readCodexScreen([...ruled(50), ...footer]).screen, what).not.toBe('ready')
+          }
+        }
+      }
+    }
+  })
+
+  it('a row cut with the ellipsis is the footer\'s last, whatever words stand under it', () => {
+    for (const rows of [2, 3] as const) {
+      const footer = [...titledFooter(rows, 50, 46, true), sized(50)('  something Codex has not drawn yet')]
+      refused(`rows ${rows}`, 50, footer)
+      expect(readCodexScreen([...ruled(50), ...footer]).screen, `rows ${rows}`).not.toBe('ready')
+    }
+    // A footer of one row cut so is its own last row too.
+    const one = sized(50)(`  o3 low ${DOT} /srv/${'a'.repeat(20)}${ELLIPSIS}`)
+    refused('one row', 50, [one, sized(50)('  something-Codex-has-not-drawn-yet')])
+  })
+
+  it('every pane width from 19 to 130 refuses each of them that fits it', () => {
+    for (let width = 19; width <= 130; width++) {
+      for (const words of CODEX_OWN_ROWS) {
+        if (words.length + 2 > width) continue
+        for (const rows of [2, 3] as const) {
+          for (const cut of [false, true]) {
+            const end = width - words.split(' ')[0].length
+            const footer = titledFooter(rows, width, end, cut)
+            expect(readCodexScreen([...ruled(width), ...footer]).screen, `${width}, rows ${rows}, cut ${cut}, end ${end}`).toBe('ready')
+            const screen = [...ruled(width), ...footer, sized(width)(`  ${words}`)]
+            expect(readCodexScreen(screen).screen, `${words} | ${width}, rows ${rows}, cut ${cut}`).not.toBe('ready')
+          }
+        }
+      }
+    }
+  })
+
+  // The safe side: a title that itself begins a row with such words refuses the screen.
+  it('a title row beginning with those words refuses too, and one that only looks alike reads ready', () => {
+    const at = (words: string) => [...ruled(50), ...titledFooter(2, 50, 46, false).slice(0, 1), sized(50)(`  ${words}`)]
+    for (const words of ['Paste pending. in the title of this thread', 'how to interrupt a long running turn']) {
+      expect(readCodexScreen(at(words)).screen, words).not.toBe('ready')
+    }
+    for (const words of ['Side effects of the last change', 'Paste the pending rows into it', 'notes for side panels and more', 'notes about the Side from main bug', 'notes about ctrl+x to interrupt']) {
+      expect(readCodexScreen(at(words)), words).toEqual({ screen: 'ready', text: '' })
+    }
+  })
+})
