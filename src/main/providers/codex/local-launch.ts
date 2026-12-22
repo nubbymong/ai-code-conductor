@@ -25,6 +25,7 @@ import { CODEX_KEEPS_RIGHTS_ON_RESUME_VERSION } from '../../../shared/codex-scre
 import type { LocalLaunchCore, LocalLaunchRequest, LocalLaunchStarted, ProviderLocalLaunch, SpawnOptions } from '../types'
 import { CODEX_LIFECYCLE, conversationsOpenElsewhere, dropConversation, forgetHooks, keepConversation, keptConversationOf, markAsk, noteResumedById, unwindFailedLaunch } from './lifecycle'
 import { codexProvenVersionOf, codexWindowsSandboxFactsFor } from './discovery'
+import { codexStartFolder } from './rollout-lookup'
 import type { CodexSpawnPart } from './spawn'
 import { resumeUnlessFresh } from '../../fresh-conversation'
 
@@ -168,7 +169,8 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
     if (built.resumeId) noteResumedById(sessionId, built.resumeId, core)
     logInfo(`[pty-manager] Codex hooks for ${sessionId}: ${hooked ? 'on' : 'off (the Hooks gateway is off or not listening, or the hook could not be given on this launch)'}`)
     // Where the CLI runs: the resumed conversation's own directory, else the configured one.
-    const codexCwd = built.cwd || resolvedCwd
+    // In its real spelling where only the letter case differs (#867).
+    const codexCwd = codexStartFolder(built.cwd || resolvedCwd)
     // The tab is on the conversation it resumes; a launch that resumes
     // nothing (the picker, a fresh start) lets the kept one go until the
     // status line claims the next.

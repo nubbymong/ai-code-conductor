@@ -310,6 +310,22 @@ export function sameFolderByRealPath(a: string, b: string, real: (p: string) => 
   }
 }
 
+/** The folder a Codex run on Windows is started in: the folder's real spelling
+ *  where the one given differs from it in letter case only (#867: Codex's
+ *  Windows sandbox takes the two for two folders and refuses every command).
+ *  Anything else stays as given: a link, a mapped or substituted drive, a short
+ *  name, a network path (never looked at), and a folder whose real path cannot
+ *  be read. */
+export function codexStartFolder(folder: string, platform: NodeJS.Platform = process.platform, real: (p: string) => string = (p) => fs.realpathSync.native(p)): string {
+  if (platform !== 'win32' || !isLocalAbsolutePath(folder)) return folder
+  try {
+    const spelled = real(folder)
+    return path.win32.resolve(folder).toLowerCase() === spelled.toLowerCase() ? spelled : folder
+  } catch {
+    return folder
+  }
+}
+
 /** How long a folder lookup waits for ONE folder's real path before it goes
  *  on with the spelling alone. A folder on this computer answers in well under
  *  a millisecond; a mapped drive or share that is down can take far longer,

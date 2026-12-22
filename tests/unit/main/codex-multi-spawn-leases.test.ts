@@ -28,7 +28,7 @@ import * as path from 'path'
 import * as fs from 'fs'
 import { ConsumerLeaseRegistry } from '../../../src/main/providers/core/consumer-leases'
 
-interface FakePty { cmd: string; env: Record<string, string>; exit: Array<(e: { exitCode: number }) => void>; kill: ReturnType<typeof vi.fn> }
+interface FakePty { cmd: string; cwd?: string; env: Record<string, string>; exit: Array<(e: { exitCode: number }) => void>; kill: ReturnType<typeof vi.fn> }
 interface Deferred<T> { promise: Promise<T>; resolve: (v: T) => void }
 const deferred = <T>(): Deferred<T> => { let resolve!: (v: T) => void; const promise = new Promise<T>((r) => { resolve = r }); return { promise, resolve } }
 const h = vi.hoisted(() => ({
@@ -43,8 +43,8 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock('node-pty', () => ({
-  spawn: (cmd: string, _args: string[] | string, opts: { env?: Record<string, string> }) => {
-    const p: FakePty = { cmd, env: opts?.env ?? {}, exit: [], kill: vi.fn() }
+  spawn: (cmd: string, _args: string[] | string, opts: { cwd?: string; env?: Record<string, string> }) => {
+    const p: FakePty = { cmd, cwd: opts?.cwd, env: opts?.env ?? {}, exit: [], kill: vi.fn() }
     h.ptys.push(p)
     return {
       pid: 4000 + h.ptys.length,
@@ -224,6 +224,19 @@ describe('N copies of a Multi Spawn Codex config, one lease each', () => {
     try {
       expect(await spawnAs(S2)).toEqual({ started: true, launched: { codexPreset: 'read-only', cliVersion: '0.179.0' } })
     } finally { noteCodexProven({ state: 'not-found' } as Found) }
+  })
+
+  // #867: real folder, real spelling: only Windows takes a folder by another letter case.
+  it.runIf(process.platform === 'win32')('starts Codex in the real spelling of a folder given in another letter case', async () => {
+    const folder = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-Start-Case-')))
+    try {
+      expect(await spawnAs(S1, { cwd: folder.toUpperCase() })).toEqual(STARTED)
+      expect(h.ptys.at(-1)!.cwd).toBe(folder)
+    } finally {
+      killPty(S1)
+      for (const p of h.ptys) exitPty(p, 0)
+      fs.rmdirSync(folder)
+    }
   })
 
   it('three copies are three processes, each on its own lease of the account', async () => {

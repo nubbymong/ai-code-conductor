@@ -11,7 +11,8 @@
 // and priced. PURE: no process is started (the runner's spawn is faked).
 import { describe, it, expect, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, realpathSync, rmdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   codexAgentArgs, codexAgentCommandLine, codexAgentSandbox, createCodexBackgroundOperations, CODEX_AGENT_EFFORTS, CODEX_AGENT_TIMEOUT_MS,
@@ -662,5 +663,20 @@ describe('CXSB: the Windows sandbox of an agent run', () => {
     expect(sandboxFacts).not.toHaveBeenCalled()
     spawned[0].child.emit('close', 0)
     await p
+  })
+})
+
+// #867: a Cloud Agent's run is a Codex start too, and writes under the same sandbox.
+describe('the folder a Cloud Agent on Codex runs in', () => {
+  it.runIf(process.platform === 'win32')('is its real spelling where the task names it in another letter case', async () => {
+    const folder = realpathSync.native(mkdtempSync(join(tmpdir(), 'ccc-Start-Case-')))
+    try {
+      const { deps, spawned } = fakeDeps()
+      void createCodexBackgroundOperations({ platform: 'win32', runDeps: () => deps }).run(input({ cwd: folder.toUpperCase() }))
+      await vi.waitFor(() => expect(spawned).toHaveLength(1))
+      expect(spawned[0]!.opts).toMatchObject({ cwd: folder })
+    } finally {
+      rmdirSync(folder)
+    }
   })
 })
