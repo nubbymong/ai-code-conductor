@@ -547,3 +547,19 @@ describe('a text that waits for a turn to end', () => {
     expect(waitingName(sessions, ['a', 'c'])).toBe('agents')
   })
 })
+
+describe('a session whose text may already be there is not offered it again (2.1.3-beta.42, #853)', () => {
+  it('counts it apart, says so, and leaves it out of Send again', () => {
+    const results = [
+      { outcome: 'not-sent', reason: 'prompt-on-screen', typed: true },
+      { outcome: 'not-sent', reason: 'prompt-on-screen' },
+      { outcome: 'not-sent', reason: 'session-gone', typed: true },
+    ] as const
+    const t = tallyBroadcast(results, ['a', 'b', 'c'])
+    expect(resendIdsOf(t)).toEqual(['b'])
+    expect(broadcastNote(t)).toEqual({ text: 'Not delivered to 1 session', hint: '1 question on screen, 2 may already be sent', tone: 'needs' })
+    // Where that is all there is to say, the note says so itself.
+    const only = tallyBroadcast([results[0], results[2]], ['a', 'c'])
+    expect(broadcastNote(only)).toEqual({ text: 'May already be sent', hint: '2 sessions', tone: 'error' })
+  })
+})

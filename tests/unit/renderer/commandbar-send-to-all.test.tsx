@@ -484,3 +484,18 @@ describe('the one-off rule: broadcastBlocker without its Global line (#450)', ()
     expect(sendToAllOffer({ ...GLOBAL_PROMPT, target: 'partner' } as never, caps)).toBeNull()
   })
 })
+
+// 2.1.3-beta.42 (#853): an answer that says the text was written, so it may
+// already be with the session, offers no second send.
+describe('a text that may already be at the session offers no Send again', () => {
+  it('one press: the toast says it may already be sent, with the text to copy and no action', async () => {
+    submitPrompt.mockImplementationOnce(async () => ({ outcome: 'not-sent', reason: 'prompt-on-screen', typed: true }) as never)
+    COMMANDS = [SESSION_PROMPT]
+    render()
+    await press('c1')
+    const shown = usePasteHintStore.getState().notices['s-1']!
+    expect(shown.text).toBe('May already be sent')
+    expect(shown.action).toBeUndefined()
+    expect(shown.copy).toBe('write the standup note')
+  })
+})

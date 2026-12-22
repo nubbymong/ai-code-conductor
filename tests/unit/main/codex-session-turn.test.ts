@@ -17,7 +17,7 @@ const { readXtermScreen } = await import('../../../src/shared/codex-screen')
 const { PASTE_START, PASTE_END } = await import('../../../src/main/providers/codex/composer-submit')
 const { clampAnsiChunk } = await import('../../../src/main/watchdog/watchdog-manager')
 const { codexDoorMembers } = await import('../../../src/main/providers/codex/run-screen-doors')
-const { tallyBroadcast, broadcastNote } = await import('../../../src/renderer/lib/commandBroadcast')
+const { tallyBroadcast, broadcastNote, resendIdsOf } = await import('../../../src/renderer/lib/commandBroadcast')
 
 const P = '\u203a'
 const DOT = '\u00b7'
@@ -31,14 +31,15 @@ const SID = 'turn2222turn2222turn2222'
 /** A fake Codex in a turn until `end()`: it draws what it holds, takes each
  *  write as keys, and submits on Enter. On another machine (`remote`) its
  *  screen is read there, as the session helper's holder gives it. */
-function fakeCodex(opts: { running?: boolean; remote?: 'windows' | 'posix'; sid?: string; asks?: boolean } = {}) {
+function fakeCodex(opts: { running?: boolean; remote?: 'windows' | 'posix'; sid?: string; asks?: boolean; asksAfterEnter?: boolean } = {}) {
   const SID_OF = opts.sid ?? SID
   const sent: string[] = []
   const submitted: Array<{ text: string; inTurn: boolean }> = []
   let running = opts.running ?? true
   let composer = ''
+  let asked = opts.asks === true
   const rows = (): string[] => {
-    if (opts.asks) return ['  p11', '  Would you like to run the following command?', `${P} 1. Yes, proceed`, '  2. No']
+    if (asked) return ['  p11', '  Would you like to run the following command?', `${P} 1. Yes, proceed`, '  2. No']
     const status = running ? [`${BULLET} Working (2s ${BULLET} esc to interrupt)`] : []
     const row = composer === '' ? `${P} ${DIM('Ask Codex to do anything')}` : `${P} ${composer}`
     if (/^\/[a-z]*$/.test(composer)) return ['  p11', ...status, row, '  /model  choose the model', '  /permissions  choose']
@@ -60,7 +61,13 @@ function fakeCodex(opts: { running?: boolean; remote?: 'windows' | 'posix'; sid?
         composer += data.slice(i + PASTE_START.length, end)
         i = end + PASTE_END.length
       } else if (data.startsWith(DELETE, i)) i += DELETE.length
-      else if (data[i] === '\r') { if (composer) submitted.push({ text: composer, inTurn: running }); composer = ''; i++ }
+      else if (data[i] === '\r') {
+        if (composer) submitted.push({ text: composer, inTurn: running })
+        composer = ''
+        i++
+        // A question of Codex's comes up just after the Enter.
+        if (opts.asksAfterEnter) setTimeout(() => { asked = true; redraw() }, 50)
+      }
       else if (data[i] === '\x7f') { composer = composer.slice(0, -1); i++ }
       else if (data[i] === '\x15') { composer = ''; i++ }
       else composer += data[i++]
@@ -228,5 +235,16 @@ describe('what goes into a turn follows the system the run\'s Codex is on', () =
     const win = fakeCodex({ running: false, remote: 'windows' })
     expect(await submit('carry on')).toEqual({ delivered: true })
     expect(win.sent).toEqual(['carry on', '\r'])
+  }, 20_000)
+})
+
+describe('an answer that says the text was written (2.1.3-beta.42, #853)', () => {
+  it('a question 50 ms after the Enter: the door says the text may be there, and a send to many offers it no second time', async () => {
+    const codex = fakeCodex({ asksAfterEnter: true })
+    await drawn()
+    const result = await press(SID, 'carry on')
+    expect(result).toEqual({ outcome: 'not-sent', reason: 'prompt-on-screen', typed: true })
+    expect(codex.submitted).toEqual([{ text: 'carry on', inTurn: true }])
+    expect(resendIdsOf(tallyBroadcast([result], [SID]))).toEqual([])
   }, 20_000)
 })
