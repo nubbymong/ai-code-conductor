@@ -212,7 +212,7 @@
    "id": "D30",
    "what": "Claude extra usage, and the weekly limit of each model, as fields of the tab’s status",
    "state": "same",
-   "why": "Closed in this base by PARI42 PR 8: the machine's own saved copy of its limits reaches the tab (the limits read, helper-status.ts noteHelperLimits): the weekly limit of each model and the extra usage, drawn when the copy's account is the tab's by both its account id and its address. An account this computer does not hold shows them too."
+   "why": "Closed in this base by PARI42 PR 8: the machine's own saved copy of its limits reaches the tab (the limits read, helper-status.ts noteHelperLimits): the weekly limit of each model and the extra usage, drawn when the copy's account is the tab's by both its account id and its address. An account this computer does not hold shows them too: after an attach the tab's account is the one its session was launched on, which the launch's kept record names by a one-way digest of its address. A session started before 2.1.3-beta.42 on such an account shows none after an attach until it is restarted."
   },
   {
    "id": "D31",

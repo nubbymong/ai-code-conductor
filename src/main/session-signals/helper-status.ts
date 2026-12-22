@@ -11,7 +11,7 @@ import { machineCopyReading, type MachineCopyReading } from '../usage/machine-co
 import { EXTRA_USAGE_OFF, RemoteTabUsageReader, heldProfileFor, helperFrameBuckets } from '../usage/remote-tab-usage'
 import { CHECKED_WINDOW_KEYS, windowsAgainstHeld, windowsDrawn } from '../usage/reset-agreement'
 import type { UsageBucket } from '../../shared/usage-types'
-import { forgetTabLaunch, noteTabLaunch, setFilesOnAgreement, tabLaunchRecord } from '../remote-helper/tab-launch-account'
+import { forgetTabLaunch, launchAddressDigest, noteTabLaunch, setFilesOnAgreement, tabLaunchRecord } from '../remote-helper/tab-launch-account'
 import { setRunAccount } from '../sessions/session-directory'
 import { deliverStatus } from './status'
 import { getStatusWindow, sanitiseRateLimitExtra, sanitiseRemoteAccountEmail, sanitiseStatusPayload, sanitiseUsageBuckets } from './status-post'
@@ -305,8 +305,9 @@ interface HelperAccount {
   report?: { report: HelperLimitsReport; receivedAt: number }
   /** PARI42 PR 8: the saved copy of the limits whose two account names agree with this start's account: one more reading of it. */
   copy?: MachineCopyReading
-  /** PARI42 PR 8: the address a machine's saved copy is judged by (canonical), apart from the label: the start's read, until an
-   *  attach takes the account its session was launched on (applyHelperStart), and none where no address of that one is known. */
+  /** PARI42 PR 8: the address a machine's saved copy is judged by, as its digest (launchAddressDigest), apart from the label: the
+   *  start's read, until an attach takes the account its session was launched on (applyHelperStart), and none where no address
+   *  of that one is known. */
   copyFor?: string
   /** PARI42 PR 8: whether the start runs on the account's own folder or on the machine's own sign-in, for the header. */
   binding?: 'own' | 'folder'
@@ -518,7 +519,7 @@ export function setHelperAccount(appPtyId: string, read: HelperAccountRead, usag
   // (or the ones it was still waiting to see pass) are not this account's.
   const carried = earlier?.seenWindows ?? earlier?.earlierWindows
   if (carried !== undefined && !sameHelperAccount(earlier, email, usage)) st.earlierWindows = carried
-  if (email) { st.email = email; st.copyFor = canonicaliseEmail(email) }
+  if (email) { st.email = email; st.copyFor = launchAddressDigest(email) }
   else st.accountNotShown = read && 'notShown' in read && REMOTE_ACCOUNT_NOT_SHOWN.includes(read.notShown) ? read.notShown : 'no-account'
   const source = usage && typeof usage.profiles === 'function' && typeof usage.usage === 'function' ? usage : undefined
   // No account named, or no usage source from the provider: this computer
@@ -582,8 +583,9 @@ export function noteHelperSignInMethod(appPtyId: string, method: 'apiKey' | 'acc
  * 2.1.3-beta.42 (PARI42 PR 8, scope 5.2 and 5.4): the answer of the limits read for one tab (the holder's `limits.report`, or an
  * older holder's field read), received at `receivedAt` by this computer's clock. The copy is taken only when both account names
  * agree: it belongs to the folder's sign-in (its accountUuid is the folder's account's), and that sign-in is the tab's (the
- * folder's address is the tab's, in the canonical form). Then it is one more reading of what the strip draws, and, for an account
- * this computer holds, filed under it with its own time. Otherwise nothing is drawn or filed. It never moves the tab's account.
+ * folder's address is the tab's, in the canonical form, compared by its digest). Then it is one more reading of what the strip
+ * draws, and, for an account this computer holds, filed under it with its own time. Otherwise nothing is drawn or filed. It never
+ * moves the tab's account.
  */
 export function noteHelperLimits(appPtyId: string, report: HelperLimitsReport, receivedAt: number): void {
   const st = helperAccounts.get(appPtyId)
@@ -600,7 +602,7 @@ function applyHelperCopy(st: HelperAccount): boolean {
   const held = st.report
   if (!held || !st.copyFor) return false
   const { copy, account } = held.report
-  if (!copy || !account || copy.accountUuid !== account.uuid || canonicaliseEmail(account.email) !== st.copyFor) return false
+  if (!copy || !account || copy.accountUuid !== account.uuid || launchAddressDigest(account.email) !== st.copyFor) return false
   const reading = machineCopyReading(held.report, held.receivedAt)
   if (!reading || (st.copy && reading.at < st.copy.at)) return false
   st.copy = reading
@@ -656,7 +658,7 @@ async function applyHelperStart(appPtyId: string): Promise<void> {
   const { kind, machineId } = st.start
   if (kind === 'launch') {
     setFilesOnAgreement(appPtyId, false)
-    noteTabLaunch(appPtyId, machineId, st.profileId ?? null)
+    noteTabLaunch(appPtyId, machineId, st.profileId ?? null, st.copyFor)
     // The kind is known: a launch's windows held back are its own (D9).
     settleHeldFrames(appPtyId, st, kind)
     return
@@ -673,13 +675,13 @@ async function applyHelperStart(appPtyId: string): Promise<void> {
   const want = kept.profileId !== null && st.held?.some((p) => p.id === kept.profileId) ? kept.profileId : undefined
   const moved = source !== undefined && want !== st.profileId
   // PARI42 PR 8: the session kept for the tab runs on the account it was launched on, and a machine's saved copy is judged by that
-  // account's own address from here on, this computer's for an account it holds. For one it does not hold, the launch's kept
-  // record (ids only) names no address, so there is none, and then no copy: the start's read names the folder's account of now,
-  // which may be another.
+  // account's own address from here on: this computer's for an account it holds, else the digest its launch kept. A record from
+  // before the digest has none, and then there is no copy: the start's read names the folder's account of now, which may be
+  // another.
   if (moved || want === undefined) {
     const address = want === undefined ? undefined : st.held?.find((p) => p.id === want)?.accountEmail
     const before = st.copy
-    st.copyFor = address ? canonicaliseEmail(address) : undefined
+    st.copyFor = want === undefined ? kept.addressDigest : address ? launchAddressDigest(address) : undefined
     st.copy = undefined
     applyHelperCopy(st)
     if (!moved && (before || st.copy)) deliverHelperAccount(appPtyId)
