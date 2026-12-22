@@ -35,13 +35,13 @@
 //    to 40 show over a footer of one row);
 //  - Codex 0.172.0 on macOS and Linux, and Codex 0.170.0 on Linux (its footer
 //    did not wrap there after the same prompt: codex170-linux-after-reply);
-//  - a footer wrapped onto three rows or more, a wrap at a space inside the
-//    folder, or after the dot between the folder and the title: not
+//  - a wrap at a space inside the folder, after the dot between the folder
+//    and the title, or inside a part that is longer than a row: not
 //    recorded, so refused (below). The wrap before that dot is read since
-//    2.1.3-beta.42 (codex-screen-turn.test.ts). A wrap inside the folder at
-//    a break Codex takes with no space
-//    (after "/", or at a hyphen) is read since 2.1.3-beta.35
-//    (the last block);
+//    2.1.3-beta.42 (codex-screen-turn.test.ts), and so is a footer on three
+//    rows or more, each following the one above by the same rules (#845; the
+//    last block). A wrap inside the folder at a break Codex takes with no
+//    space (after "/", or at a hyphen) is read since 2.1.3-beta.35;
 //  - a row two whose first word is of wide characters: the reader counts it
 //    in code points, not cells, so it counts short and that wrap can stay
 //    refused (the safe side; not recorded);
@@ -429,11 +429,15 @@ describe('Codex 0.172.0: the footer wrapped inside its folder', () => {
     expect(readCodexScreen([...TOP, f6RowOneLess(2), plain('  work/next'), AGENTS]).screen).toBe('ready')
   })
 
-  it('a folder wrapped onto three rows is not recorded, so still refused', () => {
+  // 2.1.3-beta.42 (#845): three rows were recorded on 0.179.0 (the last block), so each row is read by the same rule.
+  it('a folder wrapped onto three rows, each row following the one above, is read', () => {
     const middle = plain(`  ${'x'.repeat(115)}/`)
     expect(middle.end).toBe(118)
-    expect(readCodexScreen([...TOP, F6_ROW_ONE, middle, plain('  work'), AGENTS]).screen).toBe('unrecognised')
-    expect(codexTextTyped([...typedTop('p11 note'), F6_ROW_ONE, middle, plain('  work')], 'p11 note', null, AT_REST)).toBe(false)
+    expect(readCodexScreen([...TOP, F6_ROW_ONE, middle, plain('  work'), AGENTS]).screen).toBe('ready')
+    expect(codexTextTyped([...typedTop('p11 note'), F6_ROW_ONE, middle, plain('  work')], 'p11 note', null, AT_REST)).toBe(true)
+    // A third row whose part would have fitted on row two is none of the footer's.
+    const short = plain(`  ${'x'.repeat(20)}/`)
+    expect(readCodexScreen([...TOP, F6_ROW_ONE, short, plain('  work'), AGENTS]).screen).toBe('unrecognised')
   })
 })
 
@@ -520,7 +524,6 @@ describe('Review round 4 (#582): the Windows folder moved whole onto row two, an
       ['two spaces in row two', [BARE_ONE, plain(`  ${WIN_FOLDER}  ${DOT} ${SHORT_TITLE}`)]],
       ['row two is the hint row', [BARE_ONE, AGENTS]],
       ['the folder too long for row two, on three rows', [BARE_ONE, plain(`  ${'C'.repeat(118)}`), plain('  work')]],
-      ['the title past row two, on three rows', [BARE_ONE, plain(`  ${WIN_FOLDER} ${DOT} p11 probe`), plain('  ann-plain-lf-1 first line second line')]],
       ['a row one whose width the reader does not know', [{ text: BARE_ONE.text, typed: BARE_ONE.typed }, plain(`  ${WIN_FOLDER}`)]],
       ['the dot with nothing after it as the last row', [BARE_ONE]],
     ]
@@ -532,6 +535,8 @@ describe('Review round 4 (#582): the Windows folder moved whole onto row two, an
     }
     // At the edge it is read: one cell more in the folder than the first case.
     expect(readCodexScreen([...TOP, BARE_ONE, plain(`  ${fitted}D`), AGENTS]).screen).toBe('ready')
+    // 2.1.3-beta.42 (#845): the title past row two, its first word not fitting there, is read on three rows.
+    expect(readCodexScreen([...TOP, BARE_ONE, plain(`  ${WIN_FOLDER} ${DOT} p11 probe`), plain('  ann-plain-lf-1 first line second line'), AGENTS]).screen).toBe('ready')
   })
 
   it('after a "/", a dot folder is no break: the real wrap reads ready, and a cut before the dot (or before a hyphen) stays refused', () => {
@@ -1184,5 +1189,117 @@ describe('Codex 0.179.0: the footer of a narrow pane, as run 51115403201 recorde
     const planned: Narrow = { ...s, hint: underRow(50, AGENTS_ONLY, 'Plan mode') }
     expect(codexPlanModeOnScreen(narrowScreen(planned))).toBe(true)
     expect(codexFooterReading(narrowScreen(planned))).toEqual({ model: 'GPT-5.5', level: 'medium', planMode: true })
+  })
+})
+
+/** Three rows and more, as recorded at 50 columns (macOS) and at 40 (all three). */
+const THREE_ROWS: Record<string, Narrow> = {
+  'macos, 50 columns': {
+    width: 50, composer: ruled(50), hint: underRow(50, AGENTS_ONLY, COUNT_1), level: 'medium',
+    footer: [`${HEAD_OF('medium')} ${MAC_HEAD}`, `  ${MAC_MIDDLE}`, `  ${MAC_LAST}/work`].map(sized(50)),
+  },
+  'linux, 40 columns, the title on its own row': {
+    width: 40, composer: ruled(40), hint: underRow(40, AGENTS_ONLY, COUNT_1), level: null,
+    footer: [`${HEAD_OF('default')} /tmp/ccc-vitest-`, `  ${xs2(8)}-${xs2(6)}/ccc-tools-${xs2(6)}/work`, `  ${DOT} p11 probe ask-question-1`].map(sized(40)),
+  },
+  'windows, 40 columns, the last row cut with an ellipsis, the short count': {
+    width: 40, composer: unruled(40), hint: underRow(40, AGENTS_ONLY, `${WARN} 2 ${DOT} f2`), level: null,
+    footer: [HEAD_OF('default'), '  ~\\AppData\\Local\\Temp\\ccc-vitest-', `  ${xs2(8)}-${xs2(6)}\\ccc-tools-${xs2(6)}\\work${String.fromCharCode(0x2026)}`].map(sized(40)),
+  },
+  'macos, 40 columns, the last row cut with an ellipsis': {
+    width: 40, composer: ruled(40), hint: underRow(40, AGENTS_ONLY, COUNT_1), level: null,
+    footer: [`${HEAD_OF('default')} /private/var/`, '  folders/', `  xx/0${xs2(29)}/T/${String.fromCharCode(0x2026)}`].map(sized(40)),
+  },
+}
+const MAC_50 = THREE_ROWS['macos, 50 columns']
+/** What refuses a screen: no state, no footer reading, no draft, and nothing typed over it confirmed. */
+function refused(what: string, width: number, footer: ScreenLine[]): void {
+  const typed = [...ruled(width).slice(0, 1), sized(width)(`${P} p11 note`), ruleAt(width), ...footer]
+  const empty = [...ruled(width), ...footer, underRow(width, AGENTS_ONLY, COUNT_1)]
+  expect(readCodexScreen(empty).screen, what).not.toBe('ready')
+  expect(codexFooterReading(empty), what).toBeNull()
+  expect(codexComposerDraft(empty), what).toBeNull()
+  expect(codexTextTyped(typed, 'p11 note', null, AT_REST), what).toBe(false)
+}
+
+describe('Codex 0.179.0: a footer on three rows and more, as run 51115403201 recorded it (#845)', () => {
+  it('holds the recorded rows, each within its pane', () => {
+    expect(Object.keys(THREE_ROWS)).toHaveLength(4)
+    for (const [name, s] of Object.entries(THREE_ROWS)) for (const l of narrowScreen(s)) expect(l.end!, name).toBeLessThanOrEqual(s.width)
+    expect(MAC_50.footer.map((l) => l.end)).toEqual([40, 49, 36])
+    expect(THREE_ROWS['linux, 40 columns, the title on its own row'].footer.map((l) => l.end)).toEqual([36, 39, 28])
+    expect(THREE_ROWS['windows, 40 columns, the last row cut with an ellipsis, the short count'].footer.map((l) => l.end)).toEqual([19, 34, 40])
+    expect(THREE_ROWS['macos, 40 columns, the last row cut with an ellipsis'].footer.map((l) => l.end)).toEqual([33, 10, 39])
+  })
+
+  it('each reads ready and empty, one row high, with the model and level of its first row', () => {
+    for (const [name, s] of Object.entries(THREE_ROWS)) readsReady(name, s)
+  })
+
+  it('a command, a text and a paste placeholder typed over it are confirmed, under the count alone too', () => {
+    const count = underRow(50, '', COUNT_1)
+    const over = (text: string): ScreenLine[] => [ruleAt(50), sized(50)(`${P} ${text}`), ruleAt(50), ...MAC_50.footer]
+    for (const under of [[], [count]]) {
+      expect(codexCommandTyped([...over('/model'), ...under], '/model', null, AT_REST)).toBe(true)
+      expect(codexTextTyped([...over('p11 note'), ...under], 'p11 note', null, AT_REST)).toBe(true)
+      expect(codexPastedContentShown([...over('[Pasted Content 1200 chars]'), ...under], 1200, null, AT_REST)).toBe(true)
+      expect(codexTextTyped([...over('p11 note'), ...under], 'p11 notes', null, AT_REST)).toBe(false)
+    }
+  })
+
+  it('four rows read too, each following the one above', () => {
+    const four = [`${HEAD_OF('high')} /srv/${'a'.repeat(20)}-`, `  ${'b'.repeat(44)}-`, `  ${'c'.repeat(44)}-`, `  ${'d'.repeat(30)}`].map(sized(50))
+    expect(codexFooterReading([...ruled(50), ...four, underRow(50, AGENTS_ONLY, COUNT_1)])).toEqual({ model: 'GPT-5.5', level: 'high', planMode: false })
+  })
+
+  // A draft's rows stand above the footer: the footer is the last footer-shaped row and what follows it.
+  it('a draft whose last row looks like a folder, or like the footer itself, stays the draft', () => {
+    for (const looks of ['  /private/var/folders/', `  GPT-5.5 high ${DOT} /tmp/ccc-vitest-`]) {
+      for (const footer of [MAC_50.footer, [sized(50)(`${HEAD_OF('medium')} /tmp/work`)]]) {
+        const screen = [ruleAt(50), sized(50)(`${P} p11 note`), sized(50)(looks), ruleAt(50), ...footer, underRow(50, '', COUNT_1)]
+        const text = `p11 note ${looks.trim()}`
+        expect(codexComposerDraft(screen), looks).toBe(text.replace(/\s+/g, ''))
+        expect(codexComposerRows(screen), looks).toBe(2)
+        expect(codexTextTyped(screen, text, null, AT_REST), looks).toBe(true)
+        expect(codexTextTyped(screen, 'p11 note', null, AT_REST), looks).toBe(false)
+        expect(codexFooterReading(screen), looks).toEqual({ model: 'GPT-5.5', level: 'medium', planMode: false })
+      }
+    }
+  })
+
+  it('a reply row over the prompt is none of the footer, and rows under the composer with no footer first are no footer', () => {
+    const reply = [sized(50)(`${HEAD_OF('high')} /private/var/`), sized(50)('  folders/')]
+    const screen = [...reply, ...ruled(50), ...MAC_50.footer, underRow(50, AGENTS_ONLY, COUNT_1)]
+    expect(codexFooterReading(screen)).toEqual({ model: 'GPT-5.5', level: 'medium', planMode: false })
+    const headless = [...reply, ...ruled(50), ...MAC_50.footer.slice(1), underRow(50, AGENTS_ONLY, COUNT_1)]
+    expect(readCodexScreen(headless).screen).not.toBe('ready')
+    expect(codexFooterReading(headless)).toBeNull()
+  })
+
+  it('a popup row is never a row of the footer, between its rows or after them', () => {
+    const popup = sized(50)('  /model')
+    const [one, two, three] = MAC_50.footer
+    refused('between row one and row two', 50, [one, popup, two, three])
+    refused('after row three', 50, [one, two, three, popup])
+    // Titled, so the word wrap alone would take it: the popup row is what refuses it.
+    const titled = [`${HEAD_OF('medium')} /tmp/a`, `  ${DOT} ${'t'.repeat(40)}`].map(sized(50))
+    expect(readCodexScreen([...ruled(50), ...titled, sized(50)('  tail-of-the-title'), underRow(50, AGENTS_ONLY, COUNT_1)]).screen).toBe('ready')
+    refused('a popup row where the title wraps', 50, [...titled, popup])
+  })
+
+  it('a third row that does not follow the second is none of the footer', () => {
+    const [one, two, three] = MAC_50.footer
+    const short = sized(50)(`  xx/0${xs2(10)}/T/ccc-vitest-`)
+    refused('it would have fitted on row two', 50, [one, short, three])
+    refused('at another indent', 50, [one, two, sized(50)(` ${three.text}`)])
+    refused('two spaces inside', 50, [one, two, sized(50)(`  0${xs2(7)}-  ${xs2(6)}`)])
+    refused('a cut inside a word', 50, [one, sized(50)(two.text.replace(/-$/, 'x')), three])
+    refused('a row two whose width the reader does not know', 50, [one, { text: two.text, typed: two.typed }, three])
+    refused('a hint row', 50, [one, two, sized(50)('  ? for shortcuts')])
+    // A footer of its own as the third row is the footer by itself; the rows over it read as a draft's, as before,
+    // so the screen is not read as ready and no footer is read from the first.
+    const own = [...ruled(50), one, two, sized(50)(`  GPT-5.5 medium ${DOT} /tmp/work`), underRow(50, AGENTS_ONLY, COUNT_1)]
+    expect(readCodexScreen(own).screen).not.toBe('ready')
+    expect(codexFooterReading(own)).toBeNull()
   })
 })
