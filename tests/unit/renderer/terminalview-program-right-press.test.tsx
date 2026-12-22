@@ -776,7 +776,7 @@ describe('a copy a program sends to the terminal', () => {
     ['more than 100,000 bytes', () => `c;${Buffer.from('a'.repeat(100_001)).toString('base64')}`],
     ['no text', () => `c;${Buffer.from([0xff, 0xfe]).toString('base64')}`],
   ])('a write of %s is dropped, even just after a gesture', async (_what, data) => {
-    const term = await mount()
+    const term = await mount({ ssh: true })
     await click(term)
     await sends(term, data())
     expect(written()).not.toHaveBeenCalled()
@@ -785,9 +785,31 @@ describe('a copy a program sends to the terminal', () => {
 
   it('a write main refused says so too', async () => {
     written().mockImplementation(async () => false)
-    const term = await mount()
+    const term = await mount({ ssh: true })
     await click(term)
     await copies(term, 'x')
     expect(hinted()).toHaveLength(1)
+  })
+
+  // A program on this computer has the clipboard itself, so a copy it also
+  // writes to the terminal is not lost: nothing is said of it there.
+  it.each<[string, Tab]>([
+    ['Codex', { version: '0.160.0' }],
+    ['Claude Code', { provider: 'claude' }],
+    ['a plain terminal', { shellOnly: true }],
+  ])('in a tab on this computer (%s) a write not taken is dropped without a word', async (_what, tab) => {
+    const term = await mount(tab)
+    expect(await copies(term, 'no gesture')).toBe(true)
+    await click(term)
+    await sends(term, 'p;eA==')
+    await pass(2001)
+    await copies(term, 'late')
+    expect(written()).not.toHaveBeenCalled()
+    written().mockImplementation(async () => false)
+    await click(term)
+    await copies(term, 'main said no')
+    expect(written()).toHaveBeenCalledTimes(1)
+    expect(hinted()).toEqual([])
+    expect(H.sessionState.sessions[0]).not.toMatchObject({ programCopyHinted: true })
   })
 })
