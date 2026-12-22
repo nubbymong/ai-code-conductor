@@ -20,7 +20,7 @@
 import type { RemoteMachineView } from './remote-machines'
 import { MACHINE_REFUSAL_PLACES, MACHINE_SETUP_WORDS, sleepTimeText, type SetupNeedId, type SetupPlaceWords, type SetupWords } from './machine-reason-words'
 import type { PasteNotPastedReason } from './clipboard-paste'
-import type { ReachState } from './machine-reach'
+import type { ReachState, SignInMissed } from './machine-reach'
 import { SLEEP_SECONDS_MAX, readSetup, setupReadingsOf, setupStateOf, type MachineSetup, type SetupReading } from './machine-setup'
 
 export type SetupSystem = 'mac' | 'windows' | 'linux'
@@ -245,9 +245,11 @@ export interface RefusedMachine {
  * firewall too); a Windows PC's refused sign-in, unless it signs in by password, the administrator's key file. A machine whose
  * system the record does not know, a Linux machine and every other way a try ends say the built words alone.
  */
-export function refusalPlaceOf(m: RefusedMachine, how: ReachState | undefined): string {
+export function refusalPlaceOf(m: RefusedMachine, how: ReachState | undefined, missed?: SignInMissed): string {
+  // Nothing was given, so the machine refused nothing: no setting of its own is in question.
+  if (how === 'sign-in' && missed === 'not-given') return ''
   const places = m.os === 'Darwin'
     ? how === 'refused' || how === 'sign-in' ? MACHINE_REFUSAL_PLACES['mac.connect'].slice(0, 1) : how === 'silent' ? MACHINE_REFUSAL_PLACES['mac.connect'] : []
-    : m.flavour === 'windows' && how === 'sign-in' && m.signIn !== 'password' ? MACHINE_REFUSAL_PLACES['windows.connect-key'] : []
+    : m.flavour === 'windows' && how === 'sign-in' && m.signIn !== 'password' && missed === undefined ? MACHINE_REFUSAL_PLACES['windows.connect-key'] : []
   return places.map((p) => `${p.lead}: ${(p.path ?? []).join(', ')}`).join('. ')
 }

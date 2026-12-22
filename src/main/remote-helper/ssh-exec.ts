@@ -74,7 +74,7 @@ import { statusLineOf, type StatusCarrier } from './scripts-windows'
 import { ASKPASS_MIN_SSH, type LeaseOptions, type SignInLease, type SshSignIn } from './askpass'
 import { REMOTE_USER_MAX, REMOTE_USER_RULE, remoteUserNameProblem } from '../../shared/remote-names'
 import { REMOTE_KEY_FILE_MAX } from '../../shared/remote-machines'
-import { isFinalReach, type ReachState } from '../../shared/machine-reach'
+import { isFinalReach, type ReachState, type SignInMissed } from '../../shared/machine-reach'
 
 /** A host as a saved SSH config names it: its name or address, port and user. */
 export interface SshTarget {
@@ -371,6 +371,9 @@ export interface ExecResult {
    *  as a refused sign-in does, with signInNote's words, and is final. Set by
    *  the app alone. */
   signInCancelled?: true
+  /** What a failed sign-in was not given, or sent, where the machine's key was not what it refused (machine-reach.ts
+   *  SignInMissed). Set by the app alone, from its own askpass. */
+  signInMissed?: SignInMissed
   /** runScript's `openWhen` read the exec's answer while it
    *  runs on: it stays open (`code` is null until it ends, and `stdout` is
    *  what it printed up to its answer). Set by the app alone. */
@@ -819,11 +822,11 @@ export function hostKeyNotKnown(r: Pick<ExecResult, 'code' | 'stderr'>): boolean
 /** The askpass of one ssh to `target` (SshRunner.signIn): a lease, or none
  *  (key sign-in as before), with the words a Permission denied of that key
  *  sign-in says when a saved password could not be used. */
-async function signInFor(runner: SshRunner, target: SshTarget, version: [number, number] | null, o: LeaseOptions): Promise<{ lease: SignInLease | null; keyNote: string | null }> {
+async function signInFor(runner: SshRunner, target: SshTarget, version: [number, number] | null, o: LeaseOptions): Promise<{ lease: SignInLease | null; keyNote: string | null; keyMissed?: SignInMissed }> {
   if (!runner.signIn) return { lease: null, keyNote: null }
   const a = await runner.signIn.lease(target, version, o)
   if (a === null) return { lease: null, keyNote: null }
-  if ('keyOnly' in a) return { lease: null, keyNote: a.keyOnly }
+  if ('keyOnly' in a) return { lease: null, keyNote: a.keyOnly, ...(a.missed ? { keyMissed: a.missed } : {}) }
   return { lease: a, keyNote: null }
 }
 
@@ -845,6 +848,12 @@ function waitingTimer(fire: () => void, ms: number, lease: SignInLease | null): 
 function endNote(lease: SignInLease | null, keyNote: string | null, code: number | null, stderr: string): string | null {
   if (lease) return lease.end({ code, stderr })
   return keyNote !== null && code === 255 && /Permission denied/i.test(stderr) ? keyNote : null
+}
+
+/** What that ssh's sign-in was not given (ExecResult signInMissed), read once its end has been told: a password question the app
+ *  ended ssh on was not given, its lease says its own, and one that signed in by key says why its saved password was held. */
+function signInMissedBy(lease: SignInLease | null, keyMissed: SignInMissed | undefined, cancelled: boolean): SignInMissed | undefined {
+  return cancelled ? 'not-given' : lease ? lease.missed?.() : keyMissed
 }
 
 /**
@@ -879,7 +888,7 @@ export async function runScript(
   const keyFile = keyFileOf(runner, target)
   // The target (and its key file) is checked (execArgv throws) before its saved password is read.
   execArgv(target, { version, ...(keyFile !== undefined ? { keyFile } : {}) }, command)
-  const { lease, keyNote } = await signInFor(runner, target, version, { ...(opts.firstConnection ? { firstConnection: true } : {}), ...(opts.ownPassword ? { ownPassword: true } : {}) })
+  const { lease, keyNote, keyMissed } = await signInFor(runner, target, version, { ...(opts.firstConnection ? { firstConnection: true } : {}), ...(opts.ownPassword ? { ownPassword: true } : {}) })
   const args = execArgv(target, { version, firstConnection: opts.firstConnection, password: lease !== null, acceptNew: lease?.acceptNew === true, userOnly: lease?.userOnly === true, noPassword: lease?.noPassword === true, ...(keyFile !== undefined ? { keyFile } : {}) }, command)
   return new Promise<ExecResult>((resolve) => {
     let child: ChildProcess
@@ -946,8 +955,9 @@ export async function runScript(
     const done = (code: number | null, notStarted = false, signal?: string | null) => {
       const end = (stdout: string): ExecResult => {
         const note = signedIn ? null : endNote(lease, keyNote, code, err.head)
+        const missed = signedIn ? undefined : signInMissedBy(lease, note === null ? undefined : keyMissed, cancelled)
         const read = readExecStatus(status, { code, signal }, err.head, err.tail)
-        return { code: read.code, stdout, stderr: err.head, timedOut, ...(signal ? { signal } : {}), ...(notStarted ? { notStarted: true as const } : {}), ...(note ? { signInNote: note } : {}), ...(cancelled ? { signInCancelled: true as const } : {}), ...(read.windowsStatus ? { windowsStatus: read.windowsStatus } : {}) }
+        return { code: read.code, stdout, stderr: err.head, timedOut, ...(signal ? { signal } : {}), ...(notStarted ? { notStarted: true as const } : {}), ...(note ? { signInNote: note } : {}), ...(cancelled ? { signInCancelled: true as const } : {}), ...(missed ? { signInMissed: missed } : {}), ...(read.windowsStatus ? { windowsStatus: read.windowsStatus } : {}) }
       }
       if (ended) {
         const tell = ended
@@ -1209,7 +1219,7 @@ export async function openScriptStream(
   // 2.1.3-beta.32 (step L5.5): the machine's own key file, as runScript gives it.
   const keyFile = keyFileOf(runner, target)
   execArgv(target, { version, ...(keyFile !== undefined ? { keyFile } : {}) }, command)
-  const { lease, keyNote } = await signInFor(runner, target, version, {})
+  const { lease, keyNote, keyMissed } = await signInFor(runner, target, version, {})
   const args = execArgv(target, { version, password: lease !== null, userOnly: lease?.userOnly === true, noPassword: lease?.noPassword === true, ...(keyFile !== undefined ? { keyFile } : {}) }, command)
   let child: ChildProcess
   try {
@@ -1233,8 +1243,9 @@ export async function openScriptStream(
       if (done) return
       done = true
       const note = endNote(lease, keyNote, code, err.head)
+      const missed = signInMissedBy(lease, note === null ? undefined : keyMissed, cancelled)
       const read = readExecStatus(status, { code, signal }, err.head, err.tail)
-      resolve({ code: read.code, stdout: '', stderr: err.head, timedOut: false, ...(signal ? { signal } : {}), ...(notStarted ? { notStarted: true as const } : {}), ...(note ? { signInNote: note } : {}), ...(cancelled ? { signInCancelled: true as const } : {}), ...(read.windowsStatus ? { windowsStatus: read.windowsStatus } : {}) })
+      resolve({ code: read.code, stdout: '', stderr: err.head, timedOut: false, ...(signal ? { signal } : {}), ...(notStarted ? { notStarted: true as const } : {}), ...(note ? { signInNote: note } : {}), ...(cancelled ? { signInCancelled: true as const } : {}), ...(missed ? { signInMissed: missed } : {}), ...(read.windowsStatus ? { windowsStatus: read.windowsStatus } : {}) })
     }
     child.on('close', (code, signal) => settle(typeof code === 'number' ? code : null, false, signal))
     // A spawn that failed (no process id) never started ssh.
@@ -1250,12 +1261,12 @@ export async function openScriptStream(
     })
     // `final`: no new try will mend it (a sign-in or host key failure, a hash
     // that is not the app's, no holder for the session): section 11.
-    const fail = (why: string, final: boolean, startError?: string, refused?: string, sshStop?: boolean, reach?: ReachState) => {
+    const fail = (why: string, final: boolean, startError?: string, refused?: string, sshStop?: boolean, reach?: ReachState, missed?: SignInMissed) => {
       if (settled) return
       settled = true
       timer.clear()
       stream.destroy()
-      reject(Object.assign(new Error(why), { final, ...(startError === undefined ? {} : { startError }), ...(refused === undefined ? {} : { refused }), ...(sshStop ? { sshStop: true as const } : {}), ...(reach === undefined ? {} : { reach }) }))
+      reject(Object.assign(new Error(why), { final, ...(startError === undefined ? {} : { startError }), ...(refused === undefined ? {} : { refused }), ...(sshStop ? { sshStop: true as const } : {}), ...(reach === undefined ? {} : { reach }), ...(missed === undefined ? {} : { missed }) }))
     }
     const timer = waitingTimer(() => fail('the machine did not answer in time', false, undefined, undefined, undefined, stream.heardFromHost ? 'lost' : 'silent'), timeoutMs, lease)
     stream.on('error', (e) => {
@@ -1285,6 +1296,7 @@ export async function openScriptStream(
       undefined,
       isFinalSshFailure(r),
       reachOf(r) ?? undefined,
+      r.signInMissed,
     ))
   })
 }

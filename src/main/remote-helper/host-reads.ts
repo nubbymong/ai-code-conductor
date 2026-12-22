@@ -105,7 +105,7 @@ async function readHostFiles(ctx: HostReadsContext, target: SshTarget, plan: Rem
   if (r.notStarted) ctx.log(notStartedLogLine(host, r.stderr))
   const failed = sshFailure(r)
   // How far ssh got rides with the error (2.1.3-beta.42): a start that did not reach the machine waits for it and attaches (session.ts).
-  if (failed) throw Object.assign(new Error(`${host} could not be reached: ${failed}`), { reach: reachOf(r) ?? undefined })
+  if (failed) throw Object.assign(new Error(`${host} could not be reached: ${failed}`), { reach: reachOf(r) ?? undefined, missed: r.signInMissed })
   const result = readScriptResult(r.stdout, nonce)
   if (!result) throw new Error(`${host} did not answer the session helper's read of the session's settings files`)
   // The machine's own script refused: it ANSWERED, so a tab started again over a lost link is not still lost (session.ts launchWithReads reads `answered`).

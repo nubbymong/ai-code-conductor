@@ -861,7 +861,8 @@ export function createReach(deps: ReachDeps): Reach {
       return
     }
     if (l.how !== undefined) {
-      if (isFinalReach(l.how)) { finalAnswer(e, l.how, new Error(l.why)); return }
+      // With the look's own word of what a sign-in was not given (kept.ts), as an attempt's error carries it.
+      if (isFinalReach(l.how)) { finalAnswer(e, l.how, Object.assign(new Error(l.why), { missed: l.missed })); return }
       missed(e, l.how, l.why, scheduled)
       return
     }
