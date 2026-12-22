@@ -37,7 +37,7 @@ import GroupBlock from './sidebar/GroupBlock'
 import SessionSectionHeader from './sidebar/SessionSectionHeader'
 import SessionGroupHeader from './sidebar/SessionGroupHeader'
 import UngroupedSessionsHeader from './sidebar/UngroupedSessionsHeader'
-import { cardStateOf, groupFlagsOf } from './sidebar/cardState'
+import { attentionShown, cardStateOf, groupFlagsOf } from './sidebar/cardState'
 import type { GroupFlags } from './sidebar/Badges'
 import UngroupedConfigsHeader from './sidebar/UngroupedConfigsHeader'
 import { runningConfigCounts, sessionInstanceOrdinals, failedStartConfigIds, startingConfigIds } from './sidebar/savedConfigsView'
@@ -1410,7 +1410,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // the cards it holds need you and how many carry an alert, each as its card
   // would say it. Asked only while the heading is closed.
   const flagsOf = (list: readonly Session[]): GroupFlags => groupFlagsOf(list.map((s) => cardStateOf(s, {
-    needsAttention: !!s.needsAttention && !(activeSessionId === s.id && currentView === 'sessions'),
+    needsAttention: attentionShown(s, activeSessionId === s.id && currentView === 'sessions'),
     working: false,
     asleep: false,
   })))
@@ -1422,7 +1422,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         key={session.id}
         session={session}
         isActive={activeSessionId === session.id && currentView === 'sessions'}
-        needsAttention={!!session.needsAttention && !(activeSessionId === session.id && currentView === 'sessions')}
+        needsAttention={attentionShown(session, activeSessionId === session.id && currentView === 'sessions')}
         isRenaming={renamingSessionId === session.id}
         renameValue={sessionRenameValue}
         renameRef={sessionRenameRef}

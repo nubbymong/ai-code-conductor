@@ -1263,7 +1263,7 @@ export interface ElectronAPI {
     killSwitch: (p: { disabled: boolean }) => Promise<FeatureState>
     onLedgerEvent: (cb: (r: LedgerRecord) => void) => () => void
     rendererReady: () => Promise<unknown>
-    onAttention: (cb: (p: { sessionId: string; needsAttention: boolean }) => void) => () => void
+    onAttention: (cb: (p: { sessionId: string; needsAttention: boolean; question?: boolean }) => void) => () => void
   }
   /** WP2: the provider-neutral Accounts surface (mirrors the preload's
    *  typing). Opaque ids in, views out; an API key goes only through

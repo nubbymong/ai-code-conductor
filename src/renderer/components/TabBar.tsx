@@ -21,7 +21,7 @@ import { claudeTabArgMarks, extraArgsMark, extraArgsTitleLines, type ExtraArgsMa
 import { isClaudeCodeTab } from '../hooks/useSwitchAccount'
 import { isAsleep, useSleepStore } from '../stores/sleepStore'
 import { CARD_STATE_SAY, CardGlyph, rgbChannels, type CardGlyphName, type CardState } from './sidebar/Badges'
-import { cardStateOf } from './sidebar/cardState'
+import { attentionShown, cardStateOf } from './sidebar/cardState'
 import { useTabLinkStore } from '../stores/tabLinkStore'
 import { useConfigStore } from '../stores/configStore'
 import { sidebarSessionOrder } from '../lib/sessionOrder'
@@ -490,7 +490,7 @@ export default function TabBar({ activeView, openPageTabs, pinnedPages, onActiva
         data-testid="tab-row"
       >
       {orderedSessions.map((session) => {
-        const needsAttention = session.needsAttention && !(activeSessionId === session.id && activeView === 'sessions')
+        const needsAttention = attentionShown(session, activeSessionId === session.id && activeView === 'sessions')
         const isActive = activeSessionId === session.id && activeView === 'sessions'
         const color = resolveIdentityColor(session.identityColorKey ?? bucketLegacyColorToKey(session.color), theme)
         const name = displayNameOf(session)

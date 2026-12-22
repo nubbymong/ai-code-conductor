@@ -6,8 +6,8 @@ import { isOrdinaryEditable } from '../utils/terminalInput'
 import { Terminal } from '@xterm/xterm'
 
 /**
- * Clear attention, repaint, and pull keyboard focus into the terminal
- * when the tab becomes active. The focus call is what fixes "SSH lands
+ * Clear attention (not an open question's, #861), repaint, and pull keyboard
+ * focus into the terminal when the tab becomes active. The focus call is what fixes "SSH lands
  * on Claude's trust-this-folder prompt but Enter goes nowhere because
  * the renderer never routed focus into the xterm" — the SSH flow
  * transitions through several states without firing a focus event,
@@ -40,9 +40,13 @@ export function useActiveTabEffect(
       // the moon's clock restarts at the dismiss instead of appearing the
       // instant a long-attention session is cleared. Plain activations of a
       // no-attention session stamp nothing — clicking never delays a moon.
-      const wasAttention = useSessionStore.getState().sessions.find((s) => s.id === sessionId)?.needsAttention === true
-      if (wasAttention) useSleepStore.getState().noteAttentionDismissed(sessionId)
-      updateSession(sessionId, { needsAttention: false })
+      // #861: an open question is not dismissed by looking: its mark stays until
+      // main says it is over.
+      const session = useSessionStore.getState().sessions.find((s) => s.id === sessionId)
+      if (session?.openQuestion !== true) {
+        if (session?.needsAttention === true) useSleepStore.getState().noteAttentionDismissed(sessionId)
+        updateSession(sessionId, { needsAttention: false })
+      }
       attentionAckedRef.current = true
       if (attentionTimerRef.current) {
         clearTimeout(attentionTimerRef.current)

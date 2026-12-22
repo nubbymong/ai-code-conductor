@@ -426,6 +426,9 @@ describe('activeStore — the end of a turn', () => {
     ['cl', 'StopFailure'],
     ['cx', 'Stop'],
     ['far', 'Stop'],
+    // #861: a turn the user stopped is over too.
+    ['cl', 'Interrupt'],
+    ['cx', 'Interrupt'],
   ])('tab %s: %s makes it idle at once, and the prompt drawn back does not make it working', (id, event) => {
     emit(id)
     expect(isWorking(id)).toBe(true)

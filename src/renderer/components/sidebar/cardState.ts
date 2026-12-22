@@ -22,6 +22,15 @@ export function cardWorking(input: { agent: boolean; outputMoving: boolean; asle
 }
 
 /**
+ * Whether a session's card, its tab and its group heading say it needs you:
+ * a question nobody has answered always does (#861); a turn that only waits for
+ * its next prompt, until its tab is looked at.
+ */
+export function attentionShown(session: Pick<Session, 'needsAttention' | 'openQuestion'>, lookedAt: boolean): boolean {
+  return session.needsAttention === true && (session.openQuestion === true || !lookedAt)
+}
+
+/**
  * One state at a time, the worst first (mockup v7 R.RANK): an error, the
  * Watchdog giving up and a lost connection outrank needs you, and an ended
  * process does too; needs you outranks a Watchdog retry; then working,
