@@ -767,6 +767,12 @@
    "why": "Found by the recheck of PARI42 PR 4, not in the comparison of 20 December: a local start looks for the transcript first, and when it is gone it begins a new conversation and says Conversation not found with Pick one (src/main/providers/claude/local-launch.ts). A start on a machine would need a look at the machine before it, and there is none: with an id the tab knows, the launch carries --resume and that id (claudeRemoteResume, src/main/providers/claude/remote-launch.ts), so it counts as carrying on and says no word (src/main/remote-helper/conversation-word.ts), and for Claude Code the CLI finds no conversation under the id and ends (the package's own note on claudeRemoteConversation). The way out is Restart and pick a conversation, offered on a tab on a machine for both assistants (D28, D40). Left to a later change, which looks at the machine before the start."
   },
   {
+   "id": "N7",
+   "what": "Codex: what is sent while it works, and what waits for the turn to end",
+   "state": "same",
+   "why": "Since 2.1.3-beta.42 (#853, #851) one rule serves a tab here and a tab on a machine, in src/main/providers/codex/composer-submit.ts over the screen of the session: what goes into the running turn, what waits for it to end and says so, and the reasons for not typing. Only the facts of the system that runs Codex differ (a Windows Codex reads a paste as keys; where a turn may show no sign the text is typed by the turn rule), set in src/main/providers/codex/session-screen.ts. Tested in tests/unit/main/codex-session-turn.test.ts."
+  },
+  {
    "id": "S1",
    "what": "Model name, context figures, auto-compact level, and Claude cost, duration and lines",
    "state": "same",
@@ -927,7 +933,8 @@
     "D39",
     "D42",
     "D62",
-    "D66"
+    "D66",
+    "N7"
    ],
    "why": "Model and effort are chosen by controls and reported back in the status, so both halves are held here: a control that works on one side only, or a choice that is not applied, shows under this kind."
   },

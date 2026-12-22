@@ -39,6 +39,22 @@
 // that shows the text, and the answer is delivered only once the composer
 // reads empty after it (step 5).
 //
+// 2.1.3-beta.42 (#853, #851): a caller says what its text does while a turn
+// runs (`whileWorking`). 'after' waits for the turn to end; 'take' types it
+// into the turn, where Codex can take it, by the turn rule (typeIntoTurn):
+// "/" first; then Backspace and the text as one paste; then Delete and Enter
+// in one write; each write only once the one before is shown, and no later
+// than TURN_HOLD_MS after the last read that did not yet show it.
+// A question of Codex's must not be answered by any of the three writes. The
+// approval of a command, of an edit or of more rights holds its keys for a
+// second after it comes up and after each key, and takes no paste. A tool
+// server's approval holds nothing, and before 0.179.0 a question with choices
+// does not either. So each key has its own work: the "/" answers nothing and
+// the read after it shows a question that has come up, before the text; that
+// read is made again before the Enter; and the Delete in front of the Enter
+// clears a choice that is not held. The held-turn cases of the
+// codex-conformance job run this on the real Codex.
+//
 // 2.1.3-beta.31 (plan 3.5): a caller that asks
 // for it (`paste`, the command bar's prompt door) may hand a text holding a
 // line break, a tab or a character outside the BMP. Such a text is written as
@@ -51,10 +67,10 @@
 // the rest, shown whole, is sent without them and the answer counts them
 // (`leftOut`), as plan D24 has it.
 import {
-  readCodexScreen, codexTextTyped, codexCommandTyped, codexPastedContentShown, codexComposerRows, codexComposerDraft,
-  codexPromptKeeps, codexPickerShown, type CodexFooterModels, type ScreenLine,
+  readCodexScreen, codexTextTyped, codexCommandTyped, codexPastedContentShown, codexComposerRows, codexComposerDraft, codexPlanModeUnderComposer,
+  codexComposerText, codexPromptKeeps, codexPickerShown, codexTitleBusy, type CodexConfirmOptions, type CodexFooterModels, type ScreenLine,
 } from '../../../shared/codex-screen'
-import type { SubmitNotDeliveredReason, SubmitTextResult } from '../../../shared/types'
+import type { SubmitNotDeliveredReason, SubmitNotSentWhy, SubmitTextResult } from '../../../shared/types'
 
 /** How often a wait for the ready composer reads the screen. */
 export const SUBMIT_READY_POLL_MS = 250
@@ -96,6 +112,27 @@ export const CODEX_PASTE_ENTER_WINDOW_MS = 120
 export const SUBMIT_ENTER_AFTER_SHOWN_MS = CODEX_PASTE_ENTER_WINDOW_MS + 30
 
 const ENTER = String.fromCharCode(13)
+/** The Enter of a text typed while a turn may run: Delete, which changes
+ *  nothing at the end of a text, and Enter, in one write. A question that came
+ *  up unread gets the Delete first: one that holds its keys starts its hold
+ *  again, and a tool's approval loses its choice, so the Enter behind it
+ *  answers nothing. */
+export const TURN_ENTER = `${String.fromCharCode(27)}[3~${ENTER}`
+/** #853: how old the last read that did not yet show the app's last write may
+ *  be when its next write goes, in a turn. Codex holds an approval's keys for
+ *  a second after it comes up (codex-rs/tui/src/bottom_pane, the approval
+ *  overlay's input delay), so a key this soon after that read cannot answer
+ *  one that came up since. What is not held is named above. */
+export const TURN_HOLD_MS = 700
+/** #853: the same where Codex reads a text as keys (Windows). The rule's own
+ *  waits between a read and the next key are at most 250 ms (one poll, or the
+ *  wait before Enter), so this leaves as much again for a read and a late
+ *  timer. Measured on the windows-2025 jobs of run 51023702031: a one-line
+ *  text went from the held turn to sent in 0.83 to 1.24 s, 750 ms of it the
+ *  rule's waits. */
+export const TURN_HOLD_KEYS_MS = 500
+/** The question Codex asks as a command for full access runs: the command ran. */
+const FULL_ACCESS_RE = /Enable full access\?/i
 /** Ctrl+U: the only take-back key (PB9). It clears the composer's line the
  *  cursor is on, to its start (F6, 2.1.3-beta.31: a two-line draft kept its
  *  first line after one Ctrl+U), so a draft of several lines is taken back a
@@ -104,6 +141,12 @@ export const TAKE_BACK_KEY = String.fromCharCode(0x15)
 /** Backspace (DEL, as a terminal sends it): between two Ctrl+U of a
  *  take-back, it joins the line the cursor is on to the one before. */
 export const TAKE_BACK_JOIN_KEY = String.fromCharCode(0x7f)
+/** #853, measured on the real Codex (0.153.4 and 0.155.1 on Linux): a
+ *  Backspace and a paste of 1,199 characters in one write showed nothing at
+ *  all, where 8,000 and short texts did; most likely Codex read the first
+ *  1,024 bytes, acted on the Backspace and left the rest unread. Past this size
+ *  the Backspace goes alone, and the paste once the "/" is gone. */
+const TURN_ONE_WRITE_BYTES = 1_000
 
 /** How long Codex may still be taking a write in, by its length in code
  *  points (PB9: 0.25 s at 200, 0.62 s at 1,000, 0.88 s at 2,000, 1.48 s at
@@ -213,6 +256,17 @@ export interface ComposerSubmitDeps {
   write: (data: string) => void
   /** Still the run the submission started in (the same process, not ended). */
   live: () => boolean
+  /** #853: this run's Codex reads a paste as keys (Windows), so a digit, a
+   *  line break or a tab could act on its own: a text holding one is never
+   *  typed while a turn runs. */
+  textReadsAsKeys?: boolean
+  /** #853: a turn may run that the screen does not show (Codex on macOS
+   *  draws no busy sign while a reply streams), so a text that may go into a
+   *  turn is typed by the turn rule at a prompt that reads ready too. */
+  turnMayGoUnseen?: boolean
+  /** #853: lets others type into this run while a text waits for a turn to
+   *  end; resolves once `over` says so. Absent: the wait polls here. */
+  whileWaiting?: (over: () => Promise<boolean>) => Promise<void>
   /** The models the footer may name; none: any model with a Codex level. */
   models?: CodexFooterModels | null
   now: () => number
@@ -271,9 +325,25 @@ export interface ComposerSubmitOptions {
    *  without them (`leftOut`). Absent or false: such a text is refused
    *  untyped, as before. Only the command bar's prompt door sets it. */
   paste?: boolean
+  /** #853, #851: what the text does while a turn runs. 'take': typed into the
+   *  turn by the turn rule, where Codex can take it (takesInTurn), else as
+   *  'after'. 'after': waits for the turn to end, that time not counted in
+   *  readyWaitMs. Absent: a turn is in the way like anything else. */
+  whileWorking?: 'take' | 'after'
+  /** #853: told once, when the text starts to wait for a turn to end. */
+  onWaiting?: () => void
+  /** #853: a busy-timeout also says what was in the way (`why`). Every caller
+   *  with `whileWorking` is told it. */
+  explain?: boolean
 }
 
-type Ready = 'ready' | 'blocked' | 'waiting'
+/** #853: whether Codex takes `text` while a turn runs. Where it reads a paste
+ *  as keys, a digit, a line break or a tab could act on its own. */
+export function takesInTurn(text: string, textReadsAsKeys: boolean): boolean {
+  return !(textReadsAsKeys && /[0-9\t\r\n]/.test(text))
+}
+
+type Ready = 'ready' | 'turn' | 'blocked' | 'waiting'
 
 /** One read: the screen, and the window title taken with it (B2). */
 interface Shot { lines: ScreenLine[] | null; title: string | null }
@@ -287,12 +357,29 @@ function firstPromptTaken({ lines }: Shot, models: CodexFooterModels | null): bo
   return read.screen === 'busy' || ((read.screen === 'ready' || read.screen === 'unrecognised') && read.text !== '')
 }
 
-function readyState({ lines, title }: Shot, models: CodexFooterModels | null): Ready {
-  const read = readCodexScreen(lines, models, { title })
+/** `turns`: a turn whose empty composer stands on the footer reads 'turn'. */
+function readyState({ lines, title }: Shot, models: CodexFooterModels | null, turns = false): Ready {
+  const read = readCodexScreen(lines, models, { title, working: turns })
   // CXSB (2.1.3-beta.35): Codex's sandbox setup under way holds a prompt as
   // its questions do (its notice is that state, never "still working").
   if (read.screen === 'blocked' || read.screen === 'sandbox-setup') return 'blocked'
-  return read.screen === 'ready' && read.text === '' ? 'ready' : 'waiting'
+  if (read.text !== '') return 'waiting'
+  if (read.screen === 'ready') return 'ready'
+  return turns && read.screen === 'busy' && read.composer === true ? 'turn' : 'waiting'
+}
+
+/** #853: whether a turn runs, as far as the screen and its title show. */
+function turnRunning({ lines, title }: Shot, models: CodexFooterModels | null): boolean {
+  const { screen } = readCodexScreen(lines, models, { title })
+  return screen === 'busy' || (screen !== 'blocked' && screen !== 'sandbox-setup' && screen !== 'starting' && codexTitleBusy(title))
+}
+
+/** #853: what was in the way, from the last screen read. */
+function whyNot({ lines, title }: Shot, models: CodexFooterModels | null): SubmitNotSentWhy {
+  const { screen, text } = readCodexScreen(lines, models, { title })
+  if (screen === 'starting') return 'starting'
+  if ((screen === 'busy' || screen === 'ready') && text !== '') return 'text-at-prompt'
+  return turnRunning({ lines, title }, models) ? 'working' : 'unreadable'
 }
 
 /** The submit primitive's answer. 2.1.3-beta.31 (F6;
@@ -461,6 +548,13 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     try { return { lines: afterEnter && deps.readScreenAfterEnter ? deps.readScreenAfterEnter() : deps.readScreen(), title } } catch { return { lines: null, title } }
   }
 
+  /** #853: a turn of Plan mode can ask a question with choices, and the app's
+   *  Enter there asks the user to send it unanswered (recorded on the real
+   *  Codex, 0.153.4 and 0.155.1): no turn of that mode takes a text. Asked on
+   *  each read that is about to be acted on; where a turn may go unseen, the
+   *  mode alone is enough. */
+  const planTurn = (shot: Shot): boolean => codexPlanModeUnderComposer(shot.lines) && (deps.turnMayGoUnseen === true || turnRunning(shot, models))
+
   // The caller's own say: still wanted (asked before each poll of the ready
   // wait and before the write).
   const wanted = (): boolean => {
@@ -479,37 +573,428 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     return notDelivered('session-gone')
   }
 
-  // 2. The ready, empty composer, on two reads, never past the caller's
+  /** The screen shows the whole text typed, or (plan D24) the paste less the
+   *  characters outside the BMP the composer dropped, the rest whole (its
+   *  rows, or the placeholder naming the rest's code points): it is sent
+   *  without them, and the answer counts them. The whole text, read first, is
+   *  what a composer that keeps them shows. */
+  const shownBy = (screen: Shot, turn?: CodexConfirmOptions): ComposerSubmitResult | null => {
+    const confirmed = opts.command === true
+      ? codexCommandTyped(screen.lines, text, models, screen.title, turn)
+      : folded ? codexPastedContentShown(screen.lines, codePoints, models, screen.title, turn) : codexTextTyped(screen.lines, body, models, screen.title, turn)
+    if (confirmed) return { delivered: true }
+    return kept.removed > 0 && opts.command !== true && (
+      codexTextTyped(screen.lines, kept.text, models, screen.title, turn)
+      || codexPastedContentShown(screen.lines, codePoints - kept.removed, models, screen.title, turn)
+    ) ? { delivered: true, leftOut: kept.removed } : null
+  }
+
+  // 6. Take it back: Ctrl+U, after the ingestion window, in the same run, with
+  // no prompt up; then the clear is read on screen. `cleared`: the composer
+  // was read empty again. `turn`: the text went by the turn rule; `shown`: it
+  // was read on screen.
+  const takeBackText = async (t: { wroteAt: number; own: readonly string[]; entered: boolean; tallest: number; turn: boolean }): Promise<{ answer: ComposerSubmitResult; cleared: boolean }> => {
+    const { wroteAt, own, entered, tallest, turn } = t
+    const answer = (a: ComposerSubmitResult): { answer: ComposerSubmitResult; cleared: boolean } => ({ answer: a, cleared: false })
+    const { rows } = deps.size()
+    const reason: SubmitNotDeliveredReason = !entered && !folded && tallest >= rows - COMPOSER_ROW_MARGIN ? 'too-tall' : 'not-drawn'
+    // ADR-032 decision 6 (review round 2, R2-1): a caller that takes nothing
+    // back gets its answer here, with no key sent. The last read above had no
+    // prompt up.
+    if (opts.takeBack === false) {
+      log('the text was not confirmed; nothing taken back (the clipboard route)')
+      return answer(notDelivered(reason))
+    }
+    const ingested = wroteAt + submitIngestionWindowMs(codePoints)
+    if (deps.now() < ingested) await deps.sleep(ingested - deps.now())
+    if (!deps.live()) return answer(notDelivered('session-gone'))
+    const before = await read()
+    // ADR-009 round 2: no reading is no proof that no prompt is up; nothing is
+    // taken back, and the text is reported not drawn.
+    if (before.lines === null) {
+      log('the text was not confirmed and the screen cannot be read; nothing taken back')
+      return answer(notDelivered('not-drawn'))
+    }
+    if (readyState(before, models) === 'blocked') {
+      log('the text was not confirmed and a prompt is up; nothing taken back')
+      return answer(promptAfterWrite())
+    }
+    // 2.1.3-beta.10 section A2 (PR #746 review): Ctrl+U clears the whole
+    // composer, so it is sent only while the composer holds nothing but this
+    // submission's own text. The user typed beside it, or what it holds cannot
+    // be read: nothing taken back, and their text stays as they left it. A
+    // command's popup takes the footer's place, so it is read as the command.
+    const draft = turn && opts.command === true && codexCommandTyped(before.lines, text, models, before.title, { working: true })
+      ? text.replace(/\s+/g, '')
+      : codexComposerDraft(before.lines, models)
+    // In a turn, a text is typed again only where the composer is read still
+    // holding it just before the take-back. Read empty, it has left on its own,
+    // shown or not: the app's own Enter reached Codex late (sent), or the user
+    // sent or cleared it.
+    if (turn && draft === '') {
+      log('the composer holds none of the text; nothing taken back and nothing typed again')
+      return answer(entered ? { delivered: true } : { delivered: false, reason, typed: true })
+    }
+    if (draft === null || !holdsOnlyOwnText(draft, own, folded)) {
+      log(draft === null
+        ? 'the text was not confirmed and what the composer holds cannot be read; nothing taken back'
+        : 'the text was not confirmed and the composer holds more than it typed; nothing taken back')
+      return answer(notDelivered(reason))
+    }
+    // 2.1.3-beta.31 (#538, F6): Ctrl+U clears the line the cursor is on, so a
+    // paste of several lines is taken back a line at a time: Ctrl+U, then, while
+    // the composer still holds a part of the text and the last key's change was
+    // read, Backspace (the line break before the cursor) and Ctrl+U again. A
+    // folded paste is one placeholder, cleared by one Ctrl+U. Fix round 1 (the
+    // review): the reading drops every space, so clearing a line of nothing but
+    // white space (an empty line between two paragraphs, or after a last line
+    // break) shows no change; its round is read once, not waited on, and the
+    // next round goes on while the composer still holds only this text.
+    // Fix round 2 (the recheck): a line shows nothing when, less the characters
+    // a composer may drop (codexPromptKeeps), it is nothing but white space: a
+    // line of emoji alone is blank on Windows, where the composer drops them.
+    // Keys are taken in order, so passing such a line after one read is safe
+    // whether or not this composer kept its emoji. And a composer read empty
+    // while lines above are still to come, all of them blank, still holds their
+    // line breaks (a paste that began with empty lines): their rounds are sent
+    // before it stops. CODEX177: after an Enter Codex took as a line break, one
+    // more line, blank, at the end: its round is read once and passed, so the
+    // take-back is the same whether or not that line break was made.
+    const lines = [...(paste && !folded ? body.split('\n') : [body]), ...(entered ? [''] : [])]
+    const rounds = lines.length
+    const blank = (line: string): boolean => (paste ? codexPromptKeeps(line).text : line).replace(/\s+/g, '') === ''
+    let held = draft
+    let cleared = false
+    for (let round = 0; round < rounds && !cleared; round++) {
+      const more = round + 1 < rounds
+      // Ctrl+U this round clears the line `rounds - 1 - round` (a Backspace
+      // first joins it to the cleared one after it).
+      const shows = !blank(lines[rounds - 1 - round])
+      if (round > 0) {
+        deps.write(TAKE_BACK_JOIN_KEY)
+        await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
+        if (!deps.live()) return answer(notDelivered('session-gone'))
+      }
+      deps.write(TAKE_BACK_KEY)
+      const clearUntil = deps.now() + SUBMIT_CLEAR_VERIFY_MS
+      let next: string | null = held
+      for (;;) {
+        await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
+        if (!deps.live()) return answer(notDelivered('session-gone'))
+        const screen = await read()
+        // Ready is ready AND empty (readyState).
+        const state = readyState(screen, models, turn)
+        if (state === 'ready' || state === 'turn') { cleared = true; break }
+        if (state === 'blocked') {
+          log('a prompt came up as the text was taken back; no further key sent')
+          // The merge into beta.37 (merge check NIT): the prompt may have taken
+          // the key, so unless the composer was read empty first, a part of the
+          // text may still be in it: `typed`, as the answers after the write say.
+          return answer(next === '' ? notDelivered(reason) : { delivered: false, reason, typed: true })
+        }
+        next = screen.lines ? codexComposerDraft(screen.lines, models) : null
+        if (more && next !== null && (next !== held || !shows)) break
+        if (deps.now() >= clearUntil) break
+      }
+      if (!more) break
+      if (cleared || next === '') {
+        // Read empty: the lines above that remain are blank ones (a paste that
+        // began with empty lines, or with lines of emoji a composer dropped).
+        // Their line breaks (and any white space) are still in the composer, so
+        // their rounds go, a Backspace and a Ctrl+U each, as a round does; both
+        // keys do nothing in an empty composer. Never with a line above that
+        // shows something: the composer would not read empty then.
+        if (lines.slice(0, rounds - 1 - round).every(blank)) {
+          for (let left = rounds - 1 - round; left > 0; left--) {
+            deps.write(TAKE_BACK_JOIN_KEY)
+            await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
+            if (!deps.live()) return answer(notDelivered('session-gone'))
+            deps.write(TAKE_BACK_KEY)
+          }
+          log('the composer read empty with only blank lines left of the paste; their line breaks were taken back too')
+          cleared = true
+        }
+        break
+      }
+      // Another line only while the last key changed the composer (or cleared
+      // a line that shows nothing) and what it holds is still nothing but a
+      // part of this submission's own text.
+      if (next === null || (shows && next === held) || !holdsOnlyOwnText(next, own, folded)) break
+      held = next
+    }
+    if (!cleared) log('the text was taken back (Ctrl+U) but the cleared composer was not seen in time')
+    return { answer: notDelivered(reason), cleared }
+  }
+
+  /** What the composer holds in a turn: its whole draft where the rows read,
+   *  else its first row (a popup takes the footer's place). */
+  const heldNow = (lines: ScreenLine[]): string => codexComposerDraft(lines, models) ?? codexComposerText(lines).replace(/\s+/g, '')
+  const asksFullAccess = (lines: ScreenLine[]): boolean => lines.some((l) => FULL_ACCESS_RE.test(l.text))
+  const textAtPrompt = (reason: SubmitNotDeliveredReason, typed: boolean): SubmitTextResult => ({ delivered: false, reason, why: 'text-at-prompt', ...(typed ? { typed: true as const } : {}) })
+
+  /** The app's own "/" back out: one Backspace, only while it is all the
+   *  composer holds. Whether the composer is clear again. */
+  const removeSlash = async (): Promise<boolean> => {
+    const shot = await read()
+    if (!shot.lines || readyState(shot, models) === 'blocked') return false
+    const held = codexComposerText(shot.lines)
+    // No composer on screen is not a clear one.
+    if (held === '') { const now = readyState(shot, models, true); return now === 'ready' || now === 'turn' }
+    if (held !== '/') return false
+    deps.write(TAKE_BACK_JOIN_KEY)
+    const until = deps.now() + SUBMIT_CLEAR_VERIFY_MS
+    while (deps.now() < until) {
+      await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
+      if (!deps.live()) return false
+      const state = readyState(await read(), models, true)
+      if (state === 'ready' || state === 'turn') return true
+      if (state === 'blocked') return false
+    }
+    return false
+  }
+
+  /** #853, #851: the turn rule. 'later': what it typed is taken back, and the
+   *  text goes once the turn has ended. */
+  const typeIntoTurn = async (): Promise<ComposerSubmitResult | 'later'> => {
+    const turn = { working: true }
+    const written = `${TAKE_BACK_JOIN_KEY}${PASTE_START}${body}${PASTE_END}`
+    const own = [body, kept.text, `${PASTE_START}${body}${PASTE_END}`.split(String.fromCharCode(27)).join('')]
+
+    const holdMs = deps.textReadsAsKeys === true ? TURN_HOLD_KEYS_MS : TURN_HOLD_MS
+
+    // "/" first. Each clock runs from the start of the read or write it
+    // belongs to: a slow one counts against it.
+    let unseenAt = deps.now()
+    deps.write('/')
+    let until = unseenAt + SUBMIT_EXACT_CONFIRM_MS
+    /** When the read that showed the "/" began. */
+    let slashAt = unseenAt
+    for (;;) {
+      await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
+      if (!deps.live()) return notDelivered('session-gone')
+      const from = deps.now()
+      const shot = await read()
+      if (readyState(shot, models) === 'blocked') {
+        log('a question came up as the "/" was typed; no further key sent')
+        return notDelivered('prompt-on-screen')
+      }
+      if (planTurn(shot)) {
+        log('Codex shows Plan mode; the "/" is taken back')
+        return (await removeSlash()) ? 'later' : notDelivered('not-drawn')
+      }
+      if (codexCommandTyped(shot.lines, '/', models, shot.title, turn)) { slashAt = from; break }
+      if (shot.lines) {
+        const held = codexComposerText(shot.lines)
+        if (held !== '' && held !== '/') {
+          log('the composer holds more than the "/" (the user typed); nothing more typed')
+          return textAtPrompt('busy-timeout', false)
+        }
+        unseenAt = from
+      }
+      if (deps.now() >= until) break
+    }
+    if (deps.now() - unseenAt > holdMs || deps.now() >= until || !wanted()) {
+      log('the "/" was not shown in time; taken back')
+      const clear = await removeSlash()
+      if (!wanted()) return withdrawn()
+      return clear ? 'later' : notDelivered('not-drawn')
+    }
+
+    // Then Backspace and the text as one paste; a long text's Backspace first
+    // (TURN_ONE_WRITE_BYTES), its paste once the "/" is read gone.
+    let wroteAt: number
+    /** How long after the last read before it the text went, for the log. */
+    let textAfter: number
+    if (Buffer.byteLength(written) <= TURN_ONE_WRITE_BYTES) {
+      wroteAt = deps.now()
+      textAfter = wroteAt - unseenAt
+      deps.write(written)
+    } else {
+      // The paste goes only after a read that shows the composer itself with
+      // the "/" gone, and soon enough after the last one that showed it.
+      let stillAt = slashAt
+      const goneBy = deps.now() + holdMs
+      deps.write(TAKE_BACK_JOIN_KEY)
+      for (;;) {
+        await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
+        if (!deps.live()) return notDelivered('session-gone')
+        const from = deps.now()
+        const shot = await read()
+        if (readyState(shot, models) === 'blocked') {
+          log('a question came up before the text; no further key sent')
+          return notDelivered('prompt-on-screen')
+        }
+        if (planTurn(shot)) {
+          log('Codex shows Plan mode; no text typed')
+          return (await removeSlash()) ? 'later' : notDelivered('not-drawn')
+        }
+        const gone = readyState(shot, models, true)
+        if (gone === 'ready' || gone === 'turn') break
+        if (shot.lines && codexComposerText(shot.lines) === '/') stillAt = from
+        if (deps.now() >= goneBy) {
+          log('the "/" was not shown gone in time; no text typed')
+          return (await removeSlash()) ? 'later' : notDelivered('not-drawn')
+        }
+      }
+      if (deps.now() - stillAt > holdMs) {
+        log('the screen was read too long ago; no text typed')
+        return (await removeSlash()) ? 'later' : notDelivered('not-drawn')
+      }
+      wroteAt = deps.now()
+      textAfter = wroteAt - stillAt
+      deps.write(written.slice(TAKE_BACK_JOIN_KEY.length))
+    }
+    unseenAt = wroteAt
+    until = wroteAt + (folded ? SUBMIT_FOLDED_CONFIRM_MS : SUBMIT_EXACT_CONFIRM_MS)
+    let tallest = 0
+    let shownSince: number | null = null
+    let wasShown = false
+    let sent: ComposerSubmitResult | null = null
+    for (;;) {
+      await deps.sleep(shownSince === null ? SUBMIT_CONFIRM_POLL_MS : Math.max(1, shownSince + SUBMIT_ENTER_AFTER_SHOWN_MS - deps.now()))
+      if (!deps.live()) return notDelivered('session-gone')
+      const from = deps.now()
+      const shot = await read()
+      if (readyState(shot, models) === 'blocked') {
+        log('a question came up before the text was confirmed; no further key sent')
+        return promptAfterWrite()
+      }
+      tallest = Math.max(tallest, codexComposerRows(shot.lines, models) ?? 0)
+      if (planTurn(shot)) {
+        log('Codex shows Plan mode; no Enter')
+        const back = await takeBackText({ wroteAt, own, entered: false, tallest, turn: true })
+        return back.cleared ? 'later' : { ...back.answer, typed: true } as ComposerSubmitResult
+      }
+      const shown = shownBy(shot, turn)
+      if (shown) {
+        wasShown = true
+        shownSince ??= deps.now()
+        if (deps.now() - shownSince >= SUBMIT_ENTER_AFTER_SHOWN_MS) { sent = shown; break }
+        continue
+      }
+      shownSince = null
+      if (shot.lines) {
+        const held = heldNow(shot.lines)
+        // Shown, and gone before the app's Enter: the user sent it or cleared
+        // it. It is not typed again.
+        if (wasShown && held === '') {
+          log('the text left the composer before its Enter (the user sent or cleared it); nothing more typed')
+          return { delivered: false, reason: 'not-drawn', typed: true }
+        }
+        if (held !== '/' && !holdsOnlyOwnText(held, own, folded)) {
+          log('the composer holds more than the text (the user typed); no Enter')
+          return textAtPrompt('not-drawn', true)
+        }
+        unseenAt = from
+      }
+      if (deps.now() >= until) break
+    }
+    if (!sent || deps.now() - unseenAt > holdMs) {
+      log('the text was not shown in time; no Enter')
+      const back = await takeBackText({ wroteAt, own, entered: false, tallest, turn: true })
+      return back.cleared ? 'later' : { ...back.answer, typed: true } as ComposerSubmitResult
+    }
+
+    // Then Delete and Enter. Delivered only once the composer reads without
+    // the text (a command: or its own picker or full-access question).
+    log(`typed into a turn: the text went ${textAfter} ms and its Enter ${deps.now() - unseenAt} ms after the read before (the clock is ${holdMs} ms)`)
+    deps.write(TURN_ENTER)
+    if ('leftOut' in sent) log(`the composer dropped ${sent.leftOut} character(s) outside the BMP from the paste; the rest was sent without them`)
+    const enteredAt = deps.now()
+    let lastDraft: string | null = null
+    for (;;) {
+      await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
+      // The run ended before a read showed the text gone: not said to be sent.
+      if (!deps.live()) return { delivered: false, reason: 'session-gone', typed: true }
+      const shot = await read(true)
+      if (shot.lines && readyState(shot, models) === 'blocked') {
+        if (opts.command === true && (codexPickerShown(shot.lines) || asksFullAccess(shot.lines))) return sent
+        log('a question came up at the Enter; no further key sent')
+        return promptAfterWrite()
+      }
+      const draft = shot.lines ? codexComposerDraft(shot.lines, models) : null
+      if (draft !== null) {
+        if (!stillHolds(draft, own, folded)) return sent
+        lastDraft = draft
+      } else if (opts.command === true && shot.lines && codexPickerShown(shot.lines)) return sent
+      if (deps.now() - enteredAt >= SUBMIT_CLEAR_VERIFY_MS) break
+    }
+    if (lastDraft === null) {
+      log('no composer on screen to read after the Enter; not delivered, no further key')
+      return { delivered: false, reason: 'not-drawn', typed: true }
+    }
+    log('the composer still holds the text after its Enter; not delivered')
+    // Its Enter is out, and Codex may still act on it: whatever the take-back
+    // reads, this text is never typed again on its own.
+    const back = await takeBackText({ wroteAt, own, entered: true, tallest, turn: true })
+    return back.answer.delivered ? back.answer : { ...back.answer, typed: true }
+  }
+
+  // 2. The ready, empty composer (or, for a text the turn takes, the empty
+  // composer of a running turn), on two reads, never past the caller's
   // readyBy (time spent queued behind another submission counts against it).
+  // A text that waits for a turn does not count the turn's time.
   const readyBy = typeof opts.readyBy === 'number' && Number.isFinite(opts.readyBy) ? opts.readyBy : Number.POSITIVE_INFINITY
   if (deps.now() >= readyBy) {
     log('its wait ran out before it began (queued behind another submission); nothing typed')
     return notDelivered('busy-timeout')
   }
-  const waitUntil = Math.min(deps.now() + Math.max(0, opts.readyWaitMs), readyBy)
-  let last: Ready = 'waiting'
+  let rule: 'take' | 'after' | null = opts.whileWorking === 'take' && !takesInTurn(body, deps.textReadsAsKeys === true) ? 'after' : opts.whileWorking ?? null
+  const says = opts.whileWorking !== undefined || opts.explain === true
+  let told = false
+  const tellWaiting = (): void => {
+    if (told) return
+    told = true
+    try { opts.onWaiting?.() } catch { /* the caller's own */ }
+  }
+  const timedOut = (state: Ready, shot: Shot): SubmitTextResult => {
+    if (state === 'blocked') return notDelivered('prompt-on-screen')
+    return says ? { delivered: false, reason: 'busy-timeout', why: whyNot(shot, models) } : notDelivered('busy-timeout')
+  }
+  let waitUntil = Math.min(deps.now() + Math.max(0, opts.readyWaitMs), readyBy)
+  const typeable = (state: Ready): boolean => state === 'ready' || state === 'turn'
   for (;;) {
     if (!deps.live()) return notDelivered('session-gone')
     if (!wanted()) return withdrawn()
     let shot = await read()
     if (firstTaken(shot)) return interrupted()
-    last = readyState(shot, models)
-    if (last === 'ready') {
+    if (rule === 'take' && planTurn(shot)) rule = 'after'
+    let state = readyState(shot, models, rule === 'take')
+    if (typeable(state)) {
       await deps.sleep(SUBMIT_READY_SECOND_READ_MS)
       if (!deps.live()) return notDelivered('session-gone')
       shot = await read()
       if (firstTaken(shot)) return interrupted()
-      last = readyState(shot, models)
-      if (last === 'ready') break
+      if (rule === 'take' && planTurn(shot)) rule = 'after'
+      state = readyState(shot, models, rule === 'take')
+      if (typeable(state)) {
+        // 3. A visible text must fit the composer to be confirmed at all.
+        if (!folded) {
+          const { cols, rows } = deps.size()
+          if (estimateComposerRows(body, cols) > rows - COMPOSER_ROW_MARGIN) return notDelivered('too-tall')
+        }
+        if (state === 'ready' && !(rule === 'take' && deps.turnMayGoUnseen === true)) break
+        if (!wanted()) return withdrawn()
+        const typed = await typeIntoTurn()
+        if (typed !== 'later') return typed
+        rule = 'after'
+        tellWaiting()
+        waitUntil = Math.min(deps.now() + Math.max(0, opts.readyWaitMs), readyBy)
+        continue
+      }
     }
-    if (deps.now() >= waitUntil) return notDelivered(last === 'blocked' ? 'prompt-on-screen' : 'busy-timeout')
+    if (rule === 'after' && turnRunning(shot, models)) {
+      if (deps.now() >= readyBy) return timedOut(state, shot)
+      tellWaiting()
+      const from = deps.now()
+      const over = async (): Promise<boolean> => !deps.live() || !wanted() || deps.now() >= readyBy || !turnRunning(await read(), models)
+      if (deps.whileWaiting) await deps.whileWaiting(over)
+      else await deps.sleep(SUBMIT_READY_POLL_MS)
+      waitUntil = Math.min(waitUntil + Math.max(0, deps.now() - from), readyBy)
+      continue
+    }
+    if (deps.now() >= waitUntil) return timedOut(state, shot)
     await deps.sleep(SUBMIT_READY_POLL_MS)
-  }
-
-  // 3. A visible text must fit the composer to be confirmed at all.
-  if (!folded) {
-    const { cols, rows } = deps.size()
-    if (estimateComposerRows(body, cols) > rows - COMPOSER_ROW_MARGIN) return notDelivered('too-tall')
   }
 
   // 4. One write, then one read before any further key.
@@ -545,19 +1030,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       return promptAfterWrite()
     }
     tallest = Math.max(tallest, codexComposerRows(screen.lines, models) ?? 0)
-    const confirmed = opts.command === true
-      ? codexCommandTyped(screen.lines, text, models, screen.title)
-      : folded ? codexPastedContentShown(screen.lines, codePoints, models, screen.title) : codexTextTyped(screen.lines, body, models, screen.title)
-    // Plan D24: the composer shows the paste less the characters outside the
-    // BMP it dropped, the rest whole (its rows, or the placeholder naming the
-    // rest's code points): it is sent without them, and the answer counts
-    // them. The whole text, read first, is what a composer that keeps them
-    // shows.
-    const shown: ComposerSubmitResult | null = confirmed ? { delivered: true }
-      : kept.removed > 0 && opts.command !== true && (
-        codexTextTyped(screen.lines, kept.text, models, screen.title)
-        || codexPastedContentShown(screen.lines, codePoints - kept.removed, models, screen.title)
-      ) ? { delivered: true, leftOut: kept.removed } : null
+    const shown = shownBy(screen)
     if (!shown) shownSince = null
     else if (shownSince === null) shownSince = deps.now()
     if (shown && deps.now() - (shownSince ?? deps.now()) >= SUBMIT_ENTER_AFTER_SHOWN_MS) { sent = shown; break }
@@ -606,123 +1079,6 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     entered = true
   }
 
-  // 6. Take it back: Ctrl+U, after the ingestion window, in the same run, with
-  // no prompt up; then the clear is read on screen.
-  const { rows } = deps.size()
-  const reason: SubmitNotDeliveredReason = !entered && !folded && tallest >= rows - COMPOSER_ROW_MARGIN ? 'too-tall' : 'not-drawn'
-  // ADR-032 decision 6 (review round 2, R2-1): a caller that takes nothing
-  // back gets its answer here, with no key sent. The last read above had no
-  // prompt up.
-  if (opts.takeBack === false) {
-    log('the text was not confirmed; nothing taken back (the clipboard route)')
-    return notDelivered(reason)
-  }
-  const ingested = wroteAt + submitIngestionWindowMs(codePoints)
-  if (deps.now() < ingested) await deps.sleep(ingested - deps.now())
-  if (!deps.live()) return notDelivered('session-gone')
-  const before = await read()
-  // ADR-009 round 2: no reading is no proof that no prompt is up; nothing is
-  // taken back, and the text is reported not drawn.
-  if (before.lines === null) {
-    log('the text was not confirmed and the screen cannot be read; nothing taken back')
-    return notDelivered('not-drawn')
-  }
-  if (readyState(before, models) === 'blocked') {
-    log('the text was not confirmed and a prompt is up; nothing taken back')
-    return promptAfterWrite()
-  }
-  // 2.1.3-beta.10 section A2 (PR #746 review): Ctrl+U clears the whole
-  // composer, so it is sent only while the composer holds nothing but this
-  // submission's own text. The user typed beside it, or what it holds cannot
-  // be read: nothing taken back, and their text stays as they left it.
-  const draft = codexComposerDraft(before.lines, models)
-  if (draft === null || !holdsOnlyOwnText(draft, own, folded)) {
-    log(draft === null
-      ? 'the text was not confirmed and what the composer holds cannot be read; nothing taken back'
-      : 'the text was not confirmed and the composer holds more than it typed; nothing taken back')
-    return notDelivered(reason)
-  }
-  // 2.1.3-beta.31 (#538, F6): Ctrl+U clears the line the cursor is on, so a
-  // paste of several lines is taken back a line at a time: Ctrl+U, then, while
-  // the composer still holds a part of the text and the last key's change was
-  // read, Backspace (the line break before the cursor) and Ctrl+U again. A
-  // folded paste is one placeholder, cleared by one Ctrl+U. Fix round 1 (the
-  // review): the reading drops every space, so clearing a line of nothing but
-  // white space (an empty line between two paragraphs, or after a last line
-  // break) shows no change; its round is read once, not waited on, and the
-  // next round goes on while the composer still holds only this text.
-  // Fix round 2 (the recheck): a line shows nothing when, less the characters
-  // a composer may drop (codexPromptKeeps), it is nothing but white space: a
-  // line of emoji alone is blank on Windows, where the composer drops them.
-  // Keys are taken in order, so passing such a line after one read is safe
-  // whether or not this composer kept its emoji. And a composer read empty
-  // while lines above are still to come, all of them blank, still holds their
-  // line breaks (a paste that began with empty lines): their rounds are sent
-  // before it stops. CODEX177: after an Enter Codex took as a line break, one
-  // more line, blank, at the end: its round is read once and passed, so the
-  // take-back is the same whether or not that line break was made.
-  const lines = [...(paste && !folded ? body.split('\n') : [body]), ...(entered ? [''] : [])]
-  const rounds = lines.length
-  const blank = (line: string): boolean => (paste ? codexPromptKeeps(line).text : line).replace(/\s+/g, '') === ''
-  let held = draft
-  let cleared = false
-  for (let round = 0; round < rounds && !cleared; round++) {
-    const more = round + 1 < rounds
-    // Ctrl+U this round clears the line `rounds - 1 - round` (a Backspace
-    // first joins it to the cleared one after it).
-    const shows = !blank(lines[rounds - 1 - round])
-    if (round > 0) {
-      deps.write(TAKE_BACK_JOIN_KEY)
-      await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
-      if (!deps.live()) return notDelivered('session-gone')
-    }
-    deps.write(TAKE_BACK_KEY)
-    const clearUntil = deps.now() + SUBMIT_CLEAR_VERIFY_MS
-    let next: string | null = held
-    for (;;) {
-      await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
-      if (!deps.live()) return notDelivered('session-gone')
-      const screen = await read()
-      // Ready is ready AND empty (readyState).
-      const state = readyState(screen, models)
-      if (state === 'ready') { cleared = true; break }
-      if (state === 'blocked') {
-        log('a prompt came up as the text was taken back; no further key sent')
-        // The merge into beta.37 (merge check NIT): the prompt may have taken
-        // the key, so unless the composer was read empty first, a part of the
-        // text may still be in it: `typed`, as the answers after the write say.
-        return next === '' ? notDelivered(reason) : { delivered: false, reason, typed: true }
-      }
-      next = screen.lines ? codexComposerDraft(screen.lines, models) : null
-      if (more && next !== null && (next !== held || !shows)) break
-      if (deps.now() >= clearUntil) break
-    }
-    if (!more) break
-    if (cleared || next === '') {
-      // Read empty: the lines above that remain are blank ones (a paste that
-      // began with empty lines, or with lines of emoji a composer dropped).
-      // Their line breaks (and any white space) are still in the composer, so
-      // their rounds go, a Backspace and a Ctrl+U each, as a round does; both
-      // keys do nothing in an empty composer. Never with a line above that
-      // shows something: the composer would not read empty then.
-      if (lines.slice(0, rounds - 1 - round).every(blank)) {
-        for (let left = rounds - 1 - round; left > 0; left--) {
-          deps.write(TAKE_BACK_JOIN_KEY)
-          await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
-          if (!deps.live()) return notDelivered('session-gone')
-          deps.write(TAKE_BACK_KEY)
-        }
-        log('the composer read empty with only blank lines left of the paste; their line breaks were taken back too')
-        cleared = true
-      }
-      break
-    }
-    // Another line only while the last key changed the composer (or cleared
-    // a line that shows nothing) and what it holds is still nothing but a
-    // part of this submission's own text.
-    if (next === null || (shows && next === held) || !holdsOnlyOwnText(next, own, folded)) break
-    held = next
-  }
-  if (!cleared) log('the text was taken back (Ctrl+U) but the cleared composer was not seen in time')
-  return notDelivered(reason)
+  const back = await takeBackText({ wroteAt, own, entered, tallest, turn: false })
+  return back.answer
 }

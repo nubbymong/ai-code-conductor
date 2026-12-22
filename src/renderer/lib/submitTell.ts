@@ -6,15 +6,22 @@
  */
 import type { PromptButtonResult } from '../../shared/types'
 
+export type SubmitTellDoor = (args: { sessionId: string; text: string }, onWaiting?: (drop: () => void) => void) => Promise<PromptButtonResult>
+
 /** Type `text` into the session as a prompt, once, and wait for nothing else.
  *  True when it went: sent, typed for the user to send, or dropped by the
- *  session's own rule. A refusal and a throw are both "not told". */
+ *  session's own rule. A refusal and a throw are both "not told"; 'maybe'
+ *  (#853): refused, but written before the answer, so it may be there. Where
+ *  the text waits for a turn to end, `onWaiting` is called with the way to
+ *  take it back. */
 export async function submitTell(
   sessionId: string,
   text: string,
-  submit: (args: { sessionId: string; text: string }) => Promise<PromptButtonResult> = (a) => window.electronAPI.pty.submitPrompt(a),
-): Promise<boolean> {
+  submit: SubmitTellDoor = (a, w) => window.electronAPI.pty.submitPrompt(a, w),
+  onWaiting?: (drop: () => void) => void,
+): Promise<boolean | 'maybe'> {
   let r: PromptButtonResult | null = null
-  try { r = await submit({ sessionId, text }) } catch { r = null }
+  try { r = await submit({ sessionId, text }, onWaiting) } catch { r = null }
+  if (r?.outcome === 'not-sent' && r.typed === true) return 'maybe'
   return !!r && (r.outcome === 'sent' || r.outcome === 'typed' || r.outcome === 'dropped')
 }

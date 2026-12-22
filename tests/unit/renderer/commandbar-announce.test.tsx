@@ -337,7 +337,8 @@ describe('Send (changes 3 and 4; 2.1.3-beta.42: at once, to the side chosen): th
     ANSWERS = {}
     await act(async () => { notice.action!.run(); await settle(); await settle() })
     expect(sentTo()).toEqual([['s-2', TWO_LINES]])
-    expect(usePasteHintStore.getState().notices['s-1']).toMatchObject({ text: 'Sent to 1 session', tone: 'ok', ms: 3200 })
+    // Read from the broadcast's one record: both have it now.
+    expect(usePasteHintStore.getState().notices['s-1']).toMatchObject({ text: 'Sent to 2 sessions', tone: 'ok', ms: 3200 })
     expect(usePasteHintStore.getState().held['s-1']).toBeUndefined()
   })
 

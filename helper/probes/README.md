@@ -401,6 +401,12 @@ this probe's run code (no build): the placeholder showed 251 to 314 ms after
 the paste (8 of 8); Ctrl+U takes the placeholder and its picture back (4 of 4);
 one Backspace does not (ADR-030, the C6 reading).
 
+The stand-in can also hold a Codex turn open (2.1.3-beta.42): a run named
+`hold-<name>` gets no reply until the caller releases it, with its text or with
+a scripted tool call, and `stream-<name>` gets the start of a reply first. The
+codex-conformance job uses it, with its own tool server (`p11-tool-server.cjs`,
+one tool that marks that it ran), to type into the real Codex while it works.
+
 # Probes P3 and P6: does a holder outlive the ssh logout, and is an exec's PATH the login PATH?
 
 `p3-p6-linux.cjs` (ADR-030, probe table; P3 gates remote sessions through the

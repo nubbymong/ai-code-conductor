@@ -189,7 +189,7 @@ describe('a provider with a rule for a door gets its own, at each of the four do
     const id = fresh()
     const run = startRun(id)
     expect(await input.submitPrompt(id, 'run the tests', 'send')).toEqual({ outcome: 'sent' })
-    expect(calls).toEqual([{ door: 'prompt', args: [id, 'run the tests', { readyWaitMs: input.PROMPT_CODEX_READY_WAIT_MS, maxCodePoints: input.PROMPT_CODEX_MAX_CODE_POINTS, enterDelayMs: input.PROMPT_ENTER_DELAY_MS }] }])
+    expect(calls).toEqual([{ door: 'prompt', args: [id, 'run the tests', { readyWaitMs: input.PROMPT_CODEX_READY_WAIT_MS, maxCodePoints: input.PROMPT_CODEX_MAX_CODE_POINTS, enterDelayMs: input.PROMPT_ENTER_DELAY_MS, onWaiting: expect.any(Function) }] }])
     expect(run.writes).toEqual(['<third>run the tests</third>'])
   })
 

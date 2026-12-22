@@ -12,6 +12,8 @@ import { readSign, SIGN_READ_MS, type SessionSign } from '../lib/sessionSign'
 import { NO_WATCH, canTell, isWorking, rowChip, stepWatch, type RowWatch, type Signs } from '../lib/closeRows'
 import { CLOSE_TELL_WORDS, RESTART_WORDS } from '../lib/restartControl'
 import { submitTell } from '../lib/submitTell'
+import { waitingName } from '../lib/commandBroadcast'
+import { TOAST_WORDS, waitingFor } from '../lib/tab-toast-words'
 import { goToSession } from '../lib/goToSession'
 import { MACHINE_ACTIONS } from '../../shared/machine-reason-words'
 import { tabRunStamp } from './TabToast'
@@ -204,22 +206,39 @@ function SessionRow({ tab, machine, kept, quiet, sign, theme, tellRef, autoFocus
   const chip = rowChip(sign)
   const stamp = useSessionStore((s) => tabRunStamp(s.sessions.find((x) => x.id === tab.id)))
   const told = useCloseTellStore((s) => s.told[tab.id] === stamp)
-  const [notTold, setNotTold] = useState(false)
+  /** The row's words after a note that did not go. */
+  const [notTold, setNotTold] = useState<string | null>(null)
+  // #853: the heads-up waits for a turn to end. A dialog that is cancelled or
+  // closes takes it back.
+  const [waiting, setWaiting] = useState<string | null>(null)
+  const takeBack = useRef<(() => void) | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const live = useRef(true)
-  useEffect(() => () => { live.current = false; if (timer.current) clearTimeout(timer.current) }, [])
+  useEffect(() => {
+    live.current = true
+    return () => { live.current = false; if (timer.current) clearTimeout(timer.current); takeBack.current?.(); takeBack.current = null }
+  }, [])
   const tell = (): void => {
+    // One that waits is not typed again.
+    if (takeBack.current) return
     const at = stamp
-    void submitTell(tab.id, CLOSE_TELL_WORDS).then((went) => {
-      if (went) {
+    void submitTell(tab.id, CLOSE_TELL_WORDS, undefined, (drop) => {
+      if (!live.current) return drop()
+      takeBack.current = drop
+      setNotTold(null)
+      setWaiting(waitingFor(waitingName(useSessionStore.getState().sessions, [tab.id])))
+    }).then((went) => {
+      takeBack.current = null
+      if (live.current) setWaiting(null)
+      if (went === true) {
         useCloseTellStore.getState().setTold(tab.id, at)
-        if (live.current) setNotTold(false)
+        if (live.current) setNotTold(null)
         return
       }
       if (!live.current) return
-      setNotTold(true)
+      setNotTold(went ? TOAST_WORDS.mayBeSent : RESTART_WORDS.notTold)
       if (timer.current) clearTimeout(timer.current)
-      timer.current = setTimeout(() => { timer.current = null; if (live.current) setNotTold(false) }, 5000)
+      timer.current = setTimeout(() => { timer.current = null; if (live.current) setNotTold(null) }, 5000)
     })
   }
   const where = [harnessName(harness), machine, ...(kept ? [KEEP_RUNNING_WORDS.kept] : [])].join(', ')
@@ -256,7 +275,10 @@ function SessionRow({ tab, machine, kept, quiet, sign, theme, tellRef, autoFocus
         </span>
       )}
       <span className="restart-chip shrink-0" data-kind="state" {...(chip.working ? { 'data-tone': 'working' } : {})} data-testid="keep-running-row-state">{chip.text}</span>
-      {(told || notTold) && (
+      {waiting && (
+        <span className="inline-flex items-center shrink-0 text-[10.5px] font-semibold" style={{ color: 'var(--text-secondary)' }} data-testid="keep-running-row-waiting">{waiting}</span>
+      )}
+      {!waiting && (told || notTold) && (
         <span
           className="inline-flex items-center shrink-0 text-[10.5px] font-semibold"
           style={{ gap: 3, color: notTold ? 'var(--status-danger)' : 'var(--brand)' }}
@@ -264,7 +286,7 @@ function SessionRow({ tab, machine, kept, quiet, sign, theme, tellRef, autoFocus
           data-testid="keep-running-row-told"
         >
           {!notTold && <TickMark />}
-          {notTold ? RESTART_WORDS.notTold : RESTART_WORDS.told}
+          {notTold ?? RESTART_WORDS.told}
         </span>
       )}
       {canTell(sign) && (

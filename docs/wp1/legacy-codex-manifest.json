@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-22T12:34:00.531Z",
-  "head": "7a41d96b9fe51ade7525e8e1126fa55f47a72e1d",
-  "tree": "b2c2032a84828f8dfbb22113f596ec27febf4a75",
-  "scannedWorkingTree": false,
+  "generatedAt": "2026-12-22T13:37:52.547Z",
+  "head": "71b34e99def67694e50b479c2dbf5c862b7f9425",
+  "tree": "bb3d9d0bd3e2eb5db03bf7c219b0b0b1820231e8",
+  "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6151,
-  "excludedFileCount": 1130,
-  "scannedFileCount": 5021,
+  "trackedFileCount": 6159,
+  "excludedFileCount": 1131,
+  "scannedFileCount": 5028,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1320,
-  "pathDigest": "3716cf1809cb399b4f2a736cef7442ece8dde64d554e1d9fe9d0d0935ca60a99",
+  "matchedPathCount": 1327,
+  "pathDigest": "910a1914d06dc37a9f9d7523999574299d9eeb5ce6b92ce7f444aa1930293c19",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -206,7 +206,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 236
+      "lineCount": 238
     },
     {
       "path": "docs/dev-alongside-prod.md",
@@ -1069,7 +1069,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 90
+      "lineCount": 93
     },
     {
       "path": "helper/probes/b25-449-macos-prompt-list.sh",
@@ -1136,7 +1136,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 8
+      "lineCount": 17
     },
     {
       "path": "helper/probes/p11-probe.cjs",
@@ -1145,6 +1145,13 @@
         "P14"
       ],
       "lineCount": 25
+    },
+    {
+      "path": "helper/probes/p11-tool-server.cjs",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 1
     },
     {
       "path": "helper/probes/p18-stand-in.cjs",
@@ -1962,7 +1969,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 99
+      "lineCount": 98
     },
     {
       "path": "src/main/ipc/registry-handlers.ts",
@@ -2259,7 +2266,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 89
+      "lineCount": 125
     },
     {
       "path": "src/main/providers/codex/conductor-tools.ts",
@@ -2504,7 +2511,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 20
+      "lineCount": 33
     },
     {
       "path": "src/main/providers/codex/session-flags.ts",
@@ -2521,7 +2528,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 102
+      "lineCount": 109
     },
     {
       "path": "src/main/providers/codex/spawn.ts",
@@ -3571,7 +3578,7 @@
         "P07",
         "P11"
       ],
-      "lineCount": 139
+      "lineCount": 151
     },
     {
       "path": "src/renderer/lib/command-upgrade.ts",
@@ -3983,7 +3990,7 @@
         "P08",
         "P11"
       ],
-      "lineCount": 26
+      "lineCount": 25
     },
     {
       "path": "src/renderer/utils/accountChip.ts",
@@ -4156,7 +4163,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 260
+      "lineCount": 272
     },
     {
       "path": "src/shared/container-command.ts",
@@ -4311,7 +4318,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 66
+      "lineCount": 65
     },
     {
       "path": "src/shared/update-keep.ts",
@@ -5285,7 +5292,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 248
+      "lineCount": 308
     },
     {
       "path": "tests/integration/codex-right-press.test.ts",
@@ -5903,7 +5910,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 33
+      "lineCount": 36
     },
     {
       "path": "tests/unit/main/codex-background-launch.test.ts",
@@ -5929,6 +5936,14 @@
         "P13"
       ],
       "lineCount": 178
+    },
+    {
+      "path": "tests/unit/main/codex-composer-turn.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "lineCount": 71
     },
     {
       "path": "tests/unit/main/codex-effort-allowlist.test.ts",
@@ -6125,6 +6140,14 @@
         "P13"
       ],
       "lineCount": 177
+    },
+    {
+      "path": "tests/unit/main/codex-session-turn.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "lineCount": 56
     },
     {
       "path": "tests/unit/main/codex-title-busy.test.ts",
@@ -7099,11 +7122,18 @@
       "lineCount": 4
     },
     {
+      "path": "tests/unit/main/session-input-control-line.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 8
+    },
+    {
       "path": "tests/unit/main/session-input-first-command.test.ts",
       "predicates": [
         "P13"
       ],
-      "lineCount": 13
+      "lineCount": 16
     },
     {
       "path": "tests/unit/main/session-input-ownership.test.ts",
@@ -7128,13 +7158,20 @@
       "lineCount": 18
     },
     {
+      "path": "tests/unit/main/session-input-waiting.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
+    },
+    {
       "path": "tests/unit/main/session-input.test.ts",
       "predicates": [
         "P04",
         "P07",
         "P13"
       ],
-      "lineCount": 55
+      "lineCount": 56
     },
     {
       "path": "tests/unit/main/session-resume-enrich.test.ts",
@@ -8598,7 +8635,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 31
+      "lineCount": 40
     },
     {
       "path": "tests/unit/renderer/beta25-release-copy.test.ts",
@@ -8738,7 +8775,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 21
+      "lineCount": 30
     },
     {
       "path": "tests/unit/renderer/codex-composer-screens.ts",
@@ -8859,7 +8896,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 4
+      "lineCount": 9
     },
     {
       "path": "tests/unit/renderer/command-dialog-capabilities.test.tsx",
@@ -8873,7 +8910,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 13
+      "lineCount": 23
     },
     {
       "path": "tests/unit/renderer/commandbar-codex-toolbar.test.ts",
@@ -8882,7 +8919,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 147
+      "lineCount": 143
     },
     {
       "path": "tests/unit/renderer/commandbar-focus-handoff.test.tsx",
@@ -9615,7 +9652,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 37
+      "lineCount": 38
     },
     {
       "path": "tests/unit/renderer/session-status-strip-labelless-model.test.tsx",
@@ -10111,6 +10148,13 @@
       "lineCount": 1
     },
     {
+      "path": "tests/unit/scripts/p11-model-stand-in-hold.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 6
+    },
+    {
       "path": "tests/unit/scripts/paste-e2e-job.test.ts",
       "predicates": [
         "P13"
@@ -10263,7 +10307,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 788,
+      "lineCount": 792,
       "truncated": true
     },
     {
@@ -10295,7 +10339,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 113
+      "lineCount": 117
     },
     {
       "path": "tests/unit/shared/codex-screen-shortcuts-hint.test.ts",
@@ -10322,12 +10366,20 @@
       "lineCount": 34
     },
     {
+      "path": "tests/unit/shared/codex-screen-turn.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "lineCount": 89
+    },
+    {
       "path": "tests/unit/shared/codex-screen-warning-row.test.ts",
       "predicates": [
         "P01",
         "P13"
       ],
-      "lineCount": 87
+      "lineCount": 89
     },
     {
       "path": "tests/unit/shared/codex-screen-wrapped-footer.test.ts",
@@ -10335,7 +10387,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 293
+      "lineCount": 294
     },
     {
       "path": "tests/unit/shared/codex-text-typed-wrap.test.ts",

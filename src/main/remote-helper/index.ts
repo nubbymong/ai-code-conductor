@@ -87,6 +87,7 @@ import { accountAliasesOf, accountFolder, accountNamer, adoptAccountFolders, hos
 import { HOST_LAUNCHABLE_STATES, joinNames, namedAccounts, notHeldName, sentenceStart } from '../../shared/host-accounts'
 import { notifyRemoteSignInDone } from '../account-web/remote-sign-in-done'
 import { ACCOUNT_PROFILE_RE } from './scripts'
+import { hostFlavour, type HostFlavour } from './host-flavour'
 import { listKept, machineSessions } from './kept'
 import { createReach, systemAddresses, systemReachClock, type Reach, type ReachClock } from './reach'
 import { getActiveSessionId } from '../active-session'
@@ -1672,7 +1673,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   promptsSeen.delete(sessionId)
   // A start's run has reported no model yet (tabModels).
   statusModels.delete(sessionId)
-  openRemoteRunScreen(provider, sessionId, pty, options, cols, rows, d.log, win)
+  openRemoteRunScreen(provider, sessionId, pty, options, hostFlavour(m), cols, rows, d.log, win)
   // 2.1.3-beta.26: whether its post-connect command runs first; never the command. A container tab's is the step's (route.step,
   // the test that builds it): a 2.1.2 docker exec line stays in ssh.postCommand as the way in, is never run, and is no step.
   const stepRuns = run !== undefined && route.step !== undefined && run.postCommand !== undefined
@@ -2176,7 +2177,7 @@ function tabModels(sessionId: string, options: RemoteSpawnOptions): CodexFooterM
  *  each time a door looks, never a pane (no byte of the tab's output is
  *  parsed for it), current while the tab's terminal is this one. A provider
  *  that reads no screen of its own does nothing; a throw is logged. */
-function openRemoteRunScreen(provider: SessionProvider, sessionId: string, pty: RemoteHelperPty, options: RemoteSpawnOptions, cols: number, rows: number, log: (m: string) => void, win?: OutputWindow): void {
+function openRemoteRunScreen(provider: SessionProvider, sessionId: string, pty: RemoteHelperPty, options: RemoteSpawnOptions, system: HostFlavour, cols: number, rows: number, log: (m: string) => void, win?: OutputWindow): void {
   const screen = provider.runScreen
   if (!screen) return
   try {
@@ -2193,6 +2194,8 @@ function openRemoteRunScreen(provider: SessionProvider, sessionId: string, pty: 
           return read ? read() : Promise.reject(new Error('the tab reads no screen of its holder now'))
         },
         models: () => tabModels(sessionId, options),
+        // #853: what may be typed into a turn there follows its system.
+        system,
         // 2.1.3-beta.35 (CXSB): the run's sandbox state (a setup under way,
         // its failure or its menu) to the tab, on its status message, as a
         // run on this computer tells it; a state only while the tab's

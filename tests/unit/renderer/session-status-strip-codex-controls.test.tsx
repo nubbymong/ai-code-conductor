@@ -247,8 +247,8 @@ describe('Compact on a Codex session on another machine goes through main', () =
   it("says why when main did not send it, for a moment", async () => {
     render()
     act(() => { button('Compact the conversation')!.click() })
-    await settle({ delivered: false, reason: 'busy-timeout' })
-    expect(note()).toMatch(/not at its prompt/)
+    await settle({ delivered: false, reason: 'busy-timeout', why: 'working' })
+    expect(note()).toBe('Codex is working')
     act(() => { vi.advanceTimersByTime(CODEX_NOTE_MS) })
     expect(note()).toBeNull()
     expect(writes()).toEqual([])

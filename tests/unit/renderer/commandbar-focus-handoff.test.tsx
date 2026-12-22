@@ -115,7 +115,7 @@ describe('focus hand-off after a chip runs', () => {
     act(() => { chip.click() })
     // #333: main types a prompt button; the bar passes the text and no Enter.
     expect(submitPrompt).toHaveBeenCalledTimes(1)
-    expect(submitPrompt).toHaveBeenCalledWith({ sessionId: 'pty-1', text: 'resume from the handoff' })
+    expect(submitPrompt).toHaveBeenCalledWith({ sessionId: 'pty-1', text: 'resume from the handoff' }, expect.any(Function))
     expect(ptyWrite).not.toHaveBeenCalled()
     // The whole bug: Enter must not find the chip focused any more.
     expect(document.activeElement).not.toBe(chip)

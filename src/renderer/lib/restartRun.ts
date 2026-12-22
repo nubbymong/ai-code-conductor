@@ -51,7 +51,9 @@ import { RESTART_WORDS, isFarKind, tellWords, updatingWords, type RestartTabKind
 import { NEVER_INSTALLS, UPDATE_FAILURE_WORDS, type ProgramUpdateRequest, type ProgramUpdateResult } from '../../shared/program-update'
 import type { RemoteActionResult } from '../../shared/remote-machines'
 import type { PromptButtonResult } from '../../shared/types'
-import { submitTell } from './submitTell'
+import { submitTell, type SubmitTellDoor } from './submitTell'
+import { waitingName } from './commandBroadcast'
+import { TOAST_MS, TOAST_WORDS, waitingFor } from './tab-toast-words'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
 
 /** The Updated toast's time (the mockup's 3.2 s). */
@@ -309,11 +311,35 @@ export async function runRestart(input: RestartRunInput, d: RestartRunDeps = def
   return true
 }
 
+/** The heads-ups that wait for a turn to end, by tab: what takes each back. */
+const waitingTells = new Map<string, () => void>()
+
+/** #853: takes back the tab's heads-up where one still waits: its warning was
+ *  cancelled or closed, or the restart went on without it. */
+export function dropWaitingTell(sessionId: string): void {
+  const drop = waitingTells.get(sessionId)
+  waitingTells.delete(sessionId)
+  drop?.()
+}
+
 /** Tell session: the heads-up typed into the session. True when it went
- *  (sent, or typed for the user to send). */
-export async function tellSession(sessionId: string, updateName: string | null, stamp: string, d: Pick<RestartRunDeps, 'notify' | 'setTold'> = defaultRestartDeps, submit?: (args: { sessionId: string; text: string }) => Promise<PromptButtonResult>): Promise<boolean> {
-  const went = await submitTell(sessionId, tellWords(updateName), submit)
-  if (went) d.setTold(sessionId, stamp)
-  else d.notify(sessionId, { text: RESTART_WORDS.notTold, tone: 'error', ms: 5000, origin: RESTART_ORIGIN })
-  return went
+ *  (sent, or typed for the user to send). While it waits for a turn to end
+ *  the tab says so, and a second press types nothing more (#853). */
+export async function tellSession(sessionId: string, updateName: string | null, stamp: string, d: Pick<RestartRunDeps, 'notify' | 'setTold'> & Partial<Pick<RestartRunDeps, 'resolve'>> = defaultRestartDeps, submit?: SubmitTellDoor): Promise<boolean> {
+  if (waitingTells.has(sessionId)) return false
+  let waited = false
+  let dropped = false
+  const went = await submitTell(sessionId, tellWords(updateName), submit, (drop) => {
+    waited = true
+    waitingTells.set(sessionId, () => { dropped = true; drop(); d.resolve?.(sessionId, RESTART_ORIGIN) })
+    const name = waitingName(useSessionStore.getState().sessions, [sessionId])
+    d.notify(sessionId, { text: waitingFor(name), tone: 'info', ms: null, origin: RESTART_ORIGIN, run: stamp })
+  })
+  if (dropped) return false
+  waitingTells.delete(sessionId)
+  if (went === true) {
+    d.setTold(sessionId, stamp)
+    if (waited) d.resolve?.(sessionId, RESTART_ORIGIN)
+  } else d.notify(sessionId, { text: went ? TOAST_WORDS.mayBeSent : RESTART_WORDS.notTold, tone: 'error', ms: went ? TOAST_MS.mayBeSent : 5000, origin: RESTART_ORIGIN })
+  return went === true
 }

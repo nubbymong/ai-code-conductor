@@ -62,15 +62,21 @@
  * chosen (`liveBroadcastPick`), so a session that changed side or ended in
  * between gets nothing, and a side is never widened to all.
  *
+ * 2.1.3-beta.42 (#853): a session whose assistant takes no text just now
+ * (its turn runs, and this text cannot go into it) keeps the text and sends it
+ * when the turn ends. It is not a miss: it is counted as waiting, what the
+ * other sessions did is said at once, and the whole count is said again once
+ * every session has answered (`broadcastPrompt`'s `later`).
+ *
  * No React and no store here, so the rules are testable on their own.
  */
 import type { Session } from '../stores/sessionStore'
 import type { CustomCommand } from '../stores/commandStore'
-import type { PromptButtonResult } from '../../shared/types'
+import type { PromptButtonResult, SubmitNotSentWhy } from '../../shared/types'
 import { claudeNotReadyWhyOf, type ClaudeNotReadyWhy } from '../../shared/claude-screen'
 import { sessionCapabilities } from './session-capabilities'
 import {
-  RESENDABLE_CAUSES, TOAST_WORDS, alreadySent, missHint, notDeliveredTo, sentAndTyped, sentTo, someSentWithout, typedInto,
+  RESENDABLE_CAUSES, TOAST_WORDS, alreadySent, missHint, notDeliveredTo, sessionsWord, sentAndTyped, sentTo, someSentWithout, typedInto, waitingFor, waitingForMany,
   type MissCause, type ToastTone,
 } from './tab-toast-words'
 import { PROVIDER_NAMES } from '../provider-names'
@@ -353,11 +359,24 @@ export interface BroadcastTally {
    *  not the prompt, its why word (`missCauseOf`): a question on the screen,
    *  the prompt not found and vim mode are counted apart from busy and
    *  ended. */
-  missed: Record<MissCause, number>
+  /** `maybe-sent` is there only once a session's answer was that. */
+  missed: Record<Exclude<MissCause, 'maybe-sent'>, number> & { 'maybe-sent'?: number }
   /** The sessions that got nothing, each with its cause, in the order sent:
    *  Send again reaches those whose cause it can change (`resendIdsOf`). */
   misses: BroadcastMiss[]
+  /** #853: the sessions whose text waits for their turn to end. */
+  waits: string[]
 }
+
+/** What a session has answered so far: its answer, or that it waits. */
+export type BroadcastAnswer = PromptButtonResult | 'waiting'
+
+/** #853: one broadcast, session by session. Send again writes its answers into
+ *  the same record; its toast is its own (`origin`), and `told` is what that
+ *  last said. */
+export interface Broadcast { origin: string; answers: Map<string, BroadcastAnswer>; told: string }
+let broadcasts = 0
+export const newBroadcast = (): Broadcast => ({ origin: `broadcast:${++broadcasts}`, answers: new Map(), told: '' })
 
 /** One session that got nothing, and why. */
 export interface BroadcastMiss {
@@ -366,9 +385,21 @@ export interface BroadcastMiss {
 }
 
 /** No session missed yet. */
-const noMisses = (): Record<MissCause, number> => ({
-  busy: 0, ended: 0, question: 0, 'not-found': 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, 'too-tall': 0, 'not-drawn': 0, refused: 0,
+const noMisses = (): BroadcastTally['missed'] => ({
+  busy: 0, working: 0, ended: 0, question: 0, 'not-found': 0, starting: 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, 'too-tall': 0, 'not-drawn': 0, refused: 0,
 })
+
+/** #853: what was in the way of a text not sent, by the why word of a
+ *  session that takes a text into a running turn. */
+const WHY_CAUSE: Readonly<Record<SubmitNotSentWhy, MissCause>> = {
+  working: 'working', 'text-at-prompt': 'text-at-prompt', starting: 'starting', unreadable: 'not-found',
+}
+
+/** The why word of an answer, or null for none this window knows. */
+export function submitNotSentWhyOf(result: unknown): SubmitNotSentWhy | null {
+  const why = !!result && typeof result === 'object' ? (result as { why?: unknown }).why : null
+  return typeof why === 'string' && Object.prototype.hasOwnProperty.call(WHY_CAUSE, why) ? why as SubmitNotSentWhy : null
+}
 
 /** A Claude Code screen that was not its prompt, by its why word. */
 const SCREEN_CAUSE: Readonly<Record<ClaudeNotReadyWhy, MissCause>> = {
@@ -392,8 +423,13 @@ const SCREEN_CAUSE: Readonly<Record<ClaudeNotReadyWhy, MissCause>> = {
 export function missCauseOf(result: PromptButtonResult): MissCause | null {
   if (result && (result.outcome === 'sent' || result.outcome === 'typed' || result.outcome === 'dropped')) return null
   if (!result || result.outcome !== 'not-sent') return 'ended'
+  // Written before the answer: whatever stopped it, it may be there already.
+  if (result.typed === true) return 'maybe-sent'
   switch (result.reason) {
-    case 'busy-timeout': return 'busy'
+    case 'busy-timeout': {
+      const why = submitNotSentWhyOf(result)
+      return why ? WHY_CAUSE[why] : 'busy'
+    }
     case 'session-gone': return 'ended'
     case 'prompt-on-screen': {
       const why = claudeNotReadyWhyOf((result as { why?: unknown }).why)
@@ -426,12 +462,13 @@ export function leftOutOf(result: PromptButtonResult): number {
 /** Count each session's answer. An answer the bar cannot read counts as the
  *  session gone, as a single press reads a failed bridge. `ids`: the session
  *  each answer is from, in the same order, for `misses`. */
-export function tallyBroadcast(results: readonly PromptButtonResult[], ids: readonly string[] = []): BroadcastTally {
-  const t: BroadcastTally = { total: results.length, sent: 0, typed: 0, repeats: 0, leftOut: 0, leftOutChars: 0, missed: noMisses(), misses: [] }
+export function tallyBroadcast(results: readonly BroadcastAnswer[], ids: readonly string[] = []): BroadcastTally {
+  const t: BroadcastTally = { total: results.length, sent: 0, typed: 0, repeats: 0, leftOut: 0, leftOutChars: 0, missed: noMisses(), misses: [], waits: [] }
   results.forEach((r, i) => {
+    if (r === 'waiting') { t.waits.push(ids[i] ?? ''); return }
     const cause = missCauseOf(r)
     if (cause !== null) {
-      t.missed[cause] += 1
+      t.missed[cause] = (t.missed[cause] ?? 0) + 1
       if (ids[i] !== undefined) t.misses.push({ id: ids[i], cause })
       return
     }
@@ -463,7 +500,18 @@ export interface BroadcastNote {
 
 /** How many sessions got nothing. */
 export function missedCount(t: Pick<BroadcastTally, 'missed'>): number {
-  return Object.values(t.missed).reduce((a, b) => a + b, 0)
+  return Object.values(t.missed).reduce((a, b) => a + (b ?? 0), 0)
+}
+
+/** #853: the assistant the waiting sessions run, by its name, or "agents"
+ *  where they are not all the same one. */
+export function waitingName(sessions: readonly BroadcastSession[], ids: readonly string[]): string {
+  const names = new Set<string>()
+  for (const s of sessions) {
+    const agent = s && ids.includes(s.id) ? sessionCapabilities(s).agent : null
+    if (agent) names.add(PROVIDER_NAMES[agent])
+  }
+  return names.size === 1 ? [...names][0]! : 'agents'
 }
 
 /**
@@ -480,17 +528,31 @@ export function missedCount(t: Pick<BroadcastTally, 'missed'>): number {
  * them (RESENDABLE_CAUSES), else error: nothing on their screens can change
  * it. No session to send to: "No open agent session". Null when there is
  * nothing to say: every session dropped the press as a repeat, as a single
- * press says nothing then.
+ * press says nothing then. #853: while a session's text waits for its turn
+ * to end, "Waiting for <name>" with what the others did beside it, or, beside
+ * a miss, how many wait. `name`: the waiting sessions' assistant.
  */
-export function broadcastNote(t: BroadcastTally): BroadcastNote | null {
+export function broadcastNote(t: BroadcastTally, name = 'agents'): BroadcastNote | null {
   if (t.total === 0) return { text: TOAST_WORDS.noSession, tone: 'info' }
   if (t.repeats === t.total) return null
   const missed = missedCount(t)
+  const waiting = t.waits.length
   if (missed > 0) {
     const hint = [missHint(t.missed)]
+    if (waiting) hint.push(`${waiting} waiting`)
     if (t.leftOut) hint.push(someSentWithout(t.leftOut, t.leftOutChars))
-    const resendable = (Object.keys(t.missed) as MissCause[]).some((c) => t.missed[c] > 0 && RESENDABLE_CAUSES.has(c))
-    return { text: notDeliveredTo(missed), hint: hint.join(', '), tone: resendable ? 'needs' : 'error' }
+    const resendable = (Object.keys(t.missed) as MissCause[]).some((c) => (t.missed[c] ?? 0) > 0 && RESENDABLE_CAUSES.has(c))
+    // A session that may already have it is not one it was "not delivered" to.
+    const none = missed - (t.missed['maybe-sent'] ?? 0)
+    if (none === 0 && !waiting && !t.leftOut) return { text: TOAST_WORDS.mayBeSent, hint: sessionsWord(missed), tone: 'error' }
+    return { text: none === 0 ? TOAST_WORDS.mayBeSent : notDeliveredTo(none), hint: hint.join(', '), tone: resendable ? 'needs' : 'error' }
+  }
+  if (waiting) {
+    const done: string[] = []
+    if (t.sent) done.push(`${t.sent} sent`)
+    if (t.typed) done.push(`${t.typed} typed`)
+    const words = waiting === 1 ? waitingFor(name) : waitingForMany(waiting, name)
+    return done.length ? { text: words, hint: done.join(', '), tone: 'info' } : { text: words, tone: 'info' }
   }
   const text = t.sent > 0 && t.typed > 0 ? sentAndTyped(t.sent, t.typed) : t.typed > 0 ? typedInto(t.typed) : sentTo(t.sent)
   const beside: string[] = []
@@ -537,7 +599,7 @@ export function announcementText(draft: string): string | null {
 }
 
 /** Main's prompt path for one session, as the preload exposes it. */
-export type SubmitPrompt = (args: { sessionId: string; text: string }) => Promise<PromptButtonResult>
+export type SubmitPrompt = (args: { sessionId: string; text: string }, onWaiting?: () => void) => Promise<PromptButtonResult>
 
 const GONE: PromptButtonResult = { outcome: 'not-sent', reason: 'session-gone' }
 
@@ -546,22 +608,38 @@ const GONE: PromptButtonResult = { outcome: 'not-sent', reason: 'session-gone' }
  * at once: main keeps one queue per session, so one busy session holds up only
  * itself. `before` runs for each session just before its send (the bar drops
  * the wheel's tmux scrollback belief there: main leaves copy-mode itself).
- * Answers with the count of what each session's own path did.
+ * Answers with the count of what each session's own path did. #853: with
+ * `later`, a session whose text waits for its turn to end is counted as
+ * waiting at once, and `later` gets the whole count when every one has
+ * answered; without it the answer waits for them all. Both counts are read
+ * from `answers`, the broadcast's record, as it is then.
  */
 export async function broadcastPrompt(
   text: string,
   sessionIds: readonly string[],
   submit: SubmitPrompt,
   before?: (sessionId: string) => void,
+  later?: (tally: BroadcastTally) => void,
+  answers: Map<string, BroadcastAnswer> = new Map(),
 ): Promise<BroadcastTally> {
   const ids = Array.from(new Set(sessionIds))
-  const results = await Promise.all(ids.map((sessionId) => {
+  const tally = (): BroadcastTally => tallyBroadcast([...answers.values()], [...answers.keys()])
+  const sends = ids.map((sessionId) => {
+    answers.set(sessionId, 'waiting')
+    let waits = (): void => {}
+    const waiting = new Promise<'waiting'>((resolve) => { waits = () => resolve('waiting') })
+    let answer: Promise<PromptButtonResult>
     try {
       before?.(sessionId)
-      return Promise.resolve(submit({ sessionId, text })).catch(() => GONE)
+      answer = Promise.resolve(later ? submit({ sessionId, text }, waits) : submit({ sessionId, text })).catch(() => GONE)
     } catch {
-      return Promise.resolve(GONE)
+      answer = Promise.resolve(GONE)
     }
-  }))
-  return tallyBroadcast(results, ids)
+    void answer.then((a) => answers.set(sessionId, a))
+    return { answer, first: Promise.race<BroadcastAnswer>([answer, waiting]) }
+  })
+  await Promise.all(sends.map((s) => s.first))
+  const now = tally()
+  if (later && now.waits.length) void Promise.all(sends.map((s) => s.answer)).then(() => later(tally()))
+  return now
 }

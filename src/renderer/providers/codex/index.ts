@@ -4,6 +4,7 @@ import type { ConfigForm, PermissionChoice, RendererProviderDescriptor } from '.
 import { defaultProviderActions } from '../core'
 import type { Session, SessionModelControl } from '../../stores/sessionStore'
 import type { TerminalConfig } from '../../stores/configStore'
+import type { CliBarCommand } from '../../../shared/types'
 import { codexEffortSupported, codexNewConfigModel } from '../../codex-models'
 import { codexExtraArgsProblem } from '../../../shared/extra-args'
 import { buildEffortRows, buildModelPickerRows, codexModelShown, type ModelRegistry } from '../../../shared/model-registry'
@@ -11,7 +12,7 @@ import { codexModelLine, codexTurnOnScreen, CODEX_MODEL_LINE_MIN_VERSION } from 
 import { compareVersions } from '../../../shared/version-order'
 import { DEFAULT_CHOICE, NOT_OFFERED, type LevelChoice, type ModelChoice, type ModelReading, type ModelSent } from '../../../shared/providers/model-control'
 import {
-  codexModelSources, codexNextStartPatch, codexOnAnotherMachine, typeCodexCommandOnMachine, typeIntoCodexComposer,
+  codexModelSources, codexNextStartPatch, codexOnAnotherMachine, sendCodexCommand,
 } from '../../lib/codexComposer'
 
 // 2.1.3-beta.38 (lane PICKM38; ADR-053): Codex's model and effort control,
@@ -20,8 +21,8 @@ import {
 // main has read it), the older versions of each line folded under More
 // versions (codexOlderModels below); the levels are those the model
 // runs. On a live run of Codex 0.164.0 or later a pick types a /model line
-// that applies at once (shared/codex-screen.ts codexModelLine, typed by the
-// composer door with its gates unchanged); on an older or unknown version,
+// that applies at once (shared/codex-screen.ts codexModelLine, typed by main:
+// lib/codexComposer.ts sendCodexCommand); on an older or unknown version,
 // or on another machine, either control opens Codex's own picker (a bare
 // /model); with no live run a pick is saved for the next start.
 
@@ -153,16 +154,15 @@ const codexModelControl: SessionModelControl = {
     const line = codexModelLine(null, id, { slugs: rowsOf(registry).map((r) => r.value), levels })
     return line ? { kind: 'line', line } : { kind: 'refused', why: NOT_OFFERED }
   },
-  // The composer door, its gates unchanged: on this computer typed only into
-  // the ready, empty composer, Enter pressed once it shows exactly the line;
-  // on another machine main types the bare /model there (its stricter read).
-  send: (s, what) => {
-    if (codexOnAnotherMachine(s)) {
-      if (what.kind !== 'picker') return { typed: false, reason: NOT_OFFERED }
-      return typeCodexCommandOnMachine(s.id, '/model').then((n): ModelSent => (n === null ? { typed: true } : { typed: false, reason: n }))
-    }
-    const typing = typeIntoCodexComposer(s.id, what.kind === 'picker' ? '/model' : what.line)
-    return typing.typed ? { typed: true, cancel: typing.cancel } : { typed: false, reason: typing.reason ?? null }
+  // 2.1.3-beta.42 (#847, #853): main types it, on this computer as on another
+  // machine, by its rule for a running turn (pty:submitCommand); one that
+  // waits for the turn says so. A tab on another machine takes the bare
+  // /model only (takesLine).
+  send: (s, what, waiting) => {
+    if (codexOnAnotherMachine(s) && what.kind !== 'picker') return { typed: false, reason: NOT_OFFERED }
+    const line = what.kind === 'picker' ? '/model' : what.line as CliBarCommand
+    return sendCodexCommand(s.id, line, undefined, waiting)
+      .then((n): ModelSent => (n === null ? { typed: true } : { typed: false, reason: n }))
   },
 }
 

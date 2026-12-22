@@ -842,12 +842,20 @@ export type SubmitNotDeliveredReason = 'busy-timeout' | 'prompt-on-screen' | 'to
  *  the key. Absent for a question that was up for the whole wait, when
  *  nothing was written. A caller that writes the same text again later must
  *  not do so on `typed`: the agent could get it twice. */
-export type SubmitTextResult = { delivered: true } | { delivered: false; reason: SubmitNotDeliveredReason; typed?: true }
+export type SubmitTextResult = { delivered: true } | { delivered: false; reason: SubmitNotDeliveredReason; typed?: true; why?: SubmitNotSentWhy }
 
-/** 2.1.3-beta.25 plan phase 3: the CLI commands the
- *  status strip (Compact) and the command bar (the model pill) have main type
- *  into a Codex session on another machine (pty:submitCommand). */
-export type CliBarCommand = '/compact' | '/model'
+/** 2.1.3-beta.42 (#853): what was in the way of a text that was not sent, for
+ *  a caller with a rule for a running turn: the CLI was working, something
+ *  was already typed at its prompt, it was still starting, or its screen did
+ *  not read. A question on screen is said by the reason (`prompt-on-screen`). */
+export type SubmitNotSentWhy = 'working' | 'text-at-prompt' | 'starting' | 'unreadable'
+
+/** 2.1.3-beta.25 plan phase 3, widened in 2.1.3-beta.42 (#847, #853): a
+ *  control line of the CLI's own that the window asks main to type
+ *  (pty:submitCommand): Compact, /model with or without a pick,
+ *  /permissions. Main asks the session's package which lines it has
+ *  (controlLine) and types no other text. */
+export type CliBarCommand = '/compact' | '/model' | `/model ${string}` | '/permissions' | `/permissions ${string}`
 
 /** 2.1.3-beta.25 plan phase 3, fix round 1: why main could not type a Codex
  *  Plan mode launch's /plan on another machine (pty:planModeNote), as the
@@ -873,7 +881,9 @@ export type PromptButtonResult =
   | { outcome: 'sent' }
   | { outcome: 'typed'; reason?: 'refused-text' }
   | { outcome: 'dropped' }
-  | { outcome: 'not-sent'; reason: SubmitNotDeliveredReason }
+  /** `typed` (2.1.3-beta.42, #853): the text was written before the answer,
+   *  so it may already be at the session: no second send is offered. */
+  | { outcome: 'not-sent'; reason: SubmitNotDeliveredReason; typed?: true }
 
 /** Ask Conductor's one-line notices from main, drawn in the dock (P4.3):
  *  `removed` counts the characters taken out of a question before it was
@@ -882,7 +892,7 @@ export type PromptButtonResult =
  *  keeps the question. */
 export type AskConductorNotice =
   | { sessionId: string; kind: 'removed'; count: number }
-  | { sessionId: string; kind: 'not-delivered'; reason: SubmitNotDeliveredReason }
+  | { sessionId: string; kind: 'not-delivered'; reason: SubmitNotDeliveredReason; typed?: true }
 
 /** A queued Agent Canvas marker the submit primitive could not deliver
  *  (P4.1), or a Claude Code marker dropped untyped

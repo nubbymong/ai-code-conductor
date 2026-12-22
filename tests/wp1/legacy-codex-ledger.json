@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "3716cf1809cb399b4f2a736cef7442ece8dde64d554e1d9fe9d0d0935ca60a99",
-  "manifestHead": "7a41d96b9fe51ade7525e8e1126fa55f47a72e1d",
+  "manifestPathDigest": "910a1914d06dc37a9f9d7523999574299d9eeb5ce6b92ce7f444aa1930293c19",
+  "manifestHead": "71b34e99def67694e50b479c2dbf5c862b7f9425",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -1909,6 +1909,16 @@
       "disposition": "added",
       "evidence": "ADR-030 probe P11 (2.1.3-beta.16 section X1): a measurement, on the Windows test machine, of whether Claude Code and Codex attach an image from an inserted path as a bracketed paste and as typed text; never shipped and never run in CI; no legacy Codex code path; listed in the repository-wide legacy Codex manifest, zero unmatched at the merge gate (WP1.67), tests/wp1/legacy-codex-gate.test.ts",
       "note": "the P11 driver; runs a Codex CLI in a fresh environment whose CODEX_HOME is the probe's own temporary folder"
+    },
+    {
+      "path": "helper/probes/p11-tool-server.cjs",
+      "predicates": [
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "ADR-030 probe P11, 2.1.3-beta.42 CTRL42 PR 1: a small tool server of the conformance test's own, which the real CLI is given so that it can ask to approve a tool; never shipped; no legacy Codex code path (WP1.67), tests/wp1/legacy-codex-gate.test.ts",
+      "note": "used by tests/integration/codex-real-cli-conformance.test.ts only"
     },
     {
       "path": "helper/probes/p18-stand-in.cjs",
@@ -8887,7 +8897,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new 2.1.3-beta.25 plan phase 3 test: pty:submitCommand, the IPC side of Compact and the model pill on a Codex session on another machine, is answered only to the app's own window with a strict payload (only /compact and /model), hands the command to main's door (session-input submitCliCommand) and never writes it raw, refuses a partner terminal's id, and the preload bridge invokes exactly that channel (WP1.33, WP1.68); tests/unit/main/cli-command-ipc.test.ts",
+      "evidence": "new 2.1.3-beta.25 plan phase 3 test: pty:submitCommand, the IPC side of Compact and the model pill on a Codex session on another machine, is answered only to the app's own window with a strict payload (since 2.1.3-beta.42, CTRL42 PR 1, a command of at most 200 characters that main judges by the session package's control lines), hands the command to main's door (session-input submitCliCommand) and never writes it raw, refuses a partner terminal's id, and the preload bridge invokes exactly that channel (WP1.33, WP1.68); tests/unit/main/cli-command-ipc.test.ts",
       "note": ""
     },
     {
@@ -8983,6 +8993,17 @@
       "disposition": "added",
       "evidence": "new WP2 PR 4 P4.1 (row 51) test: the submit primitive (WP1.33); tests/unit/main/codex-composer-submit.test.ts; WP2 PR 4 ADR-009 round 1 (63968ba0), round 2 (b441add5): changed by the pass's fixes (WP1.33); tests/unit/main/codex-composer-submit.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/main/codex-composer-turn.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 CTRL42 PR 1 test (tests/unit/main/codex-composer-turn.test.ts): the submit primitive in a running turn: the turn rule, the waits and the reasons (WP1.33); tests/unit/main/codex-composer-turn.test.ts",
+      "note": "created by CTRL42 PR 1 (#853, #851)"
     },
     {
       "path": "tests/unit/main/codex-effort-allowlist.test.ts",
@@ -9245,6 +9266,17 @@
       "disposition": "added",
       "evidence": "new WP2 PR 4 P4.1 (row 51) test: main's headless pane of a Codex run (WP1.33); tests/unit/main/codex-session-screen.test.ts; WP2 PR 4 lane A round 2 (9e200c0a, the provider port; no behaviour change): the caller's clamp with its shared state, the refusal without one, a throwing clamp dropping the chunk (WP1.33); tests/unit/main/codex-session-screen.test.ts; WP2 PR 4 ADR-009 round 1 (63968ba0): changed by the pass's fixes (WP1.33); tests/unit/main/codex-session-screen.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/main/codex-session-turn.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 CTRL42 PR 1 test (tests/unit/main/codex-session-turn.test.ts): the run screen and the doors over a working session, here and on another machine (WP1.33); tests/unit/main/codex-session-turn.test.ts",
+      "note": "created by CTRL42 PR 1 (#853, #851)"
     },
     {
       "path": "tests/unit/main/codex-spawn-identity.test.ts",
@@ -10606,6 +10638,16 @@
       "note": "created by the clipboard paste; fake ports and a fake clock, no process"
     },
     {
+      "path": "tests/unit/main/session-input-control-line.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 CTRL42 PR 1 test (tests/unit/main/session-input-control-line.test.ts): the command door types the package's own control lines and nothing else (WP1.33); tests/unit/main/session-input-control-line.test.ts",
+      "note": "created by CTRL42 PR 1 (#853, #851)"
+    },
+    {
       "path": "tests/unit/main/session-input-first-command.test.ts",
       "predicates": [
         "P13"
@@ -10645,6 +10687,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.18 section 4 test (tests/unit/main/session-input-third-provider.test.ts): a stand-in third provider gets nothing typed at the doors that fell through to Claude Code, and its own member at each of the five doors; the module names no provider (WP1.68); 2.1.3-beta.22 (ADR-032): the image door's cases deleted with the door; four doors are checked (WP1.68); tests/unit/main/session-input-third-provider.test.ts",
       "note": "P13: the registry mock's Codex run screen (close and resize) and the base port's Codex-shaped fakes"
+    },
+    {
+      "path": "tests/unit/main/session-input-waiting.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 CTRL42 PR 1 test (tests/unit/main/session-input-waiting.test.ts): a submission that waits for a turn is told once and is not typed twice (WP1.33); tests/unit/main/session-input-waiting.test.ts",
+      "note": "created by CTRL42 PR 1 (#853, #851)"
     },
     {
       "path": "tests/unit/main/session-input.test.ts",
@@ -14987,6 +15039,16 @@
       "note": "loads helper/probes/p3-p6-linux.cjs without connecting to a host"
     },
     {
+      "path": "tests/unit/scripts/p11-model-stand-in-hold.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 CTRL42 PR 1 test (tests/unit/scripts/p11-model-stand-in-hold.test.ts): the model stand-in holds a turn open and releases it with a scripted tool call (WP1.33); tests/unit/scripts/p11-model-stand-in-hold.test.ts",
+      "note": "created by CTRL42 PR 1 (#853, #851)"
+    },
+    {
       "path": "tests/unit/scripts/paste-e2e-job.test.ts",
       "predicates": [
         "P13"
@@ -15293,6 +15355,17 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.13 section B2 test (tests/unit/shared/codex-screen-title.test.ts): a title starting with a braille spinner (U+2800 to U+28FF) and a space reads busy and nothing else does; the reader reads a ready or warning-count screen busy under it, keeps a draft's text, and a prompt, Codex starting or no composer read as before; the typed-text readers refuse under it (WP1.68)",
       "note": "created by 2.1.3-beta.13 section B2; pure rows, nothing started"
+    },
+    {
+      "path": "tests/unit/shared/codex-screen-turn.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 CTRL42 PR 1 test (tests/unit/shared/codex-screen-turn.test.ts): the reader takes the screens of a running turn (WP1.33); tests/unit/shared/codex-screen-turn.test.ts",
+      "note": "created by CTRL42 PR 1 (#853, #851)"
     },
     {
       "path": "tests/unit/shared/codex-screen-warning-row.test.ts",

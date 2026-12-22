@@ -128,7 +128,7 @@ describe('a prompt button is never probed', () => {
     click('Explain')
     // #333: main types it, by one rule; the bar passes the text and no Enter.
     expect(submitPrompt).toHaveBeenCalledTimes(1)
-    expect(submitPrompt).toHaveBeenCalledWith({ sessionId: 's-1', text: 'explain this' })
+    expect(submitPrompt).toHaveBeenCalledWith({ sessionId: 's-1', text: 'explain this' }, expect.any(Function))
     expect(ptyWrite).not.toHaveBeenCalled()
     expect(probe).not.toHaveBeenCalled()
   })

@@ -52,11 +52,11 @@ import NotesTool, { type NotesToolHandle } from './command-bar/NotesTool'
 import { CommandIcon } from './command-icons'
 import { DEFAULT_COMMAND_COLOR } from '../lib/command-swatches'
 import { writeSessionInput, dropTmuxCopyModeBelief } from './terminal/tmuxWheelScroll'
-import { usePasteHintStore } from '../stores/pasteHintStore'
-import type { PromptButtonResult, SubmitNotDeliveredReason } from '../../shared/types'
+import { usePasteHintStore, type TabNoticeInput } from '../stores/pasteHintStore'
+import type { PromptButtonResult, SubmitNotDeliveredReason, SubmitNotSentWhy } from '../../shared/types'
 import { claudeNotReadyWhyOf, type ClaudeNotReadyWhy } from '../../shared/claude-screen'
-import { BROADCAST_SIDES, broadcastTargets, broadcastTargetsOn, broadcastPrompt, broadcastNote, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, savedBroadcastSide, tallyBroadcast, announcementText, leftOutOf, missedCount, resendIdsOf, type BroadcastSide, type BroadcastTally } from '../lib/commandBroadcast'
-import { PARTNER_NOT_TYPED, TOAST_MS, TOAST_WORDS, partnerNotTyped, sentTo, sentWithout } from '../lib/tab-toast-words'
+import { BROADCAST_SIDES, broadcastTargets, broadcastTargetsOn, broadcastPrompt, broadcastNote, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, savedBroadcastSide, tallyBroadcast, announcementText, leftOutOf, missedCount, resendIdsOf, submitNotSentWhyOf, waitingName, newBroadcast, type Broadcast, type BroadcastSide, type BroadcastTally } from '../lib/commandBroadcast'
+import { PARTNER_NOT_TYPED, TOAST_MS, TOAST_WORDS, partnerNotTyped, sentWithout, waitingFor } from '../lib/tab-toast-words'
 import { partnerFor, placeApplies, tabIsFar, PLACE_WORDS } from '../lib/command-place'
 import { SHOWS_IN_WORDS } from '../lib/shows-in-words'
 import { configListOf, showsInConfig } from '../../shared/command-shows-in'
@@ -115,6 +115,16 @@ const CLAUDE_PROMPT_NOT_UP: Record<ClaudeNotReadyWhy, string> = {
   'text-at-prompt': 'Not sent: text at prompt',
 }
 
+/** 2.1.3-beta.42 (#853): a session that takes a text into a running turn
+ *  says what was in the way of one not sent, by its why word, in place of
+ *  "session busy". `name`: its assistant. */
+const SUBMIT_NOT_SENT: Record<SubmitNotSentWhy, (name: string) => string> = {
+  working: (name) => `Not sent: ${name} is working`,
+  'text-at-prompt': () => 'Not sent: text at prompt',
+  starting: (name) => `Not sent: ${name} starting`,
+  unreadable: () => 'Not sent: prompt not readable',
+}
+
 /** The bar's note for a prompt button's answer, or null when there is nothing
  *  to say. Plan D24: a prompt sent without characters the
  *  session's prompt could not take says how many, as a state (lane L18's
@@ -122,9 +132,12 @@ const CLAUDE_PROMPT_NOT_UP: Record<ClaudeNotReadyWhy, string> = {
  *  nothing: since 2.1.3-beta.31 only "Type it only" gives one (lane L11
  *  removed the note for a text left unsent in the prompt, which no prompt
  *  door gives any more: the answer type still allows its reason). */
-function promptButtonNote(result: PromptButtonResult): string | null {
+function promptButtonNote(result: PromptButtonResult, name: string): string | null {
   if (!result || typeof result !== 'object') return null
   if (result.outcome === 'not-sent') {
+    if (result.typed === true) return TOAST_WORDS.mayBeSent
+    const inTheWay = result.reason === 'busy-timeout' ? submitNotSentWhyOf(result) : null
+    if (inTheWay) return SUBMIT_NOT_SENT[inTheWay](name)
     const why = result.reason === 'prompt-on-screen' ? claudeNotReadyWhyOf((result as { why?: unknown }).why) : null
     return why ? CLAUDE_PROMPT_NOT_UP[why] : PROMPT_NOT_SENT[result.reason] ?? PROMPT_NOT_SENT['session-gone']
   }
@@ -152,6 +165,10 @@ const NOT_SENT_AGAIN: ReadonlySet<SubmitNotDeliveredReason> = new Set<SubmitNotD
  *  a 'claude-running' partner reached its shell first. One small entry per
  *  partner id, overwritten by its next connection. */
 const partnersAtShell = new Map<string, string>()
+
+/** #853: the broadcast each tab's user pressed, or sent again, last. Outside
+ *  the component, which is made again when the tab changes. */
+const latestBroadcast = new Map<string, Broadcast>()
 
 /** The key of the session's machine's partner connection: the session's
  *  createdAt (a Restart of the session) and that partner's own restart count
@@ -494,11 +511,20 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     // The tab's run at the press (TabToast tabRunStamp): a Restart of the
     // tab resolves the refusal, whose session is then a new one.
     const run = tabRunStamp(session ?? undefined)
+    const name = waitingName(session ? [session] : [], session ? [session.id] : [])
+    // #853: the text waits for the turn to end; the tab says so until it went.
+    let waited = false
+    const waiting = () => {
+      waited = true
+      usePasteHintStore.getState().notify(tab, { text: waitingFor(name), tone: 'info', ms: null, origin: 'prompt', run, copy: text })
+    }
     const say = (result: PromptButtonResult) => {
+      // A repeat of a text still in hand: its first press answers for both.
+      if (result && typeof result === 'object' && result.outcome === 'dropped') return
       const store = usePasteHintStore.getState()
-      const note = promptButtonNote(result)
+      const note = promptButtonNote(result, name)
       if (note && result && typeof result === 'object' && result.outcome === 'not-sent') {
-        const offer = NOT_SENT_AGAIN.has(result.reason) ? {} : {
+        const offer = result.typed === true || NOT_SENT_AGAIN.has(result.reason) ? {} : {
           action: {
             label: TOAST_WORDS.sendAgain,
             run: () => {
@@ -512,10 +538,10 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
         return
       }
       if (note) store.notify(tab, { text: note, tone: 'ok', ms: TOAST_MS.sent, origin: 'prompt' })
-      else if (again) store.notify(tab, { text: TOAST_WORDS.promptSent, tone: 'ok', ms: TOAST_MS.sent, origin: 'prompt' })
+      else if (again || waited) store.notify(tab, { text: TOAST_WORDS.promptSent, tone: 'ok', ms: TOAST_MS.sent, origin: 'prompt' })
       else store.resolve(tab, 'prompt')
     }
-    void window.electronAPI.pty.submitPrompt({ sessionId: ptyId, text })
+    void window.electronAPI.pty.submitPrompt({ sessionId: ptyId, text }, waiting)
       .then(say, () => say({ outcome: 'not-sent', reason: 'session-gone' }))
   }
 
@@ -530,48 +556,63 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
    * read back, where the text may still sit); with none, the note is an
    * error that says so and goes by its time. `keepCopy`: an announcement,
    * whose draft is gone, waits until its text is copied and it is dismissed,
-   * so nothing is lost without the user's word.
+   * so nothing is lost without the user's word. #853: `cast` is the broadcast
+   * the count is of: its toast is its own, it speaks only when its record says
+   * something not yet told, and once a newer press is in the tab it says only
+   * a miss, behind that one's toast.
    */
-  const sayBroadcast = (tally: BroadcastTally, text: string, keepCopy: boolean) => {
-    const note = broadcastNote(tally)
-    if (!note) return
+  const sayBroadcast = (tally: BroadcastTally, text: string, keepCopy: boolean, cast?: Broadcast) => {
+    const note = broadcastNote(tally, tally.waits.length ? waitingName(useSessionStore.getState().sessions, tally.waits) : undefined)
     const store = usePasteHintStore.getState()
+    const origin = cast?.origin ?? 'broadcast'
+    const older = !!cast && latestBroadcast.get(sessionId) !== cast
+    // #853: a note that said some wait is resolved by the count that follows.
+    if (!note || (older && missedCount(tally) === 0)) { store.resolve(sessionId, origin); return }
     const hint = note.hint ? [note.hint] : undefined
     const resend = resendIdsOf(tally)
+    if (cast) {
+      const telling = JSON.stringify([note, resend])
+      if (cast.told === telling) return
+      cast.told = telling
+    }
+    if (older) store.resolve(sessionId, origin)
+    const notify = (notice: Omit<TabNoticeInput, 'text' | 'hint' | 'origin'>) => store.notify(sessionId, { text: note.text, hint, origin, behind: older, ...notice })
     if (resend.length > 0) {
-      store.notify(sessionId, {
-        text: note.text, hint, tone: note.tone, ms: null, origin: 'broadcast', copy: text, dismissAfterCopy: keepCopy,
-        action: { label: TOAST_WORDS.sendAgain, run: () => sendBroadcastAgain(resend, text, keepCopy) },
+      notify({
+        tone: note.tone, ms: null, copy: text, dismissAfterCopy: keepCopy,
+        action: { label: TOAST_WORDS.sendAgain, run: () => sendBroadcastAgain(resend, text, keepCopy, cast!) },
       })
       return
     }
     if (note.tone === 'error' && keepCopy) {
-      store.notify(sessionId, { text: note.text, hint, tone: 'error', ms: null, origin: 'broadcast', copy: text, dismissAfterCopy: true })
+      notify({ tone: 'error', ms: null, copy: text, dismissAfterCopy: true })
       return
     }
-    store.notify(sessionId, { text: note.text, hint, tone: note.tone, ms: note.tone === 'ok' ? TOAST_MS.sent : TOAST_MS.paste, origin: 'broadcast' })
+    if (tally.waits.length > 0) {
+      // Stays until the count that follows takes its place.
+      notify({ tone: note.tone, ms: null, copy: text, dismissAfterCopy: keepCopy })
+      return
+    }
+    notify({ tone: note.tone, ms: note.tone === 'ok' ? TOAST_MS.sent : TOAST_MS.paste })
   }
 
-  /** Send again: the text to the sessions it can help. One that has ended
-   *  since gets nothing and is counted as ended. All reached: "Sent to 2
-   *  sessions". */
-  const sendBroadcastAgain = (ids: readonly string[], text: string, keepCopy: boolean) => {
+  /** Send again: the text to the sessions it can help, their answers written
+   *  into the broadcast's record. One that has ended since gets nothing and is
+   *  counted as ended. */
+  const sendBroadcastAgain = (ids: readonly string[], text: string, keepCopy: boolean, cast: Broadcast) => {
+    latestBroadcast.set(sessionId, cast)
+    cast.told = '' // the answer to a press is news, whatever it says: the toast it was pressed on may be gone by then
     const live = new Set(liveBroadcastPick(useSessionStore.getState().sessions, ids))
     const gone: PromptButtonResult = { outcome: 'not-sent', reason: 'session-gone' }
+    const say = (tally: BroadcastTally) => sayBroadcast(tally, text, keepCopy, cast)
     void broadcastPrompt(
       text,
       ids,
-      (args) => (live.has(args.sessionId) ? window.electronAPI.pty.submitPrompt(args) : Promise.resolve(gone)),
+      (args, onWaiting) => (live.has(args.sessionId) ? window.electronAPI.pty.submitPrompt(args, onWaiting) : Promise.resolve(gone)),
       (id) => { if (live.has(id)) dropTmuxCopyModeBelief(id) },
-    ).then((tally) => {
-      const reached = tally.sent + tally.typed
-      if (missedCount(tally) === 0 && reached > 0) {
-        usePasteHintStore.getState().notify(sessionId, { text: sentTo(reached), tone: 'ok', ms: TOAST_MS.sent, origin: 'broadcast' })
-        return
-      }
-      if (missedCount(tally) === 0) usePasteHintStore.getState().resolve(sessionId, 'broadcast')
-      else sayBroadcast(tally, text, keepCopy)
-    })
+      say,
+      cast.answers,
+    ).then(say)
   }
 
   /**
@@ -864,6 +905,15 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   const canBroadcastOnce = (cmd: CustomCommand): boolean =>
     !!caps.agent && !caps.isAsk && oneOffBroadcastBlocker(cmd) === null && typeof window.electronAPI?.pty?.submitPrompt === 'function'
 
+  /** One press that sends to many sessions, with its own record and toast. */
+  const sendToMany = (text: string, targets: readonly string[], keepCopy: boolean) => {
+    const cast = newBroadcast()
+    latestBroadcast.set(sessionId, cast)
+    const say = (tally: BroadcastTally) => sayBroadcast(tally, text, keepCopy, cast)
+    void broadcastPrompt(text, targets, (args, onWaiting) => window.electronAPI.pty.submitPrompt(args, onWaiting), dropTmuxCopyModeBelief, say, cast.answers)
+      .then(say)
+  }
+
   /**
    * #399: send this button's prompt to each of `targets` (the sessions the
    * chooser's answer reaches at the press, #413), each through its own prompt
@@ -878,8 +928,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     trackUsage('commands.broadcast')
     const showAgentPane = !!isPartnerActive && !!onTogglePartner && targets.includes(sessionId)
     if (showAgentPane) onTogglePartner?.()
-    void broadcastPrompt(text, targets, (args) => window.electronAPI.pty.submitPrompt(args), dropTmuxCopyModeBelief)
-      .then((tally) => sayBroadcast(tally, text, false))
+    sendToMany(text, targets, false)
     const webViewUrl = cmd.webView?.enabled ? cmd.webView.url : null
     if (webViewUrl) startWebviewPolling(webViewUrl)
     else if (webviewUrls.length > 0) void probeWebviewUrls(webviewKey, webviewUrls)
@@ -996,8 +1045,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     // The broadcast feature's own id: an announcement is a send to many
     // sessions (a dedicated id needs its tips-store entry first).
     trackUsage('commands.broadcast')
-    void broadcastPrompt(text, targets, (args) => window.electronAPI.pty.submitPrompt(args), dropTmuxCopyModeBelief)
-      .then((tally) => sayBroadcast(tally, text, true))
+    sendToMany(text, targets, true)
     // The keyboard goes back to the pane this tab shows.
     const keyboardTo = isPartnerActive && partnerInViewId ? partnerInViewId : sessionId
     window.dispatchEvent(new CustomEvent('ccc:focus-terminal', { detail: { sessionId: keyboardTo } }))

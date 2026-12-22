@@ -1,4 +1,4 @@
-import { ipcMain, BrowserWindow, app } from 'electron'
+import { ipcMain, BrowserWindow, app, type IpcMainInvokeEvent } from 'electron'
 import { z } from 'zod'
 import { spawnPty, writePty, resizePty, killPty, holdsCodexLaunchLease, codexLaunchLeaseTaken, beginSpawnPreparation, isSessionLiveOrStarting, SSHOptions, getKeptCodexConversation, getKeptCodexConversationSource, codexRunEnded, codexConversationHeldElsewhere, endAgentRunsInFolder } from '../pty-manager'
 import type { CodexLaunch } from '../pty-manager'
@@ -759,15 +759,28 @@ export const PROMPT_BUTTON_MAX_CHARS = 100_000
 const promptSubmitSchema = z.object({
   sessionId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
   text: z.string().min(1).max(PROMPT_BUTTON_MAX_CHARS),
+  /** #853: the number the preload hears "waiting" back by. */
+  waitId: z.number().int().positive().optional(),
 }).strict()
 
 /** 2.1.3-beta.25 plan phase 3: `pty:submitCommand`'s
- *  payload: the session and one of the two CLI commands the status strip and
- *  the command bar type (CliBarCommand), exactly; strict. */
+ *  payload: the session and a command line; strict. Which lines are typed is
+ *  the session's package's own list (session-input submitCliCommand,
+ *  controlLine): this only bounds what is handed to it. */
 const cliCommandSchema = z.object({
   sessionId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
-  command: z.enum(['/compact', '/model']),
+  command: z.string().min(1).max(200),
+  waitId: z.number().int().positive().optional(),
 }).strict()
+
+/** #853: tells the window that the text of its call `waitId` waits for a turn
+ *  to end, for a call that asked to be told. */
+function tellWaiting(e: IpcMainInvokeEvent, waitId: number | undefined): [() => void] | [] {
+  if (waitId === undefined) return []
+  return [() => {
+    try { if (!e.sender.isDestroyed()) e.sender.send(IPC.PTY_SUBMIT_WAITING, waitId) } catch { /* the window is going */ }
+  }]
+}
 
 /** #333: Settings, Custom Commands, "Prompt buttons": type only when the
  *  saved settings say exactly 'type'; anything else sends (the default). */
@@ -967,26 +980,42 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   // window only; the text is never logged. Since 2.1.3-beta.22 (ADR-032)
   // it carries no image path: the image branch was the
   // path route's, deleted with it, and a payload naming one is refused.
+  /** #853: how each running prompt call that may wait is taken back, by the
+   *  number its sender gave it. */
+  const takeBacks = new Map<number, () => void>()
+  ipcMain.on(IPC.PTY_SUBMIT_DROP, (e, waitId: unknown) => {
+    if (fromApp(e) && typeof waitId === 'number') takeBacks.get(waitId)?.()
+  })
   ipcMain.handle(IPC.PTY_SUBMIT_PROMPT, async (e, args: unknown): Promise<PromptButtonResult> => {
     if (!fromApp(e)) return { outcome: 'not-sent', reason: 'session-gone' }
     const parsed = promptSubmitSchema.safeParse(args)
     if (!parsed.success) return { outcome: 'not-sent', reason: 'refused-text' }
     if (isPartnerPtyId(parsed.data.sessionId)) return { outcome: 'not-sent', reason: 'session-gone' }
-    return submitPrompt(parsed.data.sessionId, parsed.data.text, promptButtonMode())
+    const { sessionId, text, waitId } = parsed.data
+    const [waiting] = tellWaiting(e, waitId)
+    if (waitId === undefined) return submitPrompt(sessionId, text, promptButtonMode())
+    let wanted = true
+    const takeBack = (): void => { wanted = false }
+    takeBacks.set(waitId, takeBack)
+    try {
+      return await submitPrompt(sessionId, text, promptButtonMode(), waiting, () => wanted)
+    } finally {
+      if (takeBacks.get(waitId) === takeBack) takeBacks.delete(waitId)
+    }
   })
 
-  // 2.1.3-beta.25 plan phase 3: Compact (the status
-  // strip) or the model pill (the command bar) on a Codex session on another
-  // machine through the session helper: main types the command by the run
-  // screen's rule, reading the holder's screen there (session-input
-  // submitCliCommand), never as a raw write. The app's window only; only
-  // /compact and /model; a partner terminal's id is refused (it runs no CLI).
+  // 2.1.3-beta.25 plan phase 3: one of the CLI's own control lines from the
+  // status strip or the command bar: main types it by the run screen's rule,
+  // reading the run's screen (its pane here, its holder's on another machine;
+  // session-input submitCliCommand), never as a raw write. The app's window
+  // only; only the lines the session's package lists; a partner terminal's id
+  // is refused (it runs no CLI).
   ipcMain.handle(IPC.PTY_SUBMIT_COMMAND, async (e, args: unknown): Promise<SubmitTextResult> => {
     if (!fromApp(e)) return { delivered: false, reason: 'session-gone' }
     const parsed = cliCommandSchema.safeParse(args)
     if (!parsed.success) return { delivered: false, reason: 'refused-text' }
     if (isPartnerPtyId(parsed.data.sessionId)) return { delivered: false, reason: 'session-gone' }
-    return submitCliCommand(parsed.data.sessionId, parsed.data.command)
+    return submitCliCommand(parsed.data.sessionId, parsed.data.command, ...tellWaiting(e, parsed.data.waitId))
   })
 
   // The body of pty:spawn. `claim` holds the one-at-a-time gate's ticket for this

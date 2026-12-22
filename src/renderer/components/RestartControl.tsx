@@ -61,7 +61,7 @@ import {
   type WaitingUpdate,
   type WarningChip,
 } from '../lib/restartControl'
-import { runRestart, tellSession } from '../lib/restartRun'
+import { dropWaitingTell, runRestart, tellSession } from '../lib/restartRun'
 
 /** How often the shown tab's screen is read for its harness's update notice
  *  and its background tasks. */
@@ -222,6 +222,8 @@ export function RestartControl({ session, viaHelper, pillClass }: {
   const restartNow = (withUpdate: boolean) => {
     const pick = warning?.pick === true
     close(false)
+    // The restart goes on; it does not wait for a heads-up that does (#853).
+    dropWaitingTell(sessionId)
     void runRestart({
       sessionId,
       kind,
@@ -288,8 +290,8 @@ export function RestartControl({ session, viaHelper, pillClass }: {
           told={told}
           danger={working}
           onTell={tell}
-          onCancel={() => close(true)}
-          onDismiss={() => close(false)}
+          onCancel={() => { dropWaitingTell(sessionId); close(true) }}
+          onDismiss={() => { dropWaitingTell(sessionId); close(false) }}
           onRestart={() => restartNow(!asIs)}
         />
       )}
