@@ -13,8 +13,12 @@
 // clock are injected (the driver is ./session-screen.ts, which reads a bounded
 // headless pane fed by the session's own output, or, from 2.1.3-beta.14 B2,
 // the screen of the session helper's holder for a session it holds). The one rule that
-// decides whether Codex may be typed into (2.1.3-beta.42, #853): the window's own copy
+// types a text into Codex (2.1.3-beta.42, #853): the window's own copy
 // (src/renderer/lib/codexComposer.ts) went then, and the Watchdog's in section A2.
+// Two checks of the screen stand beside it in main, for what is not this rule's
+// text: the picture key (./session-screen.ts) and the Watchdog's hold before it
+// hands a line here (src/main/watchdog/codex-patterns.ts). The meta test
+// codex-one-typing-door names both.
 //
 // The rule, from the probes of the real 0.153.4 and 0.155.1 TUIs:
 //  - one write of a text and Enter never submits; the text in one write, then
