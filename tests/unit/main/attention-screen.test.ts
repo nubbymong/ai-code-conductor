@@ -142,19 +142,20 @@ describe.each(ASSISTANTS)('a question ends once the screen no longer shows it: %
     }
   })
 
-  it('with two questions, one screen without one may be the moment between them: a second, after new output, ends them', async () => {
+  it('with two questions, one screen without one may be the moment between them: one more reading, on its own, ends them', async () => {
     const s = session(facts)
     s.shows(Q)
     s.send(...asks('c1', 'a1'), ...asks('c2', 'a2'))
     await drawn()
     s.shows(GONE)
     s.key()
-    await drawn()
+    draw()
+    await later()
     expect(s.marked(), 'one screen without a question').toBe(true)
-    await later(5_000)
-    expect(s.marked(), 'and nothing new drawn').toBe(true)
-    await drawn()
-    expect(s.marked()).toBe(false)
+    const reads = s.reads()
+    await later()
+    expect(s.marked(), 'a second one, with nothing new drawn').toBe(false)
+    expect(s.reads()).toBe(reads + 1)
   })
 
   it('the second question shows after the first is answered: the mark stands, and goes when it is answered too', async () => {
@@ -168,10 +169,13 @@ describe.each(ASSISTANTS)('a question ends once the screen no longer shows it: %
     s.shows(Q)
     await drawn()
     expect(s.marked()).toBe(true)
+    const reads = s.reads()
+    await later(5_000)
+    expect(s.reads(), 'one more reading, not a timer that repeats').toBe(reads)
     s.shows(GONE)
     s.key()
     await drawn()
-    await drawn()
+    await later()
     expect(s.marked()).toBe(false)
   })
 
