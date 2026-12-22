@@ -360,6 +360,9 @@ export interface Session {
    *  re-attached tab, another machine, a version not read) the strip's Model
    *  and Effort take the harness's own picker. */
   launchedCliVersion?: string
+  /** #854 (ADR-069): this tab has said once that a program's copy was not
+   *  taken. Not persisted. */
+  programCopyHinted?: boolean
   /** WP2: the provider account this Codex session runs under, copied from
    *  its config (an opaque registry id). Absent = the provider default. The
    *  per-launch acknowledgement an unverified sign-in needs is never kept

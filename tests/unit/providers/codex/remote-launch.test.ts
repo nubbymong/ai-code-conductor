@@ -41,6 +41,7 @@ vi.mock('../../../../src/main/config-manager', async (importOriginal) => ({
 import { CodexProvider } from '../../../../src/main/providers/codex'
 import { codexHookCommand, codexHookConfigArgs, CODEX_HOOK_EVENTS } from '../../../../src/main/providers/codex/hooks'
 import { codexHeldToolLaunch } from '../../../../src/main/providers/codex/held-tool-launch'
+import { codexOverSshEnv } from '../../../../src/main/providers/codex/over-ssh-env'
 import { codexRemoteLaunch, codexRemoteArgs, codexRemoteConversation, codexRemoteProgram, codexAccountField, codexAccountUsage, codexHomeEnv, CODEX_REMOTE_ACCOUNTS, CODEX_REMOTE_USAGE_CURRENT_MS, CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_LAUNCH_FILE, CODEX_SIGN_IN_ARGS } from '../../../../src/main/providers/codex/remote-launch'
 import { helperHookCommandFromEnv } from '../../../../src/main/hooks/helper-hook-commands'
 import { claudeRemoteHookLauncher } from '../../../../src/main/providers/claude/remote-launch'
@@ -215,7 +216,7 @@ describe('the hooks: the helper\'s hook mode, one command for every tab', () => 
     expect(hookEntries).toHaveLength(CODEX_HOOK_EVENTS.length)
     expect(hookEntries[0]).toBe(`hooks.SessionStart=[{hooks=[{type='command',command="'${HELPER.helperPath}' hook",timeout=10,async=true}]}]`)
     // Plan phase 3: and the switch that has the hook mode post the status from Codex's session file.
-    expect(l.env).toEqual({ [HOOK_MODE_ENV.store]: HELPER.store, [HOOK_MODE_ENV.session]: SID, AICC_HELPER_STATUS_FROM: 'codex-session-file' })
+    expect(l.env).toEqual({ [HOOK_MODE_ENV.store]: HELPER.store, [HOOK_MODE_ENV.session]: SID, AICC_HELPER_STATUS_FROM: 'codex-session-file', SSH_TTY: '/dev/tty' })
     expect(l.hookKeep).toEqual(CODEX_REMOTE_HOOK_KEEP)
   })
 
@@ -257,7 +258,7 @@ describe('a Windows machine: the hook command in the form of the launcher Claude
     expect(helperHookCommandFromEnv(helper.helperPath, claudeRemoteHookLauncher(helper))).toBe(`${exe} hook`)
     const l = codexRemoteLaunch.launch(winOpts(), WIN, helper, [])
     expect(l.args.filter((a) => a.startsWith('hooks.'))).toEqual(CODEX_HOOK_EVENTS.map((ev) => entryOf(ev, `'${exe} hook'`)))
-    expect(l.env).toEqual({ [HOOK_MODE_ENV.store]: `C:\\Users\\ops\\AppData\\Local\\aicc\\${DID}\\store`, [HOOK_MODE_ENV.session]: SID, AICC_HELPER_STATUS_FROM: 'codex-session-file' })
+    expect(l.env).toEqual({ [HOOK_MODE_ENV.store]: `C:\\Users\\ops\\AppData\\Local\\aicc\\${DID}\\store`, [HOOK_MODE_ENV.session]: SID, AICC_HELPER_STATUS_FROM: 'codex-session-file', SSH_TTY: 'windows-pty' })
     expect(JSON.parse(l.files[0].content)).toEqual({ hook: `${exe} hook`, mcp: [helper.helperPath, 'mcp', '--store', helper.store, '--session', SID] })
   })
 
@@ -865,5 +866,24 @@ describe('CXSB: the Windows sandbox on another machine', () => {
     const a = codexRemoteLaunch.launch(o, WINDOWS, WIN_HELPER, []).args
     const b = codexRemoteLaunch.launch(o, WINDOWS, WIN_HELPER, [{ from: 'home', path: 'x', content: 'y' }]).args
     expect(b).toEqual(a)
+  })
+})
+
+// #854 (ADR-069): what Codex copies reaches this computer's clipboard only
+// where it sends it to the terminal, which it does where it knows it is reached
+// over the network. The session helper starts it with no SSH variable on Linux
+// and macOS, so the launch says so itself.
+describe('Codex on a machine is told it is reached over the network', () => {
+  it('names a terminal as OpenSSH does: a path on Linux and macOS, its own word on Windows', () => {
+    const l = codexRemoteLaunch.launch(opts({ permissionsPreset: 'standard' }), MACHINE, HELPER, [])
+    expect(l.env.SSH_TTY).toBe('/dev/tty')
+    expect(codexOverSshEnv(false)).toEqual({ SSH_TTY: '/dev/tty' })
+    expect(codexOverSshEnv(true)).toEqual({ SSH_TTY: 'windows-pty' })
+  })
+
+  it('not for a sign-in, which copies nothing', () => {
+    const FOLDER = '/home/dev/.aicc/accounts/acct-0123456789abcdef'
+    const l = codexRemoteLaunch.launch(opts({ permissionsPreset: 'standard' }, { configDir: FOLDER, signIn: { email: 'a@b.c' } }), MACHINE, HELPER, [])
+    expect(l.env.SSH_TTY).toBeUndefined()
   })
 })

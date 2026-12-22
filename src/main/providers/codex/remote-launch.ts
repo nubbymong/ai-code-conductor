@@ -78,6 +78,7 @@
 import { helperHookCommandForPowerShell, helperHookCommandFromEnv, hostHookLauncher } from '../../hooks/helper-hook-commands'
 import { HOOK_MODE_ENV, SID_RE } from '../../session-helper/protocol'
 import { codexExtraArgsProblem, codexExtraArgWords } from '../../../shared/extra-args'
+import { codexOverSshEnv } from './over-ssh-env'
 import { CODEX_MIN_SUPPORTED_VERSION, classifyCodexVersion, codexSignInEmail } from './cli-contract'
 import { CODEX_HOOK_EVENTS, codexHookConfigArgs } from './hooks'
 import { CODEX_CONVERSATION_ID_RE } from './rollout-lookup'
@@ -551,7 +552,9 @@ export const codexRemoteLaunch: ProviderRemoteLaunch = {
       program: codexRemoteProgram(m),
       args: codexRemoteArgs(o, helper, m),
       // On an account's own folder there, that folder is its CODEX_HOME.
-      env: codexRemoteEnv(helper, o),
+      // #854: and Codex is told it is reached over the network, so what it
+      // copies comes back to this computer (over-ssh-env.ts).
+      env: { ...codexRemoteEnv(helper, o), ...codexOverSshEnv(m.flavour === 'windows') },
       files: [{ name: CODEX_REMOTE_LAUNCH_FILE, content: codexRemoteLaunchFile(o, helper) }],
       statusKeep: CODEX_REMOTE_STATUS_KEEP,
       hookKeep: CODEX_REMOTE_HOOK_KEEP,

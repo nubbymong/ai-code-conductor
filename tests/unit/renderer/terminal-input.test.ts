@@ -84,8 +84,9 @@ describe('decideContextMenuAction', () => {
 
   it('non-classic + no selection → menu, never the old unconditional paste', () => {
     // The old "always paste" assumed CC's copy-on-select had already copied.
-    // Nothing in CCC handles OSC 52, so that premise was false — the menu
-    // gives an explicit Paste one click away instead.
+    // Nothing in CCC handled OSC 52 then, and a program's own clipboard calls
+    // are not seen at all, so that premise was false: the menu gives an
+    // explicit Paste one click away instead.
     expect(decide({ classicMode: false })).toBe('menu')
   })
 

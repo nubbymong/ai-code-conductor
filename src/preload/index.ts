@@ -263,6 +263,8 @@ export interface ElectronAPI {
     // for the path route only (ADR-032).
     /** Focus-independent clipboard text read, retried for Windows delayed-render (#145). */
     readText: () => Promise<string>
+    /** #854 (ADR-069): write the text a program in a terminal sent for the clipboard, once the window's rule has taken it. False where main refused it. */
+    writeProgramCopy: (text: string) => Promise<boolean>
   }
   /** ADR-032 (plan 2.1.3-beta.21 phase 2, 2.1.4): the image paste key (or
    *  the text paste chord with no text on the clipboard) was pressed in a
@@ -1408,7 +1410,8 @@ const electronAPI: ElectronAPI = {
     openFolder: () => ipcRenderer.invoke(IPC.DIALOG_OPEN_FOLDER)
   },
   clipboard: {
-    readText: () => ipcRenderer.invoke(IPC.CLIPBOARD_READ_TEXT)
+    readText: () => ipcRenderer.invoke(IPC.CLIPBOARD_READ_TEXT),
+    writeProgramCopy: (text: string) => ipcRenderer.invoke(IPC.CLIPBOARD_WRITE_PROGRAM_COPY, text)
   },
   paste: {
     imageKey: (press: PasteKeyPress) => ipcRenderer.invoke(IPC.PASTE_IMAGE_KEY, press),

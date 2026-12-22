@@ -27,6 +27,7 @@ import { claudeExtraArgsProblem, CLAUDE_ALLOWED } from '../../../src/shared/extr
 import { claudeExtraArgsMarks, claudeTabArgMarks, BYPASS_IN_CYCLE_WARNING } from '../../../src/shared/extra-args-marks'
 import { readClaudeScreenWhy } from '../../../src/shared/claude-screen'
 import { PASTE_MAY_BE_SENT_NOTE } from '../../../src/shared/clipboard-paste'
+import { PROGRAM_COPY_GESTURE_MS, PROGRAM_COPY_MAX_BYTES } from '../../../src/shared/program-clipboard'
 import { HELPER_CODEX_NO_PLACEHOLDER_NOTE, HELPER_NO_PLACEHOLDER_NOTE } from '../../../src/main/paste/helper-route'
 import { PARTNER_NOT_TYPED } from '../../../src/renderer/lib/tab-toast-words'
 import { DEV_CHANNELS_WARNING } from './claude-screens'
@@ -384,12 +385,30 @@ describe('app knowledge and tips after P3.15', () => {
     expect(k).not.toMatch(/so the app can still read the sandbox there as set up/)
   })
 
-  // #854: until the app takes a clipboard write from another machine, a copy
-  // Codex makes there stays there.
-  it('the known issue for a copy Codex makes on another machine, with Shift and drag as the way', () => {
-    const issue = body('known-issues').split('\n\n').find((x) => x.startsWith("A copy Codex makes in a session on another machine does not reach this computer's clipboard yet"))
-    expect(issue).toBeDefined()
-    expect(issue).toMatch(/Workaround: select with Shift and drag \(Option and drag on a Mac\), then right-click: the app copies the selection itself\./)
+  // #854 (ADR-069): a program's copy from another machine is taken, by one rule
+  // the guide states whole, and what is still not taken is a known issue.
+  it('a copy made on another machine: the guide states the rule, and the old known issue is gone', () => {
+    const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
+    expect(all).not.toContain("does not reach this computer's clipboard yet")
+    expect(all).toContain('A program in a terminal can also copy for you, by sending the text to the terminal (OSC 52).')
+    expect(all).toContain('only from the tab in front of its focused window, and only within two seconds of your own click or right press there that the program is given, or of Ctrl+C or, in a Codex session, Ctrl+O: text only, at most 100,000 bytes')
+    expect(all).toContain('A program is given your clicks only while it uses the mouse, and never a press with Shift (Option on a Mac), which selects in the app. A right-click counts, also where it opens the app\'s menu, unless Shift is held or text is selected in the app.')
+    expect(all).toContain('It never lets a program read your clipboard.')
+    expect(all).toContain('a tab on another machine then says Copy not taken, once')
+    // What telling Codex it is reached over the network also changes, where a
+    // user can meet it.
+    expect(all).toContain('a sign-in Codex asks for from inside that tab (a company gateway\'s, say) shows a code to approve in a browser anywhere, where the gateway offers it, rather than opening a browser on that machine')
+    expect(PROGRAM_COPY_GESTURE_MS).toBe(2_000)
+    expect(PROGRAM_COPY_MAX_BYTES).toBe(100_000)
+  })
+  it('the known issues for the copies still not taken on another machine, with Shift and drag as the way', () => {
+    const issues = body('known-issues').split('\n\n')
+    const typed = issues.find((x) => x.startsWith('A copy made without a click or a copy key, in a session on another machine, may not be taken'))
+    expect(typed).toContain('a typed command such as /copy, Enter on a selection, or a key in Codex\'s status card or copy picker')
+    expect(typed).toContain('The tab says Copy not taken, once.')
+    expect(typed).toMatch(/Workaround: select with Shift and drag \(Option and drag on a Mac\), then right-click: the app copies the selection itself\./)
+    const shell = issues.find((x) => x.startsWith('A program in a Terminal only tab on a Linux or Mac machine may not know that it is reached over the network'))
+    expect(shell).toMatch(/Workaround: select with Shift and drag \(Option and drag on a Mac\), then right-click; or run export SSH_TTY=\$\(tty\) in the tab before you start the program\./)
   })
 
   it('the known issue for a background process in the MXC sandbox, with its workaround', () => {

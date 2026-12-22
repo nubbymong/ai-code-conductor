@@ -78,7 +78,7 @@ describe('window IPC is registered once per process', () => {
     // CLI + clipboard handlers are delegated to their own register functions
     // called from within this once-guarded block.
     expect(body).toContain('registerCliHandlers()')
-    expect(body).toContain('registerClipboardHandlers()')
+    expect(body).toContain('registerClipboardHandlers(() => mainWindow)')
   })
 
   it("app.on('activate') / app.on('second-instance') only re-create or refocus the window: no registration on a re-entry path", () => {

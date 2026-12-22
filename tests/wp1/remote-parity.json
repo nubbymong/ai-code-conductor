@@ -879,6 +879,16 @@
    ]
   },
   {
+   "id": "N9",
+   "what": "What Codex is told about where it runs, so what it copies reaches this computer",
+   "state": "different",
+   "natural": true,
+   "why": "Natural, by reason: a program on this computer puts its copy on this computer's clipboard itself, and one on a machine can only send it to the terminal (OSC 52), from where the app takes it (ADR-069). Codex does that where it knows it is reached over the network, which it reads from SSH_TTY. The session helper starts it on a Linux or macOS machine with no SSH variable, so the remote launch sets it (src/main/providers/codex/over-ssh-env.ts); a local start does not. Codex then also does the rest of what it does over SSH (ADR-069 lists it). The app's side, taking what a program sends, is one rule for every assistant and place.",
+   "scans": [
+    "B:codex:env:SSH_TTY"
+   ]
+  },
+  {
    "id": "K1",
    "what": "Status fields: The fields a session’s status gives the tab (model, context, cost, lines, effort, fast mode, the figures between steps).",
    "state": "different",
@@ -1076,7 +1086,8 @@
     "D84",
     "N1",
     "N6",
-    "N8"
+    "N8",
+    "N9"
    ],
    "why": "A start is built by one function here and by another there, so the settings, permissions, variables and flags each gives, and every name scan B finds, fall under this kind; it is the same only when the two builders give the same."
   },
