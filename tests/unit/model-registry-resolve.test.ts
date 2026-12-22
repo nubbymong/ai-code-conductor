@@ -538,17 +538,17 @@ describe('resolveModelInfo: a dated id, and a version written with a dot', () =>
     expect(resolveModelInfo(reg, 'claude-fable-5-10')).toMatchObject({ id: 'claude-fable-5', matchKind: 'prefix' })
     // Where none does, the family's plain pattern: claude-opus-4-75 was Opus
     // 4.7, claude-sonnet-4-55 was Sonnet 4.5, claude-opus-51 was Opus 5.
-    expect(resolveModelInfo(reg, 'claude-opus-4-75')).toMatchObject({ id: 'claude-opus-5-5', matchKind: 'pattern' })
-    expect(resolveModelInfo(reg, 'claude-sonnet-4-55')).toMatchObject({ id: 'claude-sonnet-5-5', matchKind: 'pattern' })
+    expect(resolveModelInfo(reg, 'claude-opus-4-75')).toMatchObject({ id: 'claude-opus-5-6', matchKind: 'pattern' })
+    expect(resolveModelInfo(reg, 'claude-sonnet-4-55')).toMatchObject({ id: 'claude-sonnet-5-6', matchKind: 'pattern' })
     expect(resolveModelInfo(reg, 'claude-haiku-4-50')).toMatchObject({ id: 'claude-haiku-5-5', matchKind: 'pattern' })
-    expect(resolveModelInfo(reg, 'claude-opus-51')).toMatchObject({ id: 'claude-opus-5-5', matchKind: 'pattern' })
+    expect(resolveModelInfo(reg, 'claude-opus-51')).toMatchObject({ id: 'claude-opus-5-6', matchKind: 'pattern' })
     // The newest model of a family is still itself, but by its pattern now.
     expect(resolveModelInfo(reg, 'claude-haiku-5-50')).toMatchObject({ id: 'claude-haiku-5-5', matchKind: 'pattern' })
     // And a contrived name can change family: with no id to hold it, the first
     // pattern in list order places it. claude-opus-4-75-fable was Opus 4.7 and
     // gpt-5.25-opus was gpt-5.2.
     expect(resolveModelInfo(reg, 'claude-opus-4-75-fable')).toMatchObject({ id: 'claude-fable-5', family: 'fable', matchKind: 'pattern' })
-    expect(resolveModelInfo(reg, 'gpt-5.25-opus')).toMatchObject({ id: 'claude-opus-5-5', family: 'opus', matchKind: 'pattern' })
+    expect(resolveModelInfo(reg, 'gpt-5.25-opus')).toMatchObject({ id: 'claude-opus-5-6', family: 'opus', matchKind: 'pattern' })
     // A letter after the id is not a number carrying on: these stay.
     expect(resolveModelInfo(reg, 'gpt-5.5-pro')).toMatchObject({ id: 'gpt-5.5', matchKind: 'prefix' })
     expect(resolveModelInfo(reg, 'gpt-6-sol2')).toMatchObject({ id: 'gpt-6-sol', matchKind: 'prefix' })
@@ -557,7 +557,7 @@ describe('resolveModelInfo: a dated id, and a version written with a dot', () =>
 
   it('a dotted version that carries on, or that no entry lists, still goes to the family\'s plain pattern', () => {
     for (const name of ['anthropic/claude-opus-4.75', 'anthropic/claude-opus-4.7.1', 'anthropic/claude-opus-4.9', 'anthropic/claude-opus-9.1', 'Opus 4.7 (1M context)']) {
-      expect(resolveModelInfo(reg, name), name).toMatchObject({ known: true, id: 'claude-opus-5-5', matchKind: 'pattern' })
+      expect(resolveModelInfo(reg, name), name).toMatchObject({ known: true, id: 'claude-opus-5-6', matchKind: 'pattern' })
     }
     // A dot that is not between two digits is not a version's.
     expect(resolveModelInfo(reg, 'us.anthropic.claude-opus-4-7-v1:0').id).toBe('claude-opus-4-7')
@@ -572,7 +572,7 @@ describe('resolveModelInfo: a dated id, and a version written with a dot', () =>
     }
     expect(resolveModelInfo(reg, 'claude-opus-4.7.1')).toMatchObject({ id: 'claude-opus-4-7', matchKind: 'prefix' })
     expect(resolveModelInfo(reg, 'claude-opus-5.7')).toMatchObject({ id: 'claude-opus-5', matchKind: 'prefix' })
-    expect(resolveModelInfo(reg, 'claude-opus-4.75')).toMatchObject({ id: 'claude-opus-5-5', matchKind: 'pattern' })
+    expect(resolveModelInfo(reg, 'claude-opus-4.75')).toMatchObject({ id: 'claude-opus-5-6', matchKind: 'pattern' })
   })
 
   it('the name is read as written and with the dot as a hyphen, and the reading that covers more counts', () => {

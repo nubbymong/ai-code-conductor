@@ -10,7 +10,7 @@
  * only by a name nothing else places. And what it takes is held to this: its
  * ID is refused only when the bundled file alone places it by an exact id or
  * an alias (a shipped name), so an id reached by an id-prefix or a pattern
- * (claude-fable-5-3, claude-opus-5-6, gpt-5.5-pro, claude-opus-6) is its own;
+ * (claude-fable-5-3, claude-opus-5-7, gpt-5.5-pro, claude-opus-6) is its own;
  * each ALIAS is refused when the bundled file alone places it by an exact id
  * or an alias, or by an id-prefix or a pattern when it does not start with the
  * model's own id (claude-fable-5-3-20270101 and claude-fable-5-3[1m] are its
@@ -98,7 +98,7 @@ const HOSTILE: [string, (f: Loose) => void, string?][] = [
     f.models = [m, ...f.models.filter((x: Loose) => x !== m)]
   }],
   ['a shipped pattern moved from its entry to another', (f) => {
-    find(f, 'claude-opus-5-5').patterns = []
+    find(f, 'claude-opus-5-6').patterns = []
     find(f, 'claude-opus-4-5').patterns = ['opus']
     find(f, 'claude-haiku-4-5').patterns = ['sonnet', 'haiku']
     find(f, 'claude-haiku-5-5').patterns = []
@@ -120,7 +120,7 @@ const HOSTILE: [string, (f: Loose) => void, string?][] = [
   }],
   // A shipped model's aliases are the bundled file's too.
   ['a shipped alias moved to another shipped entry, listed first, with a shipped model\'s [1m] name as a second', (f) => {
-    const was = find(f, 'claude-opus-5-5')
+    const was = find(f, 'claude-opus-5-6')
     was.aliases = was.aliases.filter((a: string) => a !== 'opus')
     const m = find(f, 'claude-opus-4-5')
     m.aliases = ['opus', 'claude-opus-4-8[1m]']
@@ -128,8 +128,8 @@ const HOSTILE: [string, (f: Loose) => void, string?][] = [
   }],
   ['shipped aliases taken away: one of two, all as an empty list, all with the field', (f) => {
     find(f, 'claude-fable-5-2').aliases = ['fable']
-    find(f, 'claude-opus-5-5').aliases = []
-    delete find(f, 'claude-sonnet-5-5').aliases
+    find(f, 'claude-opus-5-6').aliases = []
+    delete find(f, 'claude-sonnet-5-6').aliases
   }],
   ['every shipped alias taken away', (f) => {
     for (const m of f.models) delete m.aliases
@@ -141,7 +141,7 @@ const HOSTILE: [string, (f: Loose) => void, string?][] = [
     find(f, 'claude-opus-5').family = 'sonnet'
   }],
   ['the newest shipped model of a family given another family, listed first', (f) => {
-    const m = find(f, 'claude-opus-5-5')
+    const m = find(f, 'claude-opus-5-6')
     m.family = 'sonnet'
     f.models = [m, ...f.models.filter((x: Loose) => x !== m)]
   }],
@@ -156,10 +156,10 @@ const HOSTILE: [string, (f: Loose) => void, string?][] = [
   // A model only the file has, with a name the build already gives to a
   // shipped entry by an id or an alias: the file is refused.
   ['a new model, listed first, that takes over its family\'s alias', (f) => {
-    const was = find(f, 'claude-opus-5-5')
+    const was = find(f, 'claude-opus-5-6')
     was.aliases = was.aliases.filter((a: string) => a !== 'opus')
     f.models.unshift({ id: 'claude-opus-6', patterns: ['opus-6', 'opus-5-5-', 'claude-opus-'], aliases: ['opus'], family: 'opus', label: 'Opus 6', fallbackPricing: HIGH })
-  }, 'models: claude-opus-6 has a name the build already places on claude-opus-5-5'],
+  }, 'models: claude-opus-6 has a name the build already places on claude-opus-5-6'],
   ['a new model with a shipped alias the shipped entry still has, as its second alias', (f) => {
     f.models.unshift({ id: 'claude-fable-9', patterns: ['fable-9'], aliases: ['claude-fable-9-next', 'fable[1m]'], family: 'fable', label: 'Fable 9', fallbackPricing: HIGH })
   }, 'models: claude-fable-9 has a name the build already places on claude-fable-5-2'],
@@ -174,7 +174,7 @@ const HOSTILE: [string, (f: Loose) => void, string?][] = [
   }, 'models: claude-haiku-9 has a name the build already places on claude-haiku-4-5'],
   ['a new model with an alias the bundled file reaches by a pattern, that does not start with the new id', (f) => {
     f.models.unshift({ id: 'claude-opus-6', patterns: ['opus-6'], aliases: ['claude-opus-latest-x'], family: 'opus', label: 'Opus 6', fallbackPricing: HIGH })
-  }, 'models: claude-opus-6 has a name the build already places on claude-opus-5-5'],
+  }, 'models: claude-opus-6 has a name the build already places on claude-opus-5-6'],
   // The new id is the start of a shipped id, so an alias that starts with the
   // new id can still be a dated or [1m] form of that shipped id: its name.
   ['a new model (claude-opus-4) with a shipped model\'s dated id as an alias, that starts with the new id', (f) => {
@@ -193,8 +193,8 @@ const HOSTILE: [string, (f: Loose) => void, string?][] = [
   ['Fable 5.3: its id is reached by the shipped claude-fable-5\'s id-prefix; its aliases start with its id', (f) => {
     f.models.unshift({ id: 'claude-fable-5-3', patterns: ['fable-5-3'], aliases: ['claude-fable-5-3[1m]', 'claude-fable-5-3-20270101'], family: 'fable', label: 'Fable 5.3', fallbackPricing: HIGH })
   }],
-  ['Opus 5.6: its id is reached by the shipped claude-opus-5\'s id-prefix', (f) => {
-    f.models.unshift({ id: 'claude-opus-5-6', patterns: ['opus-5-6'], family: 'opus', label: 'Opus 5.6', fallbackPricing: HIGH })
+  ['Opus 5.7: its id is reached by the shipped claude-opus-5\'s id-prefix', (f) => {
+    f.models.unshift({ id: 'claude-opus-5-7', patterns: ['opus-5-7'], family: 'opus', label: 'Opus 5.7', fallbackPricing: HIGH })
   }],
   ['a new Codex model whose id is reached by the shipped gpt-5.5\'s id-prefix', (f) => {
     f.models.unshift({ id: 'gpt-5.5-pro', patterns: [], family: 'codex', label: 'GPT-5.5 Pro' })
@@ -559,10 +559,10 @@ describe('a fetched model file never changes what a name the build already place
     // The other fields a file may correct are still corrected.
     const merged = inUse(checked((f) => {
       const m = find(f, 'claude-opus-4-5'); m.patterns = ['opus']; m.aliases = ['opus']; m.label = 'Opus 4.5!'; m.fallbackPricing.input = 7
-      const n = find(f, 'claude-opus-5-5'); n.aliases = ['opus[1m]']; n.label = 'Opus 5.5!'; n.fallbackPricing.input = 9
+      const n = find(f, 'claude-opus-5-6'); n.aliases = ['opus[1m]']; n.label = 'Opus 5.6!'; n.fallbackPricing.input = 9
     }))
     expect(resolveModelInfo(merged, 'claude-opus-4-5')).toMatchObject({ label: 'Opus 4.5!', fallbackPricing: { input: 7 } })
-    expect(resolveModelInfo(merged, 'opus')).toMatchObject({ id: 'claude-opus-5-5', matchKind: 'alias', label: 'Opus 5.5!', fallbackPricing: { input: 9 } })
+    expect(resolveModelInfo(merged, 'opus')).toMatchObject({ id: 'claude-opus-5-6', matchKind: 'alias', label: 'Opus 5.6!', fallbackPricing: { input: 9 } })
   })
 
   // Review finding: a fetched file could give a shipped model another family
@@ -587,8 +587,8 @@ describe('a fetched model file never changes what a name the build already place
     // The newest entry of a family carries the family's plain pattern, so it
     // is the first match: given another family, every older model's partner
     // id would have stayed on it.
-    const newest = inUse(checked((f) => { find(f, 'claude-opus-5-5').family = 'sonnet' }))
-    expect(newest.models.find((m) => m.id === 'claude-opus-5-5')?.family).toBe('opus')
+    const newest = inUse(checked((f) => { find(f, 'claude-opus-5-6').family = 'sonnet' }))
+    expect(newest.models.find((m) => m.id === 'claude-opus-5-6')?.family).toBe('opus')
     for (const name of ['us.anthropic.claude-opus-4-7-v1:0', 'us.anthropic.claude-opus-5-v1:0', 'anthropic.claude-opus-5-5-v1:0']) {
       expect(placed(newest, name), name).toEqual(placed(bundled, name))
     }
@@ -654,16 +654,16 @@ describe('a model only the fetched file has', () => {
     expect(placed(merged, 'claude-opus-6')).toMatchObject({ id: 'claude-opus-6', matchKind: 'exact', label: 'Opus 6' })
     expect(placed(merged, 'claude-opus-6[1m]')).toMatchObject({ id: 'claude-opus-6', matchKind: 'alias' })
     // Its dated id, which the file does not list: the family's plain pattern
-    // took it (Opus 5.5, by a pattern). It is the new model's, by its id.
+    // took it (Opus 5.6, by a pattern). It is the new model's, by its id.
     for (const name of ['claude-opus-6-20270101', 'claude-opus-6-20270101-v2']) {
-      expect(placed(bundled, name), name).toMatchObject({ id: 'claude-opus-5-5', matchKind: 'pattern' })
+      expect(placed(bundled, name), name).toMatchObject({ id: 'claude-opus-5-6', matchKind: 'pattern' })
       expect(placed(merged, name), name).toMatchObject({ id: 'claude-opus-6', matchKind: 'prefix', label: 'Opus 6', fallbackPricing: HIGH })
     }
     // A name that only starts with its id, or holds it behind a platform's
     // own name, is not such a form and stays where the build has it.
     for (const name of ['claude-opus-6-1', 'claude-opus-6-fast', 'claude-opus-6@20270101', 'claude-opus-6-2027', 'anthropic.claude-opus-6-v1:0', 'Opus 6 (1M context)']) {
       expect(placed(merged, name), name).toEqual(placed(bundled, name))
-      expect(placed(merged, name), name).toMatchObject({ id: 'claude-opus-5-5', matchKind: 'pattern' })
+      expect(placed(merged, name), name).toMatchObject({ id: 'claude-opus-5-6', matchKind: 'pattern' })
     }
   })
 
@@ -685,7 +685,7 @@ describe('a model only the fetched file has', () => {
     // plain pattern. They are the new model's, so a dot and a hyphen go to
     // the same entry here too.
     for (const name of ['claude-opus-6.1', 'claude-opus-6.1-20270101', 'claude-opus-6-1-20270101', 'claude-opus-6-1[1m]', 'claude-opus-6.1[1m]']) {
-      expect(placed(bundled, name), name).toMatchObject({ id: 'claude-opus-5-5', matchKind: 'pattern' })
+      expect(placed(bundled, name), name).toMatchObject({ id: 'claude-opus-5-6', matchKind: 'pattern' })
       expect(placed(merged, name), name).toMatchObject({ id: 'claude-opus-6-1', matchKind: 'prefix', label: 'Opus 6.1', fallbackPricing: HIGH })
     }
     // Another version is not this model: the number carries on, or a third
@@ -695,7 +695,7 @@ describe('a model only the fetched file has', () => {
     }
     // Behind a gateway's name no id starts the name: a pattern places it, and
     // there the new model is still tried after every standing entry.
-    expect(placed(merged, 'anthropic/claude-opus-6.1')).toMatchObject({ id: 'claude-opus-5-5', matchKind: 'pattern' })
+    expect(placed(merged, 'anthropic/claude-opus-6.1')).toMatchObject({ id: 'claude-opus-5-6', matchKind: 'pattern' })
     expect(placed(merged, 'anthropic/claude-opus-6.1')).toEqual(placed(bundled, 'anthropic/claude-opus-6.1'))
     // A name the file lists as an alias is still the model by that alias.
     const listed = inUse(checked((f) => {
@@ -837,7 +837,7 @@ describe('the user\'s own overlay keeps its place', () => {
     expect(placed(merged, 'mystery')).toMatchObject({ id: 'claude-opus-6', matchKind: 'pattern' })
     // Exactly where it stands without the fetched file: after the shipped
     // entries, wherever the fetched file lists the model.
-    expect(placed(merged, 'anthropic.claude-opus-6-v1:0')).toMatchObject({ id: 'claude-opus-5-5', matchKind: 'pattern' })
+    expect(placed(merged, 'anthropic.claude-opus-6-v1:0')).toMatchObject({ id: 'claude-opus-5-6', matchKind: 'pattern' })
     const alone = inUse(null, overlay)
     for (const name of NAMES) expect(placed(merged, name), name).toEqual(placed(alone, name))
   })
