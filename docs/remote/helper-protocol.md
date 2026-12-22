@@ -2884,6 +2884,7 @@ from 0.5.0:
 | `lines` | `{added, removed}`, the lines the conversation's completed edits added and removed, counted over the whole file |
 | `now` | the helper's wall clock when it read the file, in milliseconds since 1970 (UTC). A report's age is `now` less its `at`, both by the machine's clock, so a wrong clock there does no harm and an old report is old in the app. A report with no time that reads, or later than `now` by more than a minute, is of a time not known: the app never calls it new |
 | `ms` | the time of the conversation: the turns recorded as done before this session, and the time since it began |
+| `rights` | what the conversation's settings say the session may do: `{turn?, conv?}`, the running turn's and the conversation's, each `{sandbox, asks, reviewer, wider?, plan?}` with `sandbox` one of `read-only`, `workspace`, `none`, `other`; `asks` one of `on-request`, `never`, `other`; `reviewer` one of `user`, `assistant`, `other`; `wider` and `plan` only `true`. Labels alone: no path, folder or policy text. Not sent at a session's start or a prompt (the newest may be the last run's), and not by a part of a longer file that does not decide both. A status without it leaves the app's as it was |
 
 Read by its end alone, a file longer than 512 KiB posts the parts above
 `reports` and `now` only: the app keeps what the last whole read said of the

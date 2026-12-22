@@ -73,3 +73,9 @@ its work through the app's own modules rather than its package.
   declare `realm.isolated` unknown while isolating accounts, so the keys
   would lie about the checklist), and having the registry refuse a package
   at registration (a behaviour change no harness needs yet).
+
+## Items added since
+
+- 2026-12-22 (2.1.3-beta.42, #847): `mode`, a Full item owed at each of the
+  three places: the harness's mode control (ADR-053). Codex names one; Claude
+  Code's is the known gap `modeFromTheApp`.

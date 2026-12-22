@@ -392,6 +392,8 @@ export const CLAUDE_HARNESS: HarnessClaim = {
     agentTools: { local: { members: ['session.localLaunch.start', 'session.buildSpawnCommand'] }, helperHere: CLAUDE_IN_APP_CODE, helperThere: { members: ['session.remoteLaunch.launch'] } },
     accountIsolation: { local: CLAUDE_PROFILE_HOME, helperHere: CLAUDE_PROFILE_HOME, helperThere: { members: ['session.remoteLaunch.accounts'] } },
     settings: { local: CLAUDE_SETTINGS_HERE, helperHere: CLAUDE_SETTINGS_HERE, helperThere: { members: ['settings.compose', 'session.remoteLaunch.accounts'] } },
+    // Claude Code steps through its modes with Shift+Tab and shows the mode in its own screen; no command names one (#847).
+    mode: { local: { gap: 'modeFromTheApp' }, helperHere: { gap: 'modeFromTheApp' }, helperThere: { gap: 'modeFromTheApp' } },
     signIn: { local: CLAUDE_SIGN_IN, helperHere: CLAUDE_SIGN_IN, helperThere: { members: ['session.remoteLaunch.accounts'] } },
     weeklyUsage: { local: CLAUDE_USAGE, helperHere: CLAUDE_USAGE, helperThere: { members: ['session.remoteLaunch.accountUsage', 'session.remoteLaunch.accountField'] } },
     tokenomics: { members: ['pricing', 'session.ingestSessionTelemetry'] },

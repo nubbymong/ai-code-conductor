@@ -1,6 +1,6 @@
 import type { BrowserWindow } from 'electron'
 import type { IPty, IPtyForkOptions } from 'node-pty'
-import type { CodexOptions, LegacyVersion, PromptButtonResult, ProviderId, SessionSandboxState, SshConfig, StatuslineData, SubmitTextResult } from '../../shared/types'
+import type { CodexOptions, LegacyVersion, PromptButtonResult, ProviderId, RunRightsReport, SessionSandboxState, SshConfig, StatuslineData, SubmitTextResult } from '../../shared/types'
 import type { AccountUsage, AllowanceCredits, CreditsInfo, UsageBucket } from '../../shared/usage-types'
 import type { RealmOwnership } from '../../shared/providers'
 import type { HarnessStatus } from '../../shared/providers/harness'
@@ -535,6 +535,19 @@ export type RemoteStatusLine = Partial<Omit<StatuslineData, 'sessionId'>> & {
   machineCredits?: AllowanceCredits | null
   /** The five-hour and weekly pair's time is not known (its report has none that reads): drawn so, and filed nowhere. */
   machineTimeUnknown?: true
+  /** 2.1.3-beta.42 (#847): what the machine's session record says it may do, its labels read from closed lists. Only a
+   *  provider's mapping sets it, and main alone makes it the tab's `rights`. */
+  machineRights?: RunRightsReport
+}
+
+/** 2.1.3-beta.42 (#847): what a provider's run part may say of its launch here, read by the start's answer: the version
+ *  of the CLI it resolved. A part that read none leaves the member out. */
+export interface LaunchedRunPart { cliVersion?: string }
+
+/** What a tab is told of its run on another machine (ProviderRemoteLaunch.runFacts). */
+export interface RemoteRunFacts {
+  readonly cliVersion?: string | null
+  readonly rights?: RunRightsReport
 }
 
 /** A provider's launch of a session on another machine through the session
@@ -568,6 +581,9 @@ export interface ProviderRemoteLaunch {
    *  record says: no update is advertised for a tab there (the renderer is
    *  told through program-update:reading). Absent: none. */
   readonly updateNotOn?: readonly ('posix' | 'windows')[]
+  /** 2.1.3-beta.42 (#847): what a tab is told of its run when its holder starts. A launch: the version of the CLI the
+   *  machine's last Check read. A kept session joined: nothing of its mode is known until it says. Absent: nothing is told. */
+  runFacts?(machine: RemoteLaunchMachine, start: 'launch' | 'attach'): RemoteRunFacts
   /** The launch. `reads`: what hostReads named, in its order, as read. */
   launch(options: RemoteLaunchOptions, machine: RemoteLaunchMachine, helper: RemoteHelperCommands, reads: readonly RemoteHostFile[]): RemoteLaunch
   /** 2.1.3-beta.25 phase 2 (plan question Q1, decided):
@@ -929,6 +945,13 @@ export interface ProviderLocalLaunch {
   readonly conversationMayHaveFullAccess?: (file: string) => Promise<boolean>
 }
 
+/** #847: when a session's run began, and whether its resume kept full access the conversation had: what a take-over reads
+ *  its record from. */
+export interface KeptRunStart {
+  readonly since: number
+  readonly full?: true
+}
+
 /** A kept session as the session helper's record gives it to a take-over
  *  (sessions/kept-launches.ts KeptSessionFacts, by shape). */
 export interface LifecycleKeptSession {
@@ -936,6 +959,7 @@ export interface LifecycleKeptSession {
   readonly account: string | null
   readonly hookFolder: string | null
   readonly pick?: ResumePick
+  readonly run?: KeptRunStart
   readonly folder: string | null
   readonly at: number
   readonly hooks?: 'holder'
@@ -976,6 +1000,7 @@ export interface LifecycleFacts {
   readonly account?: string | null
   readonly hookFolder?: string | null
   readonly pick?: ResumePick
+  readonly run?: KeptRunStart
 }
 
 /** 2.1.3-beta.19 section 2: what the app makes around a
@@ -1106,6 +1131,11 @@ export interface TelemetryOptions {
   /** A take-over of a launch through the picker: the
    *  decision the last run's watcher read, read here as the first. */
   picked?: ResumePick['decided']
+  /** #847: how this run's reading of the session's rights begins. `since`: when the run it reads began (default: this launch).
+   *  `unknownStart`: that time is not known (a session an app update kept, with no record of it), so the mode is not known
+   *  until a line says it. `keepsFullAccess`: the launch resumes a conversation and names no rights, so full access the
+   *  conversation had is kept (Codex 0.160.0 and later). */
+  rights?: { since?: number; unknownStart?: boolean; keepsFullAccess?: boolean }
   /** `certain` (P3.6): false when the rollout could have been another
    *  launch's (two new sessions in one folder, P3.5's recorded limit).
    *  `exact` (P3.10): the conversation is known, not inferred: a resume by
@@ -1492,6 +1522,10 @@ export interface SessionRunScreen {
    *  'idle' only at the ready prompt; null for any other text, which is not
    *  typed. Absent: the package has none of its own to type this way. */
   controlLine?(command: string): 'take' | 'idle' | null
+  /** 2.1.3-beta.42 (#847): what the run's own record says it may do, told as it is read (main's reading of the record here,
+   *  or the helper's on another machine): the rule that types text reads the turn's Plan mode from it where the screen does
+   *  not say it. Absent: the package needs no such word. */
+  noteRights?(sessionId: string, rights: RunRightsReport): void
   /** ADR-032 (plan 2.1.3-beta.21 phase 2): the CLI's own clipboard image
    *  paste on the package's own screen reading, after anything already in
    *  flight for the run (the door member `clipboard` says what it does).

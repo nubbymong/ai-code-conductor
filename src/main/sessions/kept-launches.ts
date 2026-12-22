@@ -22,7 +22,7 @@
 // (unserveKeptLaunch).
 import type { IPty } from 'node-pty'
 import type { ProviderId } from '../../shared/providers/ids'
-import type { ResumePick } from '../providers/types'
+import type { KeptRunStart, ResumePick } from '../providers/types'
 
 /** What the release records of a session it keeps, as this run knows it:
  *  the conversation it is on, the account it runs on (an opaque id; null for
@@ -35,6 +35,7 @@ export interface KeptLaunchFacts {
   account: string | null
   hookFolder: string | null
   pick?: ResumePick
+  run?: KeptRunStart
 }
 
 /** A kept session, as its record names it: the tab's id, its provider, and

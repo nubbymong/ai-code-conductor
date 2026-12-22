@@ -13,7 +13,7 @@ import { CODEX_SETTINGS } from './settings'
 import { CODEX_LOCAL_LAUNCH } from './local-launch'
 import { CODEX_LIFECYCLE } from './lifecycle'
 import { resolveCodexBinary, resolveCodexBinaryAsync, buildCodexSpawn, CODEX_SPAWN_PART, codexHookDataDir, sweepStaleCodexPickFolders, warmNodeExeOnPosix } from './spawn'
-import { openCodexScreen, feedCodexScreen, resizeCodexScreen, closeCodexScreen, hasCodexScreen, submitCodexText, submitCodexClipboard } from './session-screen'
+import { openCodexScreen, feedCodexScreen, resizeCodexScreen, closeCodexScreen, hasCodexScreen, submitCodexText, submitCodexClipboard, noteCodexRecordRights } from './session-screen'
 import { CODEX_CLIPBOARD_PASTE } from './clipboard-paste'
 import { codexDoorMembers } from './run-screen-doors'
 import type { CodexScreenPrimitives } from './run-screen-doors'
@@ -164,6 +164,7 @@ const CODEX_RUN_SCREEN: SessionRunScreen = {
   feed: (sessionId, data) => feedCodexScreen(sessionId, data),
   resize: (sessionId, cols, rows) => resizeCodexScreen(sessionId, cols, rows),
   close: (sessionId) => closeCodexScreen(sessionId),
+  noteRights: (sessionId, rights) => noteCodexRecordRights(sessionId, rights),
   ...CODEX_SCREEN_PRIMITIVES,
   ...codexDoorMembers(CODEX_SCREEN_PRIMITIVES),
   // A held terminal's lone Enter typed while it was detached goes this long
@@ -278,8 +279,8 @@ export class CodexProvider implements SessionProvider {
     // ADR-023: a conversation carried into this realm counts only from the carry on.
     const marks = this.carryMarks
     const allowanceAfter = marks ? (rolloutPath: string): number | null => marks.cutoff(sessionsDir, codexRolloutIdFromName(rolloutPath)) : undefined
-    const watch = opts.resumeId || opts.pickFile || opts.onClaim || opts.onRelease || opts.onShared || opts.onRollout || allowanceAfter
-      ? watchAndClaimRollout(sessionId, opts.cwd, opts.spawnTimestamp, onUpdate, sessionsDir, onAllowance, { resumeId: opts.resumeId, resumePath: opts.resumePath, pickFile: opts.pickFile, pickFolder: opts.pickFolder, ...(opts.picked ? { picked: opts.picked } : {}), onClaim: opts.onClaim, onRelease: opts.onRelease, onShared: opts.onShared, onRollout: opts.onRollout, ...(allowanceAfter ? { allowanceAfter } : {}) })
+    const watch = opts.resumeId || opts.pickFile || opts.onClaim || opts.onRelease || opts.onShared || opts.onRollout || opts.rights || allowanceAfter
+      ? watchAndClaimRollout(sessionId, opts.cwd, opts.spawnTimestamp, onUpdate, sessionsDir, onAllowance, { resumeId: opts.resumeId, resumePath: opts.resumePath, pickFile: opts.pickFile, pickFolder: opts.pickFolder, ...(opts.picked ? { picked: opts.picked } : {}), onClaim: opts.onClaim, onRelease: opts.onRelease, onShared: opts.onShared, onRollout: opts.onRollout, ...(opts.rights ? { rights: opts.rights } : {}), ...(allowanceAfter ? { allowanceAfter } : {}) })
       : watchAndClaimRollout(sessionId, opts.cwd, opts.spawnTimestamp, onUpdate, sessionsDir, onAllowance)
     if (!live) return watch
     // The realm's live figure lasts while one of its sessions still reports.
@@ -682,6 +683,8 @@ const CODEX_SENTINEL: HarnessCell = { members: ['setup.supportedVersions', 'revi
 const CODEX_IN_APP_CODE: HarnessCell = { gap: HARNESS_SEAM_GAP }
 /** The models and effort levels, and how a pick applies: the window part's model control, the same at every place. */
 const CODEX_MODEL_EFFORT: HarnessCell = { members: ['descriptor.modelControl'] }
+/** The mode the session runs in, shown and changed in it: the window part's mode control, the same at every place. */
+const CODEX_MODE: HarnessCell = { members: ['descriptor.modeControl'] }
 /** An image reaches the program by its own clipboard paste (ADR-032): the rule the paste module reads for a tab on
  *  this computer, held or not. A tab on a machine does not take that rule: the paste module hands it to the app's
  *  remote route (paste/helper-route.ts) before it reads the provider's rule, and the route's key and the way the CLI
@@ -724,6 +727,7 @@ export const CODEX_HARNESS: HarnessClaim = {
     accountIsolation: { local: CODEX_REALM, helperHere: CODEX_REALM, helperThere: { members: ['session.remoteLaunch.accounts'] } },
     // An added account takes the user's own config.toml, on this computer and on a machine (#846); ADR-068.
     settings: { local: CODEX_SETTINGS_HERE, helperHere: CODEX_SETTINGS_HERE, helperThere: { members: ['settings.compose', 'session.remoteLaunch.accounts'] } },
+    mode: { local: CODEX_MODE, helperHere: CODEX_MODE, helperThere: CODEX_MODE },
     signIn: { local: CODEX_SIGN_IN, helperHere: CODEX_SIGN_IN, helperThere: { members: ['session.remoteLaunch.accounts'] } },
     weeklyUsage: { local: CODEX_USAGE, helperHere: CODEX_USAGE, helperThere: { members: ['session.remoteLaunch.accountUsage', 'session.remoteLaunch.accountField'] } },
     tokenomics: { members: ['pricing', 'session.ingestSessionTelemetry'] },

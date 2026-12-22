@@ -202,8 +202,7 @@ fn deliver(args: &[String], deadline: Instant) -> Option<()> {
     let named = crate::codex_status::named_file(&payload, from_env);
     let rec = store::read(&store_dir, &sid)?.ok()?;
     let sent = send_event(&rec, &kind, payload, deadline);
-    let look = crate::codex_status::look_for(&kind);
-    if let Some(status) = named.and_then(|named| crate::codex_status::status_of(&named, Some(rec.started), look)) {
+    if let Some(status) = named.and_then(|named| crate::codex_status::status_at(&named, Some(rec.started), &kind)) {
         crate::status::post(&rec, status, deadline);
     }
     sent

@@ -53,6 +53,14 @@ describe('what a model request asks of the stand-in', () => {
       .toEqual({ kind: 'result', run: 'a-5', output: 'p20 tool answer' })
   })
 
+  it("a write is a call of Codex's own command tool, where the request offers it, and its result", () => {
+    const offered = [{ type: 'function', name: 'exec_command' }, { type: 'tool_search' }]
+    expect(classifyRequest({ input: [user('rights write w-1')], tools: offered })).toEqual({ kind: 'write', run: 'w-1', call: { name: 'exec_command' } })
+    expect(classifyRequest({ input: [user('rights write w-2')], tools: [{ type: 'function', name: 'shell' }] })).toEqual({ kind: 'write', run: 'w-2', call: null })
+    expect(classifyRequest({ input: [user('rights write w-3'), { type: 'function_call', call_id: 'call_rights_1' }, { type: 'function_call_output', call_id: 'call_rights_1', output: 'wrote in-w-3.txt' }], tools: offered }))
+      .toEqual({ kind: 'result', run: 'w-3', output: 'wrote in-w-3.txt' })
+  })
+
   // The real CLI (CI run 51028451422, 0.153.4 and 0.155.1) lists no server
   // tool in the request: it offers `tool_search`, and a tool it finds is called
   // under the namespace its answer names.

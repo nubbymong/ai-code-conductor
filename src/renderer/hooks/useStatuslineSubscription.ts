@@ -1,5 +1,7 @@
 import { useEffect } from 'react'
-import { useSessionStore } from '../stores/sessionStore'
+import { useSessionStore, type Session, type SessionModeControl } from '../stores/sessionStore'
+import { tryGetRendererProvider } from '../providers/core'
+import { DEFAULT_PROVIDER_ID } from '../../shared/providers'
 import { statuslineRouter } from '../lib/sessionBroadcastRouter'
 import { statusContextReading } from '../components/terminal/contextPercent'
 import { autoCompactLevel, nextAutoCompactBounds } from '../components/terminal/autoCompactLevel'
@@ -36,6 +38,11 @@ export function useStatuslineSubscription(sessionId: string) {
       if (data.costUsd != null) updates.costUsd = data.costUsd
       // #852: the resume list's word that the conversation picked may have had full access. Taken only as true, and kept.
       if (data.fullAccessGiven === true) updates.fullAccessGiven = true
+      // 2.1.3-beta.42 (#847): the version of the CLI a run on another machine was started with, main's own; null clears it.
+      if (data.cliVersion !== undefined) updates.launchedCliVersion = data.cliVersion ?? undefined
+      // And what the session's record says it may do, main's own too (the sanitiser drops an object a payload names). One
+      // that says nothing ({}) clears the last.
+      if (data.rights !== undefined) updates.rights = data.rights.turn || data.rights.conv || data.rights.unknown ? data.rights : undefined
       if (data.model) updates.modelName = data.model
       if (data.reasoningEffort) updates.reasoningEffort = data.reasoningEffort
       // Claude live effort (statusline effort.level) -- updates on mid-session /effort.
@@ -149,6 +156,11 @@ export function useStatuslineSubscription(sessionId: string) {
           updates.remoteAccountNotShown = data.remoteAccountNotShown
           updates.accountEmail = undefined
         }
+      }
+      // #847: a mode the record now says may be one the tab keeps for its next start (the harness's mode control).
+      if (data.rights !== undefined && prior) {
+        const mode = tryGetRendererProvider(prior.provider ?? DEFAULT_PROVIDER_ID)?.modeControl as SessionModeControl | undefined
+        Object.assign(updates, mode?.observed?.({ ...prior, ...(updates as Partial<Session>) }, prior) ?? {})
       }
       if (Object.keys(updates).length > 0) {
         updateSession(sessionId, updates)

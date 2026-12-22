@@ -414,7 +414,7 @@ describe('where a provider\'s sessions run, as the accounts service answers from
 
 // S2.7.3, the harness contract (owner change 1 of the one-session-record plan):
 // each registered package claims one of three levels against the one checklist
-// (src/shared/providers/harness.ts: 20 items), and this block holds it to the
+// (src/shared/providers/harness.ts: 21 items), and this block holds it to the
 // claim. Both shipped harnesses claim Full; a Full item one of them does not do
 // today is a known gap listed by name below, an unlisted gap fails, and that
 // list is where S2.11 starts. An item a harness does today through the app's own
@@ -498,6 +498,11 @@ describe('the harness contract: each registered package claims a level, and is h
    *  how the gap was first named. */
   const KNOWN_GAPS: ReadonlyArray<readonly [string, string, Place, string]> = [
     ['claude', 'sentinel', 'helperThere', 'versionOnMachine'],
+    // Claude Code shows and changes its mode in its own screen (Shift+Tab, /plan); no command names one, so the app has no
+    // control for it (#847).
+    ['claude', 'mode', 'local', 'modeFromTheApp'],
+    ['claude', 'mode', 'helperHere', 'modeFromTheApp'],
+    ['claude', 'mode', 'helperThere', 'modeFromTheApp'],
     ['codex', 'status', 'local', 'activeStatusInEveryState'],
     ['codex', 'status', 'helperHere', 'activeStatusInEveryState'],
     ['codex', 'status', 'helperThere', 'activeStatusInEveryState'],
@@ -685,8 +690,8 @@ describe('the harness contract: each registered package claims a level, and is h
     expect(SEAM_GAPS.length).toBe(SEAM_GAP_CEILING)
   })
 
-  it('the checklist holds 20 items, and every harness has a cell for every item at every place the item is owed', () => {
-    expect(HARNESS_ITEMS.length).toBe(20)
+  it('the checklist holds 21 items, and every harness has a cell for every item at every place the item is owed', () => {
+    expect(HARNESS_ITEMS.length).toBe(21)
     for (const pkg of registered()) {
       const cells = cellsOf(pkg)
       for (const item of HARNESS_ITEMS) expect(cells.filter((c) => c.item === item.id).length, `${pkg.id} ${item.id}`).toBe(item.places ? HARNESS_PLACES.length : 1)

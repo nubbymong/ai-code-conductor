@@ -55,6 +55,7 @@ import { cliCommandLine, codexShellEnv, runCodexCli } from './cli-runner'
 import type { CodexCommand, CodexRunDeps } from './cli-runner'
 import { createCodexExecEventReader, CODEX_EXEC_EXIT_SETTLE_MS } from './review'
 import { codexWindowsSandboxFactsFor } from './discovery'
+import { codexStartFolder, spellCodexTmpdir } from './rollout-lookup'
 import { computeCodexCostUsd } from './pricing'
 import { isCodexModelId } from '../../../shared/model-registry'
 import { codexWindowsSandboxArgs, codexWindowsSandboxChoice, type CodexWindowsSandbox, type CodexWindowsSandboxFacts } from './session-flags'
@@ -294,6 +295,7 @@ export function createCodexBackgroundOperations(deps: { platform?: NodeJS.Platfo
       }
       if (typeof input.prompt !== 'string') return { ok: false, code: 'not-started', message: 'Codex could not be started: no task was given.' }
       const env = codexAgentEnv(input.env, platform)
+      spellCodexTmpdir(env, platform)
       const sandbox = codexAgentSandbox(input.skipPermissions === true)
       // CXSB (Part 5.2): on Windows the run's sandbox by the launch's rule,
       // from what main reads of this program and the run's account folder
@@ -322,7 +324,8 @@ export function createCodexBackgroundOperations(deps: { platform?: NodeJS.Platfo
         if (errTail.length > WINDOW + MARGIN) { errTail = errTail.slice(-(WINDOW + MARGIN)); errCut = true }
       }
       const r = await runCodexCli(
-        { ...cmd, cwd: input.cwd },
+        // In the folder's real spelling where only the letter case differs (#867).
+        { ...cmd, cwd: codexStartFolder(input.cwd, platform) },
         // Settles soon after codex exits even while a process it started
         // still holds the output pipes; a stop takes everything below codex.
         { env, timeoutMs: CODEX_AGENT_TIMEOUT_MS, stdin: input.prompt, maxOutput: AGENT_MAX_CAPTURE, onChunk, settleAfterExitMs: CODEX_EXEC_EXIT_SETTLE_MS, killScope: 'tree', ...(input.signal ? { signal: input.signal } : {}) },

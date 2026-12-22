@@ -233,11 +233,11 @@ const LOCAL_TAB: Parts = { note: false, copilot: false }
 
 /** The strip's controls as drawn markup (change 8), in place of a box of a given width. */
 interface Controls { html: string }
-/** A session's controls with its Permissions pill and its Model and Effort
+/** A session's controls with its mode pill and its Model and Effort
  *  controls (2.1.3-beta.38), and their note when `note`. */
 const pillControls = (note: boolean): Controls => ({
   html: `<div class="${STRIP_CONTROLS_CLASS}">` +
-    `<select class="${STRIP_CONTROL_PILL_CLASS} shrink-0" data-probe-pill><option>standard</option></select>` +
+    `<button type="button" class="${STRIP_CONTROL_PILL_CLASS} shrink-0" data-probe-pill aria-haspopup="menu">Standard</button>` +
     `<button type="button" class="${STRIP_CONTROL_PILL_CLASS} shrink-0" data-probe-pill aria-haspopup="menu">GPT-6-Astra</button>` +
     `<button type="button" class="${STRIP_CONTROL_PILL_CLASS} shrink-0" data-probe-pill aria-haspopup="menu">Extra high</button>` +
     (note ? `<span class="${STRIP_PILL_NOTE_WRAP_CLASS}"><span class="${STRIP_PILL_NOTE_CLASS}" data-probe-pill-note>Restart session to apply</span></span>` : '') +
@@ -874,7 +874,7 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
   })
 })
 
-test.describe("a session's Permissions pill and its Model and Effort controls in the strip's controls (change 8; 2.1.3-beta.38)", () => {
+test.describe("a session's mode pill and its Model and Effort controls in the strip's controls (change 8; 2.1.3-beta.38)", () => {
   test("a pill's note gives way first: while it keeps a width the telemetry gives nothing, and the pills and buttons stay whole", async () => {
     test.setTimeout(120_000)
     // A width sweep, a working session's row: wherever the note keeps 1 px or

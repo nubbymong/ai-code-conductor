@@ -1339,6 +1339,12 @@ export function codexPromptKeeps(text: string): { text: string; removed: number 
  *  the strip's Model and Effort open Codex's own /model picker instead. */
 export const CODEX_MODEL_LINE_MIN_VERSION = '0.164.0'
 
+/** From this version a conversation resumed by a start that names no rights
+ *  keeps its approval setting, its reviewer and full access (Codex's
+ *  tui/src/resume_permissions.rs); its sandbox otherwise comes from
+ *  config.toml again. */
+export const CODEX_KEEPS_RIGHTS_ON_RESUME_VERSION = '0.160.0'
+
 /** A reasoning level the strip writes on a /model line: lower case, a letter
  *  first, at most 32 characters, no space, no "=" and no quote, so it can
  *  never end the flag or start another. */

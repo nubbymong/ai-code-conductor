@@ -5,6 +5,7 @@ import type { UsageSignInProblem } from '../../shared/usage-types'
 import type { AutoCompactBounds } from '../../shared/types'
 import type { CodexFooterReading } from '../../shared/codex-screen'
 import type { ModelControl } from '../../shared/providers/model-control'
+import type { ModeControl } from '../../shared/providers/mode-control'
 import type { ModelRegistry } from '../../shared/model-registry'
 import { sshAuthGiveUpMemory } from './sshAuthGiveUp'
 import { forgetSwitchOrigin } from '../utils/switchOrigin'
@@ -19,6 +20,9 @@ export type SessionStatus = 'idle' | 'working' | 'complete' | 'error' | 'disconn
  *  each harness's package gives its member, and the one the status strip reads
  *  it as (the provider core holds it with its record left open). */
 export type SessionModelControl = ModelControl<ModelRegistry, Session, Partial<Session>>
+
+/** 2.1.3-beta.42 (#847): a harness's mode control written over this record, as SessionModelControl is. */
+export type SessionModeControl = ModeControl<Session, Partial<Session>>
 export type SessionType = 'local' | 'ssh'
 export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultracode'
 
@@ -353,13 +357,20 @@ export interface Session {
    *  (RendererProviderDescriptor.conversationRights). Never set back while the
    *  tab lives: it is about the conversation, not the run. */
   fullAccessGiven?: boolean
-  /** 2.1.3-beta.38 (lane PICKM38; ADR-053): the version of the CLI this run
-   *  started, where the app knows it: stamped at a fresh start on this
-   *  computer from the installed CLI's reading (the one Restart reads), and
-   *  cleared with the run. Per run and not persisted. Absent (a restored or
-   *  re-attached tab, another machine, a version not read) the strip's Model
-   *  and Effort take the harness's own picker. */
+  /** 2.1.3-beta.38 (lane PICKM38; ADR-053), beta.42 (#847): the version of
+   *  the CLI this run started, where the app knows it: on this computer the
+   *  one main's launch resolved (the start's answer), on a machine the one its
+   *  last Check read (StatuslineData.cliVersion). Saved with the tab, so a
+   *  session kept there keeps its own; cleared with the run. Absent (a
+   *  version not read) the strip's Model, Effort and mode take the harness's
+   *  own picker. */
   launchedCliVersion?: string
+  /** 2.1.3-beta.42 (#847): what the run's own record says it may do (StatuslineData.rights); runtime only, cleared with the
+   *  run. Absent: it has written nothing yet. */
+  rights?: import('../../shared/types').RunRightsReport
+  /** 2.1.3-beta.42 (#847): the latest pick of the strip's mode menu in this run, written by the harness's mode control
+   *  alone (shared/providers/mode-control.ts ModePick). Runtime only. */
+  modePick?: import('../../shared/providers/mode-control').ModePick
   /** #854 (ADR-069): this tab has said once that a program's copy was not
    *  taken. Not persisted. */
   programCopyHinted?: boolean
@@ -608,6 +619,8 @@ export const NEW_RUN_CLEARED = {
   // 2.1.3-beta.38 (lane PICKM38): and the version it started; the new
   // run's start stamps its own.
   launchedCliVersion: undefined,
+  rights: undefined,
+  modePick: undefined,
   // Graceful-fail: the previous run's live indicators must not linger on the
   // restarted card. Clearing effortLive re-hides the effort pill (and fastMode
   // the bolt) until the new run's first statusline tick confirms them.

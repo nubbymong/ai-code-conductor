@@ -8,6 +8,7 @@ import type { ProviderId, CapabilityKey, CapabilityPlatform, ProviderCapabilitie
 import { resolveCapability } from '../../../shared/providers'
 import type { HostSignInWords } from '../../../shared/host-accounts'
 import type { ModelControl } from '../../../shared/providers/model-control'
+import type { ModeControl } from '../../../shared/providers/mode-control'
 import type { ModelRegistry } from '../../../shared/model-registry'
 import type { HarnessIcon } from '../../../shared/providers/harness'
 import type { RendererConfigForm } from './config-form'
@@ -27,6 +28,11 @@ import type { RendererConfigForm } from './config-form'
  *  at its first read: the strip's tests mount each harness's real member
  *  (Claude Code's and Codex's) and a made-up third, which would. */
 export type RendererModelControl = ModelControl<ModelRegistry, never, unknown>
+
+/** A harness's mode control as the core holds it (shared/providers/mode-control.ts), with the record and its patch left open as
+ *  RendererModelControl leaves them: each harness writes its member over the session's record (`SessionModeControl`,
+ *  stores/sessionStore.ts), and its readers (the strip's pill, the status subscription) hand it that record. */
+export type RendererModeControl = ModeControl<never, unknown>
 
 /** One row of a tab's live screen, as the app's one screen reader reports it
  *  (the shape of shared/claude-screen.ts ScreenRow, written here so the core
@@ -198,6 +204,9 @@ export interface RendererProviderDescriptor {
    *  controls (components/strip/ModelEffortControls.tsx) read this alone.
    *  Absent: the strip shows neither control. */
   readonly modelControl?: RendererModelControl
+  /** 2.1.3-beta.42 (#847): the mode the session really runs in and how it is changed: the status strip's one mode pill
+   *  (components/strip/ModeControl.tsx) reads this alone. Absent: the strip shows no pill. */
+  readonly modeControl?: RendererModeControl
   /** 2.1.3-beta.39 (the config editor): the harness's own part of the config
    *  editor (components/ConfigEditor.tsx): its options' values, its permission
    *  list, the rule its extra arguments are held to, the rows it adds and where

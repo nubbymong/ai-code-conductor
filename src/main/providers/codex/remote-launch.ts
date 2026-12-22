@@ -541,6 +541,8 @@ export const codexRemoteLaunch: ProviderRemoteLaunch = {
   // from the numbers and labels the hook mode reads from Codex's session file.
   hookFields: codexRemoteHookFields,
   statusLine: (payload) => codexRemoteStatusLine(payload),
+  // #847: the strip's Model, Effort and mode type Codex's own lines by the version; a session kept there says its mode.
+  runFacts: (m, start) => (start === 'launch' ? { cliVersion: m.codex?.version ?? null } : { rights: { unknown: true } }),
   // 2.1.3-beta.42 (PARI42 PR 6, D35): the local tail's wait, for a tab with no status line at all.
   noReadingAfterMs: CODEX_NO_CLAIM_DEADLINE_MS,
   // 2.1.3-beta.25 plan phase 4: Codex's accounts sign in on hosts, each in a folder of its own.

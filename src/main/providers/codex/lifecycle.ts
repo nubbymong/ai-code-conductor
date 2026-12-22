@@ -14,7 +14,7 @@ import type * as pty from 'node-pty'
 import type { BrowserWindow } from 'electron'
 import type { ProviderId } from '../../../shared/providers'
 import type { AccountLease } from '../core'
-import type { LifecycleCore, LifecycleKeptSession, LifecycleTakeOver, ProviderLifecycle, ProviderSpawnCommand, ResumePick, SessionProvider, TelemetryOptions, TelemetrySource } from '../types'
+import type { KeptRunStart, LaunchedRunPart, LifecycleCore, LifecycleKeptSession, LifecycleTakeOver, ProviderLifecycle, ProviderSpawnCommand, ResumePick, SessionProvider, TelemetryOptions, TelemetrySource } from '../types'
 import { CODEX_CONTEXT_ROLLOUTS_MAX, KEPT_CODEX_CONVERSATIONS_MAX } from '../types'
 import { normaliseClaudeFolder } from '../../logging/claude-folder-key'
 import { UUID_RE } from '../../logging/transcript-discovery'
@@ -60,6 +60,8 @@ export interface CodexLaunchBinding {
    *  is not read (an accepted gap), and nothing is noted for the next
    *  launch. */
   sandbox?: CodexSandboxLaunch
+  /** #847: how this run's reading of its rights begins; absent: at this launch. */
+  rights?: NonNullable<TelemetryOptions['rights']>
 }
 
 /** A launch's Windows sandbox as its run's sink reads it: the account
@@ -102,6 +104,13 @@ function bindCodexLaunch(binding: CodexLaunchBinding, core: LifecycleCore): void
   // Context goes until this launch claims one.
   const contextBefore = contextRolloutOf(sessionId, core)
   if (contextBefore && contextBefore.sessionsDir !== launch.sessionsDir) core.dropTabFact(sessionId, OWN_ID, ROLLOUT)
+  // #847: the lines of this run alone say what it may do; when it began is
+  // kept with it, so a session kept through an app update counts its own.
+  const runPart = building(sessionId, core)
+  if (runPart) {
+    runPart.rights = binding.rights?.unknownStart ? undefined : { since: binding.rights?.since ?? codexSpawnTimestamp, ...(binding.rights?.keepsFullAccess ? { full: true as const } : {}) }
+    runPart.cliVersion = binding.sandbox?.version ?? undefined
+  }
   // Start rollout watch-and-claim telemetry. Updates are dispatched to the
   // renderer (statusline:update) identically to how Claude statusline
   // updates flow through the status fan-out (session-signals/status.ts). (Tokenomics is no longer fed
@@ -115,6 +124,7 @@ function bindCodexLaunch(binding: CodexLaunchBinding, core: LifecycleCore): void
       cwd: codexCwd,
       spawnTimestamp: codexSpawnTimestamp,
       sessionsDir: launch.sessionsDir,
+      ...(binding.rights ? { rights: binding.rights } : {}),
       ...(built.resumeId ? { resumeId: built.resumeId } : {}),
       ...(built.resumeId && built.resumePath ? { resumePath: built.resumePath } : {}),
       ...(built.pickFile ? { pickFile: built.pickFile, pickFolder: built.pickFolder, ...(built.picked ? { picked: built.picked } : {}) } : {}),
@@ -170,6 +180,8 @@ function bindCodexLaunch(binding: CodexLaunchBinding, core: LifecycleCore): void
       // remains.
       const decorated = decorateStatuslineWithColour(data)
       if (!win.isDestroyed()) win.webContents.send('statusline:update', decorated)
+      // #847: the composer rule reads the turn's Plan mode from the record.
+      if (data.rights) provider.runScreen?.noteRights?.(sessionId, data.rights)
     },
   )
   const part = building(sessionId, core)
@@ -331,6 +343,8 @@ function codexTakeOver(b: LifecycleTakeOver, launch: { lease: AccountLease; sess
       ? { pickFile: kept.pick.file, pickFolder: kept.pick.folder, ...(kept.conversation ? { picked: { id: kept.conversation } } : kept.pick.decided ? { picked: kept.pick.decided } : {}) }
       : kept.conversation ? { resumeId: kept.conversation } : {},
     resolvedCwd, codexCanvas: { designatedWorktree: codexDesignatedWorktree(resolvedCwd, sessionId), guidance: null }, runProvider: b.launch.id,
+    // #847: the kept run's own start; a record with none leaves the mode unknown until a line says it.
+    rights: kept.run ? { since: kept.run.since, ...(kept.run.full ? { keepsFullAccess: true } : {}) } : { unknownStart: true },
   }, core)
 }
 
@@ -396,7 +410,7 @@ export const CODEX_LIFECYCLE: ProviderLifecycle<CodexLaunchBinding> = Object.fre
     const hookFile = part?.hookFile?.hookFile
     let pick: ResumePick | null = null
     try { pick = part?.telemetry?.pick?.() ?? null } catch { pick = null }
-    return { conversation: keptOf(sessionId, core)?.uuid ?? null, account: part?.lease ? core.accountOf(sessionId)?.id ?? null : null, hookFolder: hookFile ? path.dirname(hookFile) : null, ...(pick ? { pick } : {}) }
+    return { conversation: keptOf(sessionId, core)?.uuid ?? null, account: part?.lease ? core.accountOf(sessionId)?.id ?? null : null, hookFolder: hookFile ? path.dirname(hookFile) : null, ...(pick ? { pick } : {}), ...(part?.rights ? { run: part.rights } : {}) }
   },
   partLease: (part) => (part as OwnRunPart).lease,
   takePartLease: (part) => {
@@ -451,7 +465,7 @@ const OWN_ID: ProviderId = 'codex'
  * The cleanup rows reach it after the kill or the session's end dropped the
  * run (the walk's run). Only this folder reads it.
  */
-interface OwnRunPart {
+interface OwnRunPart extends LaunchedRunPart {
   /** codexLaunchLeases (WP2, plan A10): the account lease, from right before
    *  the spawn until the kill (its process's end holds it from then on:
    *  sessions/process-gone.ts) or the session's end (unbind). */
@@ -481,11 +495,13 @@ interface OwnRunPart {
   /** codexFolders (C1; round 2, K1, K2; fixer 7b, N1): its folder's
    *  spellings, the launch one first, for its folder window when not indexed. */
   folders: string[] | undefined
+  /** #847: when this run began, kept with it for a take-over (describe). */
+  rights: KeptRunStart | undefined
 }
 
 const newPart = (): OwnRunPart => ({
   lease: undefined, telemetry: undefined, hookFile: undefined, hooked: false, hooksHeard: false,
-  resumedId: undefined, refusedLogged: false, lastHookRollout: undefined, ask: false, folders: undefined,
+  resumedId: undefined, refusedLogged: false, lastHookRollout: undefined, ask: false, folders: undefined, rights: undefined, cliVersion: undefined,
 })
 
 /** The part a read or a release by the tab's id reaches (the walk's run, the

@@ -58,7 +58,7 @@ vi.mock('../../../src/main/providers/core', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/providers/core')>()),
   tryGetProviderPackage: (id: string) => (id === 'codex' ? {
     displayName: 'Codex',
-    insights: { run: async () => { h.execCalls++; return { ok: false, code: 'failed', message: 'not expected to run' } } },
+    insights: { turnSandbox: () => null, run: async () => { h.execCalls++; return { ok: false, code: 'failed', message: 'not expected to run' } } },
   } : undefined),
 }))
 vi.mock('../../../src/main/provider-accounts', () => ({

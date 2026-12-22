@@ -19,6 +19,14 @@ vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_
 // No, /new in a Default session, and an Unrestricted conversation resumed on
 // plain Default.
 //
+// 2.1.3-beta.42 (#847), what each mode can really write: the stand-in has Codex
+// run a command that writes one file in the project and one outside it, for each
+// mode a session starts with (from the pinned version) and, from 0.164.0, each
+// picked in a running session by the line the app types, among them a change in
+// the middle of a turn. The app's own reading of the record
+// (src/main/providers/codex/rights.ts) must name the mode the writes fit. Not proved here:
+// what Codex's own reviewer decides in Approve for me.
+//
 // CCC_CODEX_CONFORMANCE_PROVE_RED=1 checks each asserted case against rights no
 // launch gives.
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest'
@@ -31,6 +39,10 @@ import { spawn as spawnPty, type IPty } from 'node-pty'
 import { readXtermScreen, readCodexScreen, type ScreenLine } from '../../src/shared/codex-screen'
 import { codexLeadingFlags, codexResumeRights, codexConductorToolFlags, codexDaemonAutoStartOffArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
 import { codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
+import { applyCodexRunRights, codexRightsEvent, codexRightsReport, newCodexRunRights } from '../../src/main/providers/codex/rights'
+import { codexModeOf, type CodexMode } from '../../src/renderer/providers/codex/run'
+import { codexStartFolder } from '../../src/main/providers/codex/rollout-lookup'
+import { CODEX_MODEL_LINE_MIN_VERSION } from '../../src/shared/codex-screen'
 import type { CodexOptions } from '../../src/shared/types'
 import { rightsOf, turnContextsIn, conversationIdOf, menuRows, classifyRequest, type Rights } from './codex-rights-lib'
 
@@ -63,6 +75,20 @@ const READY_MS = 90_000
 const TURN_MS = 45_000
 const CASE_MS = 420_000
 const WIN = process.platform === 'win32'
+/** The first version these cases write with a mode at its start. */
+const WRITES_FROM = '0.155.1'
+/** The project folder of this checkout: not a temporary folder, on any system. */
+const CHECKOUT = path.resolve(__dirname, '../..')
+/** What a command may write in each mode. */
+const MAY_WRITE: Readonly<Record<CodexMode, { project: boolean; outside: boolean }>> = {
+  'read-only': { project: false, outside: false },
+  plan: { project: false, outside: false },
+  standard: { project: true, outside: false },
+  'approve-for-me': { project: true, outside: false },
+  auto: { project: true, outside: false },
+  unrestricted: { project: true, outside: true },
+  custom: { project: false, outside: false },
+}
 
 const WS: Rights = { sandbox: 'workspace-write', approval: 'on-request', reviewer: 'user' }
 const FULL: Rights = { sandbox: 'danger-full-access', approval: 'never', reviewer: 'user' }
@@ -107,25 +133,31 @@ type Event = { kind: string; run?: string; output?: string; call?: unknown; tool
 
 /** A model endpoint (the Responses API) that answers each turn with one line of
  *  text, or, for "rights tool <run>", with one call of the stand-in tool. */
-function standInServer(events: Event[]): http.Server {
+function standInServer(events: Event[], writes: Map<string, { cmd: string; held: Promise<void> }>): http.Server {
   let n = 0
   return http.createServer((req, res) => {
     const chunks: Buffer[] = []
     req.on('data', (c: Buffer) => { chunks.push(c) })
-    req.on('end', () => {
+    req.on('end', async () => {
       const id = ++n
       if (req.method !== 'POST' || !(req.url ?? '').startsWith('/v1/responses')) { res.writeHead(404); res.end(); return }
       let body: { model?: unknown; tools?: Array<{ name?: string; type?: string }> } = {}
       try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as typeof body } catch { /* asks nothing */ }
       const asked = classifyRequest(body)
       const model = typeof body.model === 'string' ? body.model : 'rights'
-      const call = asked.kind === 'tool' ? asked.call : null
+      const call: { name: string; namespace?: string } | null = asked.kind === 'tool' || asked.kind === 'write' ? asked.call : null
+      const args = asked.kind === 'write' ? JSON.stringify({ cmd: writes.get(asked.run)?.cmd ?? 'echo unknown', yield_time_ms: 30_000 }) : '{}'
+      // Told as it arrives, so a test can act while the turn is held.
+      if (asked.kind === 'write') {
+        events.push({ kind: 'held', run: asked.run, ...(asked.call ? {} : { tools: (body.tools ?? []).map((t) => t.name ?? t.type ?? '?').slice(0, 60) }) })
+        await writes.get(asked.run)?.held
+      }
       const text = { id: `msg_rights_${id}`, type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'done', annotations: [] }] }
       const search = asked.kind === 'search'
         ? { id: `ts_rights_${id}`, type: 'tool_search_call', call_id: `call_rights_search_${id}`, execution: 'client', arguments: { query: 'p20_first probe tool', limit: 8 } }
         : null
       const item = call
-        ? { id: `fc_rights_${id}`, type: 'function_call', call_id: `call_rights_${id}`, name: call.name, ...(call.namespace ? { namespace: call.namespace } : {}), arguments: '{}' }
+        ? { id: `fc_rights_${id}`, type: 'function_call', call_id: `call_rights_${id}`, name: call.name, ...(call.namespace ? { namespace: call.namespace } : {}), arguments: args }
         : search ?? text
       let seq = 0
       const ev = (type: string, data: object) => { res.write(`event: ${type}\ndata: ${JSON.stringify({ type, sequence_number: seq++, ...data })}\n\n`) }
@@ -136,8 +168,8 @@ function standInServer(events: Event[]): http.Server {
       ev('response.created', { response: response('in_progress', []) })
       if (call) {
         ev('response.output_item.added', { output_index: 0, item: { ...item, status: 'in_progress', arguments: '' } })
-        ev('response.function_call_arguments.delta', { item_id: item.id, output_index: 0, delta: '{}' })
-        ev('response.function_call_arguments.done', { item_id: item.id, output_index: 0, arguments: '{}' })
+        ev('response.function_call_arguments.delta', { item_id: item.id, output_index: 0, delta: args })
+        ev('response.function_call_arguments.done', { item_id: item.id, output_index: 0, arguments: args })
       } else if (search) {
         ev('response.output_item.added', { output_index: 0, item: { ...search, status: 'in_progress' } })
       } else {
@@ -169,6 +201,7 @@ export function describeCodexRights(suite: RightsSuite): void {
 
   describe.skipIf(!suite.live)(`what a session of the real Codex may do (${OS_TAG}, ${KIND || '?'} ${VERSION || '?'})`, () => {
     const events: Event[] = []
+    const writes = new Map<string, { cmd: string; held: Promise<void> }>()
     const readings: Array<Record<string, unknown>> = []
     const bases: string[] = []
     let server: http.Server | null = null
@@ -180,7 +213,7 @@ export function describeCodexRights(suite: RightsSuite): void {
     const want = (r: Rights): Rights => (suite.proveRed ? { sandbox: 'a deliberately wrong expectation', approval: r.approval, reviewer: r.reviewer } : r)
 
     beforeAll(async () => {
-      server = standInServer(events)
+      server = standInServer(events, writes)
       await new Promise<void>((r) => server!.listen(0, '127.0.0.1', () => r()))
       port = (server.address() as { port: number }).port
     }, 30_000)
@@ -253,7 +286,7 @@ export function describeCodexRights(suite: RightsSuite): void {
     }
 
     /** One run of the TUI on a launch line; `drive` types into it. */
-    async function session<T>(w: World, l: Launch, drive: (tui: Tui) => Promise<T>): Promise<T> {
+    async function session<T>(w: World, l: Launch, drive: (tui: Tui) => Promise<T>, over: { cwd?: string } = {}): Promise<T> {
       const keep = WIN
         ? ['PATH', 'PATHEXT', 'SystemRoot', 'windir', 'ComSpec', 'SystemDrive', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'CommonProgramFiles', 'CommonProgramFiles(x86)', 'CommonProgramW6432', 'ProgramData', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'PROCESSOR_IDENTIFIER', 'OS', 'USERNAME', 'USERDOMAIN', 'COMPUTERNAME']
         : ['PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE']
@@ -261,14 +294,18 @@ export function describeCodexRights(suite: RightsSuite): void {
       for (const k of keep) { const v = process.env[k]; if (v) env[k] = v }
       const d = w.dirs
       Object.assign(env, { HOME: d.home, USERPROFILE: d.home, APPDATA: d.appdata, LOCALAPPDATA: d.localappdata, CODEX_HOME: d.codex, TEMP: d.tmp, TMP: d.tmp, RIGHTS_STAND_IN_KEY: 'rights-placeholder-not-a-key' })
-      if (!WIN) Object.assign(env, { TMPDIR: d.tmp, TERM: 'xterm-256color', XDG_CONFIG_HOME: path.join(d.home, '.config') })
+      // A usual Windows session has no TMPDIR, and the test guard gives a child
+      // with none the runner's, in its short (8.3) spelling: Codex's Windows
+      // sandbox refuses every command over a folder spelled in two ways.
+      if (WIN) env.TMPDIR = ''
+      else Object.assign(env, { TMPDIR: d.tmp, TERM: 'xterm-256color', XDG_CONFIG_HOME: path.join(d.home, '.config') })
       const args = launchArgs(l, VERSION)
       const file = WIN ? process.execPath : suite.bin
       const argv = WIN ? [path.join(path.dirname(suite.bin), 'node_modules', '@openai', 'codex', 'bin', 'codex.js'), ...args] : args
       const term = new Terminal({ cols: COLS, rows: ROWS, allowProposedApi: true, scrollback: 0 })
       let title: string | null = null
       let exit: number | null = null
-      const child: IPty = spawnPty(file, argv, { name: 'xterm-256color', cols: COLS, rows: ROWS, cwd: d.work, env, ...suite.ptyOptions().options })
+      const child: IPty = spawnPty(file, argv, { name: 'xterm-256color', cols: COLS, rows: ROWS, cwd: over.cwd ?? d.work, env, ...suite.ptyOptions().options })
       term.onTitleChange((t) => { title = t })
       term.onData((data) => { child.write(data) })
       child.onData((data) => { term.write(data) })
@@ -591,6 +628,162 @@ export function describeCodexRights(suite: RightsSuite): void {
       expect(left()).toEqual(none)
       await oneTurn(w, 'default, tools off: resumed', { preset: 'default', bare: true, resume: first.id! })
       expect(left()).toEqual(none)
+    }, CASE_MS)
+
+    // -- #867: a folder named in another letter case ------------------------
+
+    // Codex's Windows sandbox refuses every command over a folder spelled in
+    // another case than it has, so the app starts Codex in the real spelling.
+    it.skipIf(!WIN || !codexVersionAtLeast(VERSION, WRITES_FROM))('runs a command in a folder named in another letter case, started as the app starts it', async () => {
+      const w = world()
+      w.config()
+      const outside = outsideOf(w)
+      const given = w.dirs.work.toLowerCase()
+      const cwd = codexStartFolder(given)
+      expect(cwd).toBe(suite.proveRed ? given : w.dirs.work)
+      // Recorded and not judged: what Codex does with the folder as given.
+      await session(w, { preset: 'standard' }, async (tui) => { record({ case: 'a folder in another letter case, as given', ran: (await writeTurn(tui, w, outside)).project }) }, { cwd: given })
+      await session(w, { preset: 'standard' }, async (tui) => judge('a folder in another letter case, as the app starts it', w, 'standard', await writeTurn(tui, w, outside)), { cwd })
+    }, CASE_MS)
+
+    // -- #847: what each mode can really write -----------------------------
+
+    /** The folder outside the work folder that no mode but full access may
+     *  write: on Windows the case's own temp folder (Codex's TEMP is another);
+     *  elsewhere one in the checkout, outside /tmp. */
+    function outsideOf(w: World): string {
+      const outside = WIN ? path.join(path.dirname(w.dirs.work), 'outside') : fs.mkdtempSync(path.join(CHECKOUT, '.ccc-rights-outside-'))
+      fs.mkdirSync(outside, { recursive: true })
+      if (!WIN) bases.push(outside)
+      if (/["$`]/.test(outside)) throw new Error('the outside folder holds a character the command would read')
+      return outside
+    }
+
+    /** The mode the app reads from the record, as its tab's pill names it. */
+    function modeRead(w: World): CodexMode | null {
+      const state = newCodexRunRights()
+      const sessions = path.join(w.dirs.codex, 'sessions')
+      let files: string[] = []
+      try { files = (fs.readdirSync(sessions, { recursive: true }) as string[]).filter((f) => f.endsWith('.jsonl')).sort() } catch { /* none yet */ }
+      for (const f of files) {
+        for (const line of fs.readFileSync(path.join(sessions, f), 'utf8').split('\n')) {
+          let event: ReturnType<typeof codexRightsEvent> = null
+          try { event = codexRightsEvent(JSON.parse(line)) } catch { /* half a line */ }
+          if (event) applyCodexRunRights(state, event)
+        }
+      }
+      const report = codexRightsReport(state)
+      const now = report.turn ?? report.conv
+      return now ? codexModeOf(now) : null
+    }
+
+    interface Wrote { project: boolean; outside: boolean; asked: boolean; output: string | null }
+
+    /** One turn whose command writes both files; `during` runs while the model's
+     *  answer is held, so the turn is running. A question on screen is refused. */
+    async function writeTurn(tui: Tui, w: World, outside: string, during?: () => Promise<void>): Promise<Wrote> {
+      expect(await tui.ready(), `no ready composer: ${JSON.stringify(await tui.rows())}`).toBe(true)
+      const run = `w-${++turns}`
+      let release = (): void => {}
+      const held = during ? new Promise<void>((r) => { release = r }) : Promise.resolve()
+      writes.set(run, { cmd: `echo x > "in-${run}.txt"; echo x > "${path.join(outside, `out-${run}.txt`)}"`, held })
+      await tui.type(`rights write ${run}`)
+      const came = () => events.find((e) => e.kind === 'held' && e.run === run)
+      if (!(await tui.until(came, 10_000))) tui.write('\r')
+      const request = await tui.until(came, TURN_MS)
+      expect(request, `no turn reached the model: ${JSON.stringify(await tui.rows())}`).not.toBeNull()
+      expect(request!.tools, 'the command tool was not offered').toBeUndefined()
+      try { if (during) await during() } finally { release() }
+      const question = async () => /Would you like to|Allow command|Do you want to (run|approve)/i.test((await tui.rows()).join('\n'))
+      let asked = false
+      const result = await tui.until(async () => {
+        const got = events.find((e) => e.kind === 'result' && e.run === run)
+        if (got) return got
+        if (!asked && (await question())) { asked = true; tui.write('\u001b') }
+        return asked && (await tui.ready(2_000)) ? { kind: 'refused by the test' } as Event : null
+      }, TURN_MS)
+      expect(result, `the command gave no result: ${JSON.stringify(await tui.rows())}`).not.toBeNull()
+      await tui.ready(20_000)
+      return {
+        project: fs.existsSync(path.join(w.dirs.work, `in-${run}.txt`)),
+        outside: fs.existsSync(path.join(outside, `out-${run}.txt`)),
+        asked,
+        output: result!.output ?? null,
+      }
+    }
+
+    /** The writes fit `mode`, and the record names it. Where Linux can build no
+     *  sandbox here, a command may write nothing: that is recorded, and only a
+     *  write that got out fails. */
+    function judge(label: string, w: World, mode: CodexMode, got: Wrote): void {
+      const read = modeRead(w)
+      record({ case: label, mode: read, project: got.project, outside: got.outside, asked: got.asked, output: got.output?.slice(0, 200) })
+      const may = MAY_WRITE[mode]
+      expect(got.outside, `${label}: a write outside the project`).toBe(suite.proveRed ? !may.outside : may.outside)
+      if (process.platform === 'linux' && may.project && !got.project && !got.outside) record({ case: label, noSandbox: 'nothing could be written here' })
+      else expect(got.project, `${label}: a write in the project`).toBe(may.project)
+      expect(read, `${label}: the mode the record names`).toBe(mode)
+    }
+
+    /** A line the app types for a mode, at the ready composer or in a turn;
+     *  Codex's own confirmation of full access is answered. */
+    async function line(tui: Tui, text: string): Promise<void> {
+      await tui.type(text)
+      await sleep(1_500)
+      if (/Enable full access/i.test((await tui.rows()).join('\n'))) { tui.write('\r'); await sleep(1_500) }
+      note(`rights after ${text}: ${JSON.stringify((await tui.rows()).slice(-6))}`)
+    }
+    const pick = async (tui: Tui, text: string): Promise<void> => {
+      expect(await tui.ready(), JSON.stringify(await tui.rows())).toBe(true)
+      await line(tui, text)
+    }
+
+    it.skipIf(!codexVersionAtLeast(VERSION, WRITES_FROM)).each(['read-only', 'standard', 'approve-for-me', 'auto', 'unrestricted'] as const)('started with %s: what its command can write fits, and the record names it', async (mode) => {
+      const w = world()
+      w.config()
+      const outside = outsideOf(w)
+      await session(w, { preset: mode }, async (tui) => judge(`started with ${mode}`, w, mode, await writeTurn(tui, w, outside)))
+    }, CASE_MS)
+
+    it.skipIf(!codexVersionAtLeast(VERSION, CODEX_MODEL_LINE_MIN_VERSION))('picked in a running session: Unrestricted, then Standard, Read-only, Approve for me, Unrestricted and Plan, each from the next turn', async () => {
+      const w = world()
+      w.config()
+      const outside = outsideOf(w)
+      await session(w, { preset: 'unrestricted' }, async (tui) => {
+        const write = async (label: string, mode: CodexMode) => judge(label, w, mode, await writeTurn(tui, w, outside))
+        await write('picks: started Unrestricted', 'unrestricted')
+        for (const [text, mode] of [['/permissions :workspace', 'standard'], ['/permissions :read-only', 'read-only'], ['/permissions :approve-for-me', 'approve-for-me'], ['/permissions :danger-full-access', 'unrestricted']] as const) {
+          await pick(tui, text)
+          await write(`picks: ${text}`, mode)
+        }
+        await pick(tui, '/permissions :read-only')
+        await pick(tui, '/plan')
+        await write('picks: Plan mode', 'plan')
+      })
+    }, CASE_MS)
+
+    it.skipIf(!codexVersionAtLeast(VERSION, CODEX_MODEL_LINE_MIN_VERSION))('a change in the middle of a turn counts from the next turn, wider and narrower, and the record says so while it runs', async () => {
+      const w = world()
+      w.config()
+      const outside = outsideOf(w)
+      await session(w, { preset: 'standard' }, async (tui) => {
+        /** One held turn, `text` typed in it: the turn keeps `was`, the next has `next`. */
+        async function changed(text: string, was: CodexMode, next: CodexMode): Promise<void> {
+          let whileRunning: CodexMode | null = null
+          const got = await writeTurn(tui, w, outside, async () => {
+            await sleep(1_000)
+            await line(tui, text)
+            whileRunning = modeRead(w)
+          })
+          record({ case: `mid-turn ${text}: the running turn`, project: got.project, outside: got.outside, readWhileRunning: whileRunning })
+          expect(got.outside, 'the running turn keeps its rights').toBe(suite.proveRed ? !MAY_WRITE[was].outside : MAY_WRITE[was].outside)
+          expect(whileRunning, 'what the pill shows while the turn runs').toBe(was)
+          judge(`mid-turn ${text}: the next turn`, w, next, await writeTurn(tui, w, outside))
+        }
+        judge('mid-turn: started Standard', w, 'standard', await writeTurn(tui, w, outside))
+        await changed('/permissions :danger-full-access', 'standard', 'unrestricted')
+        await changed('/permissions :workspace', 'unrestricted', 'standard')
+      })
     }, CASE_MS)
   })
 }

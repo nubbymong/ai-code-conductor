@@ -264,6 +264,9 @@ export interface ComposerSubmitDeps {
    *  draws no busy sign while a reply streams), so a text that may go into a
    *  turn is typed by the turn rule at a prompt that reads ready too. */
   turnMayGoUnseen?: boolean
+  /** #847: the run's own record says its running turn is in Plan mode, which Codex does not always draw (a long folder, a
+   *  narrow window). */
+  recordPlanTurn?: () => boolean
   /** #853: lets others type into this run while a text waits for a turn to
    *  end; resolves once `over` says so. Absent: the wait polls here. */
   whileWaiting?: (over: () => Promise<boolean>) => Promise<void>
@@ -553,7 +556,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
    *  Codex, 0.153.4 and 0.155.1): no turn of that mode takes a text. Asked on
    *  each read that is about to be acted on; where a turn may go unseen, the
    *  mode alone is enough. */
-  const planTurn = (shot: Shot): boolean => codexPlanModeUnderComposer(shot.lines) && (deps.turnMayGoUnseen === true || turnRunning(shot, models))
+  const planTurn = (shot: Shot): boolean => (codexPlanModeUnderComposer(shot.lines) || deps.recordPlanTurn?.() === true) && (deps.turnMayGoUnseen === true || turnRunning(shot, models))
 
   // The caller's own say: still wanted (asked before each poll of the ready
   // wait and before the write).

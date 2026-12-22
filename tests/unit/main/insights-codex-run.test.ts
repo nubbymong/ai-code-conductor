@@ -83,6 +83,7 @@ vi.mock('../../../src/main/providers/core', async (importOriginal) => ({
     displayName: 'Codex',
     ...(h.noInsightsPort ? {} : {
       insights: {
+        turnSandbox: () => null,
         run: async (input: { cwd: string; prompt: string; env: Record<string, string> }) => {
           const { existsSync: ex, readdirSync: rd } = await import('fs')
           h.execCalls.push({ cwd: input.cwd, prompt: input.prompt, env: input.env, folderExisted: ex(input.cwd), folderEntries: ex(input.cwd) ? rd(input.cwd) : [] })

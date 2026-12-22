@@ -85,7 +85,7 @@
     829
    ],
    "closes": "later",
-   "why": "Here: src/main/providers/codex/telemetry.ts follows the session file as it grows. On a machine, since PARI42 PR 8 (helper 0.5.0): the holder reads the file every 15 seconds while a turn runs, when it grew, and once more 15 seconds after the turn ends (helper/src/codex_status.rs Watch), and at each hook event as before, so a figure between steps can be up to 15 seconds behind. The two gaps named here are Codex's at every place, this computer included, not a difference between the machines: their entry stays until the Codex package closes them.",
+   "why": "Here: src/main/providers/codex/telemetry.ts follows the session file as it grows. On a machine, since PARI42 PR 8 (helper 0.5.0): the holder reads the file every 15 seconds while a turn runs, when it grew, and once more 15 seconds after the turn ends (helper/src/codex_status.rs Watch), and at each hook event as before, so a figure between steps can be up to 15 seconds behind. The same reads carry the mode the record says (`rights`), so on a machine a change of mode shows at the next of them, not as it is written. The two gaps named here are Codex's at every place, this computer included, not a difference between the machines: their entry stays until the Codex package closes them.",
    "gaps": [
     "codex|status|helperThere|activeStatusInEveryState",
     "codex|statusLine|helperThere|runningModelAndReasoning"
@@ -269,12 +269,8 @@
   {
    "id": "D39",
    "what": "Codex Model and Effort: a choice is applied",
-   "state": "missing",
-   "issues": [
-    829
-   ],
-   "closes": "later",
-   "why": "Here: src/renderer/providers/codex/index.ts: set in one step from Codex 0.164.0. On a machine: src/renderer/providers/codex/index.ts: the choice only opens Codex's own list; the version is stamped for a local start only (src/renderer/components/TerminalView.tsx). No pull request of beta.42 closes it; it stays listed with its issue. Mend when built: Type the whole line there too, with the version the last Check found."
+   "state": "same",
+   "why": "Closed by CTRL42 PR 2: one reading of the version the run was started with serves both places (on a machine the one its last Check read), so from Codex 0.164.0 a pick is one typed line there as here, and an older or unknown version opens Codex's own list in both."
   },
   {
    "id": "D40",
@@ -779,7 +775,25 @@
    "state": "different",
    "issues": [852],
    "closes": "later",
-   "why": "Found by the second round of CTRL42 PR 3, not in the comparison of 20 December: on this computer the list is the app's own, reads the conversation picked, and gives Codex the words that resume it on Standard only where it last had full access or cannot be read (scripts/codex-resume-picker.js). On a machine the list is Codex's own and the words are on the line before the pick, so every pick on Default goes on as Standard (src/renderer/providers/codex/index.ts codexConversationRights). It is the careful side. Ending it needs the machine's record of the conversation read before the start."
+   "why": "Found by the second round of CTRL42 PR 3, not in the comparison of 20 December: on this computer the list is the app's own, reads the conversation picked, and gives Codex the words that resume it on Standard only where it last had full access or cannot be read (scripts/codex-resume-picker.js). On a machine the list is Codex's own and the words are on the line before the pick, so every pick on Default goes on as Standard (src/renderer/providers/codex/index.ts codexConversationRights). It is the careful side. Ending it needs the machine's record of the conversation read before the start: the helper's reading of a record (CTRL42 PR 2) is of the conversation that runs, not of one still to be picked, so it does not end this."
+  },
+  {
+   "id": "N10",
+   "what": "Claude Code's mode: set from the app",
+   "state": "missing",
+   "issues": [847],
+   "closes": "later",
+   "why": "Not a difference between the machines: the app sets Claude Code's mode at no place, this computer included (Shift+Tab in the session does). The harness contract names the gap at the helper-there place; this entry stays until the Claude package closes it.",
+   "gaps": ["claude|mode|helperThere|modeFromTheApp"]
+  },
+  {
+   "id": "N11",
+   "what": "The spelling of Codex's start folder and temp folder on Windows",
+   "state": "different",
+   "issues": [867],
+   "closes": "later",
+   "why": "Here a start folder or a TMPDIR written in another letter case than the disk's is given to Codex in the disk's spelling (codexStartFolder, #867). On a Windows machine over SSH neither is corrected: Codex is started there in the folder as it was given, with the machine's own TMPDIR.",
+   "scans": ["B:codex:env:TMPDIR"]
   },
   {
    "id": "S1",
@@ -801,9 +815,9 @@
   },
   {
    "id": "S4",
-   "what": "Codex model and level from its footer, permissions pill, sandbox notice and Plan mode",
+   "what": "Codex model and level from its footer, the mode pill, sandbox notice and Plan mode",
    "state": "same",
-   "why": "The second assistant’s model and level, permissions pill, sandbox notice and Plan mode are read from its footer on both sides by the same renderer rules."
+   "why": "The second assistant’s model and level, sandbox notice and Plan mode are read from its footer on both sides by the same renderer rules; its mode pill reads what the conversation’s record says (on a machine by the session helper) by one rule."
   },
   {
    "id": "S5",
@@ -1080,7 +1094,9 @@
     "N1",
     "N6",
     "N8",
-    "N9"
+    "N9",
+    "N10",
+    "N11"
    ],
    "why": "A start is built by one function here and by another there, so the settings, permissions, variables and flags each gives, and every name scan B finds, fall under this kind; it is the same only when the two builders give the same."
   },
@@ -1990,20 +2006,6 @@
   },
   {
    "file": "src/renderer/components/TerminalView.tsx",
-   "in": "startSpawn",
-   "asks": "!session?.sshConfig",
-   "entry": "K1",
-   "why": "The version of the program a start ran is read from this computer’s install only for a session with no connection record."
-  },
-  {
-   "file": "src/renderer/components/TerminalView.tsx",
-   "in": "startSpawn",
-   "asks": "session?.sessionType !== 'ssh'",
-   "entry": "K1",
-   "why": "The same line also tests the session’s kind, so a remote session never shows this computer’s version as its own."
-  },
-  {
-   "file": "src/renderer/components/TerminalView.tsx",
    "in": "fitAndSpawn",
    "asks": "!!session?.sshConfig",
    "entry": "K14",
@@ -2569,14 +2571,14 @@
    "file": "src/renderer/lib/codexComposer.ts",
    "in": "codexOnAnotherMachine",
    "asks": "session.sessionType === 'ssh'",
-   "entry": "D39",
-   "why": "Whether the second assistant’s composer is on another machine: a remote one applies its model and effort at the next start, not at once (D39, missing: a choice is applied)."
+   "entry": "D66",
+   "why": "Whether the second assistant’s tab is on another machine: Compact there is main’s to type (D66), and the footer’s model names are taken there as main’s stricter check takes them."
   },
   {
    "file": "src/renderer/lib/codexComposer.ts",
    "in": "codexOnAnotherMachine",
    "asks": "!!session.sshConfig",
-   "entry": "D39",
+   "entry": "D66",
    "why": "The same answer also needs the connection record."
   },
   {

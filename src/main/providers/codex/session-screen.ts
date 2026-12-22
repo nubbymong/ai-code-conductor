@@ -65,7 +65,7 @@
 // required: a pane is never fed unclamped output.
 import { Terminal } from '@xterm/headless'
 import { readXtermScreen, readCodexScreen, codexComposerDraft, codexSandboxScreen, codexMxcFailureRow, createCodexTitleWatch, type CodexTitleWatch, type CodexFooterModels, type ScreenLine } from '../../../shared/codex-screen'
-import type { SessionSandboxState } from '../../../shared/types'
+import type { RunRightsReport, SessionSandboxState } from '../../../shared/types'
 import { PASTE_MAY_BE_SENT_WHY } from '../../../shared/picture-words'
 import { codexImagePlaceholderShown, codexScreenPastPlaceholder } from '../../../shared/codex-image-screen'
 import type { SubmitTextResult } from '../../../shared/types'
@@ -117,6 +117,8 @@ interface RunScreen {
   afterTurn: Line
   /** #853: what may be typed into a turn of this run (ComposerSubmitDeps). */
   turn: { textReadsAsKeys: boolean; turnMayGoUnseen: boolean }
+  /** #847: whether the run's record says its running turn is in Plan mode. */
+  planTurn?: boolean
   /** #853: the latest of each command line asked for, by its first word: one
    *  still waiting when the next is asked is not typed. */
   latest: Map<string, CommandInHand>
@@ -328,6 +330,12 @@ function decideAtFirstByte(sessionId: string, run: RunScreen, held: () => HeldSc
   }
   run.source = openPane(run.cols, run.rows)
   logInfo(`[codex-screen] ${sessionId}: not on a holder that reads its screen (started the usual way, or its holder reads none), so main's own pane is opened before its first byte`)
+}
+
+/** #847: the run's record says what its turn may do (noteRights): its Plan mode is kept for the composer rule. */
+export function noteCodexRecordRights(sessionId: string, rights: RunRightsReport): void {
+  const pane = runs.get(sessionId)
+  if (pane) pane.planTurn = rights.turn?.plan === true
 }
 
 /** The session's output, as its terminal receives it. */
@@ -560,6 +568,7 @@ function onRun<T>(sessionId: string, tag: string, gone: T, body: (deps: Composer
         sleep,
         log: (msg) => logInfo(`[${tag}] ${sessionId}: ${msg}`),
         ...pane.turn,
+        recordPlanTurn: () => pane.planTurn === true,
         whileWaiting: async (over) => {
           const place = waited.leave ? null : pane.afterTurn()
           leaveKeys()

@@ -43,7 +43,7 @@ import type { HookEventFrame } from '../session-helper/protocol'
 import type { HostAccountRead } from './host-reads'
 import { toolsChangedOn, wireToolStreams, type HelperToolLink } from '../session-helper/tool-links'
 import type { ProviderId } from '../../shared/providers/ids'
-import type { ProviderRemoteLaunch, RemoteAccountUsage, RemoteLaunch, RemoteLaunchOptions, RemoteStatusLine } from '../providers/types'
+import type { ProviderRemoteLaunch, RemoteAccountUsage, RemoteLaunch, RemoteLaunchOptions, RemoteRunFacts, RemoteStatusLine } from '../providers/types'
 import { keepFields } from './session-files'
 import { limitsTabUp, type LimitsAsker, type LimitsTab } from './machine-limits'
 import type { HelperLimitsReport } from '../../shared/helper-limits'
@@ -55,6 +55,8 @@ export interface RemoteSignalDeps {
   /** One status line for the tab `appPtyId` (session-signals/helper-status.ts
    *  dispatchHelperStatus: the sanitiser's bounds, then deliverStatus). */
   status(appPtyId: string, line: RemoteStatusLine): void
+  /** 2.1.3-beta.42 (#847): what the tab is told of its run at a start (ProviderRemoteLaunch.runFacts). */
+  runFacts?(appPtyId: string, facts: RemoteRunFacts): void
   /** A connection of the tab's that passes on its hook events is there, before
    *  the first of them (session-signals/hooks.ts beginHelperHooks). */
   began?(appPtyId: string): void
@@ -226,6 +228,16 @@ export class RemoteSignals {
       this.o.deps.limits?.(this.o.appPtyId, report, receivedAt)
     } catch (err) {
       this.o.log(`[remote-helper] ${this.o.appPtyId}: the machine's copy of the limits did not reach the tab (${(err as Error).message})`)
+    }
+  }
+
+  /** What the tab is told of its run at this start, where there is any. */
+  runFacts(facts: RemoteRunFacts | undefined): void {
+    if (!facts) return
+    try {
+      this.o.deps.runFacts?.(this.o.appPtyId, facts)
+    } catch (err) {
+      this.o.log(`[remote-helper] ${this.o.appPtyId}: what is known of its run did not reach the tab (${(err as Error).message})`)
     }
   }
 

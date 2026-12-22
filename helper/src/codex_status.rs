@@ -23,7 +23,11 @@
 //! for a file of at most `MAX_COUNT_FILE_BYTES`. No text of the conversation,
 //! no path, no folder.
 //! Each label must be of its own short shape and each number a plain one
-//! within its bounds; anything else is left out.
+//! within its bounds; anything else is left out. From 0.5.0 also what the
+//! conversation's settings say the session may do (`rights`: the running
+//! turn's and the conversation's, each label from a closed list), which the
+//! app shows on the session's mode pill (`status_at` leaves it out at a
+//! start and a prompt, and the running turn's at a Stop).
 //!
 //! The file is read only when all of this holds, else nothing is posted:
 //!
@@ -136,6 +140,30 @@ pub fn look_for(kind: &str) -> Look {
     }
 }
 
+/// The status one hook event's read posts. At a session's start and at a
+/// prompt the record's newest rights may be the last run's (this run has
+/// written none yet), so none are sent then. At a Stop the turn is over,
+/// whether or not the record says so yet: its rights are left out, the
+/// conversation's stand.
+pub fn status_at(named: &Named, started: Option<u64>, kind: &str) -> Option<Value> {
+    let status = status_of(named, started, look_for(kind))?;
+    if !matches!(kind, "SessionStart" | "UserPromptSubmit" | "Stop") {
+        return Some(status);
+    }
+    let Value::Obj(mut members) = status else { return None };
+    if kind == "Stop" {
+        for (key, value) in members.iter_mut() {
+            if let (true, Value::Obj(rights)) = (key == "rights", value) {
+                rights.retain(|(k, _)| k != "turn");
+            }
+        }
+        members.retain(|(k, v)| k != "rights" || !matches!(v, Value::Obj(r) if r.is_empty()));
+    } else {
+        members.retain(|(k, _)| k != "rights");
+    }
+    members.iter().any(|(k, _)| k != "now").then(|| Value::Obj(members))
+}
+
 /// The session file one event named, with the home it is under and, when
 /// there is one, the user's own sessions folder. Nothing of it is opened yet.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -236,6 +264,9 @@ pub fn status_of(named: &Named, started: Option<u64>, look: Look) -> Option<Valu
     // it would replace what the whole file said of the other limits.
     if !whole && look == Look::End {
         let mut members = members_of(found_in(&bytes));
+        if let Some(rights) = rights_in(&bytes, false) {
+            members.push(("rights", rights));
+        }
         if members.is_empty() {
             return None;
         }
@@ -254,6 +285,9 @@ pub fn status_from_file(bytes: &[u8], whole: bool, started: Option<u64>, now: u6
         start += bytes[start..].iter().position(|&b| b == b'\n').map_or(bytes.len() - start, |i| i + 1);
     }
     let mut members = members_of(found_in(&bytes[start..]));
+    if let Some(rights) = rights_in(bytes, whole) {
+        members.push(("rights", rights));
+    }
     let reports = reports_of(bytes);
     if !reports.is_empty() {
         members.push(("reports", Value::Arr(reports)));
@@ -1105,9 +1139,285 @@ fn members_of(found: Found) -> Vec<(&'static str, Value)> {
     members
 }
 
+// -- what the session may do (2.1.3-beta.42, #847) ----------------------------
+//
+// The app reads the same lines on the user's own computer
+// (src/main/providers/codex/rights.ts, which says why each rule is as it is); both are
+// held to one table of lines (tests/fixtures/codex/rights-lines.json). Only
+// labels from closed lists leave the file.
+
+/// The rights one record's settings name. Anything not known is `other`,
+/// never a named mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Rights {
+    sandbox: &'static str,
+    asks: &'static str,
+    reviewer: &'static str,
+    wider: bool,
+    plan: bool,
+}
+
+impl Rights {
+    fn to_value(self) -> Value {
+        let mut members = vec![("sandbox", Value::str(self.sandbox)), ("asks", Value::str(self.asks)), ("reviewer", Value::str(self.reviewer))];
+        if self.wider {
+            members.push(("wider", Value::Bool(true)));
+        }
+        if self.plan {
+            members.push(("plan", Value::Bool(true)));
+        }
+        Value::obj(members)
+    }
+}
+
+fn object(v: Option<&Value>) -> Option<&Value> {
+    v.filter(|v| matches!(v, Value::Obj(_)))
+}
+
+fn text<'a>(v: Option<&'a Value>, key: &str) -> Option<&'a str> {
+    v.and_then(|v| v.get(key)).and_then(Value::as_str)
+}
+
+/// A path as compared: one separator, no end one, and no case on a Windows
+/// drive path.
+fn plain_path(p: &str) -> String {
+    let s = p.replace('\\', "/");
+    let s = s.trim_end_matches('/');
+    let drive = s.len() >= 2 && s.as_bytes()[0].is_ascii_alphabetic() && s.as_bytes()[1] == b':';
+    if drive {
+        s.to_lowercase()
+    } else {
+        s.to_string()
+    }
+}
+
+fn under(p: Option<&Value>, cwd: Option<&Value>) -> bool {
+    let (Some(p), Some(cwd)) = (p.and_then(Value::as_str), cwd.and_then(Value::as_str)) else { return false };
+    if cwd.is_empty() {
+        return false;
+    }
+    let (a, b) = (plain_path(p), plain_path(cwd));
+    !a.split('/').any(|part| part == "..") && (a == b || a.starts_with(&format!("{b}/")))
+}
+
+/// Whether a write entry of a permission profile is inside the project folder
+/// or a temporary folder.
+fn inside(entry: &Value, cwd: Option<&Value>) -> bool {
+    let path = entry.get("path");
+    match text(path, "type") {
+        Some("special") => matches!(text(path.and_then(|p| p.get("value")), "kind"), Some("project_roots" | "current_working_directory" | "tmpdir" | "slash_tmp")),
+        Some("path") => under(path.and_then(|p| p.get("path")), cwd),
+        _ => false,
+    }
+}
+
+/// The sandbox a permission profile gives, and whether it reaches further than
+/// the project; None when it says nothing of the file system.
+fn from_profile(profile: Option<&Value>, cwd: Option<&Value>) -> Option<(&'static str, bool)> {
+    let p = object(profile)?;
+    let network = text(Some(p), "network") == Some("enabled");
+    match text(Some(p), "type") {
+        Some("disabled") => return Some(("none", false)),
+        Some("managed") => {}
+        _ => return Some(("other", network)),
+    }
+    // A word of network or access this reading does not know may give more than any it does.
+    let strange_network = p.get("network").is_some() && !network && text(Some(p), "network") != Some("restricted");
+    let Some(fs) = object(p.get("file_system")) else { return strange_network.then_some(("other", false)) };
+    match text(Some(fs), "type") {
+        Some("unrestricted") => return Some(("none", false)),
+        Some("restricted") => {}
+        _ => return Some(("other", network)),
+    }
+    let Some(entries) = fs.get("entries").and_then(Value::as_array) else { return Some(("other", network)) };
+    let writes: Vec<&Value> = entries.iter().filter(|e| text(Some(e), "access") == Some("write")).collect();
+    let root = |e: &&Value| text(e.get("path"), "type") == Some("special") && text(e.get("path").and_then(|p| p.get("value")), "kind") == Some("root");
+    if writes.iter().any(root) {
+        return Some(("none", false));
+    }
+    let known = |e: &Value| matches!(text(Some(e), "access"), Some("read" | "write" | "deny" | "none"));
+    if strange_network || entries.iter().any(|e| object(Some(e)).is_some() && !known(e)) {
+        return Some(("other", network));
+    }
+    let sandbox = if writes.is_empty() { "read-only" } else { "workspace" };
+    Some((sandbox, network || writes.iter().any(|e| !inside(e, cwd))))
+}
+
+/// The older form, `sandbox_policy`.
+fn from_policy(policy: Option<&Value>, cwd: Option<&Value>) -> Option<(&'static str, bool)> {
+    let p = object(policy)?;
+    let sandbox = match text(Some(p), "type") {
+        Some("read-only") => "read-only",
+        Some("workspace-write") => "workspace",
+        Some("danger-full-access") => "none",
+        _ => "other",
+    };
+    let network = p.get("network_access").and_then(Value::as_bool) == Some(true);
+    let outside = p.get("writable_roots").and_then(Value::as_array).is_some_and(|roots| roots.iter().any(|r| !under(Some(r), cwd)));
+    Some((sandbox, sandbox != "none" && (network || outside)))
+}
+
+fn width(sandbox: &str) -> u8 {
+    match sandbox {
+        "read-only" => 0,
+        "workspace" => 1,
+        "none" => 2,
+        _ => 3,
+    }
+}
+
+/// The rights one record's settings name (a `turn_context`'s payload, or a
+/// settings line's `thread_settings`); None when they name none at all.
+fn rights_of(settings: Option<&Value>) -> Option<Rights> {
+    let s = object(settings)?;
+    if s.get("approval_policy").is_none() && s.get("permission_profile").is_none() && s.get("sandbox_policy").is_none() {
+        return None;
+    }
+    let cwd = s.get("cwd");
+    let read: Vec<(&'static str, bool)> = [from_profile(s.get("permission_profile"), cwd), from_policy(s.get("sandbox_policy"), cwd)].into_iter().flatten().collect();
+    // The wider of the two forms, where a line has both.
+    let mut widest: Option<&'static str> = None;
+    for &(sandbox, _) in &read {
+        if widest.map_or(true, |w| width(sandbox) > width(w)) {
+            widest = Some(sandbox);
+        }
+    }
+    let sandbox = widest.unwrap_or("other");
+    Some(Rights {
+        sandbox,
+        asks: match s.get("approval_policy").and_then(Value::as_str) {
+            Some("on-request") => "on-request",
+            Some("never") => "never",
+            _ => "other",
+        },
+        reviewer: match s.get("approvals_reviewer") {
+            None | Some(Value::Null) => "user",
+            Some(v) => match v.as_str() {
+                Some("user") => "user",
+                Some("auto_review" | "guardian_subagent") => "assistant",
+                _ => "other",
+            },
+        },
+        wider: sandbox != "none" && read.iter().any(|&(_, wider)| wider),
+        plan: text(object(s.get("collaboration_mode")), "mode") == Some("plan"),
+    })
+}
+
+/// A line of the record that bears on the rights.
+enum RightsEvent {
+    Start,
+    End,
+    Turn(Rights),
+    Set(Rights),
+}
+
+fn rights_event(line: &Value) -> Option<RightsEvent> {
+    let p = object(line.get("payload"))?;
+    match line.get("type").and_then(Value::as_str)? {
+        "turn_context" => rights_of(Some(p)).map(RightsEvent::Turn),
+        "event_msg" => match text(Some(p), "type")? {
+            "task_started" => Some(RightsEvent::Start),
+            "task_complete" | "turn_aborted" => Some(RightsEvent::End),
+            "thread_settings_applied" => rights_of(p.get("thread_settings")).map(RightsEvent::Set),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// A turn's last line carries its whole answer, so these are read to the
+/// longer bound.
+fn bears_on_rights(line: &[u8]) -> bool {
+    const MARKS: [&[u8]; 5] = [b"\"turn_context\"", b"\"task_started\"", b"\"task_complete\"", b"\"turn_aborted\"", b"\"thread_settings_applied\""];
+    line.len() <= MAX_EDIT_LINE_BYTES && MARKS.iter().any(|m| holds(line, m))
+}
+
+/// `{"turn":..,"conv":..}` from what was read of a file, the newest line
+/// first: the running turn's rights (none when no turn runs) and the
+/// conversation's. A change of the settings is the conversation's at once; a
+/// turn's own settings are the conversation's where no change came between the
+/// turn's start and them. `whole`: the bytes are the whole file. None when
+/// nothing reads, or a part of a file does not decide both (the app then keeps
+/// what it had).
+fn rights_in(bytes: &[u8], whole: bool) -> Option<Value> {
+    // None until decided.
+    let mut turn: Option<Option<Rights>> = None;
+    let mut conv: Option<Rights> = None;
+    // The newest turn's settings, waiting for its start.
+    let mut pending: Option<Rights> = None;
+    for line in bytes.split(|&b| b == b'\n').rev() {
+        if turn.is_some() && conv.is_some() {
+            break;
+        }
+        if !bears_on_rights(line) {
+            continue;
+        }
+        let Some(event) = json::parse(line).ok().and_then(|v| rights_event(&v)) else { continue };
+        match event {
+            RightsEvent::End => {
+                turn.get_or_insert(None);
+            }
+            RightsEvent::Start => {
+                turn.get_or_insert(None);
+                if conv.is_none() {
+                    conv = pending.take();
+                }
+            }
+            RightsEvent::Turn(rights) => {
+                turn.get_or_insert(Some(rights));
+                pending.get_or_insert(rights);
+            }
+            RightsEvent::Set(rights) => {
+                conv.get_or_insert(rights);
+            }
+        }
+    }
+    if whole {
+        conv = conv.or(pending);
+    } else if turn.is_none() || conv.is_none() {
+        return None;
+    }
+    let mut members = Vec::new();
+    if let Some(Some(rights)) = turn {
+        members.push(("turn", rights.to_value()));
+    }
+    if let Some(rights) = conv {
+        members.push(("conv", rights.to_value()));
+    }
+    (!members.is_empty()).then(|| Value::obj(members))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The one table of lines the app's reading is held to as well
+    /// (tests/unit/providers/codex/rights.test.ts).
+    #[test]
+    fn the_rights_read_as_the_apps_reading_does() {
+        let table = json::parse(include_bytes!("../../tests/fixtures/codex/rights-lines.json")).expect("the table");
+        let cases = table.get("cases").and_then(Value::as_array).expect("cases");
+        assert!(cases.len() >= 20, "{} cases", cases.len());
+        for case in cases {
+            let name = case.get("name").and_then(Value::as_str).expect("a name");
+            let lines: Vec<String> = case.get("lines").and_then(Value::as_array).expect("lines").iter().map(Value::to_json).collect();
+            let got = rights_in(&file_of(&lines), true);
+            for part in ["turn", "conv"] {
+                let want = case.get(part).filter(|v| matches!(v, Value::Obj(_))).map(Value::to_json);
+                assert_eq!(got.as_ref().and_then(|g| g.get(part)).map(Value::to_json), want, "{name}: {part}");
+            }
+        }
+    }
+
+    /// A part of a long file says nothing unless it decides both.
+    #[test]
+    fn a_part_of_a_file_that_decides_only_the_turn_says_nothing() {
+        let turn = r#"{"type":"turn_context","payload":{"cwd":"/w","approval_policy":"never","sandbox_policy":{"type":"danger-full-access"}}}"#.to_string();
+        let begun = r#"{"type":"event_msg","payload":{"type":"task_started"}}"#.to_string();
+        assert_eq!(rights_in(&file_of(&[turn.clone()]), false), None);
+        let full = r#"{"sandbox":"none","asks":"never","reviewer":"user"}"#;
+        assert_eq!(rights_in(&file_of(&[begun, turn]), false).map(|v| v.to_json()), Some(format!(r#"{{"turn":{full},"conv":{full}}}"#)));
+    }
 
     const CONVERSATION: &str = "019a1b2c-3d4e-7f80-9a1b-2c3d4e5f6a7b";
 
@@ -1147,6 +1457,66 @@ mod tests {
         for never in ["/home", "secret", "answer", "id_rsa", "work", "session_meta"] {
             assert!(!text.contains(never), "{never} left the file");
         }
+    }
+
+    /// At a session's start and at a prompt the record's newest rights may be
+    /// the last run's, so none are posted then; a tool's event and a turn's
+    /// end post them.
+    #[test]
+    fn the_rights_are_posted_by_a_tool_s_event_and_a_stop_and_never_at_a_start_or_a_prompt() {
+        let user = crate::test_folder::fresh(&std::env::temp_dir().join(format!("aicc-codex-status-kinds-{}", std::process::id())));
+        let day = crate::test_folder::made(&user.join(".codex").join("sessions").join("2026").join("12").join("02"));
+        let file = day.join(format!("rollout-2026-12-02T00-59-00-{CONVERSATION}.jsonl"));
+        let settings = r#"{"timestamp":"2026-12-02T01:00:02.000Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"cwd":"/home/dev/work","approval_policy":"on-request","approvals_reviewer":"user","sandbox_policy":{"type":"read-only"}}}}"#;
+        std::fs::write(&file, format!("{}{settings}\n", rollout())).expect("write");
+        let home = user.to_str().expect("a UTF-8 path").to_string();
+        let env = |name: &str| match name {
+            STATUS_FROM_ENV => Some(STATUS_FROM_CODEX.to_string()),
+            "HOME" | "USERPROFILE" => Some(home.clone()),
+            _ => None,
+        };
+        let payload = Value::obj(vec![("session_id", Value::str(CONVERSATION)), ("transcript_path", Value::str(file.to_str().expect("a UTF-8 path")))]);
+        let named = named_file(&payload, env).expect("the file named");
+        for kind in ["SessionStart", "UserPromptSubmit"] {
+            let status = status_at(&named, None, kind).expect("a status");
+            assert!(status.get("rights").is_none(), "{kind}");
+            assert!(status.get("model").is_some(), "{kind}: the rest is posted");
+        }
+        for kind in ["PreToolUse", "Stop"] {
+            let status = status_at(&named, None, kind).expect("a status");
+            assert!(status.get("rights").and_then(|r| r.get("conv")).is_some(), "{kind}");
+        }
+        std::fs::remove_dir_all(&user).expect("clean up");
+    }
+
+    /// The Stop hook can run before the turn's end is written: the ended turn's
+    /// rights are not posted beside the conversation's, which may have been
+    /// widened while it ran.
+    #[test]
+    fn a_stop_posts_the_conversation_s_rights_and_not_the_ending_turn_s() {
+        let user = crate::test_folder::fresh(&std::env::temp_dir().join(format!("aicc-codex-status-stop-{}", std::process::id())));
+        let day = crate::test_folder::made(&user.join(".codex").join("sessions").join("2026").join("12").join("02"));
+        let file = day.join(format!("rollout-2026-12-02T00-59-00-{CONVERSATION}.jsonl"));
+        let begun = r#"{"timestamp":"2026-12-02T01:00:02.000Z","type":"event_msg","payload":{"type":"task_started"}}"#;
+        let turn = r#"{"timestamp":"2026-12-02T01:00:03.000Z","type":"turn_context","payload":{"cwd":"/home/dev/work","approval_policy":"on-request","approvals_reviewer":"user","sandbox_policy":{"type":"read-only"}}}"#;
+        let widened = r#"{"timestamp":"2026-12-02T01:00:04.000Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"cwd":"/home/dev/work","approval_policy":"never","approvals_reviewer":"user","sandbox_policy":{"type":"danger-full-access"}}}}"#;
+        std::fs::write(&file, format!("{}{begun}\n{turn}\n{widened}\n", rollout())).expect("write");
+        let home = user.to_str().expect("a UTF-8 path").to_string();
+        let env = |name: &str| match name {
+            STATUS_FROM_ENV => Some(STATUS_FROM_CODEX.to_string()),
+            "HOME" | "USERPROFILE" => Some(home.clone()),
+            _ => None,
+        };
+        let payload = Value::obj(vec![("session_id", Value::str(CONVERSATION)), ("transcript_path", Value::str(file.to_str().expect("a UTF-8 path")))]);
+        let named = named_file(&payload, env).expect("the file named");
+        let during = status_at(&named, None, "PreToolUse").expect("a status");
+        let rights = during.get("rights").expect("the rights");
+        assert!(rights.get("turn").is_some() && rights.get("conv").is_some(), "{}", during.to_json());
+        let ended = status_at(&named, None, "Stop").expect("a status");
+        let rights = ended.get("rights").expect("the rights");
+        assert!(rights.get("turn").is_none(), "{}", ended.to_json());
+        assert_eq!(rights.get("conv").and_then(|c| c.get("sandbox")).and_then(Value::as_str), Some("none"), "{}", ended.to_json());
+        std::fs::remove_dir_all(&user).expect("clean up");
     }
 
     /// The limits are read from the newest line with them, which need not be

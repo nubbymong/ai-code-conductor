@@ -20,9 +20,12 @@ import { bundledConptyChoice, bundledConptyFailed, SYSTEM_CONPTY_OPTIONS, type C
 import { emitSessionOutput, type SessionOutputRoute } from '../../session-output'
 import { describePathForLog } from '../../../shared/safe-text'
 import { resolveHostColorScheme } from '../host-color-scheme'
+import { codexVersionAtLeast } from './cli-contract'
+import { CODEX_KEEPS_RIGHTS_ON_RESUME_VERSION } from '../../../shared/codex-screen'
 import type { LocalLaunchCore, LocalLaunchRequest, LocalLaunchStarted, ProviderLocalLaunch, SpawnOptions } from '../types'
 import { CODEX_LIFECYCLE, conversationsOpenElsewhere, dropConversation, forgetHooks, keepConversation, keptConversationOf, markAsk, noteResumedById, unwindFailedLaunch } from './lifecycle'
 import { codexProvenVersionOf, codexWindowsSandboxFactsFor } from './discovery'
+import { codexStartFolder, spellCodexTmpdir } from './rollout-lookup'
 import type { CodexSpawnPart } from './spawn'
 import { resumeUnlessFresh } from '../../fresh-conversation'
 
@@ -166,7 +169,9 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
     if (built.resumeId) noteResumedById(sessionId, built.resumeId, core)
     logInfo(`[pty-manager] Codex hooks for ${sessionId}: ${hooked ? 'on' : 'off (the Hooks gateway is off or not listening, or the hook could not be given on this launch)'}`)
     // Where the CLI runs: the resumed conversation's own directory, else the configured one.
-    const codexCwd = built.cwd || resolvedCwd
+    // In its real spelling where only the letter case differs (#867).
+    const codexCwd = codexStartFolder(built.cwd || resolvedCwd)
+    spellCodexTmpdir(spawnEnv)
     // The tab is on the conversation it resumes; a launch that resumes
     // nothing (the picker, a fresh start) lets the kept one go until the
     // status line claims the next.
@@ -269,6 +274,11 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
       win, sessionId, provider, launch, codexCwd, codexSpawnTimestamp, built, resolvedCwd, codexCanvas, runProvider: 'codex',
       // CXSB: the sandbox this launch was given, for its run's sandbox states.
       sandbox: { home: sandboxHome, choice: sandboxChoice, executable: launch.executable, version: codexSandbox.version ?? null },
+      // #847: a resume by id that names no rights keeps full access the
+      // conversation had (Codex 0.160.0 and later; a version not known is
+      // read as one, the wider reading).
+      ...(built.resumeId && options?.codexOptions?.permissionsPreset === 'default' && options.codexOptions.resumePermissions === undefined
+        && (codexSandbox.version == null || codexVersionAtLeast(codexSandbox.version, CODEX_KEEPS_RIGHTS_ON_RESUME_VERSION)) ? { rights: { keepsFullAccess: true } } : {}),
     }, core)
   } catch (err) {
     // P3.10: a launch that failed keeps no hook file or hooked mark, and

@@ -4243,6 +4243,9 @@
           ],
           "cwd": "<root>/elsewhere",
           "resumeId": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
+          "rights": {
+            "unknownStart": true
+          },
           "sessionsDir": "<root>/realms/managed/sessions",
           "sid": "<sid>",
           "spawnTimestamp": "<t>"
@@ -4363,6 +4366,9 @@
           ],
           "cwd": "<root>/project",
           "resumeId": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
+          "rights": {
+            "unknownStart": true
+          },
           "sessionsDir": "<root>/realms/managed/sessions",
           "sid": "<sid>",
           "spawnTimestamp": "<t>"
@@ -4477,6 +4483,9 @@
           },
           "picked": {
             "id": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+          },
+          "rights": {
+            "unknownStart": true
           },
           "sessionsDir": "<root>/realms/managed/sessions",
           "sid": "<sid>",
@@ -4923,6 +4932,9 @@
           "id": "p",
           "real": "p"
         }
+      },
+      "run": {
+        "since": "<t>"
       }
     },
     "unbound": [
