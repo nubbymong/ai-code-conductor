@@ -66,6 +66,7 @@ const { useSessionStore } = await import('../../../src/renderer/stores/sessionSt
 const { default: SessionRow } = await import('../../../src/renderer/components/sidebar/SessionRow')
 const { useSleepStore } = await import('../../../src/renderer/stores/sleepStore')
 const { writeSessionInput } = await import('../../../src/renderer/components/terminal/tmuxWheelScroll')
+const { reportImagePaste, reportSnapPaste } = await import('../../../src/renderer/utils/imagePaste')
 import type { Session } from '../../../src/renderer/stores/sessionStore'
 
 function emit(sessionId: string, data = 'x'): void {
@@ -775,6 +776,37 @@ describe('activeStore — where the user\'s own keys are sent', () => {
     expect(write).toHaveBeenCalledWith('a', '/model\r')
     emit('a')
     expect(isWorking('a')).toBe(false)
+  })
+
+  // Main types a picture in for the user (its paste key, then the CLI's
+  // placeholder), and that echo can come before its answer.
+  const asks: Array<[string, () => Promise<unknown>]> = [
+    ['a paste key', () => reportImagePaste('a', 'image', true)],
+    ['Snap', () => reportSnapPaste('a', 'tokentoken', 'window')],
+  ]
+
+  it.each(asks)('a picture pasted with %s is the user\'s input, from the request until a moment after the answer', async (_name, ask) => {
+    let answer: (r: unknown) => void = () => {}
+    ;(window as any).electronAPI.paste = { imageKey: () => new Promise((r) => { answer = r }) }
+    const done = ask()
+    vi.advanceTimersByTime(4_000)
+    emit('a')                            // the echo, before main answers
+    expect(isWorking('a')).toBe(false)
+    answer({ outcome: 'pasted' })
+    await done
+    emit('a')                            // and the one after it
+    expect(isWorking('a')).toBe(false)
+    vi.advanceTimersByTime(ACTIVITY_GRACE_MS)
+    emit('a')
+    expect(isWorking('a')).toBe(true)
+  })
+
+  it.each(asks)('a picture pasted with %s that main could not be asked for holds nothing past a moment', async (_name, ask) => {
+    ;(window as any).electronAPI.paste = { imageKey: () => Promise.reject(new Error('gone')) }
+    await ask()
+    vi.advanceTimersByTime(ACTIVITY_GRACE_MS)
+    emit('a')
+    expect(isWorking('a')).toBe(true)
   })
 
   // TerminalView is not mounted here; its two senders are read from its source.
