@@ -80,7 +80,7 @@ const SIGNED_OUT_NOTE = 'Image paste needs this account signed in on that machin
 /** What main answers to machines:remote:state: one Mac nobody is signed into (and that sleeps when idle). */
 const macState = (): Record<string, unknown> => ({
   available: true,
-  bundled: { ok: false, why: 'a stand-in for the shot' },
+  bundled: { ok: true, version: '0.4.1', files: [] },
   candidates: [],
   machines: [{
     did: MAC_DID, kind: 'macos', os: 'macOS 27.2', arch: 'arm64', reachable: true, label: 'mac-studio', name: 'mac-studio', target: `dev@${MAC_HOST}:22`, checked: true,
@@ -463,7 +463,11 @@ test.describe('A tab\'s notice is its toast', () => {
     record('signed-out', { toast: await toastBox(), cap })
     expect(Math.abs(cap.height - 20)).toBeLessThan(0.5)
     const was = await page().evaluate(() => document.documentElement.dataset.theme ?? 'dark')
-    const theme = (t: string) => page().evaluate((v) => { document.documentElement.dataset.theme = v }, t)
+    // The theme's own colour changes run for a moment: a shot waits for them to end.
+    const theme = async (t: string) => {
+      await page().evaluate((v) => { document.documentElement.dataset.theme = v }, t)
+      await page().waitForTimeout(1_200)
+    }
     const whole = (file: string) => page().screenshot({ path: path.join(OUT, file) })
     await theme('dark')
     await whole('tab-toast-signed-out.png')
@@ -481,6 +485,9 @@ test.describe('A tab\'s notice is its toast', () => {
     record('machines-lit', { dark: tint })
     expect(tint).not.toBe('rgba(0, 0, 0, 0)')
     await page().mouse.move(5, 5)
+    // The words of the row stand clear of the light's edge.
+    const [edge, words] = [(await lit.boundingBox())!, (await lit.getByTestId('machines-bar-setup-name').boundingBox())!]
+    expect(words.x - edge.x).toBeGreaterThanOrEqual(6)
     await whole('tab-toast-machines-page.png')
     await theme('light')
     await whole('tab-toast-machines-page-light.png')
