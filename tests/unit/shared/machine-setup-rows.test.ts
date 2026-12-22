@@ -222,6 +222,26 @@ describe('a machine that does not answer names nothing in Works that needs it to
       expect(works(m), JSON.stringify(down)).toEqual([])
     }
   })
+
+  // The same rule for a name that comes from a reading. The readings of the last Check are kept while a machine does not answer, and so
+  // are its rows; but Image paste (a Mac) and Connect (a Windows PC) are abilities, and need the machine to answer as much as any other
+  // name in Works. A setting that read fine (No idle sleep) is not an ability, and is named either way.
+  const MET = {
+    'Mac, desktop fine': { rec: (over: Record<string, unknown>) => mac({ desktop: 'fine', sleep: 'missing' }, over), up: ['Connect', 'Image paste', 'Status line and hooks'], down: [] },
+    'Windows PC, ssh start fine': { rec: (over: Record<string, unknown>) => windows({ sshStart: 'fine', sleep: 'missing' }, { signIn: 'key', persistentCode: 'persistent-kept', ...over }), up: ['Connect', 'Connect with a key', 'Session kept', 'Status line and hooks'], down: [] },
+    'Mac, sleep fine': { rec: (over: Record<string, unknown>) => mac({ desktop: 'missing', sleep: 'fine' }, over), up: ['Connect', 'No idle sleep', 'Status line and hooks'], down: ['No idle sleep'] },
+    'Windows PC, sleep fine': { rec: (over: Record<string, unknown>) => windows({ sshStart: 'missing', sleep: 'fine' }, over), up: ['No idle sleep', 'Status line and hooks'], down: ['No idle sleep'] },
+  }
+
+  it.each(Object.keys(MET) as Array<keyof typeof MET>)('%s: an ability read as met is named only while the machine answers, a setting read as fine either way', (name) => {
+    const { rec, up, down } = MET[name]
+    expect(works(setupModelOf(rec({})))).toEqual(up)
+    for (const out of [{ reachable: false }, { checked: false }, { checked: false, reachable: false }]) {
+      const m = setupModelOf(rec(out))
+      expect(m?.rows.length, JSON.stringify(out)).toBe(1)
+      expect(works(m), JSON.stringify(out)).toEqual(down)
+    }
+  })
 })
 
 describe('page kind none and the nothing-missing machine: nothing extra is drawn', () => {

@@ -9,14 +9,16 @@
 // PURE: the real page over a fake window.electronAPI.machines, no IPC. The bar's width (352 px) and the one-column page (under
 // 600 px) are what the page sets; jsdom has no layout, so "nothing clips" is shown by what draws the text: no truncating or hidden
 // overflow on a state or a path, which wrap.
-import React from 'react'
+import React, { act } from 'react'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { EMPTY_REACH_VIEW, type ReachView } from '../../../src/shared/reach-view'
 import { $, $$, click, fakeWidth, flush, install, machine, mount, remoteState, unmount, visible } from './machines-harness'
 
 const { default: MachinesPage } = await import('../../../src/renderer/components/MachinesPage')
 const { resetHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
+const { applyReachView, _resetReachForTest } = await import('../../../src/renderer/stores/reachStore')
 
 const MAC = machine({
   did: 'm'.repeat(32), label: 'mac-studio', name: 'mac-studio (dev@mac-studio.lan:22)', target: 'dev@mac-studio.lan:22', kind: 'macos', os: 'macOS 27.2.1', arch: 'arm64',
@@ -33,8 +35,8 @@ const within = (el: Element | null, id: string) => el?.querySelector(`[data-test
 const rows = () => $$('machines-bar-setup-row')
 const rowOf = (need: string) => rows().find((r) => r.dataset.need === need) as HTMLElement
 
-beforeEach(() => { resetHostAccountsStore() })
-afterEach(() => { unmount(); vi.restoreAllMocks() })
+beforeEach(() => { resetHostAccountsStore(); _resetReachForTest() })
+afterEach(() => { unmount(); vi.restoreAllMocks(); _resetReachForTest() })
 
 describe('a machine with something missing: its card says how many, its bar says what', () => {
   it('the Mac: "2 to set up" on its card, and a Setup section of two rows leading its bar', async () => {
@@ -146,6 +148,50 @@ describe('a machine with nothing missing, or nothing read: nothing extra is draw
     expect(within($('machines-this-card'), 'remote-machine-setup')).toBeNull()
     expect(within($('machines-bar-this'), 'machines-bar-setup')).toBeNull()
   })
+})
+
+// The page's state comes from the owner of the tries too (REACH41), and that reading never changes the record of the last Check. So a
+// machine the record holds as checked and reachable can read Unreachable or Needs Check: Works must say nothing that needs an answer then.
+describe('a machine the owner of the tries holds as out or stopped: its rows stay, and Works names nothing that needs it to answer', () => {
+  const SLEEPY = machine({ ...MAC, setup: { system: 'mac', desktop: 'fine', sleep: 'missing' } } as never)
+  const KEYED = machine({ ...WIN, signIn: 'key', persistentCode: 'persistent-kept', setup: { system: 'windows', sshStart: 'fine', sleep: 'missing' } } as never)
+  const say = (machines: ReachView['machines']): Promise<void> => act(async () => { applyReachView({ ...EMPTY_REACH_VIEW, machines }) })
+  const reading = (did: string, state: string, how?: string) => ({ did, state, since: 1, ...(how ? { how } : {}) }) as ReachView['machines'][number]
+  const WORKS = {
+    mac: { record: SLEEPY, card: 'mac-studio', need: 'mac.stay-awake', up: 'Works Connect Image paste Status line and hooks' },
+    windows: { record: KEYED, card: 'office-pc', need: 'windows.stay-awake', up: 'Works Connect Connect with a key Session kept Status line and hooks' },
+  }
+  const OUT: ReadonlyArray<readonly [string, string, string]> = [
+    ['unreachable', 'no-answer', 'down'],
+    ['reconnecting', 'lost', 'down'],
+    ['needs-check', 'sign-in', 'check'],
+    ['checking', 'silent', 'checking'],
+  ]
+
+  for (const [system, { record, card, need, up }] of Object.entries(WORKS)) {
+    it.each(OUT)(`${system}: %s (%s) drops them, and they come back when the owner lets go`, async (state, how, shown) => {
+      install({ remote: remoteState([record]) })
+      await mount(page())
+      await click(cardOf(card))
+      expect(visible($('machines-bar-setup-works'))).toBe(up)
+      await say([reading(record.did, state, how)])
+      expect(cardOf(card).getAttribute('data-state')).toBe(shown)
+      expect(rows().map((r) => r.dataset.need)).toEqual([need])
+      expect(visible(within($('machines-bar-setup'), 'machines-bar-setup-title'))).toBe('Setup 1')
+      expect($('machines-bar-setup-works')).toBeNull()
+      await say([])
+      expect(visible($('machines-bar-setup-works'))).toBe(up)
+    })
+
+    it(`${system}: a look that runs on a machine that answers (Checking with no how) leaves Works as the record has it`, async () => {
+      install({ remote: remoteState([record]) })
+      await mount(page())
+      await click(cardOf(card))
+      await say([reading(record.did, 'checking')])
+      expect(cardOf(card).getAttribute('data-state')).toBe('checking')
+      expect(visible($('machines-bar-setup-works'))).toBe(up)
+    })
+  }
 })
 
 describe('the count opens the bar at Setup', () => {
