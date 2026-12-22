@@ -575,7 +575,7 @@ const CODEX_ROW_START_RE = new RegExp(
   String.raw`^(?:Side (?:\d+/\d+ )?from (?:main|parent)(?![\w-])|Paste pending\.|reverse-i-search:` +
   String.raw`|${KEY_WORDS} (?:to interrupt|again to quit)(?![\w-])` +
   String.raw`|${KEY_WORDS} (?:for (?:side|Dot|agents|shortcuts)|react to latest|to queue(?: message)?)(?= ${MIDDLE_DOT}|$)` +
-  String.raw`|${KEY_WORDS} (?:again to(?: q[a-z]{0,2})?|(?:again )?to edit(?: p[a-z]*(?: m[a-z]*)?)?)$)`,
+  String.raw`|${KEY_WORDS} (?:again to(?: q[a-z]{0,2})?|to edit(?: p(?:re?|rev[a-z]*)?(?: m[a-z]*)?)?)$)`,
 )
 /** 2.1.3-beta.10 C5: the hint Codex draws on the row
  *  under its footer while the composer is empty, at the footer's indent
