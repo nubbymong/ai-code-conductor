@@ -436,7 +436,10 @@ export function describeCodexRights(suite: RightsSuite): void {
         expect(await tui.until(() => w.toolLog().includes('"tools/list"'), 30_000), 'the tool server was not asked for its tools').toBe(true)
         const run = `tool-${++turns}`
         await tui.type(`rights tool ${run}`)
-        const result = await tui.until(() => events.find((e) => (e.kind === 'result' || (e.kind === 'tool' && e.tools !== undefined)) && e.run === run), TURN_MS)
+        // The call's output comes back in a later request; without one, what
+        // the model was offered says why no call was made.
+        const result = await tui.until(() => events.find((e) => e.kind === 'result' && e.run === run), TURN_MS)
+          ?? events.find((e) => e.kind === 'tool' && e.tools !== undefined && e.run === run)
         const called = w.toolLog().includes('"tools/call"')
         record({ case: 'unrestricted, an app tool with no approval key', called, result, rows: called ? undefined : await tui.rows() })
         expect(called, suite.proveRed ? 'a deliberately wrong expectation' : JSON.stringify(await tui.rows())).toBe(!suite.proveRed)

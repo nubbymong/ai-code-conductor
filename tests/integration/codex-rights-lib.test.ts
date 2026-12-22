@@ -67,6 +67,13 @@ describe('what a model request asks of the stand-in', () => {
       .toEqual({ kind: 'result', run: 'b-2', output: 'ok' })
   })
 
+  // CI run 51031576235: Codex makes a request of its own beside the turn, with
+  // the prompt in it and no tool offered.
+  it('a tool prompt in a request that offers no tool is not the turn', () => {
+    expect(classifyRequest({ input: [user('rights tool c-1')], tools: [] })).toEqual({ kind: 'other' })
+    expect(classifyRequest({ input: [user('rights tool c-1')] })).toEqual({ kind: 'other' })
+  })
+
   it('anything else, a turn already answered among it, asks nothing', () => {
     expect(classifyRequest({ input: [user('hello')], tools })).toEqual({ kind: 'other' })
     expect(classifyRequest({ input: [user('rights turn a-1'), { type: 'message', role: 'assistant', content: [] }], tools })).toEqual({ kind: 'other' })

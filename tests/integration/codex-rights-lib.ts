@@ -98,6 +98,8 @@ export function classifyRequest(body: object): RightsRequest {
   if (input.slice(at + 1).some((it) => it.role === 'assistant' || it.type === 'function_call')) return { kind: 'other' }
   if (kind === 'turn') return { kind: 'turn', run }
   const offered = Array.isArray(b.tools) ? (b.tools as Tool[]) : []
+  // A request that offers no tool is one of Codex's own beside the turn.
+  if (!offered.length) return { kind: 'other' }
   const call = toolIn(offered)
   // Codex defers a server's tools behind `tool_search`: search for it first.
   return !call && offered.some((t) => t.type === 'tool_search') ? { kind: 'search', run } : { kind: 'tool', run, call }
