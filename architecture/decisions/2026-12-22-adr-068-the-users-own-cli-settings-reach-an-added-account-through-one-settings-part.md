@@ -154,6 +154,21 @@ account had taken out comes back once. And a tool the account had switched off,
 and that is away just then, comes back switched on. A second record beside the
 file would close all three, and would be a record that can be behind.
 
+## Amended 2026-12-22 (#866): the user's instructions file
+
+The part has a sixth member, `instructions`: the program's name for the user's
+own instructions file in an added account, and the names it reads in the user's
+folder before it (Codex: `AGENTS.md`, and `AGENTS.override.md` first), or
+`null`. The start on an added account on this computer copies it by the rule a
+Windows machine's account has (ADR-030): written while the account has no such
+file or still holds what the app wrote (the hash is recorded beside it), taken
+out when the user's is gone, and a file the account made its own is never
+touched. Claude Code says `null`: its `CLAUDE.md` is composed by the home build
+with a header and the account's own overlay, so the app owns that file whole, the
+opposite rule; its writer stays in account-profiles.ts. On a machine the account
+folder links the same name (`CODEX_SHARED_FILES`, built from the declaration);
+the names read before it are not carried there.
+
 ## Why this is not ADR-049 rule 3
 
 Rule 3 keeps the app's own Codex keys (effort, hooks, the tool server and the
