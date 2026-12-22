@@ -60,8 +60,6 @@ interface SimOptions {
   clipboard?: string | null
   drawMs?: number
   busyUntil?: number
-  /** A spinner title is read until this time, over a composer drawn ready. */
-  spinnerTitleUntil?: number
   /** Text in the composer before the press (the user is writing). */
   typed?: string
   /** A trust prompt comes up this long after the key. */
@@ -115,7 +113,6 @@ function sim(opts: SimOptions = {}) {
   }
   const deps: Deps = {
     readScreen,
-    readTitle: () => ((opts.spinnerTitleUntil ?? 0) > t ? String.fromCharCode(0x2839) + ' demo' : null),
     size: () => ({ cols: 120, rows: 40 }),
     write: (data) => {
       writes.push({ at: t, data })
@@ -170,18 +167,6 @@ describe('a press from outside the terminal, and Snap', () => {
     const part = sim({ busyUntil: 2_000 })
     expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, part.deps, OPTS)).toEqual({ outcome: 'sent' })
     expect(part.writes[0].at).toBeGreaterThanOrEqual(2_000)
-  })
-
-  it('a spinner title left standing after a turn is waited out, not answered busy (#853)', async () => {
-    // Windows: the title of the turn that ended stays until the app drops it, 15 seconds after it was set.
-    const stale = sim({ spinnerTitleUntil: 9_000 })
-    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, stale.deps, OPTS)).toEqual({ outcome: 'sent' })
-    expect(stale.writes[0].at).toBeGreaterThanOrEqual(9_000)
-    // A spinner still set after that is a turn: busy, nothing written.
-    const running = sim({ spinnerTitleUntil: 60_000 })
-    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, running.deps, OPTS)).toEqual({ outcome: 'busy' })
-    expect(running.writes).toEqual([])
-    expect(running.now).toBeLessThan(17_000)
   })
 
   it('no picture where Codex reads: the key only, then nothing; no sentence, no Enter, nothing taken back', async () => {

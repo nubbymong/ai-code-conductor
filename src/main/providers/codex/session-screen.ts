@@ -64,7 +64,7 @@
 // imports no shared module that reaches the other provider's package. It is
 // required: a pane is never fed unclamped output.
 import { Terminal } from '@xterm/headless'
-import { readXtermScreen, readCodexScreen, codexComposerDraft, codexSandboxScreen, codexMxcFailureRow, createCodexTitleWatch, codexTitleBusy, CODEX_TITLE_STALE_MS, type CodexTitleWatch, type CodexFooterModels, type ScreenLine } from '../../../shared/codex-screen'
+import { readXtermScreen, readCodexScreen, codexComposerDraft, codexSandboxScreen, codexMxcFailureRow, createCodexTitleWatch, type CodexTitleWatch, type CodexFooterModels, type ScreenLine } from '../../../shared/codex-screen'
 import type { SessionSandboxState } from '../../../shared/types'
 import { codexImagePlaceholderShown, codexScreenPastPlaceholder } from '../../../shared/codex-image-screen'
 import type { SubmitTextResult } from '../../../shared/types'
@@ -727,15 +727,10 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
   // 1. With a sentence: the ready, empty composer, on two reads.
   let before = 0
   if (sentence !== null) {
-    let waitUntil = deps.now() + Math.max(0, opts.readyWaitMs)
-    // A spinner title left standing after a turn (Windows) reads busy over a
-    // ready composer until it is CODEX_TITLE_STALE_MS old: waited out.
-    const titleUntil = deps.now() + CODEX_TITLE_STALE_MS + SUBMIT_READY_SECOND_READ_MS
+    const waitUntil = deps.now() + Math.max(0, opts.readyWaitMs)
     for (;;) {
       if (!deps.live()) return { outcome: 'session-gone' }
-      const shot = await read()
-      if (codexTitleBusy(shot.title) && state({ ...shot, title: null }) === 'ready') waitUntil = Math.max(waitUntil, titleUntil)
-      if (state(shot) === 'ready') {
+      if (state(await read()) === 'ready') {
         await deps.sleep(SUBMIT_READY_SECOND_READ_MS)
         if (!deps.live()) return { outcome: 'session-gone' }
         if (state(await read()) === 'ready') break
