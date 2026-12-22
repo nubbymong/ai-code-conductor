@@ -461,6 +461,83 @@ describe('activeStore — the end of a turn', () => {
     expect(isWorking('cl')).toBe(true)
   })
 
+  // The order of the repository's Claude Code recording (b32-capture, f13): the
+  // agent starts, and the main turn ends 293 ms later, before any scan.
+  it('a turn that ends just after it starts an agent does not flip the card', () => {
+    const seen = recordFlips('cl')
+    hook('cl', 'UserPromptSubmit')
+    hook('cl', 'PreToolUse')
+    hook('cl', 'SubagentStart', 'a1')
+    vi.advanceTimersByTime(293)
+    hook('cl', 'Stop')
+    vi.advanceTimersByTime(215)
+    emit('cl')
+    vi.advanceTimersByTime(20_000)
+    emit('cl')
+    expect(seen.flips).toEqual([[0, true]])
+    seen.stop()
+  })
+
+  it.each(['SubagentStop', 'Stop', 'StopFailure'])('once the agent has said %s, the next end of the turn ends the mark at once', (event) => {
+    emit('cl')
+    hook('cl', 'SubagentStart', 'a1')
+    hook('cl', event, 'a1')
+    expect(isWorking('cl')).toBe(true)
+    hook('cl', 'Stop')
+    expect(isWorking('cl')).toBe(false)
+  })
+
+  it('every agent of the turn counts: one that has ended does not release another', () => {
+    emit('cl')
+    hook('cl', 'SubagentStart', 'a1')
+    hook('cl', 'SubagentStart', 'a2')
+    hook('cl', 'SubagentStop', 'a1')
+    hook('cl', 'Stop')
+    expect(isWorking('cl')).toBe(true)
+  })
+
+  it('an agent holds only its own session', () => {
+    emit('cl')
+    emit('cx')
+    hook('cl', 'SubagentStart', 'a1')
+    hook('cx', 'Stop')
+    expect(isWorking('cx')).toBe(false)
+  })
+
+  it('an agent not heard of for as long as the mark lasts is not counted: its end was lost', () => {
+    emit('cl')
+    hook('cl', 'SubagentStart', 'a1')
+    vi.advanceTimersByTime(IDLE_AFTER_MS - 1)
+    emit('cl')
+    hook('cl', 'Stop')
+    expect(isWorking('cl')).toBe(true)
+    vi.advanceTimersByTime(1)
+    hook('cl', 'Stop')
+    expect(isWorking('cl')).toBe(false)
+  })
+
+  it('the flag going after such an end takes it, and forgets the agents under it', () => {
+    emit('cl')
+    hook('cl', 'SubagentStart', 'a1')
+    hook('cl', 'Stop')
+    applyWatchdogSubflows([{ sessionId: 'cl', hasSubflows: true }])
+    applyWatchdogSubflows([])            // no SubagentStop was heard
+    expect(isWorking('cl')).toBe(false)
+    vi.advanceTimersByTime(TURN_END_GRACE_MS)
+    emit('cl')
+    hook('cl', 'Stop')
+    expect(isWorking('cl')).toBe(false)
+  })
+
+  it('a session that is removed forgets its agents', () => {
+    hook('cl', 'SubagentStart', 'a1')
+    useSessionStore.setState({ sessions: TABS.filter((t) => t.id !== 'cl') as any })
+    useSessionStore.setState({ sessions: TABS as any })
+    hook('cl', 'PreToolUse')
+    hook('cl', 'Stop')
+    expect(isWorking('cl')).toBe(false)
+  })
+
   it.each(['Stop', 'StopFailure'])('a subagent\'s %s is not the turn\'s end', (event) => {
     emit('cl')
     hook('cl', event, 'agent-1')
