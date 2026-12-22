@@ -804,9 +804,11 @@ mod flock {
             Err(TryLockError::WouldBlock) => return Err(Miss::Busy),
             Err(TryLockError::Error(_)) => return Err(Miss::Refused),
         }
-        between(&file);
-        match names_same(dir, &file) {
-            Ok(true) => Ok(Lock { _file: file, kind: LockKind::Folder }),
+        // A `Lock` from here on: a refusal below gives it back by name too.
+        let lock = Lock { _file: file, kind: LockKind::Folder };
+        between(&lock._file);
+        match names_same(dir, &lock._file) {
+            Ok(true) => Ok(lock),
             Ok(false) | Err(_) => Err(Miss::Changed),
         }
     }
@@ -834,7 +836,9 @@ mod flock {
             Err(TryLockError::WouldBlock) => return Err(Grab::Busy),
             Err(TryLockError::Error(_)) => return Err(Grab::Io),
         }
-        between(&file);
+        // A `Lock` from here on: a refusal below gives it back by name too.
+        let lock = Lock { _file: file, kind: LockKind::File };
+        between(&lock._file);
         // The path must still name the folder opened above, and in it the file locked.
         if !matches!(names_same(dir, &folder), Ok(true)) {
             return Err(Grab::Io);
@@ -843,7 +847,7 @@ mod flock {
         if !by_path.file_type().is_file() || by_path.dev() != md.dev() || by_path.ino() != md.ino() {
             return Err(Grab::Io);
         }
-        Ok(Lock { _file: file, kind: LockKind::File })
+        Ok(lock)
     }
 
     /// How a turn takes its lock.

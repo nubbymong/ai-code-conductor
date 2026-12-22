@@ -15,6 +15,8 @@ release (a test-only seam, for the folder lock and the file lock). That red was 
 fixed tip. It fails on the old code every time by construction (`flock(2)`: a lock lasts while any descriptor of its open file description is open), and
 the helper jobs ran it green on the fixed tip (ubuntu, ubuntu-arm, macOS, macOS x86-64). The picture turn is the image paste of #813, which is the headline
 of the beta.42 entry, so no line of its own is owed.
+A lock taken and then refused (the folder changed under it) goes through the same `Drop` now: it is a `Lock` from the moment the system gives it. Its red
+(the test seam hands out what was locked, and a copy of that descriptor is kept across the refusal) was not run red either, by construction as above.
 
 **#832 (attach-only, `tests/unit/remote-helper/attach-only.test.ts`).** The proof waited for the standing and then asserted the exit at once. The standing
 is stamped synchronously in `RemoteHelperPty.noSession` and the exit is the notice terminal's own zero-delay timer (`NoticePty`), a later task. That is the
