@@ -8,7 +8,7 @@ import { spawnAgentPty, spawnPlainPty, whenHeldKnown } from './session-helper/ma
 import type { SSHOptions } from './ssh-options'
 import { remoteHelperPty } from './remote-helper'
 import { exitAllCounted, type QuitProgress } from './sessions/quit-count'
-import { setSessionInputPorts, askQuestion as typeAskQuestion, closeRunScreens, resizeRunScreens, sendExitKeys } from './session-input'
+import { setSessionInputPorts, askQuestion as typeAskQuestion, closeRunScreens, resizeRunScreens, sendExitKeys, typeFirstCommand } from './session-input'
 
 import * as os from 'os'
 
@@ -2162,7 +2162,7 @@ setLaunchBindingPorts({
  *  this module. */
 const localLaunchCore: LocalLaunchCore = {
   ...lifecycleCore(), bindCodexLease, bindCodexPane, mintCodexHooks, keepCodexHooks, takenCodexLeases, releaseCodexLeaseOnExit: releaseLeaseWhenGone,
-  closeRunScreens, typeAskQuestion, askLaunchFolderHolds, spawnAgentPty, noteAgentRunFolder: holdRunFolder, watchBundledConptyEarlyExit,
+  closeRunScreens, typeAskQuestion, typeFirstCommand: (...a) => typeFirstCommand(...a), askLaunchFolderHolds, spawnAgentPty, noteAgentRunFolder: holdRunFolder, watchBundledConptyEarlyExit,
   // What Claude Code's start takes back and reads (providers/claude/local-launch.ts). Each is read when it is called, so
   // a test that stands in for one of these modules is touched only by a launch that asks.
   releaseRunFiles: (id) => releaseRunFiles(id), releaseRunToken: (id) => releaseRunToken(id), removeFailedLaunchFiles: (id) => removeFailedLaunchFiles(id),

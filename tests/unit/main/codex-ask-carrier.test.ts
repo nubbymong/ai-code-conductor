@@ -94,15 +94,19 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
 
 const { spawnPty, killPty } = await import('../../../src/main/pty-manager')
 const { handOffAskQuestion, ASK_READY_WAIT_MS } = await import('../../../src/main/session-input')
+const { FIRST_COMMAND_WAIT_MS } = await import('../../../src/main/session-input/first-command')
 const { askConductorProjectDocMaxBytes } = await import('../../../src/main/help-workspace')
-const { IPC } = await import('../../../src/shared/ipc-channels')
+const { IPC, ptyPlanModeNoteChannel } = await import('../../../src/shared/ipc-channels')
 const { codexPromptKeeps } = await import('../../../src/shared/codex-screen')
 const screen = await import('../../../src/main/providers/codex/session-screen')
 type SpawnOpts = NonNullable<Parameters<typeof spawnPty>[2]>
 
 const fakeWin = {
   isDestroyed: () => false,
-  webContents: { send: (channel: string, payload: unknown) => { if (channel === IPC.ASK_CONDUCTOR_NOTICE) { h.sent.push({ channel, payload: payload as Record<string, unknown> }); h.events.push(`notice ${(payload as { kind: string }).kind}`) } } },
+  webContents: { send: (channel: string, payload: unknown) => {
+    if (channel === ptyPlanModeNoteChannel(SID)) h.events.push(`plan note ${String(payload)}`)
+    if (channel === IPC.ASK_CONDUCTOR_NOTICE) { h.sent.push({ channel, payload: payload as Record<string, unknown> }); h.events.push(`notice ${(payload as { kind: string }).kind}`) }
+  } },
 } as unknown as Parameters<typeof spawnPty>[0]
 const HOME = path.resolve(os.tmpdir(), 'ccc-ask-home')
 const launch = () => ({ lease: { release: vi.fn() }, executable: '/proven/codex', env: { CODEX_HOME: HOME }, sessionsDir: path.join(HOME, 'sessions'), home: HOME }) as unknown as SpawnOpts['codexLaunch']
@@ -191,6 +195,48 @@ describe('every Ask launch scopes the help folder\'s AGENTS.md', () => {
     start()
     expect(h.built[0]).not.toHaveProperty('askProjectDocMaxBytes')
     killPty(SID)
+  })
+})
+
+// 2.1.3-beta.42 (#853): Codex has no launch flag for Plan mode, so a Plan mode launch starts read-only and main types
+// its /plan at the first ready prompt, here as on another machine (session-input/first-command.ts).
+describe('a Plan mode launch here', () => {
+  const PLAN = { codexOptions: { permissionsPreset: 'plan' } } as const
+
+  it('[host] has /plan typed by main once the run is registered, at the first ready prompt, ahead of any opening question', async () => {
+    start({ ...PLAN, isAsk: true, askPrompt: 'how do I add an account?' })
+    expect(h.submits).toEqual([])
+    await tick(20)
+    expect(h.submits.map((x) => [x.sessionId, x.text])).toEqual([[SID, '/plan'], [SID, 'how do I add an account?']])
+    expect(h.submits[0].readyWaitMs).toBe(FIRST_COMMAND_WAIT_MS)
+    expect(h.events.filter((e) => e.startsWith('plan note'))).toEqual([])
+    killPty(SID)
+  })
+
+  it('[host] any other choice types nothing of its own', async () => {
+    start({ codexOptions: { permissionsPreset: 'read-only' } })
+    await tick(20)
+    expect(h.submits).toEqual([])
+    killPty(SID)
+  })
+
+  it('[host] not sent while the tab is still that run: the tab is told why', async () => {
+    h.submitAnswer = { delivered: false, reason: 'busy-timeout', why: 'starting' }
+    start(PLAN)
+    await tick(20)
+    expect(h.events.filter((e) => e.startsWith('plan note'))).toEqual(['plan note starting'])
+    killPty(SID)
+  })
+
+  it('[host] the run over before the answer: the tab is told nothing', async () => {
+    let answer: (v: Record<string, unknown>) => void = () => {}
+    h.submitAnswer = new Promise<Record<string, unknown>>((r) => { answer = r }) as unknown as Record<string, unknown>
+    start(PLAN)
+    await tick(20)
+    killPty(SID)
+    answer({ delivered: false, reason: 'busy-timeout' })
+    await tick(20)
+    expect(h.events.filter((e) => e.startsWith('plan note'))).toEqual([])
   })
 })
 

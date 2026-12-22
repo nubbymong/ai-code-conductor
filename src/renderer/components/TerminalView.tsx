@@ -72,7 +72,7 @@ import { installTerminalKeybindings } from './terminal/terminalKeybindings'
 import { registerRepainter, requestResync } from './terminal/repaintRegistry'
 import { registerScreenReader, readXtermScreen, keepTerminalTitle } from './terminal/screenRegistry'
 import { readContextPercent, stripTerminalControls, terminalTextIsStatusSource } from './terminal/contextPercent'
-import { typeWhenCodexComposerReady, planModeNote, CODEX_PLAN_MODE_WAIT_MS } from '../lib/codexComposer'
+import { planModeNote } from '../lib/codexComposer'
 import { createGeometryResync, type GeometryResync } from './terminal/geometryResync'
 import { createTmuxWheelScroll, registerTmuxWheelScroll, type TmuxWheelScroll } from './terminal/tmuxWheelScroll'
 import { useSettingsStore, DEFAULT_TERMINAL_SETTINGS, gpuRenderingEnabled } from '../stores/settingsStore'
@@ -853,8 +853,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
      *  are (terminal/consoleRepaint.ts). Null where it does not apply. Every
      *  write to the terminal goes through it, so output stays in order. */
     let consoleRepaint: ConsoleRepaintAligner | null = null
-    /** P3.8 round 1 (L2): a Plan mode launch's wait for the ready composer. */
-    let planModeWait: { cancel: () => void } | null = null
     /** #313: the pending font wait (before the terminal is built, then before
      *  its first fit). Cancelled on teardown: its cap timer goes with the view. */
     let cancelFontWait: CancelFontWait | null = null
@@ -1283,8 +1281,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         settleStrong: (quietMs, intervalMs) => repainter?.settleStrong(quietMs, intervalMs),
         resync: () => { geometryResync?.fire() },
       })
-      // P3.8 round 1: the live screen, for the gate a Codex command (/compact,
-      // /model, /plan) is typed behind (lib/codexComposer.ts).
+      // P3.8 round 1: the live screen, read by Codex's footer reading
+      // (lib/codexComposer.ts) and by the other readers of the window.
       // A hidden terminal's output may be queued, or
       // written as a batch xterm has not parsed yet (it parses on a later
       // task). A read writes the queue, and answers no screen while a batch is
@@ -1791,26 +1789,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 // #852: a session that was kept launched nothing, so the tab keeps
                 // the preset, and the version, it had for that run.
                 if (provider === 'codex' && !shellOnly && !keptAtStart) updateSession(sessionId, { launchedCodexPreset: nothingStarted ? undefined : launchedPreset, ...(nothingStarted || !ssh ? { launchedCliVersion: ranVersion } : {}) })
-                // P3.8 (L2; round 2, PM1): Plan mode, Claude's launch option.
-                // Codex has no launch flag for it: the session starts read-only
-                // (main), and its own /plan is typed into its FIRST ready
-                // prompt only (never the folder-trust prompt, a picker, the
-                // user's typing or after a turn seen on screen; 2.1.3-beta.13
-                // B2: a spinner in the window title alone is waited out, as
-                // Codex's start-up is), within a bounded wait; a note above the
-                // terminal says so when it is not, and that the session is
-                // read-only.
-                // 2.1.3-beta.25 plan phase 3: on another machine main types it
-                // instead (remote-helper/index.ts), by the composer rule
-                // reading the session helper's screen there, and says when it
-                // could not (pty:planModeNote, listened to below).
-                if (!nothingStarted && provider === 'codex' && !shellOnly && !ssh && (launchedPreset ?? codexOptions?.permissionsPreset) === 'plan') {
-                  planModeWait?.cancel()
-                  planModeWait = typeWhenCodexComposerReady(sessionId, '/plan', {
-                    timeoutMs: CODEX_PLAN_MODE_WAIT_MS,
-                    onGiveUp: (why) => { if (!disposed) sayStartNote(sessionId, planModeNote(why)) },
-                  })
-                }
                 settleOwnStart(nothingStarted ? 'nothing-started' : 'started', endText)
               }, (err: unknown) => {
                 // BUG-2: spawn was fire-and-forget, so a main-process throw (e.g.
@@ -2333,13 +2311,12 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         if (line) writeAppLine(line)
         markExited(null)
       })
-      // 2.1.3-beta.25 plan phase 3, fix round 1: a Codex Plan mode launch on
-      // another machine, whose /plan main types (remote-helper/index.ts), is
-      // told here when it could not be; the note above the terminal says so,
-      // and that the session started read-only, as a launch here says it.
-      // Listened to from the view's start, so a note never comes before it;
-      // main sends it only for a launch that names such a command.
-      if (!shellOnly && ssh && typeof window.electronAPI.pty.onPlanModeNote === 'function') {
+      // A Plan mode launch of a harness with no launch flag for it: main types
+      // its command at the first ready prompt, here and on another machine, and
+      // says here when it could not; the note above the terminal says so, and
+      // that the session started read-only. Listened to from the view's start,
+      // so a note never comes before it; main sends it only for such a launch.
+      if (!shellOnly && typeof window.electronAPI.pty.onPlanModeNote === 'function') {
         unsubPlanNote = window.electronAPI.pty.onPlanModeNote(sessionId, (why) => {
           if (!disposed) sayStartNote(sessionId, planModeNote(why))
         })
@@ -2742,7 +2719,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       tmuxWheelRef.current.reset()
       unregisterRepainter?.()
       unregisterScreen?.()
-      planModeWait?.cancel()
       geometryResync?.dispose()
       repainter?.dispose()
       if (repainterRef.current === repainter) repainterRef.current = null

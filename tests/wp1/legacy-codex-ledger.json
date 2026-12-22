@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "27ba453ff96859a074aa38192babb1f3be3a3b459daad66fb925777a5ac2e0d1",
-  "manifestHead": "430c88144823a531f58b3da5aa6589b15b465974",
+  "manifestPathDigest": "e0fee216f956ae09ca9299bfcf807ee4eaefd3ae8ee554483a4deb7de1a3c5ae",
+  "manifestHead": "afa536af745ed499f569458d641f41e8d7dc1d43",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -4338,6 +4338,16 @@
       "note": "comment text only"
     },
     {
+      "path": "src/main/session-input/first-command.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 4 (issues 847, 853): the one rule for a launch's command for the CLI's first ready prompt, here and on another machine, and why it was not sent (WP1.68); tests/unit/main/codex-ask-carrier.test.ts, tests/unit/remote-helper/remote-codex-typing.test.ts",
+      "note": "created by CTRL42 PR 4"
+    },
+    {
       "path": "src/main/session-input/index.ts",
       "predicates": [
         "P14"
@@ -5647,7 +5657,7 @@
       "category": "UI-ONLY",
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.8 round 1 (rows 41, 61, 69) module (src/renderer/lib/codexComposer.ts): every command the app types into a Codex session (Compact's /compact, the model pill's /model, Plan mode's /plan) goes through one gate: typed only into Codex's ready, empty composer as the terminal's live screen shows it (the footer on the last line, the composer above it, no blocking prompt), Enter 300 ms later only in the same run and only when the composer holds exactly that command, else nothing typed and a reason; a bounded wait for Plan mode (WP1.68); tests/unit/renderer/codex-composer.test.ts; WP2 PR 3 P3.8 round 2 (rows 41, 61, 69): the footer is anchored to a Codex level after the model (the session's launch model, codexOptions.model, or a listed one), approval requests block, only the two dim placeholders read as empty, the Enter needs the command typed with nothing in the way, one command per session is pending at a time, and Plan mode types only into the first ready prompt (WP1.68); tests/unit/renderer/codex-composer.test.ts; WP2 PR 3 P3.8 round 3 (row 69): Codex's start-up MCP row reads as still starting; a withheld command is erased (the app's own characters only); Plan mode tries again and names the real reason; the Plan mode reading comes only from the footer under the composer (WP1.68); tests/unit/renderer/codex-composer.test.ts; WP2 PR 3 P3.8 round 4 (row 69): the erase reads the screen again one poll later first; the start-up row counts only in its place and during the run's start-up; the Plan mode segment is held to Codex's right edge (WP1.68); tests/unit/renderer/codex-composer.test.ts; WP2 PR 3 P3.8 round 5 (row 69): the runs past their start-up are kept one per session (its latest), a session seen with no live run let go, at most 256 (WP1.68); tests/unit/renderer/codex-composer.test.ts; WP2 PR 3 P3.10: the pure screen reading moved byte-identically to src/shared/codex-screen.ts (re-exported here) so main's Watchdog uses the same reading; Codex's hook review screens read as blocking (WP1.68); tests/unit/renderer/codex-screen-hooks-review.test.ts, tests/unit/renderer/codex-composer.test.ts; WP2 PR 3 P3.15 (row 70): sendImagePathToCodex types the Alt+V line naming a saved image (ASCII, CODEX_IMAGE_LINE) through typeIntoCodexComposer and reports why it was not sent (WP1.68); the renderer's codex-image-paste.test.ts; WP2 PR 3 P3.15 round 1 (the spec, code-quality and ADR-009 lens findings, and the VM re-check) (WP1.68): typeIntoCodexComposer takes a wrapped option, used only for the Alt+V image line, which is then read over the composer rows Codex wraps it onto (codexTextTyped); the renderer's codex-image-paste.test.ts; 2.1.3-beta.17 section C6: sendImagePathToCodex takes the line's words from its caller (the Snap sentence too) and, for a composer holding an image main pasted and left there, says the image is at the prompt and types nothing (WP1.68); the renderer's codex-image-paste.test.ts; 2.1.3-beta.22 (ADR-032): sendImagePathToCodex, its notes (CODEX_IMAGE_LINE, IMAGE_TYPED_NOT_SENT, IMAGE_TAKEN_BACK, IMAGE_BEHIND_QUESTION, IMAGE_AT_PROMPT) and typeIntoCodexComposer's `wrapped` option, which only it used, deleted with the path route; codexTextTyped's wrapped reading stays in src/shared/codex-screen.ts for main's submit primitive (WP1.68); tests/unit/main/path-route-deleted.test.ts, tests/unit/shared/codex-text-typed-wrap.test.ts, tests/unit/renderer/codex-composer.test.ts",
-      "note": "created by WP2 PR 3 P3.8 round 1; renderer only, writes constants through writeSessionInput"
+      "note": "created by WP2 PR 3 P3.8 round 1; renderer only, writes constants through writeSessionInput 2.1.3-beta.42 CTRL42 PR 4 (#853): the window's typing described above went; main types (composer-submit.ts). The module keeps the footer reading, the next start's choices, main's answer in words and the Plan mode note."
     },
     {
       "path": "src/renderer/lib/command-upgrade.ts",
@@ -8352,6 +8362,17 @@
       "note": "P02 and P13: the codexWeb sign-in channel and a Codex account's partition"
     },
     {
+      "path": "tests/unit/architecture/codex-one-typing-door.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 CTRL42 PR 4 test (tests/unit/architecture/codex-one-typing-door.test.ts): one place decides whether Codex may be typed into (WP1.33); tests/unit/architecture/codex-one-typing-door.test.ts",
+      "note": "created by CTRL42 PR 4 (#853)"
+    },
+    {
       "path": "tests/unit/architecture/codex-preset-list.test.ts",
       "predicates": [
         "P01",
@@ -9189,6 +9210,17 @@
       "note": "created by the clipboard paste; a simulated composer and a fake clock, no process"
     },
     {
+      "path": "tests/unit/main/codex-composer-first-command.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 CTRL42 PR 4 test (tests/unit/main/codex-composer-first-command.test.ts): the first-prompt command under the start-up row and the second look before a take-back (WP1.33); tests/unit/main/codex-composer-first-command.test.ts",
+      "note": "created by CTRL42 PR 4 (#853)"
+    },
+    {
       "path": "tests/unit/main/codex-composer-submit.test.ts",
       "predicates": [
         "P01",
@@ -9565,6 +9597,17 @@
       "disposition": "added",
       "evidence": "new WP2 P3 usage track MP8 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md, the scoped WP1.41 exception; ADR-022): the fresh read of a closed Codex account through the usage port and the accounts service: who is read (enabled, signed-in, managed ChatGPT accounts nothing uses; never API key, this computer's own folder, open, signed-out, blocked, unrecorded or on a CLI that is not supported), the verdict cache, pacing, single-flight, the one-minute reuse, the transient cutoff, the page-close stop, launch, sign-in again, sign-out and inactivate stopping and waiting for a read (#49), and the plan label (WP1.41, WP1.60 enable/disable, WP1.68); tests/unit/main/codex-usage-read.test.ts; WP2 P3 usage track MP7 round-1 review fixes (the scoped WP1.41 exception; ADR-022): cases for the record asked at the spawn and for the app quitting (WP1.41); tests/unit/main/codex-usage-read.test.ts; WP2 P3 usage track MP8 round 2 (VM walk and review fixes; the scoped WP1.41 exception; ADR-022): cases for reads only on the page's ask, the Retry floor, a stopped read not joined and not counted, the record at the spawn and a lifecycle change naming no account (WP1.41); tests/unit/main/codex-usage-read.test.ts; WP2 P3 usage track MP8 round 3 (VM walk and review fixes; the scoped WP1.41 exception; ADR-022): the constant argv, and cases for a launch waiting for a stopped read still being killed, the quit, and the Retry floor after a failed read (WP1.41); tests/unit/main/codex-usage-read.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/main/codex-user-keys.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 CTRL42 PR 4 test (tests/unit/main/codex-user-keys.test.ts): the run's count of the user's own key writes, terminal reports left out, and the typing rule given it (WP1.33); tests/unit/main/codex-user-keys.test.ts",
+      "note": "created by CTRL42 PR 4 (#853)"
     },
     {
       "path": "tests/unit/main/codex-user-skills-links.test.ts",
@@ -13474,6 +13517,17 @@
       "disposition": "added",
       "evidence": "new WP2 PR 4 P4.1 (row 51) test: the MCP approval form and the sandbox menu read as blocked, and the two new readers (WP1.33); tests/unit/renderer/codex-screen-p41.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/codex-screen-readings.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 CTRL42 PR 4 test helper (tests/unit/renderer/codex-screen-readings.ts): the two readings the screen tests ask for, built on the app's readers once the window's own readers went (WP1.33); tests/unit/renderer/codex-composer.test.ts",
+      "note": "created by CTRL42 PR 4 (#853); a test helper"
     },
     {
       "path": "tests/unit/renderer/codex-switch-account.test.tsx",

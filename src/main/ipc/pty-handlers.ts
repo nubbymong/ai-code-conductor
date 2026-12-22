@@ -4,6 +4,7 @@ import { spawnPty, writePty, resizePty, killPty, holdsCodexLaunchLease, codexLau
 import type { CodexLaunch } from '../pty-manager'
 import { closeTab } from '../sessions/close-tab'
 import { partOf } from '../sessions/session-directory'
+import { noteUserKeys } from '../sessions/run-input'
 import type { LaunchedRunPart } from '../providers/types'
 import { endLeftTmuxSession, endRemoteTmuxTab, forgetRemoteHelperTab, isRemoteHelperTab, machineSystems, noteRestoredRemoteTabs, pressRemoteTab, remoteHelperFlowState, remoteReachView, setRemoteReachSink } from '../remote-helper'
 import { handOffAskQuestion, submitCliCommand, submitPrompt, type PromptButtonMode } from '../session-input'
@@ -1889,6 +1890,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     if (isDebugModeEnabled()) {
       logUserInput(sessionId, data, 'inputBar')
     }
+    // #853: what the app typed is never typed again once the user has pressed a key since.
+    noteUserKeys(sessionId, data)
     writePty(sessionId, data)
   })
 

@@ -117,9 +117,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
+import { execFileSync } from 'node:child_process'
 import { Terminal } from '@xterm/headless'
 import { spawn as spawnPty, type IPty } from 'node-pty'
-import { readXtermScreen, readCodexScreen, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, codexCommandTyped, codexFooterReading, codexFooterModels, codexModelLine, codexBackgroundTerminals, CODEX_MODEL_LINE_MIN_VERSION, codexPlanModeUnderComposer, type ScreenLine } from '../../src/shared/codex-screen'
+import { readXtermScreen, readCodexScreen, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, codexCommandTyped, codexFooterReading, codexFooterModels, codexModelLine, codexBackgroundTerminals, CODEX_MODEL_LINE_MIN_VERSION, codexPlanModeUnderComposer, codexPastedContentShown, type ScreenLine } from '../../src/shared/codex-screen'
 import { codexLeadingFlags, codexDenyProfileArgs, codexWindowsSandboxArgs, codexConductorToolFlags, codexLoopbackToolEntries, codexRelayEntries, codexDaemonAutoStartOffArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
 import { codexHookConfigArgs, codexHookCommand, CODEX_HOOK_SCRIPT, CODEX_HOOK_WRAPPER } from '../../src/main/providers/codex/hooks'
 import { routeAttentionEvent } from '../../src/main/attention-source'
@@ -130,6 +131,8 @@ import { askCodexMxcInBackground } from '../../src/main/providers/codex/index'
 import { codexMxcReadingFor } from '../../src/main/providers/codex/discovery'
 import { CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
 import { submitToCodexComposer, needsBracketedPaste, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, type ComposerSubmitDeps, type ComposerSubmitResult } from '../../src/main/providers/codex/composer-submit'
+import { pasteClipboardIntoCodexComposer } from '../../src/main/providers/codex/session-screen'
+import { codexImagePasteKey } from '../../src/main/providers/codex/clipboard-paste'
 import {
   createCodexPackage, CodexProvider, discoverCodex, runCodexCli, cliCommandLine, codexCommandLine, codexShellEnv, codexCliEnv,
   parseCodexModelCatalogue, classifyCodexVersion, codexCompatibilityAllowsUse, CODEX_CATALOGUE_MAX_CHARS, CODEX_ACCOUNT_MODELS_TIMEOUT_MS,
@@ -1593,8 +1596,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   }, F6_CASE_MS)
 
   // Check 10 (2.1.3-beta.38, lane PICKM38; ADR-053): the strip's Model and
-  // Effort lines on the real composer, typed as the composer door types a
-  // command (lib/codexComposer.ts typeIntoCodexComposer): the line, then,
+  // Effort lines on the real composer, typed as a command is: the line, then,
   // 300 ms later and only while the composer shows exactly it, Enter. Last
   // in this block: it changes the run's model.
   //
@@ -1697,8 +1699,9 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
 //       where nothing is typed, and in a folder so long that the screen may
 //       not say Plan mode. Nothing is answered and the question is still
 //       there;
-//   (h) 8,000, 6,000 and 4,000 characters pasted at the idle prompt: what the
-//       composer shows over the next ten seconds.
+//   (h) 1,200, 4,000, 6,000 and 8,000 characters pasted at the idle prompt:
+//       how long until the composer shows them; and the same lengths through
+//       the app's own door: each sent, whole and once.
 // The screens read are kept in turn.json (the reader's unit tests take theirs
 // from there). Prove-red: the cases expect the wrong words, and "approval of a
 // tool, before the Enter" is typed with the Delete left out, so the tool runs.
@@ -1722,14 +1725,6 @@ const turnStandIn = createModelStandIn as unknown as (o: { onEvent: (e: TurnEven
 const TURN_KEY_LAG_MS = 400
 /** Where Codex reads a paste as keys (Windows), only a text with no digit, line break or tab goes while a turn runs. */
 const goesInTurn = (text: string): boolean => process.platform !== 'win32' || !/[0-9\n\r\t]/.test(text)
-/** Measured: Codex 0.179.0 for Windows draws 8,000 characters pasted at it only
- *  after some seconds, later than the app waits: not within ten seconds in CI
- *  run 51023702031, between five and ten in run 51094464756. So there the app's
- *  own send may give it up or, on a faster machine, send it: whole and once, or
- *  said not drawn and never sent, are both right. Every other run here draws it
- *  in time. */
-const LATE_DRAWN_8000 = process.platform === 'win32' && VERSION === '0.179.0'
-
 describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} ${VERSION || '?'})`, () => {
   const events: TurnEvent[] = []
   const readings: Array<Record<string, unknown>> = []
@@ -1784,11 +1779,11 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
   const lastRows = (t: Tui): string[] => t.shown().split('\n').filter((l) => l.trim() !== '').slice(-12)
 
   /** One Codex at its ready prompt (the screens before it answered as F6 answers them). */
-  async function launch(work = dirs.work): Promise<Tui> {
+  async function launch(work = dirs.work, extra: string[] = []): Promise<Tui> {
     for (const f of ['p11-ran.txt', 'p11-tool-ran.txt', 'p11-tool-ran.txt.started', 'p11-tool-ran.txt.listed']) fs.rmSync(path.join(dirs.work, f), { force: true })
     const before = new Set(rolloutFiles())
     // As the app starts it: on Windows with its sandbox named, the daemon off.
-    const args = [...codexWindowsSandboxArgs(process.platform === 'win32' ? 'unelevated' : null), '-c', CODEX_DAEMON_AUTO_START_OFF]
+    const args = [...codexWindowsSandboxArgs(process.platform === 'win32' ? 'unelevated' : null), '-c', CODEX_DAEMON_AUTO_START_OFF, ...extra]
     const file = process.platform === 'win32' ? process.execPath : BIN
     const argv = process.platform === 'win32' ? [path.join(path.dirname(BIN), 'node_modules', '@openai', 'codex', 'bin', 'codex.js'), ...args] : args
     const term = new Terminal({ cols: F6_COLS, rows: F6_ROWS, allowProposedApi: true, scrollback: 0 })
@@ -1949,7 +1944,8 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     expect(tui.stopped(), 'the turn was not stopped').toBe(false)
   }), TURN_CASE_MS)
 
-  const letters = (n: number) => 'abcdefghij '.repeat(Math.ceil(n / 11)).slice(0, n - 1).trimEnd() + 'z'
+  /** Exactly `n` characters. */
+  const letters = (n: number) => 'abcdefghij '.repeat(Math.ceil(n / 11)).slice(0, n - 1) + 'z'
   it.each([
     ['three lines', 'three', `the first line of it${LF}and its second${LF}and its third`],
     ['1,200 characters', 'twelve', letters(1_200)],
@@ -1960,7 +1956,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     const takes = goesInTurn(text)
     const sent = take(tui, text)
     // A text the door gives up in the turn waits for its end: read what is on screen and end it, so the case reports.
-    const guard = setTimeout(() => { if (takes) { record({ case: `(b) ${name}: still waiting after 20 s`, rows: lastRows(tui) }); stand!.release(run) } }, 20_000)
+    const guard = setTimeout(() => { if (takes) { record({ case: `(b) ${name}: still waiting after 45 s`, rows: lastRows(tui) }); stand!.release(run) } }, 45_000)
     if (!takes) {
       await sleep(4_000)
       await tui.settled()
@@ -1970,14 +1966,6 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     const result = await sent
     clearTimeout(guard)
     record({ case: `(b) ${name} sent`, takes, result, seen: seen(run, text) })
-    if (key === 'eight' && LATE_DRAWN_8000 && !result.delivered) {
-      // Codex had not drawn it when the app stopped waiting: no Enter, the user is told, and nothing sends it later.
-      expect(result, PROVE_RED ? WRONG : 'not drawn, and said').toEqual(PROVE_RED ? { delivered: true } : { delivered: false, reason: 'not-drawn', typed: true })
-      stand!.release(run)
-      await sleep(3_000)
-      expect(carrying(text), 'it never reaches the model').toHaveLength(0)
-      return
-    }
     expect(result).toEqual({ delivered: true })
     if (takes) stand!.release(run)
     expect(await until(() => carrying(text).length > 0, 30_000), 'the text reaches the model').toBe(true)
@@ -2175,43 +2163,88 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     expect(stillAsked, 'the question is still there').toBe(true)
   }, 'long'), TURN_CASE_MS)
 
-  const SIZES = [['8,000', 8_000], ['6,000', 6_000], ['4,000', 4_000]] as const
-  it.each(SIZES)('(h) %s characters pasted at the idle prompt: what the composer shows over ten seconds', (name, size) => withTui(async (tui) => {
+  // #864: how long the real Codex takes to draw a long paste at its idle prompt,
+  // by the door's own reader of the placeholder (the door's wait is set from it,
+  // submitFoldedConfirmMs), and the app's own door at the same lengths.
+  const SIZES = [['1,200', 1_200, 1], ['4,000', 4_000, 2], ['6,000', 6_000, 3], ['8,000', 8_000, 4]] as const
+  const DRAW_MAX_MS = 120_000
+  it.each(SIZES)('(h) %s characters pasted at the idle prompt are drawn, and how long that takes', (name, size) => withTui(async (tui) => {
     const started = Date.now()
     tui.write(`${PASTE_START}${letters(size)}${PASTE_END}`)
-    const at: Array<{ ms: number; screen: string; length: number | null; starts: string | null }> = []
-    for (const ms of [500, 1_000, 2_000, 5_000, 10_000]) {
-      await sleep(Math.max(0, started + ms - Date.now()))
+    let ms: number | null = null
+    while (ms === null && Date.now() - started < DRAW_MAX_MS) {
+      await sleep(200)
       await tui.settled()
-      const draft = codexComposerDraft(tui.screen(), null)
-      at.push({ ms, screen: readCodexScreen(tui.screen(), null, { title: tui.title() }).screen, length: draft?.length ?? null, starts: draft?.slice(0, 40) ?? null })
+      if (codexPastedContentShown(tui.screen(), size, null, tui.title())) ms = Date.now() - started
     }
-    record({ case: `(h) ${name} characters at the idle prompt`, at, rows: lastRows(tui) })
-    // The smaller sizes of the Codex that draws 8,000 late are read, not asserted.
-    if (!LATE_DRAWN_8000) {
-      expect((at.at(-1)!.length ?? 0) > 0, PROVE_RED ? WRONG : 'shown in the composer').toBe(!PROVE_RED)
-    } else if (size === 8_000) {
-      // Read at two seconds: what is on screen later than that depends on the machine.
-      expect((at.find((r) => r.ms === 2_000)!.length ?? 0) > 0, PROVE_RED ? WRONG : 'not drawn at two seconds').toBe(PROVE_RED)
-    }
+    record({ case: `(h) ${name} characters pasted: drawn after`, ms, draft: codexComposerDraft(tui.screen(), null)?.slice(0, 40) ?? null, rows: lastRows(tui) })
+    expect(ms !== null, PROVE_RED ? WRONG : 'drawn').toBe(!PROVE_RED)
   }), TURN_CASE_MS)
 
-  it('(h) 8,000 characters at the idle prompt through the app\'s own door: whole and once, or said not drawn and never sent', () => withTui(async (tui) => {
+  it.each(SIZES)('(h) %s characters at the idle prompt through the app\'s own door: sent whole and once', (name, size, n) => withTui(async (tui) => {
     // The stand-in counts a new turn by its run's marker.
-    const marker = 'p11 probe say-long-1 '
-    const text = marker + letters(8_000 - marker.length)
-    // The door writes a one-line text plain, so Codex takes it as keys and may fold it into pieces: whether it is
-    // drawn whole differs from run to run of systems and versions, also where Codex draws it late (LATE_DRAWN_8000).
+    const marker = `p11 probe say-long-${n} `
+    const text = marker + letters(size - marker.length)
     const result = await submitToCodexComposer(text, depsOf(tui), { readyWaitMs: 30_000, paste: true })
     if (result.delivered) await until(() => carrying(text).length > 0, 30_000)
     await sleep(3_000)
-    record({ case: '(h) 8,000 characters through the door', result, requests: carrying(text).length, rows: lastRows(tui) })
-    if (!result.delivered) expect(result, 'said').toMatchObject({ reason: 'not-drawn' })
-    expect(carrying(text), PROVE_RED ? WRONG : 'whole and once, or never').toHaveLength(PROVE_RED ? 2 : result.delivered ? 1 : 0)
-    // Not said delivered: nothing of it went, whole or in part. (Delivered, 0.179.0 also makes a request
-    // of its own beside the turn, which quotes the start of the text.)
-    if (!result.delivered) expect(turnRequests('say-long-1'), 'no part of it goes on its own').toHaveLength(0)
+    record({ case: `(h) ${name} characters through the door`, result, requests: carrying(text).length, rows: lastRows(tui) })
+    expect(result, PROVE_RED ? WRONG : 'sent').toEqual(PROVE_RED ? { delivered: false } : { delivered: true })
+    expect(carrying(text), 'whole and once').toHaveLength(1)
   }), TURN_CASE_MS)
+
+  // #869: a picture pasted in the terminal, at rest and while a turn is held,
+  // through the app's own picture door with the key the package gives, from this
+  // runner's own clipboard (Windows). The held one is launched with a tool
+  // server that cannot start, so Codex's warning count stands on the row.
+  const BROKEN_SERVER = ['-c', "mcp_servers.p11broken.command='aicc-no-such-program'"]
+  const WARNING_SHOWN_RE = /\u26a0 \d+ warnings? \u00b7 f2 to view/
+  /** A picture put on this runner's clipboard, or the clipboard emptied. */
+  function clipboardPicture(put: boolean): void {
+    const script = put
+      ? '$ErrorActionPreference = "Stop"; Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $b = New-Object System.Drawing.Bitmap 32, 32; $g = [System.Drawing.Graphics]::FromImage($b); $g.Clear([System.Drawing.Color]::Teal); $g.Dispose(); [System.Windows.Forms.Clipboard]::SetImage($b); if (-not [System.Windows.Forms.Clipboard]::ContainsImage()) { throw "no picture on the clipboard after SetImage" }'
+      : 'Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Clipboard]::Clear()'
+    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-Command', script], { timeout: 60_000, stdio: ['ignore', 'pipe', 'pipe'] })
+  }
+  const pasteDoor = (tui: Tui) => pasteClipboardIntoCodexComposer(codexImagePasteKey(process.platform).bytes as string, null, depsOf(tui), { readyWaitMs: 30_000, placeholderWaitMs: 10_000 })
+
+  it.skipIf(process.platform !== 'win32')('(i) a picture pasted at rest and into a held turn is read as pasted, the warning count on a row', async () => {
+    const counts: boolean[] = []
+    const paste = async (tui: Tui, name: string, before: string) => {
+      clipboardPicture(true)
+      try {
+        const result = await pasteDoor(tui)
+        await tui.settled()
+        const draft = codexComposerDraft(tui.screen(), null) ?? ''
+        const counted = WARNING_SHOWN_RE.test(tui.shown())
+        counts.push(counted)
+        screens[`picture ${name}`] = tui.screen()
+        record({ case: `(i) a picture pasted ${name}`, result, counted, draft, rows: lastRows(tui) })
+        expect(result, PROVE_RED ? WRONG : 'read as pasted').toEqual(PROVE_RED ? { outcome: 'no-placeholder' } : { outcome: 'placeholder' })
+        expect(draft.split('[Image#').length - 1, 'one picture in the box').toBe(1)
+        expect(draft).toContain('[Image#1]')
+        expect(draft).toContain(before.replace(/ /g, ''))
+      } finally {
+        clipboardPicture(false)
+        tui.write('\u0015')
+      }
+    }
+    await withTui((tui) => paste(tui, 'at rest', ''))
+    const tui = await launch(dirs.work, BROKEN_SERVER)
+    try {
+      record({ case: '(i) the warning count at the start of the held run', shown: await until(() => WARNING_SHOWN_RE.test(tui.shown()), 30_000) })
+      await held(tui, 'hold-picture-1')
+      tui.write('look at this')
+      expect(await until(() => codexComposerDraft(tui.screen(), null) === 'lookatthis', 15_000), 'the text is in the box').toBe(true)
+      await paste(tui, 'into a held turn', 'look at this')
+    } finally {
+      stand!.release('hold-picture-1')
+      await tui.stop()
+    }
+    // The count under the prompt is drawn from 0.157.1: for the same server 0.153.4 writes two warning lines in the
+    // conversation and 0.155.1 "1 MCP startup issue", so below it there is no row to ask for.
+    if (codexVersionAtLeast(VERSION, '0.157.1')) expect(counts, 'the warning count stood on a row for one of the two').toContain(true)
+  }, TURN_CASE_MS * 2)
 
   it.each(APPROVALS)('(g) an approval (%s) that comes up %s is not answered', (kind, where, at) => withTui(async (tui) => {
     const run = `hold-${kind}-${['first', 'text', 'enter'][at]}-1`

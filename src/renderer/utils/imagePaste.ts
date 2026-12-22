@@ -22,7 +22,7 @@ import { useSessionStore } from '../stores/sessionStore'
 import { hasSpawned } from '../ptyTracker'
 import { whenPromptSent } from './promptSent'
 import { partnerPtyIdOf, type PartnerPlace } from '../../shared/multi-spawn-rule'
-import { PASTE_SENTENCE, type PasteKeyResult, type PasteNotPastedReason, type SnapItem } from '../../shared/clipboard-paste'
+import { PASTE_MAY_BE_SENT_WHY, PASTE_SENTENCE, type PasteKeyResult, type PasteNotPastedReason, type SnapItem } from '../../shared/clipboard-paste'
 import { pictureRow } from '../../shared/picture-words'
 import { TOAST_MS } from '../lib/tab-toast-words'
 import { PICTURE_NOTE_ORIGIN, pictureNoteAction } from '../lib/pictureToast'
@@ -104,15 +104,18 @@ export function clearHintWhenPromptSent(sessionId: string, note: string): void {
  * no text, whose "nothing to paste" the caller shows itself. Returns whether
  * the press found nothing to paste. 2.1.3-beta.31 (lane L7f): a hint about a
  * picture that may be at the prompt goes once that prompt is sent
- * (clearHintWhenPromptSent).
+ * (clearHintWhenPromptSent); where that prompt was sent already, since the
+ * press (`how.promptSent`), one that says the picture may be at it or sent
+ * with it is not shown at all (#869): it would be stale at once.
  */
-export function applyPasteResult(sessionId: string, result: PasteKeyResult, how: { focused: boolean; textChord: boolean }): boolean {
+export function applyPasteResult(sessionId: string, result: PasteKeyResult, how: { focused: boolean; textChord: boolean; promptSent?: boolean }): boolean {
   switch (result.outcome) {
     case 'pasted':
     case 'sent':
       return false
     case 'not-pasted':
       if (how.textChord && result.reason === 'no-picture') return true
+      if (how.promptSent && result.why === PASTE_MAY_BE_SENT_WHY) return false
       {
         // Lane MACP41: the rows a picture into a tab on another machine adds are read by their code, in the
         // toast's own words, with the sentence as the hover; every other reason is shown by its sentence.
@@ -145,18 +148,34 @@ async function typedForUser(sessionId: string, ask: () => Promise<PasteKeyResult
   }
 }
 
+/** #869 (2.1.3-beta.42): whether the session's prompt is sent from here on,
+ *  for a press whose answer is still to come. `end` lets the watch go and
+ *  says whether it was. */
+function watchForPrompt(sessionId: string): { end(): boolean } {
+  let sent = false
+  const stop = whenPromptSent(sessionId, () => { sent = true })
+  return {
+    end: () => {
+      stop?.()
+      return sent
+    },
+  }
+}
+
 /** One press reported to main (paste:imageKey) and its answer applied.
  *  Resolves whether it found nothing to paste (Ctrl+V with no picture). */
 export async function reportImagePaste(sessionId: string, chord: 'image' | 'text', focused: boolean): Promise<boolean> {
   const api = window.electronAPI?.paste
   if (typeof api?.imageKey !== 'function') return chord === 'text'
+  const prompt = watchForPrompt(sessionId)
   let result: PasteKeyResult
   try {
     result = await typedForUser(sessionId, () => api.imageKey({ sessionId, chord, focused }))
   } catch {
+    prompt.end()
     return chord === 'text'
   }
-  return applyPasteResult(sessionId, result, { focused, textChord: chord === 'text' })
+  return applyPasteResult(sessionId, result, { focused, textChord: chord === 'text', promptSent: prompt.end() })
 }
 
 /** Snap's picture (plan 2.1.5): the token its capture answered, reported to
@@ -165,13 +184,15 @@ export async function reportImagePaste(sessionId: string, chord: 'image' | 'text
 export async function reportSnapPaste(sessionId: string, token: string, item: SnapItem): Promise<void> {
   const api = window.electronAPI?.paste
   if (typeof api?.imageKey !== 'function') return
+  const prompt = watchForPrompt(sessionId)
   let result: PasteKeyResult
   try {
     result = await typedForUser(sessionId, () => api.imageKey({ sessionId, chord: 'snap', focused: false, snap: { token, item } }))
   } catch {
+    prompt.end()
     return
   }
-  applyPasteResult(sessionId, result, { focused: false, textChord: false })
+  applyPasteResult(sessionId, result, { focused: false, textChord: false, promptSent: prompt.end() })
 }
 
 /** Alt+V with the focus outside the terminal, for the active session. */

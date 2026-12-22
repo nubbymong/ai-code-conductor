@@ -64,6 +64,8 @@ const { registerPtyHandlers, promptButtonModeIn, PROMPT_BUTTON_MAX_CHARS } = awa
 const sessionInput = await import('../../../src/main/session-input')
 const debugCapture = await import('../../../src/main/debug-capture')
 const ptyManager = await import('../../../src/main/pty-manager')
+const { adoptRun } = await import('../../../src/main/sessions/session-directory')
+const { userKeysOf } = await import('../../../src/main/sessions/run-input')
 
 const mainFrame = { id: 'top' }
 const webContents = { mainFrame }
@@ -128,6 +130,18 @@ describe('pty:submitPrompt', () => {
     // Command buttons v1 (ADR-040): this computer's partner of a far session too.
     expect(await submit(fromApp, { sessionId: `${SID}-partner-here`, text: 'make dist' })).toEqual({ outcome: 'not-sent', reason: 'session-gone' })
     expect(h.prompts).toEqual([])
+  })
+})
+
+describe('pty:write', () => {
+  it('[host] counts a key of the user\'s on the tab\'s run, not a report of the terminal\'s, and writes both (#853)', () => {
+    const write = h.on.get(IPC.PTY_WRITE)!
+    adoptRun('typed-into', { ptyProcess: { pid: 1, write: () => {}, onExit: () => ({ dispose() {} }) } as never, window: win as never, agent: null, appStartedCli: false })
+    write(fromApp, 'typed-into', `${String.fromCharCode(27)}[I`)
+    expect(userKeysOf('typed-into')).toBe(0)
+    write(fromApp, 'typed-into', String.fromCharCode(13))
+    expect(userKeysOf('typed-into')).toBe(1)
+    expect(ptyManager.writePty).toHaveBeenCalledTimes(2)
   })
 })
 

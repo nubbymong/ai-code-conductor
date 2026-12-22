@@ -9,7 +9,7 @@
 // holds the app's side of the rule: what it writes, in which order, and when
 // it writes nothing more.
 import { describe, it, expect } from 'vitest'
-import { submitToCodexComposer, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, type ComposerSubmitDeps } from '../../../src/main/providers/codex/composer-submit'
+import { submitToCodexComposer, submitIngestionWindowMs, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, type ComposerSubmitDeps } from '../../../src/main/providers/codex/composer-submit'
 import type { ScreenLine } from '../../../src/shared/codex-screen'
 
 const P = String.fromCharCode(0x203a)
@@ -60,7 +60,17 @@ interface Options {
   /** As measured on Linux: of a write that starts with a key and is longer than
    *  1,024 bytes, only the key is read until the next write comes. */
   stallsAfterAKey?: boolean
+  /** #868: the reads numbered `from` to `to` after write `write` (from 1) show
+   *  a screen Codex has half drawn: no box and no footer, and last a row of the
+   *  history with the prompt glyph (a windows-2025 run of the real CLI). */
+  half?: { write: number; from: number; to: number }
+  /** #864: how long Codex takes to draw a write past 1,000 characters. */
+  longDrawMs?: number
+  /** How long Codex takes to act on the app's Backspace sent on its own. */
+  backspaceTakes?: number
 }
+
+const HALF: ScreenLine[] = ['  Tip: Use /mcp to list configured MCP tools.', `${P} p11 probe hold-line-1 go`].map(plain)
 
 function codex(o: Options = {}) {
   let t = 0
@@ -75,15 +85,22 @@ function codex(o: Options = {}) {
   let stalled = false
   let slowRead = false
   let unread = ''
+  /** The user's own key writes, as main counts them (not the app's). */
+  let userKeys = 0
   const running = (): boolean => t < turnEndsAt
   const settle = (): void => {
     const due = pending.filter((p) => p.at <= t)
     pending = pending.filter((p) => p.at > t)
     for (const p of due) p.run()
   }
+  let halfReads = 0
   const readScreen = (): ScreenLine[] => {
     if (slowRead && o.slow) { slowRead = false; t += o.slow.ms }
     settle()
+    if (o.half && writes.length === o.half.write + 1) {
+      halfReads++
+      if (halfReads >= o.half.from && halfReads <= o.half.to) return HALF
+    }
     const head = [plain('  p11 reply')]
     if (question) {
       const words = question.kind === 'command' ? '  Would you like to run the following command?'
@@ -111,6 +128,7 @@ function codex(o: Options = {}) {
       question.heldUntil = t + 1_000
       return
     }
+    if (k.startsWith(`${String.fromCharCode(27)}[A`)) return
     if (k === TAKE_BACK_JOIN_KEY) composer = composer.slice(0, -1)
     else if (k === TAKE_BACK_KEY) composer = ''
     else if (k === ENTER) {
@@ -164,10 +182,11 @@ function codex(o: Options = {}) {
       // A question takes its keys as they come; the composer draws a moment later.
       if (question) run()
       // Codex takes its keys in the order they came.
-      else pending.push({ at: Math.max(pending.at(-1)?.at ?? 0, t + (data.startsWith(DELETE) ? o.enterTakes ?? 50 : 50)), run })
+      else pending.push({ at: Math.max(pending.at(-1)?.at ?? 0, t + (o.longDrawMs !== undefined && data.length > 1_000 ? o.longDrawMs : data.startsWith(DELETE) ? o.enterTakes ?? 50 : data === TAKE_BACK_JOIN_KEY ? o.backspaceTakes ?? 50 : 50)), run })
       if (o.slow?.write === n) { t += o.slow.ms; slowRead = true }
     },
     live: () => o.endsAt === undefined || writes.length <= o.endsAt,
+    userKeys: () => userKeys,
     now: () => t,
     sleep: async (ms) => {
       t += Math.max(0, ms)
@@ -181,6 +200,13 @@ function codex(o: Options = {}) {
     get composer() { settle(); return composer },
     get now() { return t },
     endTurnAt: (at: number) => { turnEndsAt = at },
+    /** The user presses a key of their own at `at`: main counts it, then Codex takes it. */
+    userPresses: (k: string, at: number) => { pending.push({ at, run: () => { userKeys++; key(k) } }) },
+    userPressesNow: (k: string) => { settle(); userKeys++; key(k) },
+    /** A key of the user's that main counts at `counted` and Codex draws only at `drawn`. */
+    userPressesDrawnLate: (k: string, counted: number, drawn: number) => { pending.push({ at: counted, run: () => { userKeys++ } }, { at: drawn, run: () => key(k) }) },
+    /** Codex puts up a command question at `at`. */
+    asksAt: (at: number) => { pending.push({ at, run: () => { question = { kind: 'command', heldUntil: at + 1_000 } } }) },
   }
 }
 
@@ -189,6 +215,13 @@ const take = (s: ReturnType<typeof codex>, text = TEXT, opts: Record<string, unk
   submitToCodexComposer(text, { ...s.deps, ...over }, { readyWaitMs: 5_000, whileWorking: 'take', ...opts })
 
 describe('a text that may go while Codex works', () => {
+  it('where Codex reads a paste as keys, 8,000 characters drawn after 9 s are waited for and sent into the turn (#864)', async () => {
+    const text = 'word and '.repeat(900).slice(0, 7_999) + 'z'
+    const s = codex({ longDrawMs: 9_000 })
+    expect(await take(s, text, {}, { textReadsAsKeys: true })).toEqual({ delivered: true })
+    expect(s.sent).toEqual([{ text, inTurn: true }])
+  })
+
   it('is typed into the turn: "/" first, then Backspace and the text as one paste, then Delete and Enter in one write', async () => {
     const s = codex()
     expect(await take(s)).toEqual({ delivered: true })
@@ -438,7 +471,7 @@ describe('a turn of Plan mode takes no text, on whichever read it is seen', () =
     const long = `carry on ${'abcdefghij '.repeat(110).trimEnd()}`
     const s = codex({ planModeAfterWrite: 1, turnEndsAt: 30_000 })
     expect(await take(s, long, { paste: true })).toEqual({ delivered: true })
-    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, long, ENTER])
+    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, paste(long), ENTER])
     expect(s.sent).toEqual([{ text: long, inTurn: false }])
   })
 
@@ -482,7 +515,7 @@ describe('the turn rule\'s clock runs from the start of the read or write', () =
   it('a long text: a Backspace and a read of 400 ms each, and the paste is not typed into the turn', async () => {
     const s = codex({ slow: { write: 1, ms: 400 }, turnEndsAt: 30_000 })
     expect(await take(s, long, { paste: true })).toEqual({ delivered: true })
-    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, long, ENTER])
+    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, paste(long), ENTER])
     expect(s.sent).toEqual([{ text: long, inTurn: false }])
   })
 
@@ -515,5 +548,232 @@ describe('once the text is written, it is never typed a second time on a doubt',
     const s = codex({ endsAt: 2 })
     expect(await take(s)).toEqual({ delivered: false, reason: 'session-gone', typed: true })
     expect(s.writes).toHaveLength(3)
+  })
+})
+
+describe('#868: a screen Codex has only half drawn says nothing about what the box holds', () => {
+  it('between the "/" and its read: the "/" is not taken for the user typing', async () => {
+    const s = codex({ half: { write: 0, from: 1, to: 2 } })
+    expect(await take(s)).toEqual({ delivered: true })
+    expect(s.writes).toEqual(['/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`, SEND])
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
+  })
+
+  it('between the text and its Enter: the text is read again, and sent once', async () => {
+    const s = codex({ half: { write: 1, from: 1, to: 2 } })
+    expect(await take(s)).toEqual({ delivered: true })
+    expect(s.writes).toEqual(['/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`, SEND])
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
+  })
+
+  it('for good after the text: no Enter, nothing is erased unread, and it is not said the user typed', async () => {
+    const s = codex({ half: { write: 1, from: 1, to: 10_000 } })
+    expect(await take(s)).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
+    expect(s.writes).toEqual(['/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`])
+    expect(s.sent).toEqual([])
+  })
+
+  it('as the "/" is taken back: the box is read again, and no "/" is left at the prompt', async () => {
+    // The run's record says Plan mode once the "/" is out, seen at the first read; the take-back's own read is half drawn.
+    const s = codex({ half: { write: 0, from: 2, to: 2 }, turnEndsAt: 4_000 })
+    expect(await take(s, TEXT, {}, { recordPlanTurn: () => s.writes.length > 0 })).toEqual({ delivered: true })
+    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, TEXT, ENTER])
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
+  })
+
+  it('as the text is taken back: the box is read again before Ctrl+U, and nothing is left at the prompt', async () => {
+    const s = codex({ planModeAfterWrite: 1, half: { write: 1, from: 2, to: 2 }, turnEndsAt: 8_000 })
+    expect(await take(s)).toEqual({ delivered: true })
+    expect(s.writes).toEqual(['/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`, TAKE_BACK_KEY, TEXT, ENTER])
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
+  })
+})
+
+/** Runs `then` at the take-back's first look for TEXT: the first read at or after the time the wait for its paste
+ *  ends. */
+function atTheFirstLook(s: ReturnType<typeof codex>, then: () => void) {
+  const { readScreen, write } = s.deps
+  let wroteAt: number | null = null
+  let done = false
+  s.deps.write = (d) => { write(d); if (wroteAt === null && d.includes(PASTE_START)) wroteAt = s.now }
+  s.deps.readScreen = () => {
+    const lines = readScreen()
+    if (!done && wroteAt !== null && s.now >= wroteAt + submitIngestionWindowMs(TEXT.length)) { done = true; then() }
+    return lines
+  }
+}
+
+describe('#853: a text the user sends as the app takes it back is never typed again', () => {
+  it.each([1, 50, 99])('the Enter %i ms after the first look: sent once, no key after it, nothing typed again', async (after) => {
+    // Plan mode seen once the text is typed: the text is taken back and would go after the turn.
+    const s = codex({ planModeAfterWrite: 1, turnEndsAt: 30_000 })
+    atTheFirstLook(s, () => s.userPresses(ENTER, s.now + after))
+    expect(await take(s)).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
+    expect(s.writes).toEqual(['/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`])
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
+  })
+
+  it('the Enter between the second look and the take-back\'s key: sent once, nothing typed again', async () => {
+    const s = codex({ planModeAfterWrite: 1, turnEndsAt: 30_000 })
+    const write = s.deps.write
+    s.deps.write = (d) => { if (d === TAKE_BACK_KEY) s.userPressesNow(ENTER); write(d) }
+    expect(await take(s)).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
+    expect(s.writes).toEqual(['/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`, TAKE_BACK_KEY])
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
+  })
+
+  it('a key of the user\'s that sends nothing: the text is taken back and not typed again by itself', async () => {
+    const s = codex({ planModeAfterWrite: 1, turnEndsAt: 30_000 })
+    const write = s.deps.write
+    s.deps.write = (d) => { if (d === TAKE_BACK_KEY) s.userPressesNow(`${String.fromCharCode(27)}[A`); write(d) }
+    expect((await take(s)).delivered).toBe(false)
+    expect(s.sent).toEqual([])
+    expect(s.writes.filter((w) => w.includes(TEXT))).toHaveLength(1)
+  })
+})
+
+describe('#853: a take-back erases nothing of the user\'s', () => {
+  /** `ms` after the text is written the user sends it, and starts the next message with `next`. */
+  const sendsThenTypes = (s: ReturnType<typeof codex>, ms: number, next: string): void => {
+    const write = s.deps.write
+    let done = false
+    s.deps.write = (d) => {
+      write(d)
+      if (done || !d.includes(TEXT)) return
+      done = true
+      s.userPresses(ENTER, s.now + ms)
+      for (const k of next) s.userPresses(k, s.now + ms)
+    }
+  }
+
+  // Each is a part of TEXT too, so the box reads as holding only the app's own text.
+  it.each(['ca', 'pl', 'k'])('in a turn, "%s" typed once the user sent the text stays, and no take-back key goes', async (next) => {
+    const s = codex({ planModeAfterWrite: 1, turnEndsAt: 30_000 })
+    sendsThenTypes(s, 500, next)
+    expect(await take(s)).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
+    expect(s.writes).toEqual(['/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`])
+    expect(s.composer).toBe(next)
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
+  })
+
+  it('at rest too, where the user sends it before the app has read it', async () => {
+    const s = codex({ turnEndsAt: 0 })
+    sendsThenTypes(s, 60, 'ca')
+    expect(await take(s)).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
+    expect(s.writes).toEqual([TEXT])
+    expect(s.composer).toBe('ca')
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
+  })
+})
+
+describe('the take-back of a text typed into a turn', () => {
+  it('a question that comes up between its two looks is said as a question, and no key goes to it', async () => {
+    const s = codex({ planModeAfterWrite: 1, turnEndsAt: 30_000 })
+    atTheFirstLook(s, () => s.asksAt(s.now + 50))
+    expect(await take(s)).toEqual({ delivered: false, reason: 'prompt-on-screen', typed: true })
+    expect(s.writes).toEqual(['/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`])
+    expect(s.asked).toBe(true)
+    expect(s.answered).toBe(false)
+  })
+
+  it('where Codex reads a paste as keys, a long text is given longer to arrive before its take-back key', async () => {
+    const text = `${'word and '.repeat(445).slice(0, 3_999)}z`
+    // Plan mode once the paste is in (the third write of a long text's turn rule).
+    const s = codex({ planModeAfterWrite: 2, turnEndsAt: 60_000 })
+    let pastedAt = 0
+    let takenAt = 0
+    const write = s.deps.write
+    s.deps.write = (d) => { write(d); if (d.includes(PASTE_START)) pastedAt ||= s.now; else if (d === TAKE_BACK_KEY) takenAt ||= s.now }
+    await take(s, text, {}, { textReadsAsKeys: true })
+    expect(takenAt - pastedAt).toBeGreaterThanOrEqual(submitIngestionWindowMs(4_000, true))
+    expect(submitIngestionWindowMs(4_000, true) - submitIngestionWindowMs(4_000)).toBeGreaterThan(5_000)
+  })
+})
+
+describe('#853: the app\'s own "/" is not taken out once the user pressed a key since it was written', () => {
+  const long = `carry on ${'abcdefghij '.repeat(110).trimEnd()}`
+  /** The first time the app writes `key`: a letter of the user's, counted `counted` ms later and drawn `drawn` ms after that. */
+  const pressesAfter = (s: ReturnType<typeof codex>, key: string, counted: number, drawn: number): void => {
+    const write = s.deps.write
+    let done = false
+    s.deps.write = (d) => {
+      write(d)
+      if (done || d !== key) return
+      done = true
+      s.userPressesDrawnLate('a', s.now + counted, s.now + counted + drawn)
+    }
+  }
+
+  // The letter is counted before the read that shows the "/" and drawn after it: that read shows the "/" alone.
+  it.each([
+    ['a short text', TEXT, {}],
+    ['a long text, whose Backspace goes alone', long, { paste: true }],
+    ['a command line', '/model --reasoning=high', { command: true }],
+  ] as const)('%s: no Backspace takes the letter, no text is typed, and the answer says text is at the prompt', async (_name, text, opts) => {
+    for (const [counted, drawn] of [[60, 60], [90, 20]]) {
+      const s = codex({ turnEndsAt: 30_000 })
+      pressesAfter(s, '/', counted, drawn)
+      expect(await take(s, text, opts)).toEqual({ delivered: false, reason: 'busy-timeout', why: 'text-at-prompt' })
+      expect(s.writes).toEqual(['/'])
+      await s.deps.sleep(200)
+      expect(s.composer).toBe('/a')
+      expect(s.sent).toEqual([])
+    }
+  })
+
+  it.each([
+    ['a short text', TEXT, {}],
+    ['a long text', long, { paste: true }],
+  ] as const)('%s: a key pressed before the "/" was written stops nothing', async (_name, text, opts) => {
+    const s = codex()
+    s.userPressesNow(`${String.fromCharCode(27)}[A`)
+    expect(await take(s, text, opts)).toEqual({ delivered: true })
+    expect(s.sent).toEqual([{ text, inTurn: true }])
+  })
+
+  // Every other path that takes the "/" out: the letter is counted before that path's Backspace and drawn after its
+  // read. Each answers that the text was not sent, types nothing more and sends nothing.
+  it('Codex shows Plan mode as the "/" is typed: said not sent, and the letter stays', async () => {
+    const s = codex({ turnEndsAt: 30_000 })
+    pressesAfter(s, '/', 60, 60)
+    expect(await take(s, TEXT, {}, { recordPlanTurn: () => s.writes.length > 0 })).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes).toEqual(['/'])
+    await s.deps.sleep(200)
+    expect(s.composer).toBe('/a')
+    expect(s.sent).toEqual([])
+  })
+
+  it('the "/" is read too long after it was written: said not sent, and the letter stays', async () => {
+    const s = codex({ stall: { after: 0, ms: 900 }, turnEndsAt: 30_000 })
+    pressesAfter(s, '/', 960, 80)
+    expect(await take(s)).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes).toEqual(['/'])
+    await s.deps.sleep(200)
+    expect(s.composer).toBe('/a')
+    expect(s.sent).toEqual([])
+  })
+
+  it('its caller no longer wants it (a newer line takes its place): no Backspace either', async () => {
+    const s = codex({ stall: { after: 0, ms: 900 }, turnEndsAt: 30_000 })
+    pressesAfter(s, '/', 960, 80)
+    expect(await take(s, TEXT, { stillWanted: () => s.writes.length === 0 })).toEqual({ delivered: false, reason: 'session-gone' })
+    expect(s.writes).toEqual(['/'])
+    await s.deps.sleep(200)
+    expect(s.composer).toBe('/a')
+    expect(s.sent).toEqual([])
+  })
+
+  // A long text's own Backspace is out, not yet acted on, and a second one would take the user's letter.
+  it.each([
+    ['Codex shows Plan mode after the long text\'s Backspace', 600, (s: ReturnType<typeof codex>) => ({ recordPlanTurn: () => s.writes.length > 1 })],
+    ['the "/" of a long text is not shown gone in time', 2_000, () => ({})],
+  ] as const)('%s: no second Backspace, said not sent, and the letter stays', async (_name, backspaceTakes, over) => {
+    const s = codex({ backspaceTakes, turnEndsAt: 30_000 })
+    pressesAfter(s, TAKE_BACK_JOIN_KEY, 50, backspaceTakes - 40)
+    expect(await take(s, long, { paste: true }, over(s))).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY])
+    await s.deps.sleep(backspaceTakes + 100)
+    expect(s.composer).toBe('a')
+    expect(s.sent).toEqual([])
   })
 })

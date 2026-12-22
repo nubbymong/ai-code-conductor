@@ -20,8 +20,9 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
-  readCodexScreen, codexComposerDraft, codexComposerRows, codexCommandTyped, codexTextTyped, codexPastedContentShown, codexPlanModeUnderComposer, codexPlanModeOnScreen, codexFooterReading, type ScreenLine,
+  readCodexScreen, codexComposerDraft, codexComposerRows, codexCommandTyped, codexTextTyped, codexPastedContentShown, codexPlanModeUnderComposer, codexFooterReading, type ScreenLine,
 } from '../../../src/shared/codex-screen'
+import { codexPlanModeOnScreen } from '../renderer/codex-screen-readings'
 
 const P = String.fromCharCode(0x203a)
 const DOT = String.fromCharCode(0xb7)

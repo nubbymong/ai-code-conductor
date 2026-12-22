@@ -76,6 +76,7 @@ import {
   type ComposerSubmitDeps, type ComposerSubmitOptions, type ComposerSubmitResult,
 } from './composer-submit'
 import { logInfo, logWarn } from '../../debug-logger'
+import { userKeysOf } from '../../sessions/run-input'
 import { getRegistry } from '../../model-registry-service'
 import { codexEffortRuns } from '../../../shared/model-registry'
 import { codexModelPick } from './run-screen-doors'
@@ -590,6 +591,7 @@ function onRun<T>(sessionId: string, tag: string, gone: T, body: (deps: Composer
         settle: screen.settle,
         size: screen.size,
         write: (data) => { if (live()) pane.write(data) },
+        userKeys: () => userKeysOf(sessionId),
         // 2.1.3-beta.25 plan phase 3: a run on another machine's own models.
         models: footerModelsOf(pane),
         live,

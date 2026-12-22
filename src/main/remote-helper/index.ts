@@ -61,11 +61,12 @@
  * needs.
  */
 import type { IPty } from 'node-pty'
-import { IPC, ptyPlanModeNoteChannel, ptyUsualPathNoteChannel } from '../../shared/ipc-channels'
+import { IPC, ptyUsualPathNoteChannel } from '../../shared/ipc-channels'
+import { typeLaunchFirstCommand } from '../session-input/first-command'
 import { REMOTE_ROUTE_REASONS, SSH_THROUGH_HELPER, isUnderTmuxReason, routeNoteOf, routeStateLine, type RemoteActionResult, type RemoteMachineSessions } from '../../shared/remote-machines'
 import type { HelperUpdateNotice } from '../../shared/helper-update'
 import type { HostAccountNotice, HostAccountsState, HostAdoptRequest, HostAdoptResult, HostMachineAccounts, HostSignOutRequest, HostSignOutResult } from '../../shared/host-accounts'
-import type { CodexOptions, DetachedRemote, DetachedRemoteLiveness, RemotePlanModeWhy, SessionSandboxState, SshEndRemoteResult, SubmitNotDeliveredReason, SubmitTextResult } from '../../shared/types'
+import type { CodexOptions, DetachedRemote, DetachedRemoteLiveness, SessionSandboxState, SshEndRemoteResult, SubmitTextResult } from '../../shared/types'
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS, type ProviderId } from '../../shared/providers/ids'
 import { tryGetProvider } from '../providers'
 import { colorFgBgValue, resolveHostColorScheme } from '../providers/host-color-scheme'
@@ -2217,62 +2218,22 @@ function openRemoteRunScreen(provider: SessionProvider, sessionId: string, pty: 
   }
 }
 
-/** How long a command for the CLI's first ready prompt waits for it: as long
- *  as the renderer's Plan mode launch waits on this computer (the user may be
- *  answering the folder-trust or the hooks review prompt first). */
-export const REMOTE_FIRST_COMMAND_WAIT_MS = 120_000
-
-/** 2.1.3-beta.25 plan phase 3: a launch's command for its CLI's first ready
- *  prompt (RemoteLaunch.firstCommand: a Codex Plan mode launch's /plan),
- *  through the session input module's door (RemoteHelperDeps.typeFirstCommand:
- *  the run screen's rule, as one of the CLI's commands, at its ready, empty
- *  composer only), within REMOTE_FIRST_COMMAND_WAIT_MS, and only while no
- *  prompt was sent since the start (the tab's hook events) and the tab's
- *  terminal is this one. Fix round 1: at the FIRST ready prompt only, as on
- *  this computer: once its screen shows the prompt taken first (the user's
- *  typing, a turn running), the door gives up (`interrupted`). One log line
- *  says what came of it, and when it was not sent while the tab is still this
- *  one, the tab is told why (pty:planModeNote), so the note above its terminal
- *  says Plan mode is not on and the session started read-only, as a Plan mode
- *  launch on this computer says. */
+/** A launch's command for its CLI's first ready prompt on another machine (RemoteLaunch.firstCommand), through the
+ *  session input module's door (RemoteHelperDeps.typeFirstCommand), by the one rule a launch here follows
+ *  (session-input/first-command.ts). Here a prompt sent since the start is read from the tab's hook events too, and the
+ *  tab's run is the terminal on the machine. */
 function typeFirstCommand(d: RemoteHelperDeps, win: OutputWindow, sessionId: string, pty: RemoteHelperPty, command: string): void {
   const type = d.typeFirstCommand
   if (typeof type !== 'function') return
-  let taken = false
-  const current = (): boolean => transportOf(sessionId)?.started === pty
-  const wanted = (): boolean => !promptsSeen.has(sessionId) && current()
-  const log = d.log
-  const tell = (why: RemotePlanModeWhy): void => {
-    if (!current() || win.isDestroyed()) return
-    try { win.webContents.send(ptyPlanModeNoteChannel(sessionId), why) } catch { /* the window is going */ }
-  }
-  let typed: Promise<SubmitTextResult>
-  try {
-    typed = type(sessionId, command, { readyWaitMs: REMOTE_FIRST_COMMAND_WAIT_MS, stillWanted: wanted, interrupted: () => { taken = true } })
-  } catch (err) {
-    typed = Promise.reject(err)
-  }
-  void typed.then(
-    (r) => {
-      log(`[remote-helper] ${sessionId}: the launch's command for the first prompt was ${r.delivered ? 'typed and sent' : `not sent (${taken ? 'the prompt was taken first' : r.reason})`}`)
-      if (!r.delivered) tell(firstCommandWhy(r.reason, taken || promptsSeen.has(sessionId)))
-    },
-    () => {
-      log(`[remote-helper] ${sessionId}: the launch's command for the first prompt was not sent`)
-      tell('not-sent')
-    },
-  )
-}
-
-/** Why a launch's command for the first prompt was not sent, in the words of
- *  the tab's Plan mode note: the prompt taken first (`taken`: the user's
- *  typing or a turn on screen, or a prompt sent by the hook events), the wait
- *  run out, a question of the CLI's up, or anything else. */
-function firstCommandWhy(reason: SubmitNotDeliveredReason, taken: boolean): RemotePlanModeWhy {
-  if (taken) return 'interrupted'
-  if (reason === 'busy-timeout') return 'timeout'
-  if (reason === 'prompt-on-screen') return 'blocked'
-  return 'not-sent'
+  typeLaunchFirstCommand({
+    sessionId,
+    command,
+    type,
+    current: () => transportOf(sessionId)?.started === pty,
+    promptSent: () => promptsSeen.has(sessionId),
+    window: win,
+    log: (line) => d.log(`[remote-helper] ${sessionId}: ${line}`),
+  })
 }
 
 /** The conversation id a restored tab's spawn carries (RemoteSpawnOptions.resume),

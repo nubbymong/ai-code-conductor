@@ -51,9 +51,10 @@
 import { describe, it, expect } from 'vitest'
 import { Terminal } from '@xterm/headless'
 import {
-  readCodexScreen, codexComposerState, codexComposerDraft, codexComposerRows, codexCommandTyped, codexTextTyped,
-  codexPastedContentShown, codexPlanModeOnScreen, codexComposerText, readXtermScreen, codexFooterModels, codexFooterReading, type CodexFooterModels, type ScreenLine, type XtermLike,
+  readCodexScreen, codexComposerDraft, codexComposerRows, codexCommandTyped, codexTextTyped,
+  codexPastedContentShown, readXtermScreen, codexFooterModels, codexFooterReading, type CodexFooterModels, type ScreenLine, type XtermLike,
 } from '../../../src/shared/codex-screen'
+import { codexComposerState, codexPlanModeOnScreen } from '../renderer/codex-screen-readings'
 
 const P = String.fromCharCode(0x203a)
 const DOT = String.fromCharCode(0xb7)
@@ -856,7 +857,6 @@ describe('Codex 0.177.1: the composer between two rules (openai/codex PR 63741, 
     expect(readCodexScreen(LINUX_177, null, { title: spinning(0x2807) }).screen).toBe('busy')
     const booting = bordered([EMPTY], [plain(`${String.fromCharCode(0x2022)} Booting MCP server: conductor (0s ${String.fromCharCode(0x2022)} esc to interrupt)`)])
     expect(readCodexScreen(booting).screen).toBe('starting')
-    expect(readCodexScreen(booting, null, { startup: false }).screen).toBe('busy')
   })
 
   it('Plan mode is read from the footer under the rules', () => {
@@ -1077,7 +1077,7 @@ describe('Codex 0.177.1: the cell after an emoji, which Codex never writes (CODE
     expect(lines[8].text).toBe(`${P} ${PARTY}s hi`)
     expect(lines[8].typed).toBe(`${P} ${PARTY}  hi`)
     expect(readCodexScreen(lines)).toEqual({ screen: 'ready', text: `${PARTY} hi` })
-    expect(codexComposerText(lines)).toBe(`${PARTY} hi`)
+    expect(readCodexScreen(lines).text).toBe(`${PARTY} hi`)
     expect(codexTextTyped(lines, `${PARTY} hi`, null, 'work')).toBe(true)
   })
 
@@ -1096,7 +1096,7 @@ describe('Codex 0.177.1: the cell after an emoji, which Codex never writes (CODE
     const [line] = readXtermScreen(stubTerm([[P, 1], [' ', 1], [PARTY, 2], ['', 0], ['x', 1], [' ', 1], ['h', 1], ['i', 1]]))
     expect(line.text).toBe(`${P} ${PARTY}x hi`)
     expect(line).not.toHaveProperty('staleCells')
-    expect(codexComposerText([line])).toBe(`${PARTY}x hi`)
+    expect(readCodexScreen([line]).text).toBe(`${PARTY}x hi`)
   })
 
   // Round 3 (the recheck's NIT): readXtermScreen checks the cell's first

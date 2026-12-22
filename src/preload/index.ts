@@ -9,7 +9,7 @@ import { readLinkRetryWord, type LinkRetryWord } from '../shared/link-retry'
 import { randomId } from '../shared/id'
 import { isIpcStreamEnd, IPC_STREAM_END_WAIT_MS } from '../shared/ipc-stream'
 import type { HookEventSignal, HooksGatewayStatus } from '../shared/hook-types'
-import { REMOTE_PLAN_MODE_WHYS, type RemotePlanModeWhy } from '../shared/types'
+import { PLAN_MODE_WHYS, type PlanModeWhy } from '../shared/types'
 import type { StatuslineData, SubmitTextResult, PromptButtonResult, CliBarCommand, AskConductorNotice, CanvasMarkerUndelivered, ClaudeMarkerAsk, ClaudeMarkerAnswer, CanvasSessionGuidance, AccountLogFolders, AccountLogFolderKind, AccountLogFolderOpenResult } from '../shared/types'
 import type { WebviewNavState } from '../shared/browser-url'
 import type { PasteKeyPress, PasteKeyResult, SnapPasteAnswer } from '../shared/clipboard-paste'
@@ -396,9 +396,9 @@ export interface ElectronAPI {
      *  reads the notice with readReplayAtHolderSize). */
     onReplayAtHolderSize: (sessionId: string, callback: (notice: unknown) => void) => () => void
     /** 2.1.3-beta.25 plan phase 3, fix round 1: why main could not type this
-     *  Codex session's Plan mode /plan on another machine; only one of
-     *  RemotePlanModeWhy's words reaches the callback. */
-    onPlanModeNote: (sessionId: string, callback: (why: RemotePlanModeWhy) => void) => () => void
+     *  Codex session's Plan mode /plan; only one of PlanModeWhy's words
+     *  reaches the callback. */
+    onPlanModeNote: (sessionId: string, callback: (why: PlanModeWhy) => void) => () => void
     /** 2.1.3-beta.30: why this SSH tab's start started
      *  nothing (from 2.1.3-beta.38, the remote cutover; until 2.1.3-beta.39 it
      *  also said why a start took the usual SSH path), as one line led by the reason's key
@@ -1444,7 +1444,7 @@ const electronAPI: ElectronAPI = {
     onExit: (sessionId, callback) => onChannel(ptyExitChannel(sessionId), callback),
     onReplayAtHolderSize: (sessionId, callback) => onChannel(ptyReplayAtHolderSizeChannel(sessionId), callback),
     onPlanModeNote: (sessionId, callback) => onChannel(ptyPlanModeNoteChannel(sessionId), (why: unknown) => {
-      if (typeof why === 'string' && (REMOTE_PLAN_MODE_WHYS as readonly string[]).includes(why)) callback(why as RemotePlanModeWhy)
+      if (typeof why === 'string' && (PLAN_MODE_WHYS as readonly string[]).includes(why)) callback(why as PlanModeWhy)
     }),
     onUsualPathNote: (sessionId, callback) => onChannel(ptyUsualPathNoteChannel(sessionId), (note: unknown) => {
       if (typeof note === 'string' && note.length > 0 && note.length <= REMOTE_ROUTE_NOTE_MAX) callback(note)

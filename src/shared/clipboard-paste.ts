@@ -78,8 +78,10 @@ export type PasteKeyResult =
   /** The key went, the placeholder showed, then the sentence and Enter. */
   | { outcome: 'sent' }
   /** Nothing was pasted, or the picture is at the prompt and was not sent:
-   *  `note` is the paste hint's line. */
-  | { outcome: 'not-pasted'; reason: PasteNotPastedReason; note: string }
+   *  `note` is the paste hint's line. `why` (2.1.3-beta.42, #869): there only
+   *  where the door could not read the prompt to the end, so the picture may
+   *  be at it or sent with it. */
+  | { outcome: 'not-pasted'; reason: PasteNotPastedReason; note: string; why?: typeof PASTE_MAY_BE_SENT_WHY }
 
 /** What Snap's capture answers once it has a picture (plan 2.1.5): a token
  *  for the picture main keeps, never its path. The renderer then reports the
@@ -197,5 +199,7 @@ export function notSeenNote(notShown: string, maySent: string, why: string | und
 /** A result that pasted nothing, with its hint line; for a picture not
  *  shown, why, when the door said (notSeenNote). */
 export function notPasted(reason: PasteNotPastedReason, why?: string): PasteKeyResult {
-  return { outcome: 'not-pasted', reason, note: reason === 'no-placeholder' ? notSeenNote(PASTE_NOTES[reason], PASTE_MAY_BE_SENT_NOTE, why) : PASTE_NOTES[reason] }
+  if (reason !== 'no-placeholder') return { outcome: 'not-pasted', reason, note: PASTE_NOTES[reason] }
+  const note = notSeenNote(PASTE_NOTES[reason], PASTE_MAY_BE_SENT_NOTE, why)
+  return why === PASTE_MAY_BE_SENT_WHY ? { outcome: 'not-pasted', reason, note, why } : { outcome: 'not-pasted', reason, note }
 }

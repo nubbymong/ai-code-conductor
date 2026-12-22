@@ -104,6 +104,7 @@ import { IPC } from '../../shared/ipc-channels'
 import { TMUX_WHEEL_EXIT_KEY } from '../../shared/tmux-wheel'
 import type { SubmitTextResult, AskConductorNotice, PromptButtonResult } from '../../shared/types'
 import { MARKER_FALLBACK_FLUSH_MS } from '../canvas/canvas-marker-queue'
+import { typeLaunchFirstCommand } from './first-command'
 import { logInfo } from '../debug-logger'
 import { PasteQueue } from '../paste-queue'
 import { hold } from '../sessions/release-table'
@@ -334,8 +335,7 @@ export function submitRetry(sessionId: string, text: string, stillWanted?: () =>
   }, typingFor(sessionId, port().run(sessionId)))
 }
 
-/** #333: how long a prompt button's Enter follows the last slice of its text
- *  (the delay the renderer's Codex rule uses, codexComposer.ts). Set in
+/** #333: how long a prompt button's Enter follows the last slice of its text. Set in
  *  ./enter-delay.ts, which the Claude Code and Codex packages' run screens
  *  read too (the wait their held terminals' queued lone Enter keeps). */
 export { PROMPT_ENTER_DELAY_MS }
@@ -699,11 +699,10 @@ export function submitMarker(sessionId: string, line: string, canvasId?: string)
 
 /**
  * 2.1.3-beta.25 plan phase 3: a launch's command for its
- * CLI's first ready prompt (RemoteLaunch.firstCommand: a Codex Plan mode
- * launch's /plan on another machine), asked by the remote helper module once
- * that launch's CLI runs in its holder. The run screen of the provider that
- * runs the session types it by its submit primitive as one of the CLI's own
- * commands (`command`: confirmed with its popup under it), at its ready,
+ * CLI's first ready prompt (a Codex Plan mode launch's /plan, here and on
+ * another machine), asked once that launch's CLI runs (first-command.ts). The
+ * run screen of the provider that runs the session types it by its submit
+ * primitive as one of the CLI's own commands (`command`: confirmed with its popup under it), at its ready,
  * empty composer only, within `readyWaitMs`, and only while `stillWanted`
  * says so (no prompt sent since the start, the tab still the same run), and
  * (fix round 1) at the FIRST ready prompt only: once the screen shows the
@@ -715,8 +714,16 @@ export function submitMarker(sessionId: string, line: string, canvasId?: string)
  */
 export function submitFirstCommand(sessionId: string, command: string, opts: { readyWaitMs: number; stillWanted: () => boolean; interrupted?: () => void }): Promise<SubmitTextResult> {
   return submitCommandBy(sessionId, command, "a launch's command for the first prompt", {
-    readyWaitMs: opts.readyWaitMs, stillWanted: opts.stillWanted, firstReady: { interrupted: () => opts.interrupted?.() },
+    readyWaitMs: opts.readyWaitMs, stillWanted: opts.stillWanted, firstReady: { interrupted: () => opts.interrupted?.() }, explain: true,
   })
+}
+
+/** A launch here: its command for the CLI's first ready prompt, by the one
+ *  rule a launch on another machine uses (first-command.ts), which says above
+ *  the terminal why when it was not sent. `current`: the tab's terminal is
+ *  still the one this launch started. */
+export function typeFirstCommand(window: BrowserWindow, sessionId: string, command: string, current: () => boolean): void {
+  typeLaunchFirstCommand({ sessionId, command, type: submitFirstCommand, current, window, log: (line) => logInfo(`[session-input] ${sessionId}: ${line}`) })
 }
 
 /** 2.1.3-beta.25 plan phase 3: how long a command from the status strip or
@@ -729,10 +736,10 @@ export const CLI_COMMAND_READY_WAIT_MS = 2_000
  * 2.1.3-beta.25 plan phase 3: one of the CLI's own
  * commands from the status strip (Compact) or the command bar (the model
  * pill, which opens Codex's own model and effort picker), for a Codex session
- * on another machine through the session helper (pty:submitCommand). The run
- * screen of the provider that runs the session types it by its submit
- * primitive as a command, reading the holder's screen there with the stricter
- * check for a screen a remote machine drew (session-screen.ts), within
+ * here or on another machine (pty:submitCommand). The run screen of the
+ * provider that runs the session types it by its submit primitive as a
+ * command; a screen another machine drew is read there with the stricter
+ * check (session-screen.ts), within
  * CLI_COMMAND_READY_WAIT_MS. A session whose provider has no submit member
  * gets nothing typed, one log line, and the answer not delivered
  * (`session-gone`). Throws before the PTY manager registers its ports, as

@@ -40,11 +40,11 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import {
-  readCodexScreen, codexComposerState, codexComposerDraft, codexComposerRows, codexTextTyped, codexCommandTyped,
+  readCodexScreen, codexComposerDraft, codexComposerRows, codexTextTyped, codexCommandTyped,
   codexPastedContentShown, codexFooterModels, codexFooterReading, type ScreenLine,
 } from '../../../src/shared/codex-screen'
+import { codexComposerState } from '../renderer/codex-screen-readings'
 import { submitToCodexComposer, TAKE_BACK_KEY, type ComposerSubmitDeps } from '../../../src/main/providers/codex/composer-submit'
-import { typeIntoCodexComposer, StartupDoneRuns, CODEX_SUBMIT_DELAY_MS, type CodexComposerDeps } from '../../../src/renderer/lib/codexComposer'
 
 const DIR = resolve(__dirname, '../../../helper/fixtures/screens')
 /** The last screen of a corpus recording, and the title its output last set. */
@@ -384,29 +384,5 @@ describe('a press with the count: composer-submit over the recorded screens (C7)
     const r = await submitToCodexComposer(DRAFT, s.deps, { readyWaitMs: 10_000 })
     expect(r).toEqual({ delivered: false, reason: 'not-drawn' })
     expect(s.writes.map((w) => w.data)).toEqual([DRAFT, TAKE_BACK_KEY])
-  })
-})
-
-describe("the renderer's typing with the count (C7)", () => {
-  it('types into the idle composer, then Enter once the text shows over the count alone', () => {
-    const idle = recorded('codex-windows-bundled-after-reply').lines
-    const typedScreen = recorded('codex-windows-bundled-warning-draft').lines
-    let screen = idle
-    const writes: string[] = []
-    const timers: Array<() => void> = []
-    const deps: CodexComposerDeps = {
-      readScreen: () => screen,
-      currentRun: () => ({ createdAt: 1000, spawnToken: 7 }),
-      write: (_id, d) => { writes.push(d); if (d === DRAFT) screen = typedScreen },
-      setTimeout: (fn) => { timers.push(fn); return timers.length },
-      clearTimeout: () => {},
-      pending: new Set<string>(),
-      startupDone: new StartupDoneRuns(),
-    }
-    const r = typeIntoCodexComposer('s1', DRAFT, deps)
-    expect(r.typed).toBe(true)
-    expect(CODEX_SUBMIT_DELAY_MS).toBeGreaterThan(0)
-    timers.shift()?.()
-    expect(writes).toEqual([DRAFT, '\r'])
   })
 })

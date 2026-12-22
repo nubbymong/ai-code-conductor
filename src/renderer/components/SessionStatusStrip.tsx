@@ -28,7 +28,7 @@ import AiUsageChip from './github/AiUsageChip'
 import { allowanceCreditsOf, codexCreditsText, creditsCount } from './accounts/usage-parts'
 import { RestartControl } from './RestartControl'
 import { useTabLinkStore } from '../stores/tabLinkStore'
-import { typeIntoCodexComposer, codexOnAnotherMachine, sendCodexCommand, codexFooterShown, type CodexFooterReading, type CodexTyping } from '../lib/codexComposer'
+import { sendCodexCommand, codexFooterShown, type CodexFooterReading } from '../lib/codexComposer'
 import { sessionViewKey } from '../utils/tabViewKeys'
 import { typeAtClaudePrompt } from '../lib/claudePrompt'
 import type { ProviderId, RemoteUsageNotShown } from '../../shared/types'
@@ -283,25 +283,16 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   const drawnAt = Date.now()
   useRenderEvery(limitAgeTick(limitsShown, drawnAt))
 
-  // P3.8 round 1 (row 61; C1, C2, C3): Compact on a Codex session types
-  // Codex's own /compact only into its ready, empty composer, and presses
-  // Enter only in the same run once the composer holds exactly /compact
-  // (lib/codexComposer.ts, from the VM probe's screens); otherwise it types
-  // nothing and says why. App renders one strip, re-pointed at whichever tab
-  // is shown: a press's pending Enter belongs to the session it was pressed
-  // on, and is dropped when the strip is re-pointed or goes away.
-  const pendingCodexCommand = useRef<CodexTyping | null>(null)
+  // Compact on a Codex session has main type Codex's own /compact, here and on
+  // another machine alike (lib/codexComposer.ts sendCodexCommand), and says
+  // what was in the way when it was not sent.
   const [commandNote, setCommandNote] = useState<string | null>(null)
-  // 2.1.3-beta.25 plan phase 3: the tab the strip shows now, for main's answer
-  // to a press on a Codex session on another machine (null once it goes).
-  const shownSession = useRef<string | null>(sessionId)
+  // The tab the strip shows now, for main's answer to a press: App renders one
+  // strip, re-pointed at whichever tab is shown. (An answer that comes after
+  // the strip has gone sets nothing: React drops it.)
+  const shownSession = useRef(sessionId)
   shownSession.current = sessionId
-  useEffect(() => () => {
-    pendingCodexCommand.current?.cancel()
-    pendingCodexCommand.current = null
-    shownSession.current = null
-    setCommandNote(null)
-  }, [sessionId])
+  useEffect(() => () => { setCommandNote(null) }, [sessionId])
   // #853: a note that says a pick waits stays until the pick's answer.
   const stayingNote = useRef<string | null>(null)
   const noteFromModel = useCallback((note: string | null, stays?: boolean) => {
@@ -323,25 +314,13 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   }
   const onCompact = () => {
     if (isClaude) { typeForClaude('/compact\n'); return }
-    // 2.1.3-beta.25 plan phase 3: on another machine
-    // main types it, reading the holder's screen there with the stricter
-    // check (lib/codexComposer.ts sendCodexCommand); its answer is
-    // said only while the strip still shows the tab it was pressed on.
-    if (codexOnAnotherMachine(session)) {
-      const pressedOn = sessionId
-      setCommandNote(null)
-      void sendCodexCommand(sessionId, '/compact').then((note) => {
-        if (shownSession.current === pressedOn) setCommandNote(note)
-      })
-      return
-    }
-    const typing = typeIntoCodexComposer(sessionId, '/compact')
-    if (typing.typed) {
-      pendingCodexCommand.current = typing
-      setCommandNote(null)
-    } else {
-      setCommandNote(typing.reason ?? null)
-    }
+    // Main's answer is said only while the strip still shows the tab it was
+    // pressed on.
+    const pressedOn = sessionId
+    setCommandNote(null)
+    void sendCodexCommand(sessionId, '/compact').then((note) => {
+      if (shownSession.current === pressedOn) setCommandNote(note)
+    })
   }
   // While the tab is not live no control of the strip takes a press, by
   // pointer or by key (lane V3, b3): a picker would write to a CLI that is

@@ -412,8 +412,8 @@ export interface ElectronAPI {
      *  notice with readReplayAtHolderSize). */
     onReplayAtHolderSize: (sessionId: string, callback: (notice: unknown) => void) => () => void
     /** 2.1.3-beta.25 plan phase 3, fix round 1: why main could not type this
-     *  Codex session's Plan mode /plan on another machine. */
-    onPlanModeNote: (sessionId: string, callback: (why: import('../../shared/types').RemotePlanModeWhy) => void) => () => void
+     *  Codex session's Plan mode /plan. */
+    onPlanModeNote: (sessionId: string, callback: (why: import('../../shared/types').PlanModeWhy) => void) => () => void
     /** 2.1.3-beta.30: why this SSH tab's start started
      *  nothing, as one line (its reason key and sentence). */
     onUsualPathNote: (sessionId: string, callback: (note: string) => void) => () => void

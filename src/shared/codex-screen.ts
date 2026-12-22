@@ -1,10 +1,11 @@
 /**
  * Reading Codex's TUI from its screen (P3.8 rounds 1 to 4; moved here in P3.10
  * so the main process can read it too). Pure: the rows of a terminal's live
- * screen in, what they show out. The renderer's composer typing
- * (src/renderer/lib/codexComposer.ts) and the Watchdog's send gate for a Codex
- * session (src/main/watchdog/codex-patterns.ts) both read the screen with
- * these, so the two never disagree about when Codex's composer is ready.
+ * screen in, what they show out. Main's typing into Codex
+ * (src/main/providers/codex/composer-submit.ts), the Watchdog's send gate for a
+ * Codex session (src/main/watchdog/codex-patterns.ts) and the window's footer
+ * reading (src/renderer/lib/codexComposer.ts) all read the screen with these,
+ * so they never disagree about what Codex shows.
  *
  * Evidence (the P3.8 VM probe of the real 0.153.4 and 0.155.1 TUIs, and the
  * strings of their binaries), in short:
@@ -159,7 +160,6 @@ export function codexRowLessStaleCells(row: ScreenLine): ScreenLine {
   }
 }
 
-export type CodexComposerState = 'ready' | 'busy' | 'not-ready'
 /** What the live screen shows, in more detail than the state (round 2, WW):
  *  'unrecognised' is a composer with a footer under it that is not the last
  *  row (a narrow window wraps it in a way not recorded, or a row is drawn
@@ -369,7 +369,7 @@ const BUSY_RE = /esc to interrupt/i
  *  reads as before. Codex also spins it for a moment as it starts (1 to 27
  *  ms in the corpus, mostly before its footer is drawn): a caller that waits
  *  for the first ready screen waits through it
- *  (src/renderer/lib/codexComposer.ts). 0.170.0's title at rest is the
+ *  (composer-submit.ts). 0.170.0's title at rest is the
  *  thread's title, taken from the first prompt: a prompt that itself starts
  *  with a braille character and a space reads busy at rest, so the app types
  *  nothing into that session while that title stands (the safe side). */
@@ -544,6 +544,12 @@ export function createCodexTitleWatch(now: () => number = () => Date.now()): Cod
  */
 export function codexTurnOnScreen(lines: readonly ScreenLine[] | null | undefined, title?: string | null): boolean {
   return readCodexScreen(lines ? [...lines] : lines, null, { title }).screen === 'busy'
+}
+/** A turn's status row or queue hint on screen, Codex's start-up row aside.
+ *  Read row by row, so it is seen under a command's popup too, which stands in
+ *  the footer's place. */
+export function codexTurnRowShown(lines: readonly ScreenLine[] | null | undefined): boolean {
+  return !!lines && lines.some((l) => (BUSY_RE.test(l.text) && !STARTING_RE.test(l.text)) || QUEUE_FOOTER_RE.test(l.text))
 }
 /** The screen shows a turn running: its status row, or the title (above). */
 const turnShown = (lines: ScreenLine[], title?: string | null): boolean => codexTitleBusy(title) || lines.some((l) => BUSY_RE.test(l.text))
@@ -1154,13 +1160,11 @@ function composerContent(row: ScreenLine): string {
  *  (footerWrapped) reads as the footer too. 2.1.3-beta.42 (#845): the footer
  *  handed out for it is its first row, which holds the model and the level
  *  (lessWrap); null only where the queue hint stands in the footer's place.
- *  `startup`
- *  (round 4, E3): whether the run is still starting, so that Codex's
- *  start-up row counts; it counts only in its own place, the status row
- *  directly above the composer. `title` (B2): the terminal's window title; a
+ *  Codex's start-up row (round 4, E3) counts only in its own place, the status
+ *  row directly above the composer. `title` (B2): the terminal's window title; a
  *  spinner there reads busy where the footer is under the composer, last or
  *  not (codexTitleBusy). */
-function layout(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null, startup = true, title?: string | null): { screen: CodexScreenKind; text: string; footer: ScreenLine | null; composer?: boolean; planMode?: boolean } {
+function layout(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null, title?: string | null): { screen: CodexScreenKind; text: string; footer: ScreenLine | null; composer?: boolean; planMode?: boolean } {
   if (!lines || lines.length === 0) return { screen: 'no-prompt', text: '', footer: null }
   // CXSB: Codex's sandbox setup under way is its own kind (not ready, not
   // busy: its status row is no turn); its failure and its menu are blocked.
@@ -1169,7 +1173,7 @@ function layout(lines: ScreenLine[] | null | undefined, models?: CodexFooterMode
   const shown = shownRows(lines)
   const i = composerIndex(shown)
   const text = i < 0 ? '' : composerContent(shown[i])
-  if (startup && i > 0 && STARTING_RE.test(shown[i - 1].text)) return { screen: 'starting', text, footer: null }
+  if (i > 0 && STARTING_RE.test(shown[i - 1].text)) return { screen: 'starting', text, footer: null }
   if (i < 0) return { screen: 'no-prompt', text: '', footer: null }
   const footer = footerRe(models)
   const { under, hint } = rowsUnder(shown, i, footer)
@@ -1186,29 +1190,14 @@ function layout(lines: ScreenLine[] | null | undefined, models?: CodexFooterMode
 }
 
 /** What the live screen shows, and the composer's content when there is one.
- *  `startup` false: the run has had its first turn (or a command sent), so a
- *  row that looks like Codex's start-up row reads as what it says. `title`
+ *  `title`
  *  (B2): the terminal's window title now; absent or null, the screen alone is
  *  read. `working` (2.1.3-beta.42): for typing while a turn runs, a busy
  *  screen also says whether its composer stands on the footer (`composer`;
  *  false for a draft Codex wraps, a popup, or a footer anywhere else). */
-export function readCodexScreen(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null, opts: { startup?: boolean; title?: string | null; working?: boolean } = {}): { screen: CodexScreenKind; text: string; composer?: boolean } {
-  const { screen, text, composer } = layout(lines, models, opts.startup ?? true, opts.title)
+export function readCodexScreen(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null, opts: { title?: string | null; working?: boolean } = {}): { screen: CodexScreenKind; text: string; composer?: boolean } {
+  const { screen, text, composer } = layout(lines, models, opts.title)
   return opts.working && screen === 'busy' ? { screen, text, composer: composer === true } : { screen, text }
-}
-
-/** Whether Codex's composer is the one taking keys, from the live screen. */
-export function codexComposerState(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null): CodexComposerState {
-  const { screen } = readCodexScreen(lines, models)
-  return screen === 'ready' ? 'ready' : screen === 'busy' ? 'busy' : 'not-ready'
-}
-
-/** What is in the composer ('' for nothing or Codex's placeholder; CODEX177:
- *  its row less the cells Codex never wrote). */
-export function codexComposerText(lines: ScreenLine[] | null | undefined): string {
-  if (!lines) return ''
-  const i = composerIndex(lines)
-  return i < 0 ? '' : composerContent(codexRowLessStaleCells(lines[i]))
 }
 
 /** What a reader that confirms a typed text is told of a turn: `working`
@@ -1284,6 +1273,22 @@ export function codexComposerDraft(lines: ScreenLine[] | null | undefined, model
   const wrapped = under.slice(0, -1)
   if (!wrapped.every((l) => WRAPPED_ROW_RE.test(l.text))) return null
   return [composerContent(shown[i]), ...wrapped.map((l) => l.text)].join('').replace(/\s+/g, '')
+}
+
+/** #868 (2.1.3-beta.42): what Codex's prompt box holds, every space dropped,
+ *  for a reader that asks whether someone else typed into it: the draft as
+ *  codexComposerDraft reads it, or the one row over a command's popup (which
+ *  takes the footer's place). Null where the screen shows no box to read:
+ *  Codex redraws in parts, and a half-drawn screen can end at a row of the
+ *  conversation that carries the prompt glyph, which says nothing about what
+ *  the box holds. */
+export function codexPromptBoxText(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null): string | null {
+  const draft = codexComposerDraft(lines, models)
+  if (draft !== null || !lines || lines.length === 0 || blocked(lines)) return draft
+  const shown = shownRows(lines)
+  const i = composerIndex(shown)
+  const below = i < 0 ? [] : shown.slice(i + 1)
+  return below.length > 0 && below.every((l) => POPUP_ROW_RE.test(l.text)) ? composerContent(shown[i]).replace(/\s+/g, '') : null
 }
 
 /** CODEX177 (2.1.3-beta.37, round 4): the hint row of Codex's compact
@@ -1363,24 +1368,16 @@ export function codexComposerRows(lines: ScreenLine[] | null | undefined, models
   return under.length
 }
 
-/** Whether Codex's footer shows its Plan mode (rounds 2 and 3; PM1, T19):
- *  read only from the footer row under the composer (the screen's own
- *  structure, the session's models when given) and the row under it, and only
- *  from what stands at their right (rowParts), so neither a folder named "Plan
- *  mode" nor a footer-shaped line elsewhere reads as it. null when no footer
- *  shows there (a popup, a prompt or start-up: nothing to go by). */
-export function codexPlanModeOnScreen(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null): boolean | null {
-  const { screen, footer, planMode } = layout(lines, models)
-  if ((screen !== 'ready' && screen !== 'busy') || footer === null) return null
-  return planMode === true || planModeIn(footer, FOOTER_RIGHT_MARGIN)
-}
-
 /** CXF38 (2.1.3-beta.38): what Codex's own footer names. `model`: the model
  *  as Codex shows it (its display name, or the id it was given), null when
  *  the name is not one a pattern takes (over 64 characters, or out of the
  *  model charset: codexFooterName); `level`: its reasoning level, null for
- *  "default" (the model's own applies); `planMode`: as codexPlanModeOnScreen
- *  reads it. */
+ *  "default" (the model's own applies); `planMode`: whether Codex's footer
+ *  shows its Plan mode, read only from the footer row under the composer (the
+ *  screen's own structure, the session's models when given) and the row under
+ *  it, and only from what stands at their right (rowParts), so neither a
+ *  folder named "Plan mode" nor a footer-shaped line elsewhere reads as it
+ *  (rounds 2 and 3; PM1, T19). */
 export interface CodexFooterReading {
   readonly model: string | null
   readonly level: string | null

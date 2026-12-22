@@ -56,8 +56,9 @@
 //    rows share it (two spaces, as in every recording).
 import { describe, it, expect } from 'vitest'
 import {
-  readCodexScreen, codexComposerState, codexComposerDraft, codexComposerRows, codexTextTyped, codexFooterModels, type ScreenLine,
+  readCodexScreen, codexComposerDraft, codexComposerRows, codexTextTyped, codexFooterModels, type ScreenLine,
 } from '../../../src/shared/codex-screen'
+import { codexComposerState } from '../renderer/codex-screen-readings'
 
 const P = String.fromCharCode(0x203a)
 const DOT = String.fromCharCode(0xb7)

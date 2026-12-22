@@ -84,7 +84,7 @@ await (await import('../../../helpers/provider-package-parts')).loadProviderPack
 const { WatchdogManager, clampAnsiChunk } = await import('../../../../src/main/watchdog/watchdog-manager')
 const input = await import('../../../../src/main/session-input')
 const screen = await import('../../../../src/main/providers/codex/session-screen')
-const { TAKE_BACK_KEY } = await import('../../../../src/main/providers/codex/composer-submit')
+const { TAKE_BACK_KEY, PASTE_START, PASTE_END } = await import('../../../../src/main/providers/codex/composer-submit')
 
 /** The recording run screen: its submit answers h.submitAnswer. */
 const recordingScreen = {
@@ -292,9 +292,11 @@ describe('WatchdogManager: a Codex session\'s retry, by the Codex composer rule'
             return
           }
           if (data === TAKE_BACK_KEY) { composer = ''; setTimeout(draw, 20); return }
-          const ms = opts.drawMs ? opts.drawMs(data) : 20
+          // A bracketed paste is taken as the text between its marks (#864: a long text goes as one).
+          const text = data.startsWith(PASTE_START) && data.endsWith(PASTE_END) ? data.slice(PASTE_START.length, -PASTE_END.length) : data
+          const ms = opts.drawMs ? opts.drawMs(text) : 20
           if (ms === null) return
-          setTimeout(() => { composer += opts.drawn ? opts.drawn(data) : data; draw() }, ms)
+          setTimeout(() => { composer += opts.drawn ? opts.drawn(text) : text; draw() }, ms)
         },
       })
       draw()
@@ -345,15 +347,16 @@ describe('WatchdogManager: a Codex session\'s retry, by the Codex composer rule'
       await run(4_000)
       expect(h.infos).not.toContain(SENT)
       // A folded marker Codex never draws (PB9's held text): typed at about
-      // 4.3 s, it holds the run for its 6 s folded bound and its take-back,
-      // past 10 s, the end of the retry's 5 s from its send at 5 s.
+      // 4.3 s, it holds the run for its folded bound (6 s, longer on Windows,
+      // #864) and its take-back, past 10 s, the end of the retry's 5 s from
+      // its send at 5 s.
       const marker = screen.submitCodexText('cx', LONG, { readyWaitMs: 120_000 })
       await run(1_100)
       expect(h.infos).toContain(SENT)
-      expect(codex.sent).toEqual([LONG])
+      expect(codex.sent).toEqual([`${PASTE_START}${LONG}${PASTE_END}`])
       await run(15_000)
       await expect(marker).resolves.toEqual({ delivered: false, reason: 'not-drawn' })
-      expect(codex.sent).toEqual([LONG, TAKE_BACK_KEY])
+      expect(codex.sent).toEqual([`${PASTE_START}${LONG}${PASTE_END}`, TAKE_BACK_KEY])
       expect(mgr.getStates()[0].status).toBe('waiting')
       expect(h.warns).toContain('[watchdog:cx] the retry was not delivered (busy-timeout)')
       expect(h.writes).toEqual([])
