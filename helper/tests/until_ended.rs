@@ -119,12 +119,17 @@ fn msg(t: &str, id: u64, more: Vec<(&str, Value)>) -> Value {
 
 /// Run the helper with `args`, its output going to files (a holder it
 /// starts outlives it, and would hold a pipe open): its exit code, standard
-/// output and standard error.
-fn run_detaching(args: &[&str], tag: &str) -> (Option<i32>, String, String) {
+/// output and standard error. With `sign`, a holder it starts makes that file
+/// when its end reaches the record's removal (serve.rs, `debug_end_sign`).
+fn run_detaching(args: &[&str], tag: &str, sign: Option<&std::path::Path>) -> (Option<i32>, String, String) {
     let base = std::env::temp_dir().join(format!("aicc-until-ended-run-{tag}-{}", std::process::id()));
     let out_path = base.with_extension("out");
     let err_path = base.with_extension("err");
-    let status = Command::new(HELPER)
+    let mut command = Command::new(HELPER);
+    if let Some(sign) = sign {
+        command.env("AICC_HELPER_END_SIGN", sign);
+    }
+    let status = command
         .args(args)
         .stdin(Stdio::null())
         .stdout(fs::File::create(&out_path).expect("a file for stdout"))
@@ -141,10 +146,20 @@ fn run_detaching(args: &[&str], tag: &str) -> (Option<i32>, String, String) {
 /// Start a detached holder with `lifetime` (`--until-ended`, or `--away N`);
 /// the record it printed.
 fn hold(store: &Folder, sid: &str, lifetime: &[&str]) -> Rec {
+    start_hold(store, sid, lifetime, None)
+}
+
+/// `hold`, the holder making the file `sign` when its end reaches the record's
+/// removal.
+fn hold_signed(store: &Folder, sid: &str, lifetime: &[&str], sign: &std::path::Path) -> Rec {
+    start_hold(store, sid, lifetime, Some(sign))
+}
+
+fn start_hold(store: &Folder, sid: &str, lifetime: &[&str], sign: Option<&std::path::Path>) -> Rec {
     let store_arg = store.arg();
     let mut args: Vec<&str> = vec!["hold", "--detach", "--store", store_arg.as_str(), "--session", sid, "--label", "Test terminal"];
     args.extend_from_slice(lifetime);
-    let (code, stdout, stderr) = run_detaching(&args, sid);
+    let (code, stdout, stderr) = run_detaching(&args, sid, sign);
     assert_eq!(code, Some(0), "hold --detach {lifetime:?} failed: {stdout} / {stderr}");
     Rec(json::parse(stdout.trim().as_bytes()).unwrap_or_else(|e| panic!("hold printed {stdout:?} ({e:?})")))
 }
@@ -618,7 +633,7 @@ fn until_ended_and_an_away_clock_cannot_be_given_together() {
         vec!["hold", "--detach", "--store", store_arg.as_str(), "--session", "until-0009", "--until-ended", "--away", "60"],
         vec!["hold", "--store", store_arg.as_str(), "--session", "until-0009", "--away", "60", "--until-ended"],
     ] {
-        let (code, stdout, stderr) = run_detaching(&args, "until-0009");
+        let (code, stdout, stderr) = run_detaching(&args, "until-0009", None);
         assert_eq!(code, Some(2), "{args:?}: {stdout} / {stderr}");
         assert!(stderr.contains("--until-ended and --away cannot be given together"), "{args:?}: {stderr}");
         assert!(stdout.is_empty(), "{args:?}: {stdout}");
@@ -826,13 +841,18 @@ fn an_end_behind_a_record_being_written_back_answers_inside_the_app_s_time() {
 }
 
 /// A second `term.end` that comes while the record's removal waits is answered
-/// like the first: each once, neither twice.
+/// like the first: each once, neither twice. The second is sent once the first
+/// is in that removal, which the holder signs with a file (a build with debug
+/// assertions, as `cargo test` builds it), so the window the test is about is
+/// there every time.
 #[test]
 fn a_second_term_end_while_the_removal_waits_is_answered_once_like_the_first() {
     let _serial = one_at_a_time();
     let store = Folder::new("store-end-two");
+    let work = Folder::new("work-end-two");
+    let sign = work.0.join("end-sign");
     let sid = "until-0016";
-    let kept = Held(hold(&store, sid, &["--until-ended"]));
+    let kept = Held(hold_signed(&store, sid, &["--until-ended"], &sign));
     let locked = aicc_helper::store::lock(&store.0).expect("the store's lock");
     let mut first = App::connect(&kept.0, &hello::LOCAL_CAPS);
     let mut second = App::connect(&kept.0, &hello::LOCAL_CAPS);
@@ -841,6 +861,11 @@ fn a_second_term_end_while_the_removal_waits_is_answered_once_like_the_first() {
     let _ = second.id();
     let second_id = second.id();
     first.client.send(msg("term.end", first_id, vec![])).expect("send term.end");
+    let deadline = Instant::now() + WAIT;
+    while !sign.exists() {
+        assert!(Instant::now() < deadline, "the first end never reached the record's removal");
+        std::thread::sleep(Duration::from_millis(10));
+    }
     second.client.send(msg("term.end", second_id, vec![])).expect("send the second term.end");
     // Neither is answered while the record cannot be removed.
     let until = Instant::now() + Duration::from_secs(1);

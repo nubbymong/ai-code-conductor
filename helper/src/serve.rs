@@ -1027,6 +1027,19 @@ fn debug_attach_gate() {
     }
 }
 
+/// A build with debug assertions only, the one `cargo test` runs: an end makes
+/// the file `AICC_HELPER_END_SIGN` names just before it removes its record, so
+/// a test can act while the end is in that removal (#833). A release build does
+/// nothing, whatever the environment says.
+fn debug_end_sign() {
+    if !cfg!(debug_assertions) {
+        return;
+    }
+    if let Some(sign) = std::env::var_os("AICC_HELPER_END_SIGN") {
+        let _ = std::fs::write(sign, b"");
+    }
+}
+
 fn reply(t: &str, re: u64, more: Vec<(&str, Value)>) -> Value {
     let mut members = vec![("t", Value::str(t)), ("re", Value::uint(re))];
     members.extend(more);
@@ -2104,6 +2117,7 @@ impl Serve {
         {
             // A change being written finishes first, and none follows (`ending`).
             let _record = lock(&self.record);
+            debug_end_sign();
             store::remove_within(&self.opts.store, &self.opts.sid, std::process::id(), END_LOCK_WAIT);
         }
         let (enders, attached) = {
