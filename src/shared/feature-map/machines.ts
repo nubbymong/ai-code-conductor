@@ -3,6 +3,8 @@
 // count on its card that opens the bar there. The rest of the page is not mapped yet: its sites are counted in their own files.
 // Its three presses (the count, Check again, Copy command) are drawn by the page's shared button parts, which the judge's scan does not
 // read as sites of their own, so they are not elements here: machines-setup.test.tsx and machines-setup-copy.test.tsx hold them.
+// Stage 9: a tab's notice Nobody signed in there leads here with its row lit once (lib/pictureToast.ts). Its button is the tab
+// notice's one action, which every notice shares and which is not mapped yet: picture-toast-machines.test.tsx holds it.
 import type { MapFeature } from './types'
 
 const R = 'src/renderer/'
@@ -11,8 +13,11 @@ export const MACHINES_FEATURES = [
   {
     id: 'machines.setup',
     name: 'Machine setup',
-    files: [R + 'components/machines/SetupParts.tsx', 'src/shared/machine-setup-rows.ts', 'src/shared/machine-reason-words.ts'],
-    knowledge: [{ section: 'machines', starts: 'What a machine needs (part of the remote sessions preview, from 2.1.3-beta.42)', covers: 'Setup has one row for each missing setting' }],
+    files: [R + 'components/machines/SetupParts.tsx', R + 'lib/pictureToast.ts', 'src/shared/machine-setup-rows.ts', 'src/shared/machine-reason-words.ts'],
+    knowledge: [
+      { section: 'machines', starts: 'What a machine needs (part of the remote sessions preview, from 2.1.3-beta.42)', covers: 'Setup has one row for each missing setting' },
+      { section: 'machines', starts: 'What a machine needs (part of the remote sessions preview, from 2.1.3-beta.42)', covers: 'has one button, Open Machines, which shows the Machines page' },
+    ],
     guide: [],
     tour: [],
     elements: [
