@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "9acbba1c649e4d057a51c9c0a1f8b30530908b4740686ada9d7a15268d037f48",
-  "manifestHead": "9a9ad0e1e8de931f7deb496071b7c00e91c2e8c3",
+  "manifestPathDigest": "3ea3d41b247469de2470948d72f148b471d97093b6f12f4935e90d4e8bff3bca",
+  "manifestHead": "0b40cb511603a2748bdd8a52186ac699dc915173",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -9842,6 +9842,17 @@
       "note": "created by WP2 PR 3 P3.12 round 1"
     },
     {
+      "path": "tests/unit/main/logs2-actions.test.ts",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): what a press of Resume on the Transcripts page says of full access, by the Codex resume list's own reading (WP1.68); tests/unit/main/logs2-actions.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/main/logs2-ipc-handlers.test.ts",
       "predicates": [
         "P13"
@@ -11430,6 +11441,17 @@
       "note": "created by 2.1.3-beta.17 section B1.2; real temp folders only, no link planted (host-safe)"
     },
     {
+      "path": "tests/unit/providers/codex/local-launch-reading.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): the Codex package hands main the reading its resume list uses, one function (WP1.68); tests/unit/providers/codex/local-launch-reading.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/providers/codex/mcp-config.test.ts",
       "predicates": [
         "P01",
@@ -13016,12 +13038,13 @@
       "path": "tests/unit/renderer/codex-resume-rights.test.ts",
       "predicates": [
         "P01",
+        "P05",
         "P07",
         "P13"
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): what a start on Default asks and what the tab's record keeps and saves (WP1.33); tests/unit/renderer/codex-resume-rights.test.ts",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): what a start on Default asks, and what the tab's record, its card and its saved file keep (WP1.33); tests/unit/renderer/codex-resume-rights.test.ts",
       "note": ""
     },
     {
@@ -13596,6 +13619,18 @@
       "disposition": "replace",
       "evidence": "WP2 PR 3 P3.12 (rows 31, 32, 65; logs and GitHub context; parity) (WP1.68): a Codex run's assistant turn reads codex; tests/unit/renderer/logs/chat-transcript.test.tsx",
       "note": "newly names Codex in WP2 PR 3 P3.12"
+    },
+    {
+      "path": "tests/unit/renderer/logs/conversation-actions.test.tsx",
+      "predicates": [
+        "P05",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): what Resume on the Transcripts page gives a Codex tab on Default and on a named choice (WP1.33); tests/unit/renderer/logs/conversation-actions.test.tsx",
+      "note": ""
     },
     {
       "path": "tests/unit/renderer/logs/log-empty-state.test.tsx",
@@ -14936,6 +14971,17 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.10 round 1 test (tests/unit/scripts/codex-resume-picker-open-elsewhere.test.ts): the Codex resume picker marks a conversation another open tab is on and says so when Codex refuses its resume, rather than that it is gone; Codex never gets the list (V2) (WP1.68); tests/unit/scripts/codex-resume-picker-open-elsewhere.test.ts",
       "note": "created by WP2 PR 3 P3.10 round 1"
+    },
+    {
+      "path": "tests/unit/scripts/codex-resume-picker-pick.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): what the Codex resume list hands Codex for a pick and what its mark says (WP1.68); tests/unit/scripts/codex-resume-picker-pick.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/scripts/codex-resume-picker-real-path.test.ts",
