@@ -1,6 +1,7 @@
 import { TOP_BORDER_ROW_RE } from '../../shared/claude-screen'
 import { isContextMenuGesture, type PointerGestureLike } from '../lib/pointer'
 import { compareVersions, finalRelease } from '../../shared/version-order'
+import { readProgramCopy } from '../../shared/program-clipboard'
 import type { ProviderRightPress, ProviderScreenRow } from '../providers/core'
 
 // Detects xterm onData payloads that are terminal CONTROL REPORTS only (focus
@@ -154,13 +155,11 @@ export function pressGoesToProgram(
   return !mouseDownKeepsSelection(e, term, platform)
 }
 
-/** An OSC 52 that writes a clipboard (`<selection>;<base64>`), not one that
- *  asks for it. The data is never decoded, kept or logged. */
+/** An OSC 52 that writes a clipboard, not one that asks for it, by the one
+ *  rule's reading (readProgramCopy), whether or not the app takes it. Nothing is
+ *  kept or logged. */
 export function isClipboardWrite(data: string): boolean {
-  const at = data.indexOf(';')
-  if (at < 0) return false
-  const payload = data.slice(at + 1)
-  return payload !== '' && payload !== '?'
+  return readProgramCopy(data).kind !== 'none'
 }
 
 /** One row of the live screen as the copy signs read it: the screen reader's
@@ -169,7 +168,7 @@ export type DrawnRow = Pick<ProviderScreenRow, 'text' | 'inverse'>
 
 /** What the screen showed at a press, and what it shows now. */
 export interface PressScreen {
-  /** Clipboard writes (OSC 52) the program has sent so far. */
+  /** Clipboard writes (OSC 52) counted so far. */
   readonly writes: number
   readonly rows: readonly DrawnRow[]
 }

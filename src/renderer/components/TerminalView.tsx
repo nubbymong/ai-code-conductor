@@ -62,7 +62,7 @@ import { createSpawnExitHold, processExitLine, type SpawnExitHold, type SpawnOut
 import { useProviderAccountsStore, providerView, accountDisplayName } from '../stores/providerAccountsStore'
 import { useLaunchAckStore, consumeLaunchAcknowledgement } from '../stores/launchAckStore'
 import { stripCursorSequences } from '../utils/terminalFormatting'
-import { isControlReportOnly, resolveContextMenuIntent, contextMenuClickRow, mouseDownKeepsSelection, blindPasteNeedsMenu, sanitizeClipboardForPaste, sanitizePasteIntoTerminal, isMouseTracking, isOrdinaryEditable, programPress, pressIsTheApps, isClipboardWrite, hasHighlight, watchProgramCopy, PROGRAM_COPY_WAIT_MS, selectKey, pressGoesToProgram, type ProgramPress, type PressScreen } from '../utils/terminalInput'
+import { isControlReportOnly, resolveContextMenuIntent, contextMenuClickRow, mouseDownKeepsSelection, blindPasteNeedsMenu, sanitizeClipboardForPaste, sanitizePasteIntoTerminal, isMouseTracking, isOrdinaryEditable, programPress, pressIsTheApps, hasHighlight, watchProgramCopy, PROGRAM_COPY_WAIT_MS, selectKey, pressGoesToProgram, type ProgramPress, type PressScreen } from '../utils/terminalInput'
 import { tryGetRendererProvider } from '../providers/core'
 import { readProgramCopy, programCopyAllowed, isProgramCopyKey } from '../../shared/program-clipboard'
 import TerminalContextMenu from './TerminalContextMenu'
@@ -792,7 +792,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     // #854: what the tab's assistant says its own right press does (none for a
     // plain terminal, or one that declares nothing).
     const rightPress = !shellOnly && provider ? tryGetRendererProvider(provider)?.rightPress : undefined
-    /** The clipboard writes (OSC 52) the program has sent. */
+    /** The clipboard writes (OSC 52) of the program the app has taken. */
     let clipboardWrites = 0
     // #854 (ADR-069): a program's copy reaches this computer's clipboard by one
     // rule for every terminal (shared/program-clipboard.ts).
@@ -818,16 +818,17 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       usePasteHintStore.getState().notify(tabId, { text: TOAST_WORDS.copyNotTaken, hint: [drag], title: COPY_NOT_TAKEN_WHY, tone: 'info', ms: TOAST_MS.paste, untilSeen: true, origin: 'program-copy' })
     }
     /** The data of one OSC 52: a write the rule takes goes to main, which checks
-     *  it again. What is copied is never logged. */
-    const takeProgramCopy = (data: string): void => {
+     *  it again, and true is returned. What is copied is never logged. */
+    const takeProgramCopy = (data: string): boolean => {
       const copy = readProgramCopy(data)
-      if (copy.kind === 'none') return
+      if (copy.kind === 'none') return false
       const sinceGestureMs = gestureAt === null ? null : performance.now() - gestureAt
       if (copy.kind !== 'text' || !programCopyAllowed({ tabInFront: isActiveRef.current && !disposed, windowFocused: document.hasFocus(), sinceGestureMs })) {
         sayCopyNotTaken()
-        return
+        return false
       }
       window.electronAPI.clipboard.writeProgramCopy(copy.text).then((written) => { if (!written) sayCopyNotTaken() }, sayCopyNotTaken)
+      return true
     }
     /** What the last right press found, for the context menu after it: Windows
      *  sends that at the button's release, by when a key held at the press may
@@ -1071,11 +1072,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         macOptionClickForcesSelection: true,
       })
       // #854 (ADR-069): every terminal takes a program's write to the clipboard
-      // (OSC 52) by the one rule; a right press the program acts on counts it as
-      // the sign of a copy. Handled here: a query is answered with nothing.
+      // (OSC 52) by the one rule; a right press the program acts on counts a
+      // taken one as the sign of a copy. Handled here: a query is answered with
+      // nothing.
       term.parser?.registerOscHandler?.(52, (data) => {
-        if (isClipboardWrite(data)) clipboardWrites += 1
-        takeProgramCopy(data)
+        if (takeProgramCopy(data)) clipboardWrites += 1
         return true
       })
       // #854 (ADR-069): a copy key is the user's gesture where the terminal
