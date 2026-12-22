@@ -3,12 +3,12 @@
 Every saved session now comes back by itself behind one Restoring cover: after Resume, after an update you chose Keep running for, and after a crash. The
 front tab starts first and alone until it has its size, then the rest in tab order, three under way at a time (the front tab counted), 10 s a session, 30 s
 for the cover; a session that is not back in time is KEPT with a word and left as it was (what the run started is never cancelled: it goes on and comes
-back by itself). Resume is the only window PR 8 still has to redraw; the chip parts it will fold are exported from `KeepRunningDialog.tsx` (`ownColour`,
+back by itself, and its place among the three is given to the next). Resume is the only window PR 8 still has to redraw; the chip parts it will fold are exported from `KeepRunningDialog.tsx` (`ownColour`,
 `readTheme`, `HarnessPill`, `TickMark`) and nothing else of that file moved. The cover's own chip, `RestoreChip` in `RestoringCover.tsx`, is a second chip beside that file's: PR 8 folds both into one shared chip with those parts.
 
 **The run** (`src/renderer/lib/restore-run.ts`, a plain object with its clock, readings and starter given to it; `restore-run-app.ts` gives it the app's
-stores). One run at a time: a run asked for while one is under way waits for it (neither refused nor run beside it), so never more than three starts are under
-way in all. It starts a tab only through `useStartNowStore.start([id])`, the old "Start the rest" mechanism, so a tab starts exactly as at a first click.
+stores). One run at a time: a run asked for while one is under way waits for it (neither refused nor run beside it), so two runs never count their three
+each. Three is what a run has under way, not a ceiling on what is starting: a start past its 10 s goes on by itself and gives its place on, by design. It starts a tab only through `useStartNowStore.start([id])`, the old "Start the rest" mechanism, so a tab starts exactly as at a first click.
 A machine is asked once: its first tab begins alone, its other tabs wait; a machine that does not answer (10 s, or "not reached") keeps that tab and every
 other tab of it at once ("No answer"). A tab whose first click would ask the user something the app knows of before it starts it (an account to choose, a sign-in to
 confirm) is kept and not begun; so is a tab not yet back on a machine whose password or key passphrase question the app is holding: that question is
@@ -55,7 +55,8 @@ the same session. None of these was run on this PC; CI is their run.
 
 **The load, TWENTY SESSIONS.** `scripts/perf` gains the restore reading (`--restore-at 20`, on the CI probes): N sessions saved and the app started again,
 from the window's first show to the end of the restore, read from outside the app so 2.1.3-beta.41 gives the same figures. Targets: at most 3 CLI or ssh
-starts in flight at any moment (main's `pty:spawn` handler wrapped from the inspector, each session's first output), the peak of the app's memory at most
+starts in flight at any moment (main's `pty:spawn` handler wrapped from the inspector, each session's first output; the stand-in CLIs never take a
+start's 10 s), the peak of the app's memory at most
 10 % over the level a minute after (the sampler every 2 s), and no hold of main's thread over 250 ms that the build before does not have (a 20 ms timer's late
 ticks). A build with no cover has its tabs opened a tab every 0.3 s, as a fast clicker opens them. `lib/restore.cjs` is pure and unit-tested; what could not
 be read says not measured, never 0. The numbers are in the PR, from the CI run on this tip, beside the plan's estimate.

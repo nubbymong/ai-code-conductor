@@ -20,7 +20,8 @@
  *   SLEEP    the limits read the clock, so a time that passed asleep is given back, once for each sleep, by whatever is heard first after the wake
  *            (the run's timer fired an arbitrary time late, or a store's change).
  *   ONE RUN  at a time. A run asked for while one is under way begins when that one has ended: it is neither refused nor run beside it, so
- *            never more than three starts are under way in all.
+ *            two runs never count their three each. Three is what a run has under way at a time, not a ceiling on what is starting: a start past
+ *            its 10 s goes on by itself and gives its place on, by design, so more than three can be starting at once.
  *
  * It adds no way to start a CLI. `start` is the one call that leaves it, and the app's own is useStartNowStore.start: the tab's own view builds its
  * terminal and spawns exactly as at a first click.
