@@ -632,7 +632,7 @@ describe('activeStore — a tab that is opening', () => {
   const hook = (sessionId: string, event: string, agentId?: string): void => {
     for (const cb of hookCallbacks) cb({ sessionId, event, ...(agentId ? { agentId } : {}), ts: Date.now() })
   }
-  const link = (id: string, state: 'attaching' | 'restarting' | null): void => useTabLinkStore.getState().set(id, state)
+  const link = (id: string, state: 'attaching' | 'restarting' | 'off' | null): void => useTabLinkStore.getState().set(id, state)
   /** Ten restored tabs: both assistants, here and on another machine. The rule reads none of these fields. */
   const TEN = Array.from({ length: 10 }, (_, i) => ({ id: 's' + i, provider: i % 2 ? 'codex' : 'claude', sessionType: i % 3 ? 'local' : 'ssh' }))
   const IDS = TEN.map((t) => t.id)
@@ -716,6 +716,34 @@ describe('activeStore — a tab that is opening', () => {
     vi.advanceTimersByTime(1_000)
     emit('s0')                                               // the repaint after it
     expect(isWorking('s0')).toBe(false)
+  })
+
+  // Reconnect on a tab that reads Disconnected: the link can clear before what was missed is drawn (this computer's
+  // helper says up at the attach's answer; another machine's tab goes from off straight to none).
+  it.each([
+    ['off, attaching, then none', ['off', 'attaching', null] as const],
+    ['off, then none', ['off', null] as const],
+  ])('an idle tab reconnected (%s) draws what it missed without reading working', (_order, states) => {
+    opened('s0')
+    for (const state of states) link('s0', state)
+    vi.advanceTimersByTime(200)
+    emit('s0')                                               // the replay, after the link cleared
+    vi.advanceTimersByTime(OPENING_GRACE_MS - 201)
+    emit('s0')
+    expect(isWorking('s0')).toBe(false)
+    vi.advanceTimersByTime(1)
+    emit('s0')                                               // output that goes on starts it
+    expect(isWorking('s0')).toBe(true)
+  })
+
+  it('a reconnect takes nothing from a working tab, and a turn\'s event starts an idle one at once', () => {
+    opened('s0', 's1')
+    emit('s0')
+    for (const id of ['s0', 's1']) { link(id, 'off'); link(id, null) }
+    emit('s0')
+    expect(isWorking('s0')).toBe(true)
+    hook('s1', 'UserPromptSubmit')
+    expect(isWorking('s1')).toBe(true)
   })
 
   it('what a restarting tab draws late, before its start is issued, puts the wait off too', () => {
