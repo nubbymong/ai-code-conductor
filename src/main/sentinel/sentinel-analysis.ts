@@ -46,7 +46,7 @@ const BreakingChangeSchema = z.object({
 })
 /** 2.1.3-beta.42 (#845): the question's second half, the same for every
  *  assistant: what still works and is on its way out. */
-const DEPRECATIONS_ASKED = 'Also list in deprecations any change that deprecates, warns about or plans to remove something the four surfaces name that still works in this version. The text need not name the exact key or flag. It breaks nothing yet, so never list one change in both lists.'
+const DEPRECATIONS_ASKED = 'Also list in deprecations any change that deprecates or plans to remove something the four surfaces name, or warns that it is deprecated, and that still works in this version. The text need not name the exact key or flag. It breaks nothing yet, so never list one change in both lists.'
 
 /** A deprecation of something the app passes or reads that still works: a
  *  breaking change without what breaks. */
