@@ -13,7 +13,8 @@
 - #864: a text past 1,000 code points is written as one bracketed paste. Measured
   on the real Codex in CI (run 51127835755, commit 64b64fc06): written plain,
   8,000 characters were shown in pieces and not sent on Linux; pasted, they were
-  drawn after 0.2 s on Linux (0.153.4, 0.155.1, 0.179.0) and macOS (0.153.4), and
+  drawn after 0.2 s on Linux (0.153.4, 0.155.1, 0.179.0) and macOS (0.153.4,
+  0.155.1), and
   after 3.8 to 8.4 s on Windows. So on Windows the wait and the time before a
   take-back grow with the length. No length from 1,200 to 8,000 failed to be
   drawn, so none is newly refused. The door itself with the paste is checked by

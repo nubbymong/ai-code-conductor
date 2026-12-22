@@ -90,7 +90,8 @@ export const SUBMIT_EXACT_MAX_CODE_POINTS = 1000
 export const SUBMIT_EXACT_CONFIRM_MS = 5_000
 /** How long the folded mode waits for the placeholder where Codex takes a
  *  paste as one (Linux and macOS): 6 s. Measured there, 8,000 code points
- *  were drawn after 0.2 s (run 51127835755, 0.153.4, 0.155.1 and 0.179.0). */
+ *  were drawn after 0.2 s (run 51127835755: Linux at 0.153.4, 0.155.1 and
+ *  0.179.0, macOS at 0.153.4 and 0.155.1). */
 export const SUBMIT_FOLDED_CONFIRM_MS = 6_000
 /** #864: the same where Codex reads a paste as keys (Windows): it draws it
  *  late, later the longer it is. Measured on hosted runners (run 51127835755):
