@@ -11,7 +11,7 @@ import { create } from 'zustand'
 import type {
   AccountsSnapshot, AccountView, AccountsResult, AccountsFailure, ProviderInstallationView, ProviderId,
   BeginSetupRequest, SignInRequest, SignInAgainRequest, SignInAgainResult, CompleteSetupRequest, LogoutRequest, SetLifecycleRequest, ResolveConflictRequest,
-  SetReviewerDefaultRequest, KnownAuthState, SignInMethod, InstallRecipeView, PathHintView, UpdateIdentityRequest, IdentityView, SignInPhase,
+  SetReviewerDefaultRequest, SetSettingsChoiceRequest, KnownAuthState, SignInMethod, InstallRecipeView, PathHintView, UpdateIdentityRequest, IdentityView, SignInPhase,
 } from '../../shared/providers'
 import { SIGN_IN_METHODS, sentinelCodexAccountOffered } from '../../shared/providers'
 import { useSettingsStore } from './settingsStore'
@@ -198,6 +198,7 @@ export const providerAccountActions = {
   checkSignIn: (accountId: string) => call<{ state: KnownAuthState }>(() => api().refreshStatus(accountId)),
   resolveConflict: (req: ResolveConflictRequest) => call(() => api().resolveConflict(req)),
   setReviewerDefault: (req: SetReviewerDefaultRequest) => call(() => api().setReviewerDefault(req)),
+  setSettingsChoice: (req: SetSettingsChoiceRequest) => call(() => api().setSettingsChoice(req)),
   /** The identity editor (P3.2, design 5.1, 5.2): name, colour and group
    *  are the identity's, shown on every account linked to it. */
   updateIdentity: (req: UpdateIdentityRequest) => call(() => api().updateIdentity(req)),

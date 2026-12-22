@@ -279,6 +279,9 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
     edit({ throwaway: on, throwawayUntil: on ? (until ?? null) : null }, () => actions.setThrowaway(key, on, on ? until : undefined))
   }
 
+  const setChoice = (choice: string, on: boolean) => run('account')(() => actions.setSettingsChoice(key, choice, on))
+  const choices = item.registry?.settingsChoices ?? []
+
   const active = item.active
   const setActive = (next: boolean) => run('account', next ? undefined : 'made inactive')(() => actions.setActive(key, next))
 
@@ -456,6 +459,22 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
         </div>
         {shown?.where === 'account' && <MessageLine message={shown} onGoTo={actions.goToSession} />}
       </RightBarSection>
+
+      {/* ADR-068: groups of the user's own settings this account may leave out, as its program's package offers
+          them. The words are that package's own, data here as a reason line is: they say what turning one on means. */}
+      {choices.length > 0 && (
+        <RightBarSection heading="Your settings" testId="accounts-bar-own-settings">
+          {choices.map((c) => (
+            <div key={c.id} className="py-1 min-w-0">
+              <div className="flex items-start gap-2 text-[12px] leading-4">
+                <Switch on={c.on} onChange={(next) => setChoice(c.id, next)} disabled={busy} label={c.label} testId={`accounts-bar-choice-${c.id}`} />
+                <span style={{ color: 'var(--text-secondary)' }} data-reason="">{c.label}</span>
+              </div>
+              <p className="mt-1 text-[11px] leading-4" style={{ color: MUTED }} data-reason="">{c.help}</p>
+            </div>
+          ))}
+        </RightBarSection>
+      )}
 
       <RightBarSection heading="Usage" aside={aside ? <span title={aside.title || undefined} data-testid="accounts-usage-read" data-live={aside.live ? 'true' : 'false'}>{aside.text}</span> : undefined} testId="accounts-bar-usage">
         <UsageCell {...usageProps} />
