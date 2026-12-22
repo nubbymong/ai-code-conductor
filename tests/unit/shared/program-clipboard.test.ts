@@ -95,10 +95,11 @@ describe('when a write is taken', () => {
 describe('the keys a program copies on', () => {
   const key = (k: string, over: Partial<{ ctrlKey: boolean; metaKey: boolean; altKey: boolean }> = {}) => ({ key: k, ctrlKey: true, metaKey: false, altKey: false, ...over })
 
-  it('Ctrl+C and Ctrl+Insert, for every program', () => {
+  // A terminal gives a program no Ctrl+Insert: it is the terminal's own copy.
+  it('Ctrl+C, for every program, and no other key of its own', () => {
     expect(isProgramCopyKey(key('c'))).toBe(true)
     expect(isProgramCopyKey(key('C'))).toBe(true)
-    expect(isProgramCopyKey(key('Insert'))).toBe(true)
+    expect(isProgramCopyKey(key('Insert'))).toBe(false)
   })
 
   it('an assistant\'s own, where its package declares it', () => {

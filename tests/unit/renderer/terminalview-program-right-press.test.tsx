@@ -78,7 +78,16 @@ const H = vi.hoisted(() => {
       el.appendChild(xterm)
       this.element = xterm
       this.screen = screen
+      // As the real xterm gives a key to the program (onKey): not Ctrl+Insert,
+      // nor a Ctrl+Shift chord (xterm-keys-given-to-program.test.ts).
+      xterm.addEventListener('keydown', (e) => {
+        const k = e as KeyboardEvent
+        if (k.ctrlKey && (k.shiftKey || k.key === 'Insert')) return
+        this.keyOut?.({ key: k.key, domEvent: k })
+      })
     }
+    keyOut: ((e: { key: string; domEvent: KeyboardEvent }) => void) | null = null
+    onKey(cb: (e: { key: string; domEvent: KeyboardEvent }) => void) { this.keyOut = cb; return { dispose() {} } }
     loadAddon() {}
     dataOut: ((data: string) => void) | null = null
     onData(cb: (data: string) => void) { this.dataOut = cb; return { dispose() {} } }
@@ -639,7 +648,7 @@ describe('a copy a program sends to the terminal', () => {
 
   it.each<[string, Tab, string]>([
     ['Ctrl+C', { ssh: true }, 'c'],
-    ['Ctrl+Insert', { shellOnly: true }, 'Insert'],
+    ['Ctrl+C in a plain terminal', { shellOnly: true, ssh: true }, 'c'],
     ['Codex\'s own copy key, Ctrl+O', { ssh: true }, 'o'],
   ])('%s is a copy key', async (_what, tab, key) => {
     const term = await mount(tab)
@@ -651,6 +660,7 @@ describe('a copy a program sends to the terminal', () => {
   it.each<[string, Tab, string, Partial<KeyboardEventInit>]>([
     ['Ctrl+O where the assistant declares no such key', { provider: 'claude' }, 'o', { ctrlKey: true }],
     ['Ctrl+O in a plain terminal', { shellOnly: true }, 'o', { ctrlKey: true }],
+    ['Ctrl+Insert', { ssh: true }, 'Insert', { ctrlKey: true }],
     ['a plain letter', {}, 'c', {}],
     ['Enter', {}, 'Enter', {}],
     ['AltGr (Ctrl+Alt)', {}, 'c', { ctrlKey: true, altKey: true }],
@@ -659,6 +669,42 @@ describe('a copy a program sends to the terminal', () => {
     await keyDown(term, key, over)
     await copies(term, 'x')
     expect(written()).not.toHaveBeenCalled()
+  })
+
+  // The rule of which input counts: what the program in the tab is given.
+  const mouse = (target: EventTarget, type: 'mousedown' | 'mouseup', over: MouseEventInit = {}) =>
+    act(() => { target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: 200, clientY: H.SCREEN.top + 10, ...over })) })
+  const pressAndRelease = async (target: EventTarget, over: MouseEventInit = {}) => {
+    await mouse(target, 'mousedown', over)
+    await mouse(target, 'mouseup', over)
+  }
+  const chord = async (term: any, key: string, over: KeyboardEventInit) => {
+    await keyDown(term, key, over)
+    await pass(0)
+  }
+  const INPUTS: Array<{ what: string; counts: boolean; tab: Tab; input: (term: any) => Promise<void> }> = [
+    { what: 'a click', counts: true, tab: { ssh: true }, input: (term) => pressAndRelease(term.screen) },
+    { what: 'a middle click', counts: true, tab: { ssh: true }, input: (term) => pressAndRelease(term.screen, { button: 1 }) },
+    { what: 'a press with Shift held, on a Mac', counts: true, tab: { ssh: true, platform: 'darwin' }, input: (term) => pressAndRelease(term.screen, { shiftKey: true }) },
+    { what: 'a press with Alt held, not on a Mac', counts: true, tab: { ssh: true }, input: (term) => pressAndRelease(term.screen, { altKey: true }) },
+    { what: 'a press with Shift held', counts: false, tab: { ssh: true }, input: (term) => pressAndRelease(term.screen, { shiftKey: true }) },
+    { what: 'a press with Option held, on a Mac', counts: false, tab: { ssh: true, platform: 'darwin' }, input: (term) => pressAndRelease(term.screen, { altKey: true }) },
+    { what: 'a click while the program does not use the mouse', counts: false, tab: { ssh: true, tracking: 'none' }, input: (term) => pressAndRelease(term.screen) },
+    { what: 'a right press while the program does not use the mouse', counts: false, tab: { ssh: true, tracking: 'none' }, input: (term) => pressAndRelease(term.screen, { button: 2 }) },
+    { what: 'a right press on a selection of the app', counts: false, tab: { ssh: true, provider: 'claude' }, input: async (term) => { H.state.selection = 'picked text'; await pressAndRelease(term.screen, { button: 2 }) } },
+    { what: 'a right press with Shift, which opens the app\'s menu', counts: false, tab: { ssh: true, platform: 'darwin', provider: 'claude' }, input: (term) => pressAndRelease(term.screen, { button: 2, shiftKey: true }) },
+    { what: 'a press with Ctrl on a selection, on a Mac (the menu gesture)', counts: false, tab: { ssh: true, platform: 'darwin' }, input: async (term) => { H.state.selection = 'picked text'; await pressAndRelease(term.screen, { ctrlKey: true }) } },
+    { what: 'a press on the frame around the terminal', counts: false, tab: { ssh: true }, input: (term) => pressAndRelease(term.host) },
+    { what: 'a side button', counts: false, tab: { ssh: true }, input: (term) => pressAndRelease(term.screen, { button: 3 }) },
+    { what: 'Ctrl+Shift+C on a selection of the app', counts: false, tab: { ssh: true }, input: async (term) => { H.state.selection = 'picked text'; await chord(term, 'C', { ctrlKey: true, shiftKey: true }); expect(copied).toEqual(['picked text']) } },
+    { what: 'Ctrl+Insert', counts: false, tab: { ssh: true }, input: async (term) => { H.state.selection = 'picked text'; await chord(term, 'Insert', { ctrlKey: true }) } },
+  ]
+
+  it.each(INPUTS)('which input counts, row %#', async (row) => {
+    const term = await mount(row.tab)
+    await row.input(term)
+    await copies(term, 'from the program')
+    expect(written().mock.calls.length, row.what).toBe(row.counts ? 1 : 0)
   })
 
   it('a copy key pressed outside the tab is not a gesture', async () => {
