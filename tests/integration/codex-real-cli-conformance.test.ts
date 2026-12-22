@@ -112,6 +112,7 @@ import { readXtermScreen, readCodexScreen, codexComposerDraft, codexTextTyped, c
 import { codexLeadingFlags, codexDenyProfileArgs, codexWindowsSandboxArgs, codexConductorToolFlags, codexLoopbackToolEntries, codexRelayEntries, codexDaemonAutoStartOffArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
 import { codexHookConfigArgs, codexHookCommand, CODEX_HOOK_SCRIPT, CODEX_HOOK_WRAPPER } from '../../src/main/providers/codex/hooks'
 import { routeAttentionEvent } from '../../src/main/attention-source'
+import { questionScreenKey, questionScreenOutput, forgetQuestionWatch } from '../../src/main/question-watch'
 import type { HookEvent } from '../../src/shared/hook-types'
 import { createToolStandIn, type ToolStandInEvent } from './codex-tool-stand-in'
 import { askCodexMxcInBackground } from '../../src/main/providers/codex/index'
@@ -2124,6 +2125,8 @@ const TOOL_CASE_MS = 180_000
 const KEEPS_RUNNING = process.platform === 'win32' ? 'ping -n 600 127.0.0.1' : 'sleep 600'
 /** A command that writes, asked to run outside the sandbox: Codex asks first. */
 const ASKS_FIRST = { cmd: `node -e "require('fs').writeFileSync('p11-asked.txt','x')"`, sandbox_permissions: 'require_escalated', justification: 'p11 probe' }
+/** Such a command that runs on: it writes its file only after 20 s. */
+const slowly = (n: number) => ({ cmd: `node -e "setTimeout(()=>require('fs').writeFileSync('p11-slow-${n}.txt','x'),20000)"`, sandbox_permissions: 'require_escalated', justification: 'p11 probe', yield_time_ms: 30_000 })
 const QUOTED = `2 background terminals running ${String.fromCharCode(0xb7)} /ps to view ${String.fromCharCode(0xb7)} /stop to close`
 const RECORDER = [
   "let data = ''",
@@ -2150,7 +2153,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
   const settled = () => new Promise<boolean>((r) => { if (!term) { r(false); return } term.write('', () => r(true)) })
   const screen = (): ScreenLine[] => (term ? readXtermScreen(term) : [])
   const rowsShown = (): string[] => screen().map((l) => l.text).filter((t) => t.trim() !== '').slice(-14)
-  const write = (data: string) => { child?.write(data) }
+  const write = (data: string) => { questionScreenKey('tools', data); child?.write(data) }
   const record = (r: Record<string, unknown>) => { readings.push(r); note(`tools ${JSON.stringify(r)}`) }
   const records = (): Array<Record<string, unknown>> => (fs.existsSync(recordFile)
     ? fs.readFileSync(recordFile, 'utf8').split('\n').filter((l) => l !== '').map((l) => JSON.parse(l) as Record<string, unknown>)
@@ -2164,7 +2167,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
     for (; routed < all.length; routed++) {
       const r = all[routed]
       const e: HookEvent = { sessionId: 'tools', event: String(r.hook_event_name) as HookEvent['event'], toolName: typeof r.tool_name === 'string' ? r.tool_name : undefined, payload: r, ts: Date.now() }
-      routeAttentionEvent(e, { assistantOf: () => codexFacts, push: (_s, v) => { pushes.push(v) }, setTimer: () => 0 as unknown as ReturnType<typeof setTimeout>, clearTimer: () => {} })
+      routeAttentionEvent(e, { assistantOf: () => codexFacts, push: (_s, v) => { pushes.push(v) }, readScreen: (id) => codexFacts.runScreen.readQuestion!(id), setTimer: () => 0 as unknown as ReturnType<typeof setTimeout>, clearTimer: () => {} })
     }
   }
 
@@ -2229,6 +2232,13 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
       'after-deny-1': { reply: 'p11 carrying on' },
       'spawn-sub-1': { tool: 'spawn_agent', args: { message: 'p11 probe subask-cmd-1 go' }, reply: 'p11 spawned' },
       'subask-cmd-1': { tool: 'exec_command', args: ASKS_FIRST, reply: 'p11 sub done' },
+      // #861: approved commands that run on, and two agents that ask at once.
+      'approve-slow-1': { tool: 'exec_command', args: slowly(1), reply: 'p11 slow done' },
+      'spawn-slow-1': { tool: 'spawn_agent', args: { message: 'p11 probe subask-slow-2 go' }, reply: 'p11 spawned' },
+      'subask-slow-2': { tool: 'exec_command', args: slowly(2), reply: 'p11 sub done' },
+      'spawn-two-1': { tool: 'spawn_agent', args: { message: 'p11 probe subask-slow-3 go' }, also: [{ message: 'p11 probe subask-slow-4 go' }], reply: 'p11 spawned two' },
+      'subask-slow-3': { tool: 'exec_command', args: slowly(3), reply: 'p11 sub done' },
+      'subask-slow-4': { tool: 'exec_command', args: slowly(4), reply: 'p11 sub done' },
     }, (e) => { events.push(e) })
     port = await standIn.listen()
     if (/'/.test(dirs.work)) throw new Error('the work folder holds a quote')
@@ -2272,7 +2282,9 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
     term.onTitleChange((t) => { title = t })
     term.onData((d) => { child?.write(d) })
     child = spawnPty(file, argv, { name: 'xterm-256color', cols: F6_COLS, rows: F6_ROWS, cwd: dirs.work, env, ...f6PtyOptions().options })
-    child.onData((d) => { term?.write(d) })
+    // The app's own reading of this run, as its terminal receives it.
+    codexFacts.runScreen.open('tools', { cols: F6_COLS, rows: F6_ROWS, write: () => {}, current: () => true, clamp: (d) => d })
+    child.onData((d) => { term?.write(d); codexFacts.runScreen.feed('tools', d); questionScreenOutput('tools') })
     // Only the running one: an ended one that reports late says nothing of it.
     const own = child
     child.onExit(({ exitCode }) => { if (child === own) exited = exitCode })
@@ -2304,6 +2316,8 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
     // Codex's own command ends what it keeps running.
     try { if (exited === null) { write('/stop'); await sleep(500); write('\r'); await sleep(1_500) } } catch { /* ended */ }
     try { child?.kill() } catch { /* ended */ }
+    forgetQuestionWatch('tools')
+    codexFacts.runScreen.close('tools')
     await standIn?.close().catch(() => undefined)
     try { term?.dispose() } catch { /* gone */ }
     if (OUT) {
@@ -2426,7 +2440,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
       routeNew()
     }, TOOL_CASE_MS)
 
-    it('Esc at it: what Codex says of it, and the mark gone by the next prompt at the latest', async () => {
+    it('Esc at it (declined): what Codex says of it, and the mark gone with no further prompt', async () => {
       expect(started, 'Codex reached its ready composer').toBe(true)
       const from = records().length
       const after = since(from)
@@ -2435,16 +2449,18 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
       routeNew()
       expect(pushes.at(-1), PROVE_RED ? WRONG : 'Needs you is raised').toBe(!PROVE_RED)
       expect(await until(() => asking(), 30_000), JSON.stringify(rowsShown())).toBe(true)
+      await sleep(1_500)
       write(String.fromCharCode(27))
       expect(await until(() => !asking(), 15_000), JSON.stringify(rowsShown())).toBe(true)
-      await sleep(3_000)
+      const gone = await until(() => pushes.at(-1) === false, 15_000)
       routeNew()
       record({ case: 'approval: after Esc, before any prompt', markUp: pushes.at(-1), events: names(from) })
+      expect(gone === true, PROVE_RED ? WRONG : JSON.stringify([names(from), rowsShown()])).toBe(!PROVE_RED)
       const next = since(records().length)
       await say('after-deny-1')
       expect(await until(() => next('UserPromptSubmit'), 30_000), JSON.stringify([names(from), rowsShown()])).not.toBeNull()
       routeNew()
-      expect(pushes.at(-1), PROVE_RED ? WRONG : 'gone by the next prompt').toBe(PROVE_RED)
+      expect(pushes.at(-1), PROVE_RED ? WRONG : 'still gone').toBe(PROVE_RED)
       expect(await until(() => next('Stop'), 30_000), JSON.stringify([names(from), rowsShown()])).not.toBeNull()
       routeNew()
     }, TOOL_CASE_MS)
@@ -2473,6 +2489,66 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
       expect(answered, JSON.stringify(rowsShown())).toBe(true)
       routeNew()
       expect(pushes.at(-1), PROVE_RED ? WRONG : 'the answer clears it').toBe(PROVE_RED)
+    }, TOOL_CASE_MS)
+
+    // No version says a permission was given: an approved command that runs on
+    // waits for nobody, and only the screen tells.
+    const wrote = (n: number) => fs.existsSync(path.join(dirs.work, `p11-slow-${n}.txt`))
+    /** Enter at the question until the screen leaves it. */
+    const approve = async (): Promise<boolean> => {
+      for (let i = 0; i < 4; i++) { write('\r'); if (await until(() => !asking(), 5_000)) return true }
+      return false
+    }
+
+    it.each([['the main agent', 'approve-slow-1', 1], ['an agent it spawned', 'spawn-slow-1', 2]] as const)('an approved command of %s runs on: the mark goes while it still runs', async (_who, run, n) => {
+      expect(started, 'Codex reached its ready composer').toBe(true)
+      expect(await ready(60_000), JSON.stringify(rowsShown())).toBe(true)
+      const from = records().length
+      const after = since(from)
+      await say(run)
+      const call = await callOf(run)
+      if (call?.step === 'no-tool') return
+      expect(await until(() => after('PermissionRequest'), 60_000), JSON.stringify([names(from), rowsShown()])).not.toBeNull()
+      routeNew()
+      expect(pushes.at(-1), PROVE_RED ? WRONG : 'Needs you is raised').toBe(!PROVE_RED)
+      expect(await until(() => asking(), 30_000), JSON.stringify(rowsShown())).toBe(true)
+      await sleep(1_500)
+      expect(await approve(), JSON.stringify(rowsShown())).toBe(true)
+      const gone = await until(() => pushes.at(-1) === false, 12_000)
+      record({ case: `running: ${run}`, gone: gone === true, wrote: wrote(n), events: names(from), rows: gone ? undefined : rowsShown() })
+      expect(gone === true, PROVE_RED ? WRONG : JSON.stringify([names(from), rowsShown()])).toBe(!PROVE_RED)
+      expect(wrote(n), 'the approved command is still running').toBe(PROVE_RED)
+      expect(await until(() => wrote(n), 60_000), JSON.stringify(rowsShown())).toBe(true)
+      await until(() => after('Stop'), 30_000)
+      routeNew()
+    }, TOOL_CASE_MS)
+
+    it('two spawned agents ask, one after the other: the mark stands in between and at the second', async () => {
+      expect(started, 'Codex reached its ready composer').toBe(true)
+      expect(await ready(60_000), JSON.stringify(rowsShown())).toBe(true)
+      const from = records().length
+      await say('spawn-two-1')
+      const call = await callOf('spawn-two-1')
+      if (call?.step === 'no-tool') return
+      const requests = () => records().slice(from).filter((r) => r.hook_event_name === 'PermissionRequest')
+      expect(await until(() => asking() && requests().length >= 2, 90_000), JSON.stringify([names(from), rowsShown()])).toBe(true)
+      routeNew()
+      expect(pushes.at(-1), PROVE_RED ? WRONG : 'Needs you is raised').toBe(!PROVE_RED)
+      await sleep(1_500)
+      const before = pushes.length
+      write('\r')
+      await sleep(3_000)
+      routeNew()
+      record({ case: 'two agents: after the first answer', asking: asking(), pushes: pushes.slice(before), events: names(from), rows: rowsShown() })
+      expect(asking(), JSON.stringify(rowsShown())).toBe(true)
+      expect(pushes.slice(before).includes(false), PROVE_RED ? WRONG : 'the mark was never taken down').toBe(PROVE_RED)
+      expect(await approve(), JSON.stringify(rowsShown())).toBe(true)
+      const gone = await until(() => pushes.at(-1) === false, 15_000)
+      record({ case: 'two agents: answered', gone: gone === true, events: names(from), rows: gone ? undefined : rowsShown() })
+      expect(gone === true, PROVE_RED ? WRONG : JSON.stringify([names(from), rowsShown()])).toBe(!PROVE_RED)
+      expect(wrote(3) || wrote(4), 'the approved commands are still running').toBe(PROVE_RED)
+      await until(() => wrote(3) && wrote(4), 60_000)
+      routeNew()
     }, TOOL_CASE_MS)
   })
 })

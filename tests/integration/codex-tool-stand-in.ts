@@ -16,6 +16,8 @@ import http from 'node:http'
 export interface ScriptedStep {
   tool?: string
   args?: unknown
+  /** Further calls of the same tool, with these arguments, in the same response. */
+  also?: unknown[]
   reply: string
   delayMs?: number
 }
@@ -72,7 +74,8 @@ const toolNames = (tools: Item[]): string[] => tools.flatMap((t) => (t?.type ===
 
 export function createToolStandIn(script: Readonly<Record<string, ScriptedStep>>, onEvent: (e: ToolStandInEvent) => void): { listen(): Promise<number>; close(): Promise<void> } {
   let n = 0
-  const send = (res: http.ServerResponse, model: string, item: Item): void => {
+  const send = (res: http.ServerResponse, model: string, sent: Item | Item[]): void => {
+    const items = Array.isArray(sent) ? sent : [sent]
     const id = `resp_p11_${++n}`
     let seq = 0
     const ev = (type: string, data: Item) => { res.write(`event: ${type}\ndata: ${JSON.stringify({ type, sequence_number: seq++, ...data })}\n\n`) }
@@ -80,10 +83,12 @@ export function createToolStandIn(script: Readonly<Record<string, ScriptedStep>>
     const response = (status: string, output: Item[]) => ({ id, object: 'response', created_at: Math.floor(Date.now() / 1000), status, model, output })
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' })
     ev('response.created', { response: response('in_progress', []) })
-    ev('response.output_item.added', { output_index: 0, item })
-    ev('response.output_item.done', { output_index: 0, item })
+    items.forEach((item, output_index) => {
+      ev('response.output_item.added', { output_index, item })
+      ev('response.output_item.done', { output_index, item })
+    })
     // Codex fails a stream that closes without response.completed.
-    ev('response.completed', { response: { ...response('completed', [item]), usage } })
+    ev('response.completed', { response: { ...response('completed', items), usage } })
     res.end()
   }
   const message = (text: string): Item => ({ id: `msg_p11_${n + 1}`, type: 'message', status: 'completed', role: 'assistant', content: [{ type: 'output_text', text, annotations: [] }] })
@@ -130,7 +135,8 @@ export function createToolStandIn(script: Readonly<Record<string, ScriptedStep>>
           return
         }
         onEvent({ run: turn.run, step: 'call', tool: found.name, ...(found.namespace ? { namespace: found.namespace } : {}) })
-        setTimeout(() => send(res, model, { type: 'function_call', id: `fc_p11_${n + 1}`, call_id: `call_p11_${n + 1}`, ...found, arguments: JSON.stringify(step.args ?? {}), status: 'completed' }), CALL_DELAY_MS)
+        const call = (args: unknown, more: string): Item => ({ type: 'function_call', id: `fc_p11_${n + 1}${more}`, call_id: `call_p11_${n + 1}${more}`, ...found, arguments: JSON.stringify(args ?? {}), status: 'completed' })
+        setTimeout(() => send(res, model, [call(step.args, ''), ...(step.also ?? []).map((args, i) => call(args, `_${i + 2}`))]), CALL_DELAY_MS)
         return
       }
       onEvent({ run: turn.run, step: step.tool ? 'answer' : 'reply', ...(turn.output !== null ? { output: turn.output } : {}) })
