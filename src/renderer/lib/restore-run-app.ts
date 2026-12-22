@@ -73,7 +73,8 @@ function sessionOf(id: string) {
   return useSessionStore.getState().sessions.find((s) => s.id === id)
 }
 
-/** The machine a tab runs on (one key per host and port), or null for this computer. */
+/** The machine a tab runs on (one key per host and port), or null for this computer. The sign-in question is not keyed by this: a tab with another
+ *  user name on the same machine is another sign-in and is asked about on its own (openSignInWord). */
 export function machineKeyOf(id: string): string | null {
   const s = sessionOf(id)
   if (!s?.sshConfig) return null
