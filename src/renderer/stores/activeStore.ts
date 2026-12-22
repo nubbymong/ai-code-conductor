@@ -23,7 +23,10 @@ import type { HookEventSignal } from '../../shared/hook-types'
  *    make it working. Under a sub-flow flag the end is kept, and taken when the
  *    flag goes, unless a prompt or a tool of the main agent came since (a
  *    background agent that ends wakes the main one, whose own turn is over
- *    before the Watchdog has looked again). A UserPromptSubmit or a PreToolUse makes it working
+ *    before the Watchdog has looked again). An agent heard running (an event
+ *    with its id, until its own end) holds a Stop the same way before the
+ *    Watchdog has looked at all; one not heard of for IDLE_AFTER_MS is not
+ *    counted, as its end may have been lost. A UserPromptSubmit or a PreToolUse makes it working
  *    again at once. The hold is a short time, not "until the next event": a
  *    turn can start with no event heard (hooks switched off, a lost link, a
  *    wake by a background task), and its output must still show. A session
@@ -69,6 +72,8 @@ export const TURN_END_GRACE_MS = 3000
  *  assistant's hooks speak these names (HOOK_EVENT_KINDS). */
 const TURN_ON_EVENTS: ReadonlySet<string> = new Set(['UserPromptSubmit', 'PreToolUse'])
 const TURN_END_EVENTS: ReadonlySet<string> = new Set(['Stop', 'StopFailure'])
+/** The events that, with an agent's id, say that agent ended. */
+const AGENT_END_EVENTS: ReadonlySet<string> = new Set(['SubagentStop', ...TURN_END_EVENTS])
 
 interface ActiveState {
   /** Session ids that are working: their PTY output moved within the last IDLE_AFTER_MS. */
@@ -91,9 +96,11 @@ const graceUntil = new Map<string, number>()
 // Per session (epoch ms): until then, output does not start the mark, as it
 // may be the echo of a key the user sent. See noteUserInput.
 const typedUntil = new Map<string, number>()
-// Sessions whose main agent's turn ended while its sub-flow flag was up: the
-// end is taken when the flag goes.
+// Sessions whose main agent's turn ended while agents or workflows held the
+// mark: the end is taken when the sub-flow flag goes.
 const endedUnderFlows = new Set<string>()
+// Per session: the agents heard running, by agent id, epoch ms of their last event.
+const agentsHeard = new Map<string, Map<string, number>>()
 let checkTimer: ReturnType<typeof setTimeout> | null = null
 
 /** Arm the activation grace for a session: the next ACTIVITY_GRACE_MS of its
@@ -135,7 +142,11 @@ export function applyWatchdogSubflows(sessions: ReadonlyArray<{ sessionId: strin
   useActiveStore.setState({ subflowIds: next })
   // The flag going says nothing runs behind the turn any more: a turn that
   // ended under it has ended now.
-  for (const id of was) if (!next.has(id) && endedUnderFlows.has(id)) endTurn(id)
+  for (const id of was) {
+    if (next.has(id)) continue
+    agentsHeard.delete(id)
+    if (endedUnderFlows.has(id)) endTurn(id)
+  }
 }
 
 /** Write the set the cards read, when it changed, and drop the check with the
@@ -181,19 +192,37 @@ function noteOutput(id: string): void {
   stampWork(id, now, starts)
 }
 
+/** Keep which agents a session has running, from the events that carry an agent's id. */
+function noteAgent(id: string, e: HookEventSignal, now: number): void {
+  if (!e.agentId) return
+  let agents = agentsHeard.get(id)
+  if (AGENT_END_EVENTS.has(e.event)) { agents?.delete(e.agentId); return }
+  if (!agents) agentsHeard.set(id, (agents = new Map()))
+  agents.set(e.agentId, now)
+}
+
+/** Whether an agent of the session runs still. One not heard of for as long as
+ *  the mark lasts is not counted: its end may have been lost. */
+function agentRunning(id: string, now: number): boolean {
+  for (const at of agentsHeard.get(id)?.values() ?? []) if (now - at < IDLE_AFTER_MS) return true
+  return false
+}
+
 /** A hook event of a session this window holds: the turn is on, or it ended. */
 function noteTurnEvent(e: HookEventSignal): void {
   const id = e?.sessionId
   if (!id || !dataSubs.has(id)) return
+  const now = Date.now()
+  noteAgent(id, e, now)
   if (TURN_ON_EVENTS.has(e.event)) {
     // A subagent's tool is work, and says nothing of the main agent's turn.
     if (!e.agentId) endedUnderFlows.delete(id)
-    stampWork(id, Date.now(), !lastOutputAt.has(id))
+    stampWork(id, now, !lastOutputAt.has(id))
     return
   }
-  // A subagent's Stop is not the turn's end, and a turn whose sub-flows run goes on.
+  // A subagent's Stop is not the turn's end, and a turn whose sub-flows or agents run goes on.
   if (!TURN_END_EVENTS.has(e.event) || e.agentId) return
-  if (useActiveStore.getState().subflowIds.has(id)) { endedUnderFlows.add(id); return }
+  if (useActiveStore.getState().subflowIds.has(id) || agentRunning(id, now)) { endedUnderFlows.add(id); return }
   endTurn(id)
 }
 
@@ -226,6 +255,7 @@ function reconcile(ids: readonly string[]): void {
       graceUntil.delete(id)
       typedUntil.delete(id)
       endedUnderFlows.delete(id)
+      agentsHeard.delete(id)
     }
   }
   publishWorking()
@@ -289,6 +319,7 @@ export function teardownActiveListeners(): void {
   graceUntil.clear()
   typedUntil.clear()
   endedUnderFlows.clear()
+  agentsHeard.clear()
   lastIdsKey = ''
   started = false
   useActiveStore.setState({ activeIds: new Set<string>(), subflowIds: new Set<string>() })
