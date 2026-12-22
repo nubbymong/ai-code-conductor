@@ -2857,8 +2857,10 @@ own and no link (but `sessions`, which may be a link to the user's own
 optional: `model`, `effort`, `window`, `tokens`, `last`, `at` and `limits`
 (the newest report of any limit, as before; from 0.5.0 with `at`, the time of
 the line that gave it, which is not always the count's: the app dates the
-five-hour and weekly pair by it, and by the status's own `at` for a helper
-that sends none), and from 0.5.0:
+five-hour and weekly pair by it, and a status with `now` and no `limits.at`,
+which is a line with no time that reads, is of a time not known; for a helper
+from before 0.5.0, which sends neither, the status's own `at` is used), and
+from 0.5.0:
 
 | Field | What it holds |
 | --- | --- |

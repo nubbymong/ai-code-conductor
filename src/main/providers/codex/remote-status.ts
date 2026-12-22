@@ -243,11 +243,12 @@ export function codexRemoteStatusLine(payload: Readonly<Record<string, unknown>>
   if (!reading && (primary || secondary)) {
     const id = label(limits.id, /^[A-Za-z0-9._-]{1,64}$/)
     const plan = label(limits.plan, PLAN_RE)
-    // The pair's own line's time, else (a helper that sends none) the count's.
-    const at = label(limits.at !== undefined ? limits.at : payload.at, AT_RE)
-    const atMs = at ? Date.parse(at) : NaN
     // A holder from before the status's clock sends none: its pair is read as it always was (no time of its own).
     const machineNow = count(payload.now)
+    // The pair's own line's time. A helper that sends its clock dates its limits line (`limits.at`) whenever that line's time
+    // reads, so without it the time is not known, never the count's; an older helper sends neither, and takes the count's.
+    const at = label(machineNow !== undefined || limits.at !== undefined ? limits.at : payload.at, AT_RE)
+    const atMs = at ? Date.parse(at) : NaN
     const readAt = machineNow === undefined ? (Number.isFinite(atMs) ? atMs : null) : readHere(atMs, machineNow, now)
     const raw = { ...(id ? { limit_id: id } : {}), ...(plan ? { plan_type: plan } : {}), ...(primary ? { primary } : {}), ...(secondary ? { secondary } : {}) }
     const reading = normaliseCodexRateLimits(raw, 'rollout', readAt, now)
