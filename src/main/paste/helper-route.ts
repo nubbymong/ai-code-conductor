@@ -187,7 +187,8 @@ function fromHelperDoor(result: ClipboardPasteDoorResult, pngOnly: boolean): Pas
     case 'no-placeholder': {
       const why = result.outcome === 'no-placeholder' ? result.why : undefined
       // A prompt the door could not read at the end of the wait: the picture may be there, whichever the tab's route (its own line asks for another Alt+V).
-      return noteOf('no-placeholder', pngOnly && why !== PASTE_MAY_BE_SENT_WHY ? HELPER_CODEX_NO_PLACEHOLDER_NOTE : notSeenNote(HELPER_NO_PLACEHOLDER_NOTE, HELPER_MAY_BE_SENT_NOTE, why))
+      if (why === PASTE_MAY_BE_SENT_WHY) return { outcome: 'not-pasted', reason: 'no-placeholder', note: HELPER_MAY_BE_SENT_NOTE, why }
+      return noteOf('no-placeholder', pngOnly ? HELPER_CODEX_NO_PLACEHOLDER_NOTE : notSeenNote(HELPER_NO_PLACEHOLDER_NOTE, HELPER_MAY_BE_SENT_NOTE, why))
     }
     case 'no-key': return noteOf('no-key', HELPER_NO_KEY_NOTE)
     case 'busy': return noteOf('busy', HELPER_BUSY_NOTE)
