@@ -9,9 +9,19 @@ import { CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION } from '../../../
 
 /** On: a file the app wrote (it has the app's line) does not read back. */
 const broken = vi.hoisted(() => ({ readBack: false }))
+/** On: how often anything asks a statement where it begins is counted, which says how often the file is searched. */
+const searched = vi.hoisted(() => ({ on: false, reads: 0 }))
 vi.mock('../../../../src/main/toml-statements', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../../src/main/toml-statements')>()
-  return { ...real, readTomlStatements: (text: string) => (broken.readBack && text.includes('# AI Code Conductor') ? { ok: false as const, line: 1 } : real.readTomlStatements(text)) }
+  const counted = (s: object & { start: number }) => Object.defineProperty({ ...s }, 'start', { enumerable: true, get: () => { searched.reads++; return s.start } })
+  return {
+    ...real,
+    readTomlStatements: (text: string) => {
+      if (broken.readBack && text.includes('# AI Code Conductor')) return { ok: false as const, line: 1 }
+      const read = real.readTomlStatements(text)
+      return searched.on && read.ok ? { ...read, statements: read.statements.map(counted) } : read
+    },
+  }
 })
 
 const lines = (...l: string[]): string => l.join('\n') + '\n'
@@ -614,6 +624,15 @@ describe('the user\'s own tools', () => {
     expect(values(off)).not.toHaveProperty(['mcp_servers.web.url'])
   })
 
+  it.each([
+    ['an entry Codex can not load', 'mcp_servers = { lost = { args = ["x"] }, mine = { command = "y" } }'],
+    ['an entry with the app\'s own name', 'mcp_servers = { conductor = { command = "x" }, mine = { command = "y" } }'],
+  ])('names every other tool written in one value with %s, as it stays out too', (_what, user) => {
+    const out = compose(lines(user), null)
+    expect(out.text).toBeNull()
+    expect(out.leftOut.filter((l) => l.startsWith('mcp_servers.mine'))).toHaveLength(1)
+  })
+
   it('the app\'s own tool names are never carried', () => {
     const out = compose(lines('[mcp_servers.conductor]', 'command = "x"', '[mcp_servers.conductor-vision]', 'url = "https://a"'), null)
     expect(out.text).toBeNull()
@@ -816,6 +835,18 @@ describe('a tool or a group the account took a key out of', () => {
       lines('sandbox_mode = "workspace-write"', ...profile))
     expect(got).toEqual(was)
     expect(got.default_permissions).toBe('work')
+  })
+})
+
+describe('the work a start does', () => {
+  it('finds where each table of the account\'s file ends once, not again for every key', () => {
+    const tables = 200
+    const account = Array.from({ length: tables }, (_, i) => `[projects."/p${i}"]\ntrust_level = "trusted"\n`).join('')
+    searched.reads = 0
+    searched.on = true
+    try { merged('project_doc_max_bytes = 5\n', account) } finally { searched.on = false }
+    expect(searched.reads).toBeGreaterThan(tables)
+    expect(searched.reads).toBeLessThan(10 * tables * tables)
   })
 })
 
