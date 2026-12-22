@@ -4,6 +4,8 @@
 // machine's clock is not this computer's: the status carries the machine's own clock (`now`), and each report's age is that clock
 // less the report's time, so an old report is old here too. A report with no usable time is of a time not known, never of now.
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'fs'
+import { resolve } from 'path'
 import { CODEX_REMOTE_STATUS_KEEP, codexRemoteStatusLine } from '../../../../src/main/providers/codex/remote-status'
 import { codexRemoteLaunch } from '../../../../src/main/providers/codex/remote-launch'
 import { keepFields } from '../../../../src/main/remote-helper/session-files'
@@ -135,9 +137,21 @@ describe('the age of a machine\'s report is its own, never the frame\'s (PARI42 
     expect(l).not.toHaveProperty('rateLimitsAt')
   })
 
-  it('the same clock dates a status of a holder with no reports', () => {
-    const l = line({ reports: undefined, limits: { id: 'codex', primary: { used: 12, minutes: 300, resets: RESET } }, at: iso(HOST - TEN_HOURS) })
+  it('the same clock dates a status with no reports (the holder\'s look at the end of a long file) by its limits line', () => {
+    const l = line({ reports: undefined, limits: { id: 'codex', at: iso(HOST - TEN_HOURS), primary: { used: 12, minutes: 300, resets: RESET } }, at: iso(HOST - TEN_HOURS) })
     expect(l.rateLimitsAt).toBe(NOW - TEN_HOURS)
+  })
+
+  // What the helper posts when the line with the limits has no time that reads: the text its own test pins, with the clock it adds.
+  // Only a helper that sends `now` dates its limits line, so without `limits.at` the time is not known, never the count's.
+  it('a status of this helper with no `limits.at` is of a time not known, whatever the count\'s time', () => {
+    const HELPER_SENDS = '{"tokens":{"input":1,"total":2},"limits":{"id":"codex","primary":{"used":12,"minutes":300,"resets":1797904800}},"at":"2026-12-21T20:00:00.000Z"}'
+    expect(readFileSync(resolve(__dirname, '../../../../helper/src/codex_status.rs'), 'utf8')).toContain(HELPER_SENDS)
+    expect(RESET).toBe(1797904800)
+    const l = codexRemoteStatusLine(keepFields({ ...JSON.parse(HELPER_SENDS), now: HOST }, CODEX_REMOTE_STATUS_KEEP), NOW) as Record<string, any>
+    expect(l.rateLimitCurrent).toBe(12)
+    expect(l.machineTimeUnknown).toBe(true)
+    expect(l).not.toHaveProperty('rateLimitsAt')
   })
 })
 

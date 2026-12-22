@@ -1165,6 +1165,19 @@ mod tests {
         }
     }
 
+    /// A limits line with no time that reads sends no `limits.at`; the
+    /// count's `at` is its own line's. The app reads this same text
+    /// (tests/unit/providers/codex/remote-status-limits.test.ts).
+    #[test]
+    fn limits_from_a_line_with_no_time_that_reads_carry_none() {
+        let lines = [
+            r#"{"timestamp":"2026-12-21T20:00:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1,"total_tokens":2}},"rate_limits":null}}"#.to_string(),
+            r#"{"timestamp":"just now","type":"event_msg","payload":{"type":"token_count","info":null,"rate_limits":{"limit_id":"codex","primary":{"used_percent":12,"window_minutes":300,"resets_at":1797904800}}}}"#.to_string(),
+        ];
+        let status = status_from_tail(&file_of(&lines)).expect("a status");
+        assert_eq!(status.to_json(), r#"{"tokens":{"input":1,"total":2},"limits":{"id":"codex","primary":{"used":12,"minutes":300,"resets":1797904800}},"at":"2026-12-21T20:00:00.000Z"}"#);
+    }
+
     #[test]
     fn a_hostile_line_gives_none_of_its_fields() {
         let lines = [
