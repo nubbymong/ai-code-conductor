@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-22T20:30:46.083Z",
-  "head": "830478f5d000772b6a17479134489310caf601df",
-  "tree": "c8fdacad2df1a0c214285c47e0e4391beab65cc9",
-  "scannedWorkingTree": true,
+  "generatedAt": "2026-12-22T21:30:32.250Z",
+  "head": "0b4d2a875ac76f6f634e9a7a11d2e6efe7811cc9",
+  "tree": "c4adae9fbefdfd429e77bf0f8a4a5417f1e242f6",
+  "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,8 +116,8 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6221,
-  "excludedFileCount": 1148,
+  "trackedFileCount": 6217,
+  "excludedFileCount": 1144,
   "scannedFileCount": 5073,
   "unscopedFileCount": 16,
   "unscoped": [
@@ -6099,7 +6099,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 93
+      "lineCount": 104
     },
     {
       "path": "tests/unit/main/codex-effort-allowlist.test.ts",
