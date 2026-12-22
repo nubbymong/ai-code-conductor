@@ -31,6 +31,8 @@ export interface AccountSettingsOutcome {
 
 /** The last refusal logged for each account file, so a file that stays unreadable is logged once. */
 const loggedRefusals = new Map<string, string>()
+/** What was last said to stay out of each account file, so a change is said once, written or not. */
+const loggedKept = new Map<string, string>()
 
 /**
  * Brings the user's own settings (`<userDir>/<part.file>`) into the account whose home is `home`
@@ -249,6 +251,7 @@ function keepAccountFile(part: ProviderSettingsPart, userDir: string, home: stri
   }
   loggedRefusals.delete(dest)
   const outcome = composed.unloadable?.length ? { unloadable: composed.unloadable } : null
+  let wrote = false
   if (composed.text !== null && composed.text !== held.text) {
     const unchanged = (): boolean => {
       try {
@@ -262,11 +265,16 @@ function keepAccountFile(part: ProviderSettingsPart, userDir: string, home: stri
       logWarn(`[profiles] ${account}: ${part.file} changed while the app prepared it, so nothing was written`)
       return outcome
     }
-    const said = ([['brought', composed.brought ?? []], ['left out', composed.leftOut], ['kept the account\'s own', composed.own]] as const)
-      .filter(([, names]) => names.length)
-      .map(([what, names]) => `${what} ${names.join(', ')}`)
-    logInfo(`[profiles] ${part.file} of ${account} updated: ${said.join('; ') || 'keys taken out'}`)
+    wrote = true
   }
+  // By names only. What stays out, or stays the account's own, is said when it changes, also where nothing is written.
+  const named = (lists: ReadonlyArray<readonly [string, readonly string[]]>): string =>
+    lists.filter(([, names]) => names.length).map(([what, names]) => `${what} ${names.join(', ')}`).join('; ')
+  const kept = named([['left out', composed.leftOut], ['could not be loaded:', composed.unloadable ?? []], ['kept the account\'s own', composed.own]])
+  if (wrote) {
+    logInfo(`[profiles] ${part.file} of ${account} updated: ${[named([['brought', composed.brought ?? []]]), kept].filter(Boolean).join('; ') || 'keys taken out'}`)
+  } else if (kept && kept !== loggedKept.get(dest)) logInfo(`[profiles] ${part.file} of ${account}: ${kept}`)
+  loggedKept.set(dest, kept)
   // Recorded after the write, so a report never claims what is not on disk.
   recordSettingsSanitise(home, { removed: composed.leftOut })
   return outcome
