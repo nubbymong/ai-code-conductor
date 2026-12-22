@@ -211,6 +211,8 @@ export interface ResumeTarget {
   /** Only when the file is gone and the conversation is on this computer: whether the harness's launch keeps the opening text of a Start from this (it does not on every harness yet). */
   canStartFrom?: boolean
   startText?: string
+  /** Only on the press, for a file that is there, on a harness that reads it: the conversation may have had full access last (#852). */
+  fullAccess?: boolean
 }
 
 /** The format of an export: Markdown or JSON through a save dialog, or the text on the clipboard (the lines Plain shows). */

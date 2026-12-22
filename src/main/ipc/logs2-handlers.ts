@@ -247,7 +247,8 @@ export function registerLogs2Handlers(getWindow: () => BrowserWindow | null, isC
   })
 
   // The actions on a conversation: what Resume needs, Export, Rename, Open project folder (each by the id alone).
-  registerLogs2Actions(handle, q, getWindow, (provider) => isProviderId(provider) && tryGetProvider(provider)?.localLaunch?.carriesStartFrom === true)
+  registerLogs2Actions(handle, q, getWindow, (provider) => isProviderId(provider) && tryGetProvider(provider)?.localLaunch?.carriesStartFrom === true,
+    (provider, file) => (isProviderId(provider) ? tryGetProvider(provider)?.localLaunch?.conversationMayHaveFullAccess?.(file) : undefined))
 
   // Session rename: update the display label on the session's latest run so the
   // logs/history tab reflects the custom work name durably. Fire-and-forget post

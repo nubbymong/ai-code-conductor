@@ -292,5 +292,9 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
   return { ptyProcess, launchedAt: codexLaunchedAt }
 }
 
+// #852: the resume list's own reading of a conversation's last rights (one
+// reading, in the list's library, which the list also runs on its own).
+const resumeList = require('../../../../scripts/lib/codex-resume-picker-lib.js') as { mayHaveFullAccess(file: string): Promise<boolean> }
+
 /** Codex's local launch group: its CLI as the terminal's own program. */
-export const CODEX_LOCAL_LAUNCH: ProviderLocalLaunch = Object.freeze({ start: startCodexLocalLaunch, carriesStartFrom: true })
+export const CODEX_LOCAL_LAUNCH: ProviderLocalLaunch = Object.freeze({ start: startCodexLocalLaunch, carriesStartFrom: true, conversationMayHaveFullAccess: resumeList.mayHaveFullAccess })

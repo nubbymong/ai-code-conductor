@@ -864,19 +864,20 @@ function resumeWords(env) {
 
 // -- mayHaveFullAccess ----------------------------------------------
 // Whether the conversation of this rollout may have had full access last
-// (2.1.3-beta.42: the picker then adds the app's resume words). Its last
+// (2.1.3-beta.42: the pick then gets the app's resume words; the one reading,
+// for this list and for the app's own Resume on its Transcripts page). Its last
 // turn_context decides, or full access set after it, read from the end of the
 // file. No only where that plainly shows a sandbox: sandbox_policy (up to
 // 0.155.1) or else the permission_profile, which alone is written at 0.179.0.
 const RIGHTS_TAIL_BYTES = 4 * 1024 * 1024
 const sandboxed = (p) => (p?.sandbox_policy ? ['read-only', 'workspace-write'].includes(p.sandbox_policy.type) : p?.permission_profile?.type === 'managed' && p.permission_profile.file_system?.type === 'restricted')
-function mayHaveFullAccess(file) {
-  let fd = null
+async function mayHaveFullAccess(file) {
+  let handle = null
   try {
-    fd = fs.openSync(file, 'r')
-    const size = fs.fstatSync(fd).size
+    handle = await fs.promises.open(file, 'r')
+    const { size } = await handle.stat()
     const tail = Buffer.alloc(Math.min(RIGHTS_TAIL_BYTES, size))
-    fs.readSync(fd, tail, 0, tail.length, size - tail.length)
+    await handle.read(tail, 0, tail.length, size - tail.length)
     const lines = tail.toString('utf-8').split('\n')
     for (let i = lines.length - 1; i >= 0; i--) {
       let record
@@ -885,7 +886,7 @@ function mayHaveFullAccess(file) {
       if (record?.payload?.type === 'thread_settings_applied' && !sandboxed(record.payload.thread_settings)) return true
     }
   } catch { /* cannot be read */ } finally {
-    if (fd !== null) { try { fs.closeSync(fd) } catch {} }
+    if (handle) await handle.close().catch(() => {})
   }
   return true
 }

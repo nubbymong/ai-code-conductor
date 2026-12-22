@@ -206,7 +206,7 @@ export interface LaunchSessionOptions {
    * user's own press on an Ended card sets it.
    */
   mayLaunch?: true
-  /** #852: the yes or no of full access the tab starts with (a card's). */
+  /** #852: the yes or no of full access the tab starts with (a card's, or a resume from the Logs page). */
   fullAccessGiven?: boolean
   /** The Logs page (LOGS40): the conversation this tab carries on, by the id of its newest file and the folder
    *  it ran in. Read by TerminalView at the first spawn only, as a restored tab's target is. */
@@ -217,7 +217,7 @@ export interface LaunchSessionOptions {
 }
 
 /** What a launch from the Logs page adds to a plain launch of a config: the conversation to resume, or the words to open with. */
-export type LaunchOpening = Pick<LaunchSessionOptions, 'resume' | 'startFrom'>
+export type LaunchOpening = Pick<LaunchSessionOptions, 'resume' | 'startFrom' | 'fullAccessGiven'>
 
 /**
  * Build the Session object for a config launch, or `null` when the config is

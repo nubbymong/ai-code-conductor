@@ -77,7 +77,7 @@ async function main() {
   const conversations = await lib.walkRolloutsAsync(home, 30, worktrees)
 
   if (conversations.length === 0) {
-    launchCodex(null)
+    await launchCodex(null)
     return
   }
 
@@ -152,7 +152,7 @@ function noteUnrecorded(notice) {
 // for the chosen conversation. A conversation from another worktree starts
 // there, as Claude's picker does, and so does its fresh fallback; a new
 // conversation starts here.
-function launchCodex(resumeUuid, sourceCwd, rollout) {
+async function launchCodex(resumeUuid, sourceCwd, rollout) {
   const forwarded = getForwardedArgs()
   const cmd = resolveCodexCmd()
   if (!cmd) {
@@ -162,7 +162,7 @@ function launchCodex(resumeUuid, sourceCwd, rollout) {
   // A resumed conversation that may have had full access last also gets the
   // app's resume words (lib.resumeWords); `rollout` is its file. The pick's
   // mark says when they were given, so the tab keeps that.
-  const words = resumeUuid && lib.mayHaveFullAccess(rollout) ? lib.resumeWords(process.env) : []
+  const words = resumeUuid && (await lib.mayHaveFullAccess(rollout)) ? lib.resumeWords(process.env) : []
   noteUnrecorded(lib.recordPick(process.env.CCC_CODEX_PICK_FILE, resumeUuid, process.env.CCC_CODEX_PICK_DIR_ID, undefined, words.length > 0))
   const retarget = lib.resolveRetargetCwd(resumeUuid, sourceCwd, process.cwd(), lib.isDirectory)
   // Codex itself never gets the pick file's name.
