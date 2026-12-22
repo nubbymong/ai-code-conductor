@@ -192,6 +192,7 @@ describe('toml statements', () => {
     ['a key set twice', 'a = 1\nb = 2\n"a" = 3\n', 3],
     ['a table defined twice', '[t]\nx = 1\n[t]\n', 3],
     ['a dotted key into a table a header made', '[a.b.c]\nz = 1\n[a]\nb.c.t = 2\n', 4],
+    ['a dotted key into a table a header only named', '[a.b.c]\n[a]\nb.d = 1\n', 3],
     ['a header over a table made by dotted keys', 'x.a = 1\n\n[x]\n', 3],
     ['text after a value', 'a = 1 x\n', 1],
     ['text after a header', '[a] b = 1\n', 1],

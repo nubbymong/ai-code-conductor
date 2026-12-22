@@ -115,4 +115,53 @@ describe('removeConductorVisionFromCodexConfig (Codex config heal)', () => {
 
     expect(existsSync(tomlPath)).toBe(false)
   })
+
+  it('leaves a file it cannot read as it is, the block and all', async () => {
+    const tomlPath = join(codexHome, 'config.toml')
+    const block = '[mcp_servers.conductor]\nurl = "http://localhost:19333/mcp"\n'
+    const mod = await importFresh()
+    for (const bytes of [Buffer.from(`${block}[other]\nx = \n`), Buffer.concat([Buffer.from(`${block}# `), Buffer.from([0xff, 0x0a])])]) {
+      writeFileSync(tomlPath, bytes)
+      mod.removeConductorVisionFromCodexConfig()
+      expect(readFileSync(tomlPath)).toEqual(bytes)
+    }
+  })
+
+  it('finds its table by its path, not by a line of text, and keeps every other character', async () => {
+    const tomlPath = join(codexHome, 'config.toml')
+    const above = [
+      'developer_instructions = """',
+      '[mcp_servers.conductor]',
+      'keep me',
+      '',
+      '',
+      '"""',
+      '[mcp_servers.my-tool]',
+      'command = "node"',
+      '',
+    ]
+    const block = [
+      '# Managed by Claude Command Center -- do not edit directly.',
+      '[ mcp_servers."conductor" ]  # an older build',
+      'url = "http://localhost:19333/mcp"',
+      'args = [',
+      '  ["x"],',
+      ']',
+    ]
+    const below = ['', '# my other tool', '', '', '[mcp_servers.other-tool]', 'command = "python"', '']
+    const mod = await importFresh()
+    for (const eol of ['\n', '\r\n']) {
+      writeFileSync(tomlPath, [...above, '', ...block, ...below].join(eol), 'utf-8')
+      mod.removeConductorVisionFromCodexConfig()
+      expect(readFileSync(tomlPath, 'utf-8')).toBe([...above, ...below].join(eol))
+    }
+  })
+
+  it('takes both blocks out of a file that holds both, and keeps a byte-order mark', async () => {
+    const tomlPath = join(codexHome, 'config.toml')
+    writeFileSync(tomlPath, '\ufeff[mcp_servers.conductor-vision]\nurl = "a"\n\n[mcp_servers.conductor]\nurl = "b"\n\n[t]\nx = 1\n', 'utf-8')
+    const mod = await importFresh()
+    mod.removeConductorVisionFromCodexConfig()
+    expect(readFileSync(tomlPath, 'utf-8')).toBe('\ufeff\n[t]\nx = 1\n')
+  })
 })
