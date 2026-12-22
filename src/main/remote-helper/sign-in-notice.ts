@@ -21,7 +21,7 @@
  * folder's sign-in done elsewhere, never do.
  *
  * A tab in a container (PARI42 PR 8): its account is the container's, which the read of the machine's accounts does not see, so
- * after its notice the app asks the container's holder `limits.read` once (machine-limits.ts limitsAskNow), at most once a minute
+ * after its notice the app asks the container's holder `limits.read` once (session.ts askLimitsNow), at most once a minute
  * for a tab, and takes the address the answer's account names. A container tab whose provider keeps no copy of the limits, or whose
  * holder does not offer the read, is not watched or names nobody.
  *

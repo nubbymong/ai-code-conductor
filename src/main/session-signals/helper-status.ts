@@ -574,13 +574,7 @@ export function setHelperAccount(appPtyId: string, read: HelperAccountRead, usag
   })().catch(() => { /* a reading that fails shows not available */ })
 }
 
-/**
- * 2.1.3-beta.42 (PARI42 PR 8, scope 5.2 and 5.4): the answer of the limits read for one tab (the holder's `limits.report`, or an
- * older holder's field read), received at `receivedAt` by this computer's clock. The copy is taken only when both account names
- * agree: it belongs to the folder's sign-in (its accountUuid is the folder's account's), and that sign-in is the tab's (the
- * folder's address is the tab's, in the canonical form). Then it is one more reading of what the strip draws, and, for an account
- * this computer holds, filed under it with its own time. Otherwise nothing is drawn or filed. It never moves the tab's account.
- */
+/** 2.1.3-beta.42 (PARI42 PR 8, D15): how the CLI on the tab's machine is signed in, kept for the tab's status. */
 export function noteHelperSignInMethod(appPtyId: string, method: 'apiKey' | 'account'): void {
   const st = helperAccounts.get(appPtyId)
   if (!st || (method !== 'apiKey' && method !== 'account')) return
@@ -588,6 +582,13 @@ export function noteHelperSignInMethod(appPtyId: string, method: 'apiKey' | 'acc
   deliverHelperAccount(appPtyId)
 }
 
+/**
+ * 2.1.3-beta.42 (PARI42 PR 8, scope 5.2 and 5.4): the answer of the limits read for one tab (the holder's `limits.report`, or an
+ * older holder's field read), received at `receivedAt` by this computer's clock. The copy is taken only when both account names
+ * agree: it belongs to the folder's sign-in (its accountUuid is the folder's account's), and that sign-in is the tab's (the
+ * folder's address is the tab's, in the canonical form). Then it is one more reading of what the strip draws, and, for an account
+ * this computer holds, filed under it with its own time. Otherwise nothing is drawn or filed. It never moves the tab's account.
+ */
 export function noteHelperLimits(appPtyId: string, report: HelperLimitsReport, receivedAt: number): void {
   const st = helperAccounts.get(appPtyId)
   if (!st) return

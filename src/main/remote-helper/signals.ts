@@ -79,10 +79,11 @@ export interface RemoteSignalDeps {
    *  that account), undefined when it gives none, so nothing is looked up.
    *  Absent: the tab names no account. */
   account?(appPtyId: string, read: HostAccountRead, usage: RemoteAccountUsage | undefined, binding?: 'own' | 'folder'): void
-  /** 2.1.3-beta.42 (PARI42 PR 8): one answer of the limits read for the tab (./machine-limits.ts, or an older holder's field read at
-   *  a start, ./host-reads.ts), received at `receivedAt` by this computer's clock (session-signals/helper-status.ts
-   *  noteHelperLimits). Absent: not told. */
+  /** 2.1.3-beta.42 (PARI42 PR 8, D15): how the machine's CLI is signed in, as a start read it. Absent: not told. */
   signInMethod?(appPtyId: string, method: 'apiKey' | 'account'): void
+  /** 2.1.3-beta.42 (PARI42 PR 8): one answer of the limits read for the tab (./machine-limits.ts, or the field read after an attach
+   *  to an older holder, ./host-reads.ts), received at `receivedAt` by this computer's clock (session-signals/helper-status.ts
+   *  noteHelperLimits). Absent: not told. */
   limits?(appPtyId: string, report: HelperLimitsReport, receivedAt: number): void
   /** Whether this start of the tab launched its session or attached to one
    *  kept for it, on the machine `machineId` (its did), once its holder

@@ -183,7 +183,6 @@ export interface StatusDriver {
   readonly remote: () => string[]
 }
 
-/** The drivers by provider id. A registered provider with no driver is a failure of the scan, named. */
 /**
  * The fields main joins to a tab's status from the machine's own saved copy of the limits (PARI42 PR 8: the limits read,
  * helper-status.ts noteHelperLimits): the windows, the weekly one of each model among them, and the extra usage. A made-up copy.
@@ -198,6 +197,7 @@ function machineCopyNames(): string[] {
   return [...(reading && reading.buckets.length > 0 ? ['usageBuckets'] : []), ...(reading?.extra ? ['rateLimitExtra'] : [])]
 }
 
+/** The drivers by provider id. A registered provider with no driver is a failure of the scan, named. */
 export const STATUS_DRIVERS: Readonly<Record<string, StatusDriver>> = {
   claude: {
     local: () => claudeLocalStatusNames(),
