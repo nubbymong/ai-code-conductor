@@ -26,7 +26,7 @@
  */
 import type { RemoteHostField, RemoteHostFile } from '../providers/types'
 import type { RemoteAccountNotShown } from '../../shared/types'
-import { HELPER_LIMITS_FIELD_KEY, HELPER_LIMITS_VERSION, readLimitsObject, type HelperLimitsReport } from '../../shared/helper-limits'
+import { HELPER_LIMITS_FIELD_KEY, HELPER_LIMITS_VERSION, HELPER_SIGN_IN_ACCOUNT, HELPER_SIGN_IN_API_KEY, readLimitsObject, type HelperLimitsReport } from '../../shared/helper-limits'
 import { compareVersions } from '../../shared/version-order'
 import { FIELD_FILE_RE, FIELD_KEY_RE, FIELD_VALUE_MAX, HOST_READ_MAX } from './scripts'
 import { EXEC_STDOUT_MAX, afterHashLine, exitText, newNonce, notStartedLogLine, readScriptResult, reachOf, runScript, sshFailure, type SshRunner, type SshTarget } from './ssh-exec'
@@ -61,6 +61,8 @@ export interface HostReadsContext {
     account(read: HostAccountRead, options?: RemoteLaunchPlan['options']): void
     /** PARI42 PR 8: the copy of the limits an older holder cannot give, told after the account. */
     limits?(report: HelperLimitsReport, receivedAt: number): void
+    /** PARI42 PR 8 (D15): how the machine's CLI is signed in, told after the account. */
+    signInMethod?(method: 'apiKey' | 'account'): void
   }
 }
 
@@ -166,6 +168,25 @@ async function readLimitsField(ctx: HostReadsContext, target: SshTarget, file: s
   }
 }
 
+/** PARI42 PR 8 (D15): the word the helper gives for how the CLI is signed in. Never throws: null when there is none, with one
+ *  log line when the read did not answer. */
+async function readSignInMethod(ctx: HostReadsContext, target: SshTarget, field: RemoteHostField, sid: string): Promise<'apiKey' | 'account' | null> {
+  const none = (why: string): null => {
+    ctx.log(`[remote-helper] ${sid}: how the CLI on ${ctx.machine.host} is signed in was not read (${why})`)
+    return null
+  }
+  const problem = hostFieldProblem(field)
+  if (problem) return none(`its provider's file cannot be asked for: ${problem}`)
+  try {
+    const r = await fieldExec(ctx, target, field.file, field.key)
+    if ('why' in r) return none(r.why)
+    const word = afterHashLine(r.stdout, r.nonce).replace(/\r?\n$/, '')
+    return word === HELPER_SIGN_IN_API_KEY || word === HELPER_SIGN_IN_ACCOUNT ? word : null
+  } catch (err) {
+    return none((err as Error).message)
+  }
+}
+
 /** The account field, through the helper's field mode (the `field` exec). Never throws: a read that did not answer is `not-read`, with one log line. */
 async function readAccountField(ctx: HostReadsContext, target: SshTarget, field: RemoteHostField, sid: string): Promise<HostAccountRead> {
   const m = ctx.machine
@@ -211,14 +232,23 @@ export async function readHostForStart(ctx: HostReadsContext, plan: RemoteLaunch
     try { copyFile = plan.via.limitsCopyFile?.(plan.options, ctx.machine) ?? null } catch { copyFile = null }
   }
   const copy = copyFile ? readLimitsField(ctx, target, copyFile, sid) : Promise.resolve(null)
+  // PARI42 PR 8 (D15): how the CLI is signed in, from an installed helper new enough to say.
+  let methodField: RemoteHostField | null = null
+  if (ctx.signals?.signInMethod && compareVersions(ctx.machine.helper.version, HELPER_LIMITS_VERSION) >= 0) {
+    try { methodField = plan.via.signInMethodField?.(plan.options, ctx.machine) ?? null } catch { methodField = null }
+  }
+  const method = methodField ? readSignInMethod(ctx, target, methodField, sid) : Promise.resolve(null)
   // All settle before any is used, so a failed host read leaves no exec running behind the start.
-  const [filesDone, accountRead, copyRead] = await Promise.all([files.then((f) => ({ ok: true as const, f }), (err: unknown) => ({ ok: false as const, err })), account, copy])
+  const [filesDone, accountRead, copyRead, methodRead] = await Promise.all([files.then((f) => ({ ok: true as const, f }), (err: unknown) => ({ ok: false as const, err })), account, copy, method])
   if (!filesDone.ok) throw filesDone.err
   if (accountRead) {
     try { ctx.signals?.account(accountRead, plan.options) } catch { /* the app's own */ }
   }
   if (copyRead) {
     try { ctx.signals?.limits?.(copyRead.report, copyRead.at) } catch { /* the app's own */ }
+  }
+  if (methodRead) {
+    try { ctx.signals?.signInMethod?.(methodRead) } catch { /* the app's own */ }
   }
   return accountRead ? { files: filesDone.f, account: accountRead } : { files: filesDone.f }
 }

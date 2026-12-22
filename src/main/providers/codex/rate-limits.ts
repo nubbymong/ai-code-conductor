@@ -31,6 +31,7 @@
  */
 
 import type { AllowanceCredits, AllowanceLimit, AllowanceReading, AllowanceWindow, UsageBucket } from '../../../shared/usage-types'
+import type { StatuslineData } from '../../../shared/types'
 import { planLabelFor } from '../../../shared/usage-types'
 import { windowLabel } from '../../../shared/usage-labels'
 
@@ -415,4 +416,55 @@ export function readingToBuckets(reading: AllowanceReading | null): UsageBucket[
     }
   }
   return out
+}
+
+/**
+ * Put a session's allowance on a status line update (usage track MP2), from
+ * the validated reading only: `usageBuckets` (one per window, labelled from
+ * its length, each with the time of its own limit's report: a figure left
+ * behind by a switch to another model's limit keeps its old time, and the
+ * limit now reported its new one), and the legacy `rateLimitCurrent` /
+ * `rateLimitWeekly` pair from the default limit with `rateLimitsAt`, that
+ * limit's own time (or the mark `windowsTimeUnknown` when it has none), never
+ * the oldest limit's: the pair is as old as the limit it comes from.
+ * These are the only source of those fields (mapTokenCountToStatusline sets
+ * none of them). With no reading none of them is set.
+ *
+ * CXF38 part 2 (2.1.3-beta.38): once a report arrived (`reported`: the
+ * rollout's own mark, RolloutReadState.allowanceReported; a reading is one
+ * too), also `allowanceReported` and the account-wide report's credits
+ * (ADR-023): `allowanceCredits`, a copy of the three validated fields, or
+ * null when the report gives none to show (null, unusable, absent, or a
+ * later null that cleared a figure). The strip draws them after the meters
+ * and stops waiting for a window the report left out. Neither is set before
+ * a report. The local tail (telemetry.ts) and a machine's status
+ * (remote-status.ts) both map by it.
+ */
+export function withAllowance<T extends Partial<StatuslineData>>(sl: T, reading: AllowanceReading | null, reported = false): T {
+  const out: Partial<StatuslineData> = { ...sl }
+  if (reading || reported) {
+    out.allowanceReported = true
+    const c = reading?.credits
+    out.allowanceCredits = c ? { hasCredits: c.hasCredits, unlimited: c.unlimited, balance: c.balance } : null
+  }
+  if (!reading) return out as T
+  const buckets = readingToBuckets(reading)
+  if (buckets.length > 0) out.usageBuckets = buckets
+  const main = reading.limits.find((l) => l.limitId === CODEX_DEFAULT_LIMIT_ID)
+  // The pair's time is the default limit's own (PARI42 PR 2): not the reading's, which is the oldest limit's.
+  if (main?.primary || main?.secondary) {
+    if (main.readingAt !== null) out.rateLimitsAt = main.readingAt
+    else out.windowsTimeUnknown = true
+  }
+  if (main?.primary) {
+    out.rateLimitCurrent = Math.round(main.primary.usedPercent)
+    const iso = isoFromEpochMs(main.primary.resetsAt)
+    if (iso) out.rateLimitCurrentResets = iso
+  }
+  if (main?.secondary) {
+    out.rateLimitWeekly = Math.round(main.secondary.usedPercent)
+    const iso = isoFromEpochMs(main.secondary.resetsAt)
+    if (iso) out.rateLimitWeeklyResets = iso
+  }
+  return out as T
 }

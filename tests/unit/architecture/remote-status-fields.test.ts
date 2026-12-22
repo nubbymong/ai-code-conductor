@@ -3,9 +3,10 @@
  * (remote-parity.test.ts) names each field only one side gives; this is its control, kept apart from the list, so that taking
  * an entry off the list cannot hide a field one side still lacks. Three fields were one-sided for the app only: the effort level and
  * the fast mode of Claude Code's tab on a machine (kept and mapped from the status the CLI posts there, as its local line maps them)
- * and the cost of the second assistant's (its counts times this computer's prices, the same sum its local telemetry makes). What
- * stays one-sided stays for a reason the list gives: the account's email and the usage buckets are read by this computer from the
- * account itself, never from a machine.
+ * and the cost of the second assistant's (its counts times this computer's prices, the same sum its local telemetry makes). PR 8
+ * gave a machine's side the rest: the limit of each model and the extra usage from the machine's own saved copy, and the second
+ * assistant's limits by name, their time and its credits from its session there. What stays one-sided stays for a reason the list
+ * gives: the account's email is read by this computer from the account itself, never from a status.
  */
 import { describe, it, expect } from 'vitest'
 import { PROVIDER_IDS } from '../../../src/shared/providers'
@@ -13,10 +14,9 @@ import { STATUS_DRIVERS } from '../../wp1/remote-parity-drivers'
 
 const RECEIVER_STAMPS = ['sessionId', 'timestamp']
 const CONVERSATION = ['transcriptPath', 'conversationId']
-/** The fields still given by one side only, each for the reason the list names (D8, D30, D31, D32). */
+/** The fields still given by one side only, each for the reason the list names (D8). */
 const STILL_ONE_SIDED: Readonly<Record<string, readonly string[]>> = {
-  claude: ['accountEmail', 'rateLimitExtra', 'usageBuckets'],
-  codex: ['rateLimitsAt', 'usageBuckets', 'allowanceCredits'],
+  claude: ['accountEmail'],
 }
 
 describe('the fields of a status, the same from both mappings', () => {

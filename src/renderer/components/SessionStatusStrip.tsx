@@ -305,10 +305,12 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   // in on that machine (or on the machine's own sign-in), and this computer
   // reads no allowance for it here, so it is never per-token here. Its chip
   // is providerAccountChip's (machineSessionAccount).
+  // 2.1.3-beta.42 (PARI42 PR 8, D15): a machine's sign-in with an API key, as main read it there.
+  const keyedThere = session?.signInMethod === 'apiKey'
   const perToken = useProviderAccountsStore((s) => {
     if (isClaude || !session) return false
     return sessionProviderAccount({ provider: session.provider, providerAccountId: session.providerAccountId, sessionType: session.sessionType }, s.snapshot)?.authMethod === 'apiKey'
-  })
+  }) || keyedThere
   // D2: a window whose reset passes while the session is idle turns to "no
   // reading since" on time.
   const resets = useMemo(() => {

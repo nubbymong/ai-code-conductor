@@ -147,17 +147,18 @@ pub(crate) fn wait_for_work(done: &mpsc::Receiver<()>, deadline: Instant) {
 
 /// The work; None wherever it stops, and the event is lost. From
 /// 2.1.3-beta.25 (plan phase 3): for a session whose launch asked for it, the
-/// session's status from Codex's session file too, read before the event
-/// goes and posted after it as the status mode posts one
-/// (`codex_status`, `status::post`); losing one loses nothing of the other.
+/// session's status from Codex's session file too, read after the event
+/// goes and posted as the status mode posts one (`codex_status`,
+/// `status::post`); losing one loses nothing of the other. The time of the
+/// conversation is counted from the holder's start (its record).
 fn deliver(args: &[String], deadline: Instant) -> Option<()> {
     let (store_dir, sid) = parse_args_or_env(args, from_env)?;
     let input = read_stdin_by(deadline)?;
     let (kind, payload) = event_from(&input)?;
-    let status = crate::codex_status::status_for_event(&payload, from_env);
+    let named = crate::codex_status::named_file(&payload, from_env);
     let rec = store::read(&store_dir, &sid)?.ok()?;
     let sent = send_event(&rec, &kind, payload, deadline);
-    if let Some(status) = status {
+    if let Some(status) = named.and_then(|named| crate::codex_status::status_of(&named, Some(rec.started))) {
         crate::status::post(&rec, status, deadline);
     }
     sent

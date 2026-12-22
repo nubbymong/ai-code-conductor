@@ -48,15 +48,20 @@ export function dispatchHelperStatus(appPtyId: string, line: Readonly<Record<str
   if (!win) return
   const {
     transcriptPath: _path, usageBuckets: _buckets, rateLimitExtra: _extra, rateLimitExtraAt: _extraAt, accountEmail: _account,
-    remoteAccountNotShown: _accountWhy, remoteUsageNotShown: _usageWhy, ...shown
+    remoteAccountNotShown: _accountWhy, remoteUsageNotShown: _usageWhy, allowanceCredits: _credits, machineLimits, machineCredits, ...shown
   } = line
   const data = sanitiseStatusPayload({ ...shown, sessionId: appPtyId })
   if (!data) return
+  // The provider mapping's own two names (RemoteStatusLine), bounded as every bucket and credit is.
+  const limits = machineLimits === undefined ? undefined : (sanitiseUsageBuckets(machineLimits) as UsageBucket[] | null) ?? undefined
+  const credits = machineCreditsOf(machineCredits)
+  if (credits !== undefined) data.allowanceCredits = credits
   const st = helperAccounts.get(appPtyId)
   if (st) { st.statusSeen = true; tellTabStatus(appPtyId, st) }
   const buckets = helperFrameBuckets(data)
   if (!st || buckets.length === 0) {
-    deliverStatus({ ...data, ...helperAccountFields(appPtyId) }, win, { usageIsThisComputers: true })
+    if (st) noteOwnLimits(st, limits, false)
+    deliverStatus({ ...data, ...(!st && limits ? { usageBuckets: limits as StatuslineData['usageBuckets'] } : {}), ...helperAccountFields(appPtyId) }, win, { usageIsThisComputers: true })
     refreshHelperUsageIfDue(appPtyId)
     return
   }
@@ -74,11 +79,22 @@ export function dispatchHelperStatus(appPtyId: string, line: Readonly<Record<str
     // it is due, as for any frame: it files nothing.
     st.seenWindows = key
     noteOwnWindows(st, buckets, null)
+    noteOwnLimits(st, limits, true)
     deliverStatus({ ...data, ...helperAccountFields(appPtyId), windowsTimeUnknown: true }, win, { usageIsThisComputers: true })
     refreshHelperUsageIfDue(appPtyId)
     return
   }
+  noteOwnLimits(st, limits, false)
   newFrame(appPtyId, data, buckets, key, at)
+}
+
+/** The credits a provider's mapping gave: the three fields, or null for none now; undefined for anything else. */
+function machineCreditsOf(v: unknown): StatuslineData['allowanceCredits'] | undefined {
+  if (v === null) return null
+  if (typeof v !== 'object') return undefined
+  const c = v as Record<string, unknown>
+  if (typeof c.hasCredits !== 'boolean' || typeof c.unlimited !== 'boolean') return undefined
+  return { hasCredits: c.hasCredits, unlimited: c.unlimited, balance: typeof c.balance === 'number' && Number.isFinite(c.balance) ? c.balance : null }
 }
 
 /** A frame whose windows are known to be new: its own windows are noted BEFORE
@@ -102,8 +118,15 @@ function windowsKey(buckets: readonly UsageBucket[]): string {
 
 /** The frame without its 5-hour and weekly windows. */
 function withoutWindows(data: StatuslineData): StatuslineData {
-  const { rateLimitCurrent: _a, rateLimitCurrentResets: _b, rateLimitWeekly: _c, rateLimitWeeklyResets: _d, ...rest } = data
+  const { rateLimitCurrent: _a, rateLimitCurrentResets: _b, rateLimitWeekly: _c, rateLimitWeeklyResets: _d, rateLimitsAt: _e, allowanceCredits: _f, ...rest } = data
   return rest
+}
+
+/** The limits a machine's session reports, noted as the tab's own are (PARI42 PR 8): their times are already this computer's
+ *  (the provider's mapping), and one held back as not known to be new is marked with no time. */
+function noteOwnLimits(st: HelperAccount, limits: readonly UsageBucket[] | undefined, held: boolean): void {
+  if (!limits) return
+  st.ownLimits = held ? limits.map((b) => { const { readingAt: _at, ...rest } = b; return { ...rest, timeUnknown: true as const } }) : [...limits]
 }
 
 // ── PARI42 D9: windows held back until they are known to be new ──
@@ -232,6 +255,10 @@ interface HelperAccount {
    *  draws of the account's limits is these and the reading held of the
    *  account (usage/reset-agreement.ts windowsDrawn). */
   ownWindows?: UsageBucket[]
+  /** The limits the tab's session reports by name (PARI42 PR 8, noteOwnLimits). */
+  ownLimits?: UsageBucket[]
+  /** How the CLI on the tab's machine is signed in, as this start read it (PARI42 PR 8, D15). */
+  signInMethod?: 'apiKey' | 'account'
   /** Kind (a), below: windows shown since a replay may have come, as a key
    *  (null: the next frame's windows), held until a status with others comes. */
   unsure?: { key: string | null }
@@ -316,6 +343,7 @@ function helperAccountFields(appPtyId: string): Partial<StatuslineData> {
   if (st.email) out.accountEmail = st.email
   else if (st.accountNotShown) out.remoteAccountNotShown = st.accountNotShown
   if (st.binding) out.remoteAccountBinding = st.binding
+  if (st.signInMethod) out.remoteSignInMethod = st.signInMethod
   let why: RemoteUsageNotShown | undefined = st.usageNotShown
   const held = st.profileId && st.usage ? readerFor(st.usage).newest(st.profileId) : undefined
   const view = held?.shown ? held : undefined
@@ -327,8 +355,10 @@ function helperAccountFields(appPtyId: string): Partial<StatuslineData> {
   const mine = st.ownWindows ?? []
   const another = (buckets: UsageBucket[]): boolean => mine.length > 0 && windowsAgainstHeld(mine, buckets, now) === 'contradicts'
   const copy = st.copy && !another(st.copy.buckets) ? st.copy : undefined
-  if (view || copy) {
-    const readings = [...(view ? [view.buckets] : []), ...(copy ? [copy.buckets] : [])]
+  // The limits the tab's own session reports by name (PARI42 PR 8), one more reading.
+  const reported = st.ownLimits ?? []
+  if (view || copy || reported.length > 0) {
+    const readings = [...(view ? [view.buckets] : []), ...(copy ? [copy.buckets] : []), ...(reported.length > 0 ? [reported] : [])]
     // The own windows only against readings that name the same windows (their
     // keys): a provider whose limits have other keys than these two is drawn
     // as it came, by key and not by provider.
@@ -521,6 +551,13 @@ export function setHelperAccount(appPtyId: string, read: HelperAccountRead, usag
  * folder's address is the tab's, in the canonical form). Then it is one more reading of what the strip draws, and, for an account
  * this computer holds, filed under it with its own time. Otherwise nothing is drawn or filed. It never moves the tab's account.
  */
+export function noteHelperSignInMethod(appPtyId: string, method: 'apiKey' | 'account'): void {
+  const st = helperAccounts.get(appPtyId)
+  if (!st || (method !== 'apiKey' && method !== 'account')) return
+  st.signInMethod = method
+  deliverHelperAccount(appPtyId)
+}
+
 export function noteHelperLimits(appPtyId: string, report: HelperLimitsReport, receivedAt: number): void {
   const st = helperAccounts.get(appPtyId)
   if (!st) return

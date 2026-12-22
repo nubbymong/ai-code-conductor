@@ -135,7 +135,7 @@ export function sanitiseStatusPayload(v: unknown): StatuslineData | null {
     // never a payload's: whatever a host or a file says of them is dropped.
     // Nor is the mark that a status's windows are of a time not known, nor the
     // time its extra usage was read.
-    if (key === 'remoteAccountNotShown' || key === 'remoteUsageNotShown' || key === 'remoteAccountBinding' || key === 'windowsTimeUnknown' || key === 'rateLimitExtraAt') continue
+    if (key === 'remoteAccountNotShown' || key === 'remoteUsageNotShown' || key === 'remoteAccountBinding' || key === 'remoteSignInMethod' || key === 'windowsTimeUnknown' || key === 'rateLimitExtraAt') continue
     // The remote account label. A hostile remote controls this field, and the
     // renderer prefers it where more than one source gives one: it is run
     // through the one display validator, and anything that fails is DROPPED.

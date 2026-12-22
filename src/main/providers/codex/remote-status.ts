@@ -22,7 +22,8 @@
 //
 // Pure, with no import that reaches Electron: core loads it under plain Node
 // too (tests/live/remote-helper-device.live.ts).
-import { normaliseCodexRateLimits, isoFromEpochMs, CODEX_DEFAULT_LIMIT_ID } from './rate-limits'
+import { normaliseCodexRateLimits, mergeAllowanceReadings, withAllowance, isoFromEpochMs, CODEX_DEFAULT_LIMIT_ID } from './rate-limits'
+import type { AllowanceReading } from '../../../shared/usage-types'
 import { CODEX_CONVERSATION_ID_RE } from './rollout-lookup'
 import { computeCodexCostUsd } from './pricing'
 import { effortWord } from '../../../shared/effort-word'
@@ -67,7 +68,18 @@ export const CODEX_REMOTE_STATUS_KEEP: readonly string[] = [
   'limits.primary.used', 'limits.primary.minutes', 'limits.primary.resets',
   'limits.secondary.used', 'limits.secondary.minutes', 'limits.secondary.resets',
   'at',
+  // 2.1.3-beta.42 (PARI42 PR 8): from helper 0.5.0, the newest report of each limit by its id, the lines and the time.
+  'reports[].id', 'reports[].name', 'reports[].plan', 'reports[].at',
+  'reports[].primary.used', 'reports[].primary.minutes', 'reports[].primary.resets',
+  'reports[].secondary.used', 'reports[].secondary.minutes', 'reports[].secondary.resets',
+  'reports[].credits.has', 'reports[].credits.unlimited', 'reports[].credits.balance', 'reports[].credits.none',
+  'lines.added', 'lines.removed', 'ms',
 ]
+
+/** The most reports read of one status (the helper sends at most 8). */
+const REPORTS_MAX = 8
+/** A limit's id as Codex names it. */
+const LIMIT_ID_RE = /^[A-Za-z0-9._-]{1,64}$/
 
 /** A model as Codex names it (the launch's own model charset). */
 const MODEL_RE = /^[A-Za-z0-9._:-]{1,64}$/
@@ -99,6 +111,47 @@ function windowOf(raw: unknown): Record<string, number> | undefined {
   return { used_percent: used, ...(minutes !== undefined ? { window_minutes: minutes } : {}), ...(resets !== undefined ? { resets_at: resets } : {}) }
 }
 
+/** A report's credits as the rollout's rate_limits names them: null for "none now", none for no statement. */
+function creditsOf(raw: unknown): Record<string, unknown> | null | undefined {
+  if (raw === null || typeof raw !== 'object') return undefined
+  const c = objectAt(raw)
+  return c.none === true ? null : { has_credits: c.has, unlimited: c.unlimited, balance: c.balance }
+}
+
+/**
+ * One reading of the reports a status holds (`reports`, the newest of each limit), read by the rules the local tail reads a
+ * rollout by (rate-limits.ts). Their times are the machine's clock: the newest is as new as this status (`now`), and each other
+ * keeps its age against it, so a wrong clock there does no harm. Null when none reads.
+ */
+function reportsReading(payload: Readonly<Record<string, unknown>>, now: number): AllowanceReading | null {
+  if (!Array.isArray(payload.reports)) return null
+  const reports = payload.reports.slice(0, REPORTS_MAX).map((raw) => {
+    const r = objectAt(raw)
+    const at = label(r.at, AT_RE)
+    return { r, at: at ? Date.parse(at) : NaN }
+  })
+  const newest = Math.max(...reports.map((x) => x.at).filter(Number.isFinite))
+  // Oldest first, as the merge takes them.
+  reports.sort((a, b) => (Number.isFinite(a.at) ? a.at : -Infinity) - (Number.isFinite(b.at) ? b.at : -Infinity))
+  return mergeAllowanceReadings(reports.map(({ r, at }) => {
+    const id = label(r.id, LIMIT_ID_RE)
+    if (!id) return null
+    const primary = windowOf(r.primary)
+    const secondary = windowOf(r.secondary)
+    const plan = label(r.plan, PLAN_RE)
+    const credits = creditsOf(r.credits)
+    const raw = {
+      limit_id: id,
+      ...(typeof r.name === 'string' ? { limit_name: r.name } : {}),
+      ...(plan ? { plan_type: plan } : {}),
+      ...(primary ? { primary } : {}),
+      ...(secondary ? { secondary } : {}),
+      ...(credits !== undefined ? { credits } : {}),
+    }
+    return normaliseCodexRateLimits(raw, 'rollout', Number.isFinite(at) ? now - (newest - at) : null, now)
+  }))
+}
+
 /**
  * The tab's status line from one status, already cut to
  * CODEX_REMOTE_STATUS_KEEP, as the local tail shows one (telemetry.ts): the
@@ -107,8 +160,11 @@ function windowOf(raw: unknown): Record<string, number> | undefined {
  * cost of the counts at this computer's own price list (2.1.3-beta.42, PARI42
  * PR 6, D33: the one sum the local tail makes, pricing.ts computeCodexCostUsd;
  * the host sends the counts only, never a price), and
- * the default limit's five-hour and weekly use with their resets. No usage buckets (the weekly bars are this
- * computer's own reading of the account, never the host's), no path. Every
+ * the default limit's five-hour and weekly use with their resets. From helper
+ * 0.5.0 (2.1.3-beta.42, PARI42 PR 8) every limit the session file reports, by
+ * its name, goes as `machineLimits`, the account's credits as `machineCredits`
+ * (main alone turns them into the strip's fields; no host can set them), and
+ * the lines and time as the local tail shows them. No path. Every
  * field of another shape is dropped. Null when nothing is left to show.
  * `now` is the clock the limits' reset bounds are read against. A status
  * with a count and no five-hour or weekly window also carries
@@ -147,10 +203,26 @@ export function codexRemoteStatusLine(payload: Readonly<Record<string, unknown>>
       s.contextUsedPercent = Math.min(100, (inWindow / window) * 100)
     }
   }
+  const lines = objectAt(payload.lines)
+  const added = count(lines.added)
+  const removed = count(lines.removed)
+  if (added !== undefined && removed !== undefined) {
+    s.linesAdded = added
+    s.linesRemoved = removed
+  }
+  const ms = count(payload.ms)
+  if (ms !== undefined) s.totalDurationMs = ms
+  const reading = reportsReading(payload, now)
+  if (reading) {
+    const { usageBuckets, allowanceCredits, windowsTimeUnknown: _unknown, ...allowance } = withAllowance<RemoteStatusLine>({}, reading, true)
+    Object.assign(s, allowance)
+    if (usageBuckets) s.machineLimits = usageBuckets as RemoteStatusLine['machineLimits']
+    s.machineCredits = allowanceCredits ?? null
+  }
   const limits = objectAt(payload.limits)
   const primary = windowOf(limits.primary)
   const secondary = windowOf(limits.secondary)
-  if (primary || secondary) {
+  if (!reading && (primary || secondary)) {
     const id = label(limits.id, /^[A-Za-z0-9._-]{1,64}$/)
     const plan = label(limits.plan, PLAN_RE)
     const at = label(payload.at, AT_RE)

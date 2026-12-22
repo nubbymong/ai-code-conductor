@@ -211,7 +211,7 @@ pub fn path_under_windows(home: &str, file: &str) -> Option<PathBuf> {
 /// device's name (CON, PRN, AUX, NUL, COM0 to COM9, LPT0 to LPT9, CONIN$,
 /// CONOUT$, with or without an extension), which Windows opens as the device
 /// in any folder.
-fn plain_windows_name(p: &str) -> bool {
+pub(crate) fn plain_windows_name(p: &str) -> bool {
     !p.is_empty()
         && p != "."
         && p != ".."

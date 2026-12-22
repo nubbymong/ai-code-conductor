@@ -26,10 +26,12 @@ import type { FoundRollout, RolloutSessionMeta } from './rollout-lookup'
 import type { PickFolderIdentity, ResumePick } from '../types'
 import { defaultFileThreads } from '../../file-thread'
 import type { FileAnswer, FileThreads } from '../../file-thread'
-import { mergeRolloutRateLimits, readingToBuckets, isoFromEpochMs, zonedTimeMs, CODEX_DEFAULT_LIMIT_ID } from './rate-limits'
+import { mergeRolloutRateLimits, zonedTimeMs, withAllowance } from './rate-limits'
 import { conversationRunningTime, noteConversationRunningTime } from '../../conversation-running-time'
 import type { StatuslineData } from '../../../shared/types'
 import type { AllowanceReading } from '../../../shared/usage-types'
+// The status line's allowance fields (rate-limits.ts, which this file and the machine's mapping share).
+export { withAllowance }
 import type { TelemetrySource } from '../types'
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -573,56 +575,6 @@ export function mapTokenCountToStatusline(
   // The rate-limit fields come only from the validated allowance
   // (withAllowance), never from this event's raw rate_limits.
   return sl
-}
-
-/**
- * Put a session's allowance on a status line update (usage track MP2), from
- * the validated reading only: `usageBuckets` (one per window, labelled from
- * its length, each with the time of its own limit's report: a figure left
- * behind by a switch to another model's limit keeps its old time, and the
- * limit now reported its new one), and the legacy `rateLimitCurrent` /
- * `rateLimitWeekly` pair from the default limit with `rateLimitsAt`, that
- * limit's own time (or the mark `windowsTimeUnknown` when it has none), never
- * the oldest limit's: the pair is as old as the limit it comes from.
- * These are the only source of those fields (mapTokenCountToStatusline sets
- * none of them). With no reading none of them is set. Exported for tests.
- *
- * CXF38 part 2 (2.1.3-beta.38): once a report arrived (`reported`: the
- * rollout's own mark, RolloutReadState.allowanceReported; a reading is one
- * too), also `allowanceReported` and the account-wide report's credits
- * (ADR-023): `allowanceCredits`, a copy of the three validated fields, or
- * null when the report gives none to show (null, unusable, absent, or a
- * later null that cleared a figure). The strip draws them after the meters
- * and stops waiting for a window the report left out. Neither is set before
- * a report.
- */
-export function withAllowance(sl: StatuslineData, reading: AllowanceReading | null, reported = false): StatuslineData {
-  const out: StatuslineData = { ...sl }
-  if (reading || reported) {
-    out.allowanceReported = true
-    const c = reading?.credits
-    out.allowanceCredits = c ? { hasCredits: c.hasCredits, unlimited: c.unlimited, balance: c.balance } : null
-  }
-  if (!reading) return out
-  const buckets = readingToBuckets(reading)
-  if (buckets.length > 0) out.usageBuckets = buckets
-  const main = reading.limits.find((l) => l.limitId === CODEX_DEFAULT_LIMIT_ID)
-  // The pair's time is the default limit's own (PARI42 PR 2): not the reading's, which is the oldest limit's.
-  if (main?.primary || main?.secondary) {
-    if (main.readingAt !== null) out.rateLimitsAt = main.readingAt
-    else out.windowsTimeUnknown = true
-  }
-  if (main?.primary) {
-    out.rateLimitCurrent = Math.round(main.primary.usedPercent)
-    const iso = isoFromEpochMs(main.primary.resetsAt)
-    if (iso) out.rateLimitCurrentResets = iso
-  }
-  if (main?.secondary) {
-    out.rateLimitWeekly = Math.round(main.secondary.usedPercent)
-    const iso = isoFromEpochMs(main.secondary.resetsAt)
-    if (iso) out.rateLimitWeeklyResets = iso
-  }
-  return out
 }
 
 // ── Watch-and-claim pipeline ─────────────────────────────────────────────────

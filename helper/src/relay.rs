@@ -149,7 +149,7 @@ pub const MAX_HELD_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_REMEMBERED: usize = 64;
 /// ADR-030 D1's words: the text of every answer the relay gives in the app's
 /// place.
-pub const UPDATING: &str = "AI Code Conductor is updating, try again shortly";
+pub const UPDATING: &str = "The app is not connected, try again shortly";
 /// The JSON-RPC error code of that answer to a call that is not a
 /// `tools/call`: internal error.
 pub const UPDATING_CODE: i64 = -32603;
@@ -854,7 +854,7 @@ mod tests {
         assert_eq!(HOLD, Duration::from_secs(30));
         assert_eq!(TEST_HOLD, Duration::from_secs(4));
         assert_eq!((MAX_HELD, MAX_HELD_BYTES, MAX_REMEMBERED), (32, 4 * 1024 * 1024, 64));
-        assert_eq!((UPDATING, UPDATING_CODE), ("AI Code Conductor is updating, try again shortly", -32603));
+        assert_eq!((UPDATING, UPDATING_CODE), ("The app is not connected, try again shortly", -32603));
         // Four of the largest messages wait together; a fifth does not.
         assert!(4 * MAX_MCP_TO_APP <= MAX_HELD_BYTES && 5 * MAX_MCP_TO_APP > MAX_HELD_BYTES);
     }
@@ -863,9 +863,9 @@ mod tests {
     fn the_fixed_answer_has_d1s_words_in_the_form_each_call_reads() {
         assert_eq!(
             updating_answer(&v("7"), "tools/call").to_json(),
-            "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"AI Code Conductor is updating, try again shortly\"}],\"isError\":true}}"
+            "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"The app is not connected, try again shortly\"}],\"isError\":true}}"
         );
-        assert_eq!(updating_answer(&v("\"a-1\""), "tools/list").to_json(), "{\"jsonrpc\":\"2.0\",\"id\":\"a-1\",\"error\":{\"code\":-32603,\"message\":\"AI Code Conductor is updating, try again shortly\"}}");
+        assert_eq!(updating_answer(&v("\"a-1\""), "tools/list").to_json(), "{\"jsonrpc\":\"2.0\",\"id\":\"a-1\",\"error\":{\"code\":-32603,\"message\":\"The app is not connected, try again shortly\"}}");
     }
 
     #[test]

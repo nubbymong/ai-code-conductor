@@ -20,6 +20,8 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join, posix } from 'node:path'
 import { CLAUDE_STATUS_KEEP, claudeRemoteStatusLine } from '../../src/main/providers/claude/remote-launch'
 import { CODEX_REMOTE_STATUS_KEEP, codexRemoteStatusLine } from '../../src/main/providers/codex/remote-status'
+import { keepFields } from '../../src/main/remote-helper/session-files'
+import { machineCopyReading } from '../../src/main/usage/machine-copy'
 import { mapTokenCountToStatusline, withAllowance } from '../../src/main/providers/codex/telemetry'
 import { normaliseCodexRateLimits } from '../../src/main/providers/codex/rate-limits'
 import { commandSecretEnvName } from '../../src/shared/command-secret'
@@ -56,22 +58,9 @@ export const CLAUDE_RECORDED_STATUS: Obj = {
   },
 }
 
-/** `payload` cut to the dotted paths of `keep`, as the helper's hook mode cuts a status before it crosses. */
+/** A recorded status cut to a keep list, by the app's own rule (remote-helper/session-files.ts keepFields, lists included). */
 export function cutToKeep(payload: Obj, keep: readonly string[]): Obj {
-  const out: Obj = {}
-  for (const path of keep) {
-    const parts = path.split('.')
-    let from: unknown = payload
-    for (const p of parts) from = from !== null && typeof from === 'object' ? (from as Obj)[p] : undefined
-    if (from === undefined) continue
-    let into = out
-    for (const p of parts.slice(0, -1)) {
-      const next = into[p]
-      into = (next !== null && typeof next === 'object' ? next : (into[p] = {})) as Obj
-    }
-    into[parts[parts.length - 1]] = from
-  }
-  return out
+  return keepFields(payload, keep)
 }
 
 /** The text of the status line script the app deploys for a local session, from the template in the source (not from a file), with the two
@@ -137,10 +126,14 @@ const SECOND_RECORDED_HELPER_STATUS: Obj = {
     secondary: { used: 62, minutes: 10080, resets: 1900500000 },
   },
   at: '2030-03-17T17:46:40Z',
+  // From helper 0.5.0 (PARI42 PR 8): every limit's report, the lines and the time.
+  reports: [{ id: 'codex', plan: 'plus', at: '2030-03-17T17:46:40Z', primary: { used: 41, minutes: 300, resets: 1900000000 }, secondary: { used: 62, minutes: 10080, resets: 1900500000 }, credits: { has: true, unlimited: false, balance: '10' } }],
+  lines: { added: 3, removed: 1 },
+  ms: 60000,
 }
 
 /** The same, with counts and no limits: the status a limit-less report gives. */
-const SECOND_RECORDED_NO_LIMITS: Obj = { ...SECOND_RECORDED_HELPER_STATUS, limits: undefined, at: undefined }
+const SECOND_RECORDED_NO_LIMITS: Obj = { ...SECOND_RECORDED_HELPER_STATUS, limits: undefined, at: undefined, reports: undefined }
 
 function secondLocalStatusNames(): string[] {
   const tc = {
@@ -163,6 +156,8 @@ function secondLocalStatusNames(): string[] {
   const base = mapTokenCountToStatusline(tc as never, meta as never, 'sid', 200000)
   // With a reading, and with none yet once a report has come: the two ways its status is filed.
   const names = new Set([...Object.keys(withAllowance(base, reading, true)), ...Object.keys(withAllowance(base, null, true))])
+  // The lines and the time the tail adds beside the mapping (telemetry.ts).
+  for (const n of ['linesAdded', 'linesRemoved', 'totalDurationMs']) names.add(n)
   return [...names].sort()
 }
 
@@ -171,7 +166,10 @@ function secondRemoteStatusNames(): string[] {
   const now = Date.parse('2030-03-17T17:50:00Z')
   const names = new Set<string>()
   for (const rec of [SECOND_RECORDED_HELPER_STATUS, SECOND_RECORDED_NO_LIMITS]) {
-    for (const n of definedNames(codexRemoteStatusLine(cutToKeep(rec, CODEX_REMOTE_STATUS_KEEP), now) as Obj | null)) names.add(n)
+    for (const n of definedNames(codexRemoteStatusLine(cutToKeep(rec, CODEX_REMOTE_STATUS_KEEP), now) as Obj | null)) {
+      // Main alone delivers the mapping's two names as the strip's fields (helper-status.ts dispatchHelperStatus).
+      names.add(n === 'machineLimits' ? 'usageBuckets' : n === 'machineCredits' ? 'allowanceCredits' : n)
+    }
   }
   return [...names].sort()
 }
@@ -184,10 +182,24 @@ export interface StatusDriver {
 }
 
 /** The drivers by provider id. A registered provider with no driver is a failure of the scan, named. */
+/**
+ * The fields main joins to a tab's status from the machine's own saved copy of the limits (PARI42 PR 8: the limits read,
+ * helper-status.ts noteHelperLimits): the windows, the weekly one of each model among them, and the extra usage. A made-up copy.
+ */
+function machineCopyNames(): string[] {
+  const at = Date.parse('2030-03-17T17:00:00Z')
+  const reading = machineCopyReading({
+    now: at + 60_000,
+    copy: { at, accountUuid: 'u', limits: [{ group: 'weekly', kind: 'weekly_scoped', percent: 10, resetsAt: '2030-03-20T00:00:00Z', severity: 'normal', model: 'M' }], extra: { is_enabled: true, utilization: 1, used_credits: 10, monthly_limit: 1000 } },
+    account: { uuid: 'u', email: 'a@example.com' },
+  }, at + 60_000)
+  return [...(reading && reading.buckets.length > 0 ? ['usageBuckets'] : []), ...(reading?.extra ? ['rateLimitExtra'] : [])]
+}
+
 export const STATUS_DRIVERS: Readonly<Record<string, StatusDriver>> = {
   claude: {
     local: () => claudeLocalStatusNames(),
-    remote: () => definedNames(claudeRemoteStatusLine(cutToKeep(CLAUDE_RECORDED_STATUS, CLAUDE_STATUS_KEEP)) as Obj | null),
+    remote: () => [...new Set([...definedNames(claudeRemoteStatusLine(cutToKeep(CLAUDE_RECORDED_STATUS, CLAUDE_STATUS_KEEP)) as Obj | null), ...machineCopyNames()])].sort(),
   },
   codex: {
     local: () => secondLocalStatusNames(),

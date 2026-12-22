@@ -1,7 +1,7 @@
 import type { BrowserWindow } from 'electron'
 import type { IPty, IPtyForkOptions } from 'node-pty'
 import type { CodexOptions, LegacyVersion, PromptButtonResult, ProviderId, SessionSandboxState, SshConfig, StatuslineData, SubmitTextResult } from '../../shared/types'
-import type { AccountUsage, CreditsInfo, UsageBucket } from '../../shared/usage-types'
+import type { AccountUsage, AllowanceCredits, CreditsInfo, UsageBucket } from '../../shared/usage-types'
 import type { RealmOwnership } from '../../shared/providers'
 import type { HarnessStatus } from '../../shared/providers/harness'
 import type { AccountLease } from './core'
@@ -519,7 +519,12 @@ export interface RemoteLaunch {
 
 /** A status line as a provider gives it for the tab's strip: StatuslineData's
  *  fields less the session id, which core sets to the tab's own. */
-export type RemoteStatusLine = Partial<Omit<StatuslineData, 'sessionId'>>
+export type RemoteStatusLine = Partial<Omit<StatuslineData, 'sessionId'>> & {
+  /** 2.1.3-beta.42 (PARI42 PR 8): the limits the machine's session reports by name, and its account's credits. Only a
+   *  provider's mapping sets them (a host's own keys are cut before it), and main alone turns them into the strip's fields. */
+  machineLimits?: UsageBucket[]
+  machineCredits?: AllowanceCredits | null
+}
 
 /** A provider's launch of a session on another machine through the session
  *  helper there, in two steps. Core (src/main/remote-helper) asks it by the
@@ -627,6 +632,9 @@ export interface ProviderRemoteLaunch {
    *  limits and the account it belongs to, in the shape the helper's limits read takes (`limits.read`, and the field name
    *  `usageLimits` of an older holder): the same file as the account field's. Absent: the CLI keeps none, and nothing asks. */
   limitsCopyFile?(options: RemoteLaunchOptions, machine: RemoteLaunchMachine): string | null
+  /** 2.1.3-beta.42 (PARI42 PR 8, D15): the field of the CLI's sign-in file on the machine whose value is one of two words,
+   *  `apiKey` or `account`, read at each start by an installed helper that knows the name. Absent or null: not read. */
+  signInMethodField?(options: RemoteLaunchOptions, machine: RemoteLaunchMachine): RemoteHostField | null
   /** 2.1.3-beta.19 section 3: the source of the tab's
    *  weekly bars and extra usage for the account its account field named:
    *  this computer's own reading of that account, when it holds it. Handed

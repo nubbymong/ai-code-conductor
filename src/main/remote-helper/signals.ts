@@ -82,6 +82,7 @@ export interface RemoteSignalDeps {
   /** 2.1.3-beta.42 (PARI42 PR 8): one answer of the limits read for the tab (./machine-limits.ts, or an older holder's field read at
    *  a start, ./host-reads.ts), received at `receivedAt` by this computer's clock (session-signals/helper-status.ts
    *  noteHelperLimits). Absent: not told. */
+  signInMethod?(appPtyId: string, method: 'apiKey' | 'account'): void
   limits?(appPtyId: string, report: HelperLimitsReport, receivedAt: number): void
   /** Whether this start of the tab launched its session or attached to one
    *  kept for it, on the machine `machineId` (its did), once its holder
@@ -211,6 +212,11 @@ export class RemoteSignals {
   /** PARI42 PR 8: the copy asked at once on the tab's connection (a sign-in inside a container tab); null with no asker. */
   askLimitsNow(): Promise<HelperLimitsReport | null> {
     return this.asker ? this.asker.now() : Promise.resolve(null)
+  }
+
+  /** PARI42 PR 8 (D15): how the machine's CLI is signed in, as a start read it. */
+  signInMethod(method: 'apiKey' | 'account'): void {
+    this.o.deps.signInMethod?.(this.o.appPtyId, method)
   }
 
   /** PARI42 PR 8: one answer of the limits read for the tab. */

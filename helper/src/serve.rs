@@ -221,6 +221,7 @@
 //! another step holds it, the session has no figure that time. It is
 //! read-only, as the report is.
 
+use crate::codex_status;
 use crate::frame::{self, Body, Direction, Frame, FrameError};
 use crate::health;
 use crate::hello::{self, Hello, PROTO_VERSIONS};
@@ -967,6 +968,11 @@ struct Serve {
     /// When the holder began serving: the start of the steady clock a usage
     /// report's `at` counts from (`usage.rs`, from helper 0.4.0).
     began: Instant,
+    /// The look at a Codex session's file while a turn runs
+    /// (`codex_status::Watch`, from helper 0.5.0): set by a launch that asked
+    /// for its status from that file. Taken alone, never with another lock
+    /// held.
+    codex: Mutex<Option<codex_status::Watch>>,
 }
 
 /// The sudo asks the holder passed to the app (`sudo.rs`), each open until
@@ -2168,6 +2174,8 @@ impl Serve {
             // (`health::SAMPLE_EVERY`): this process's CPU time and memory.
             // The meter's lock is taken alone.
             self.health.tick();
+            // A Codex turn running: its session file looked at (`codex_status`).
+            self.codex_look();
             // The picture's turn lapses 30 s after `file.stored` unless the
             // app ended it (`picture.rs`).
             self.turn.tick(Instant::now());
@@ -2231,6 +2239,34 @@ impl Serve {
             if last_touch.elapsed() >= TOUCH_EVERY {
                 self.touch_endpoint();
                 last_touch = Instant::now();
+            }
+        }
+    }
+
+    /// While a Codex turn runs, look at its session file every
+    /// `codex_status::LOOK_EVERY`, and post what it says when its size
+    /// changed. The file is read on a thread of its own, so a slow disk never
+    /// holds the clock.
+    fn codex_look(self: &Arc<Self>) {
+        let named = match lock(&self.codex).as_mut() {
+            Some(watch) => watch.due(Instant::now()),
+            None => None,
+        };
+        let Some(named) = named else { return };
+        let started = lock(&self.record).started;
+        let serve = Arc::clone(self);
+        let looked = thread::Builder::new().spawn(move || {
+            let len = codex_status::file_len(&named);
+            let read = lock(&serve.codex).as_mut().is_some_and(|watch| watch.looked_at(len));
+            if read {
+                if let Some(status) = codex_status::status_of(&named, Some(started)) {
+                    let _ = serve.post_status(status);
+                }
+            }
+        });
+        if looked.is_err() {
+            if let Some(watch) = lock(&self.codex).as_mut() {
+                watch.looked_at(None);
             }
         }
     }
@@ -2886,6 +2922,9 @@ impl Serve {
                 // connection that ends without saying it printed them puts
                 // them back (`disconnected`), and so does a session that is
                 // ending, which queues nothing.
+                if let Some(watch) = lock(&self.codex).as_mut() {
+                    watch.hook(&kind, &payload, Instant::now());
+                }
                 let may_offer = conn.inbox.load(Ordering::SeqCst) && inbox::is_main_turn_end(&kind, &payload);
                 let offer = if may_offer { self.offer_inbox(conn) } else { Vec::new() };
                 match self.post_hook(kind, payload, bytes, spent) {
@@ -3062,6 +3101,8 @@ impl Serve {
         };
         *lock(&self.picture_why) = why;
         *lock(&self.picture_reader) = l.pictures;
+        // A Codex session's file is watched while its turns run.
+        *lock(&self.codex) = codex_status::Watch::new(&env, l.own_env.is_some());
         // A launch on the bundled ConPTY that cannot load it fails here,
         // before anything is started, and is answered `io` below.
         let opts = SpawnOptions {
@@ -3547,6 +3588,7 @@ pub fn run(opts: Options) -> io::Result<()> {
         inbox: Mutex::new(inbox::Inbox::new()),
         health: meter,
         began: Instant::now(),
+        codex: Mutex::new(None),
     });
     let clock = Arc::clone(&serve);
     if let Err(e) = thread::Builder::new().spawn(move || clock.clock()) {

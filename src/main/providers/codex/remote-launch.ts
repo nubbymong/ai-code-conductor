@@ -84,6 +84,7 @@ import { CODEX_CONVERSATION_ID_RE } from './rollout-lookup'
 import { codexConductorToolFlags, codexDaemonAutoStartOffArgs, codexLeadingFlags, codexRelayEntries, codexWindowsSandboxChoice, type CodexWindowsSandboxFacts } from './session-flags'
 import { CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_STATUS_KEEP, codexRemoteHookFields, codexRemoteStatusLine } from './remote-status'
 import { CODEX_NO_CLAIM_DEADLINE_MS } from './no-reading-deadline'
+import { HELPER_SIGN_IN_METHOD_KEY } from '../../../shared/helper-limits'
 import { isOpaqueId } from '../../../shared/providers/ids'
 import { underHostHome } from '../../../shared/account-folder'
 import type { AccountUsage, UsageBucket } from '../../../shared/usage-types'
@@ -389,6 +390,13 @@ export function codexAccountField(o: RemoteLaunchOptions, m: RemoteLaunchMachine
   return rel !== null ? { file: `${rel}/${CODEX_SIGN_IN_FILE}`, key: CODEX_SIGN_IN_KEYS.identity } : null
 }
 
+/** 2.1.3-beta.42 (PARI42 PR 8, D15): the same file as the account's, by the name that gives back how Codex pays there
+ *  (helper/src/claims.rs: one of two words, never anything of the sign-in). */
+export function codexSignInMethodField(o: RemoteLaunchOptions, m: RemoteLaunchMachine): RemoteHostField | null {
+  const field = codexAccountField(o, m)
+  return field ? { file: field.file, key: HELPER_SIGN_IN_METHOD_KEY } : null
+}
+
 /** The registry account a tab runs on: the account folder its Codex runs in
  *  on the machine (core names it `~/.aicc/accounts/<account id>`), or none
  *  (the machine's own sign-in, or a sign-in tab). */
@@ -536,6 +544,7 @@ export const codexRemoteLaunch: ProviderRemoteLaunch = {
   // tab's account).
   accountField: codexAccountField,
   accountUsage: codexAccountUsage,
+  signInMethodField: codexSignInMethodField,
   // 2.1.3-beta.25 plan phase 4: a Codex session asks for a Claude Code review
   // on its machine, run there (claude-review-remote.ts).
   reviewsOnMachine: true,

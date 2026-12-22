@@ -617,14 +617,20 @@ describe('the Restart of a tab on another machine (2.1.3-beta.34)', () => {
   })
 })
 
-// PARI42 PR 8 (D15): a machine whose Codex pays by API key has no limits to show, as a local key account has none.
+// PARI42 PR 8 (D15): a machine whose Codex pays by API key has no limits to show, as a local key account has none: nothing waits
+// for them and nothing says they are missing.
 describe('the limit meters of a tab whose machine\'s sign-in pays by API key (PARI42 PR 8)', () => {
-  it('draws the meters for a sign-in with an account, and none for one with an API key', () => {
-    helperTab({ provider: 'codex', rateLimitCurrent: 30, rateLimitWeekly: 40, signInMethod: 'account' })
+  const pending = () => container.querySelector('[data-testid="statusline-pending"]')
+  it('waits for the limits of a sign-in with an account', () => {
+    helperTab({ provider: 'codex', signInMethod: 'account' })
     draw()
-    expect(bars()).toEqual(['5h rate limit used', 'Weekly rate limit used'])
-    helperTab({ provider: 'codex', rateLimitCurrent: 30, rateLimitWeekly: 40, signInMethod: 'apiKey' })
+    expect(pending()).not.toBeNull()
+  })
+
+  it('waits for none of a sign-in with an API key', () => {
+    helperTab({ provider: 'codex', signInMethod: 'apiKey' })
     draw()
+    expect(pending()).toBeNull()
     expect(bars()).toEqual([])
   })
 })

@@ -2857,13 +2857,13 @@ optional: `model`, `effort`, `window`, `tokens`, `last`, `at` and `limits`
 
 | Field | What it holds |
 | --- | --- |
-| `reports` | at most 8 entries, the newest report of each limit by its id: `{id, name?, plan?, at?, primary?, secondary?, credits?}`, each window as in `limits`. `credits` `{has, unlimited, balance?}` only on the account's own limit (`codex`) |
+| `reports` | at most 8 entries, the newest report of each limit by its id: `{id, name?, plan?, at?, primary?, secondary?, credits?}`, each window as in `limits`. `credits` `{has, unlimited, balance?}`, or `{none: true}` when the report says there are none now, only on the account's own limit (`codex`) |
 | `lines` | `{added, removed}`, the lines the conversation's completed edits added and removed, counted over the whole file |
 | `ms` | the time of the conversation: the turns recorded as done before this session, and the time since it began |
 
 `lines` and `ms` are left out, never a part, for a file over 32 MiB or with a
 line of an edit over 8 MiB. The app drops any name it does not keep, so an
-older app shows what it did.
+older app shows what it did. Of a file over 32 MiB the holder reads its last 32 MiB, for the reports alone.
 
 - **While a turn runs.** The holder also reads the status itself: from a
   `UserPromptSubmit`, `PreToolUse` or `PostToolUse` hook event of the main

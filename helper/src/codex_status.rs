@@ -13,7 +13,11 @@
 //! Only numbers and labels leave the file: the model and effort of the
 //! newest turn, the token counts and context window of the newest count, the
 //! account's newest limits (their id, plan, use, window length and reset),
-//! and that count's time. No text of the conversation, no path, no folder.
+//! and that count's time; from 0.5.0 also the newest report of each limit by
+//! its id (at most 8, with the account's credits), the lines its completed
+//! edits added and removed, and the conversation's time, the last two only
+//! for a file of at most `MAX_COUNT_FILE_BYTES`. No text of the conversation,
+//! no path, no folder.
 //! Each label must be of its own short shape and each number a plain one
 //! within its bounds; anything else is left out.
 //!
@@ -43,13 +47,24 @@
 //!   link, without waiting and without becoming a controlling terminal, and
 //!   the file opened must be the one looked at.
 //!
-//! Then at most the last `TAIL_BYTES` of it are read (a line cut at the start
-//! is skipped), its lines are read from the newest back, a line over
-//! `MAX_LINE_BYTES` is not parsed, and the reading stops once every part is
-//! found. Nothing is written or run, and the file is read once.
+//! A file of at most `MAX_COUNT_FILE_BYTES` is read whole, a larger one only
+//! its end of that size (a line cut at the start is skipped), for the reports
+//! of its limits alone. The end's lines
+//! are read from the newest back for the status's first parts, a line over
+//! `MAX_LINE_BYTES` is not parsed there, and that reading stops once every
+//! part is found. Nothing is written or run.
+//!
+//! On Windows (from 0.5.0) the same read takes Windows paths: `CODEX_HOME`, or
+//! `.codex` under `USERPROFILE`, a drive path of plain names; no link or
+//! junction is followed below `sessions`, which itself may be one to the
+//! user's own `.codex\sessions`. The owner of a file is not read there, as
+//! the field mode's file is not.
+//!
+//! While a turn runs the holder reads the same file itself (`Watch`).
 
 use crate::json::{self, Value};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 /// The variable the session's launch sets to have the hook mode post the
 /// session's status from Codex's session file.
@@ -72,18 +87,49 @@ pub const TAIL_BYTES: u64 = 512 * 1024;
 pub const MAX_LINE_BYTES: usize = 64 * 1024;
 /// The largest count posted: 2^53 - 1, the largest the app reads exactly.
 pub const MAX_COUNT: u64 = 9_007_199_254_740_991;
+/// The most limits `reports` holds, the account's own among them.
+pub const MAX_REPORTS: usize = 8;
+/// A file larger than this is not read whole, so its lines and time are not
+/// counted: 32 MiB.
+pub const MAX_COUNT_FILE_BYTES: u64 = 32 * 1024 * 1024;
+/// An edit's line longer than this leaves the lines and the time out: 8 MiB.
+pub const MAX_EDIT_LINE_BYTES: usize = 8 * 1024 * 1024;
+/// How often the holder looks at the session file while a turn runs.
+pub const LOOK_EVERY: Duration = Duration::from_secs(15);
+/// The account's own limit, as Codex names it; a report with no id is its.
+const ACCOUNT_LIMIT: &str = "codex";
 
 /// The status for one hook event's `payload`, as the session's environment
 /// (`env`) has it: None when the launch did not ask for it, the event names
 /// no conversation and file of the right shape, the file is refused, or
 /// nothing in its end reads.
 pub fn status_for_event(payload: &Value, env: impl Fn(&str) -> Option<String>) -> Option<Value> {
+    status_of(&named_file(payload, env)?, None)
+}
+
+/// The session file one event named, with the home it is under and, when
+/// there is one, the user's own sessions folder. Nothing of it is opened yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Named {
+    home: PathBuf,
+    path: PathBuf,
+    shared: Option<PathBuf>,
+}
+
+/// The file `payload` names, when the launch asked (`env`) and the event
+/// names a conversation and its one file of Codex's shape; None otherwise.
+pub fn named_file(payload: &Value, env: impl Fn(&str) -> Option<String>) -> Option<Named> {
     if env(STATUS_FROM_ENV).as_deref() != Some(STATUS_FROM_CODEX) {
         return None;
     }
     let conversation = payload.get("session_id").and_then(Value::as_str).filter(|c| conversation_id(c))?;
     let named = payload.get("transcript_path").and_then(Value::as_str)?;
-    let home = codex_home(&env)?;
+    named_here(&env, named, conversation)
+}
+
+#[cfg(unix)]
+fn named_here(env: &impl Fn(&str) -> Option<String>, named: &str, conversation: &str) -> Option<Named> {
+    let home = codex_home(env)?;
     // Codex resolves a CODEX_HOME it is given (its find_codex_home), so the
     // file it names is under the resolved folder when that differs (a home
     // reached through a link, as /home to /var/home): the resolved one is
@@ -98,17 +144,539 @@ pub fn status_for_event(payload: &Value, env: impl Fn(&str) -> Option<String>) -
         }
         None => return None,
     };
-    #[cfg(unix)]
-    {
-        let shared = shared_sessions(&env);
-        let tail = read_tail(&home, &path, shared.as_deref(), crate::store::euid())?;
-        status_from_tail(&tail)
+    Some(Named { home, path, shared: shared_sessions(env) })
+}
+
+#[cfg(not(unix))]
+fn named_here(env: &impl Fn(&str) -> Option<String>, named: &str, conversation: &str) -> Option<Named> {
+    let home = codex_home_windows(env)?;
+    // As on the other systems: a CODEX_HOME given is resolved by Codex.
+    let given_home = env(CODEX_HOME_ENV).is_some_and(|h| !h.is_empty());
+    let (home, path) = match windows_session_file(&home, named, conversation) {
+        Some(path) => (home, path),
+        None if given_home => {
+            let real = std::fs::canonicalize(&home).ok()?;
+            let real = windows_home(real.to_str()?)?;
+            let path = windows_session_file(&real, named, conversation)?;
+            (real, path)
+        }
+        None => return None,
+    };
+    let shared = env("USERPROFILE").and_then(|u| windows_home(&u)).map(|u| PathBuf::from(format!("{u}\\.codex\\sessions")));
+    Some(Named { home: PathBuf::from(home), path, shared })
+}
+
+/// The file opened, by the walk at the top of this file, and its length.
+#[cfg(unix)]
+fn open_named(named: &Named) -> Option<(std::fs::File, u64)> {
+    open_session(&named.home, &named.path, named.shared.as_deref(), crate::store::euid())
+}
+
+#[cfg(not(unix))]
+fn open_named(named: &Named) -> Option<(std::fs::File, u64)> {
+    open_session_windows(named)
+}
+
+/// The length of the named file, when it is one the walk takes.
+pub fn file_len(named: &Named) -> Option<u64> {
+    open_named(named).map(|(_, len)| len)
+}
+
+/// The status the named file gives now. `started`: when the holder started,
+/// in milliseconds since 1970, for the conversation's time (None: no time).
+pub fn status_of(named: &Named, started: Option<u64>) -> Option<Value> {
+    use std::io::{Read, Seek, SeekFrom};
+    let (mut file, len) = open_named(named)?;
+    // A larger file: its end of that size, for the reports of its limits.
+    let start = len.saturating_sub(MAX_COUNT_FILE_BYTES);
+    let whole = start == 0;
+    file.seek(SeekFrom::Start(start)).ok()?;
+    let mut bytes = Vec::new();
+    file.take(len - start).read_to_end(&mut bytes).ok()?;
+    if start > 0 {
+        let cut = bytes.iter().position(|&b| b == b'\n').map_or(bytes.len(), |i| i + 1);
+        bytes.drain(..cut);
     }
-    #[cfg(not(unix))]
-    {
-        let _ = (home, path);
-        None
+    status_from_file(&bytes, whole, started, crate::store::now_ms())
+}
+
+/// The status from what was read of a file: `status_from_tail` of its end,
+/// with the newest report of each limit, and, when `bytes` are the `whole`
+/// file, the lines and the time.
+pub fn status_from_file(bytes: &[u8], whole: bool, started: Option<u64>, now: u64) -> Option<Value> {
+    let mut start = bytes.len().saturating_sub(TAIL_BYTES as usize);
+    if start > 0 {
+        start += bytes[start..].iter().position(|&b| b == b'\n').map_or(bytes.len() - start, |i| i + 1);
     }
+    let mut members = members_of(found_in(&bytes[start..]));
+    let reports = reports_of(bytes);
+    if !reports.is_empty() {
+        members.push(("reports", Value::Arr(reports)));
+    }
+    if members.is_empty() {
+        return None;
+    }
+    if whole {
+        if let Some(counted) = counted_in(bytes, started) {
+            members.push(("lines", Value::obj(vec![("added", Value::uint(counted.added.min(MAX_COUNT))), ("removed", Value::uint(counted.removed.min(MAX_COUNT)))])));
+            if let Some(from) = counted.from {
+                let ms = now.saturating_sub(from).saturating_add(counted.done_ms);
+                members.push(("ms", Value::uint(ms.min(MAX_COUNT))));
+            }
+        }
+    }
+    Some(Value::obj(members))
+}
+
+/// A line that holds `mark`.
+fn holds(line: &[u8], mark: &[u8]) -> bool {
+    line.windows(mark.len()).any(|w| w == mark)
+}
+
+/// One limit's newest report, as it is collected.
+struct Report {
+    id: String,
+    name: Option<Value>,
+    plan: Option<Value>,
+    at: Option<Value>,
+    primary: Option<Value>,
+    secondary: Option<Value>,
+    /// The account's own limit only: its credits, `null` for none now.
+    credits: Option<Value>,
+}
+
+impl Report {
+    fn to_value(self) -> Value {
+        let mut members = vec![("id", Value::str(&self.id))];
+        for (k, v) in [("name", self.name), ("plan", self.plan), ("at", self.at), ("primary", self.primary), ("secondary", self.secondary), ("credits", self.credits)] {
+            if let Some(v) = v {
+                members.push((k, v));
+            }
+        }
+        Value::obj(members)
+    }
+}
+
+/// What a report says of the account's credits: None for no statement,
+/// `{"none":true}` for none now, else the two flags and the balance.
+fn credits_of(rl: &Value) -> Option<Value> {
+    let c = rl.get("credits")?;
+    let (has, unlimited) = match (c.get("has_credits").and_then(Value::as_bool), c.get("unlimited").and_then(Value::as_bool)) {
+        (Some(has), Some(unlimited)) => (has, unlimited),
+        _ => return Some(Value::obj(vec![("none", Value::Bool(true))])),
+    };
+    let mut members = vec![("has", Value::Bool(has)), ("unlimited", Value::Bool(unlimited))];
+    if let Some(balance) = label(c.get("balance"), 26, |b| b.is_ascii_digit() || b == b'.') {
+        members.push(("balance", balance));
+    }
+    Some(Value::obj(members))
+}
+
+/// A limit's name: 1 to 40 characters, none a control character.
+fn limit_name(v: Option<&Value>) -> Option<Value> {
+    let s = v?.as_str()?.trim();
+    (!s.is_empty() && s.chars().count() <= 40 && !s.chars().any(char::is_control)).then(|| Value::str(s))
+}
+
+/// The newest report of each limit by its id, newest first: at most
+/// `MAX_REPORTS`, a place always kept for the account's own.
+fn reports_of(bytes: &[u8]) -> Vec<Value> {
+    let mut found: Vec<Report> = Vec::new();
+    for line in bytes.split(|&b| b == b'\n').rev() {
+        if line.len() > MAX_LINE_BYTES || !holds(line, b"\"rate_limits\"") {
+            continue;
+        }
+        let v = match json::parse(line) {
+            Ok(v) => v,
+            Err(_) => continue,
+        };
+        let p = match v.get("payload") {
+            Some(p) if v.get("type").and_then(Value::as_str) == Some("event_msg") && p.get("type").and_then(Value::as_str) == Some("token_count") => p,
+            _ => continue,
+        };
+        let rl = match p.get("rate_limits") {
+            Some(rl @ Value::Obj(_)) => rl,
+            _ => continue,
+        };
+        let id = match rl.get("limit_id") {
+            None | Some(Value::Null) => ACCOUNT_LIMIT.to_string(),
+            some => match label(some, 64, |b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_' || b == b'-').and_then(|v| v.as_str().map(str::to_string)) {
+                Some(id) => id,
+                None => continue,
+            },
+        };
+        let primary = limit_window(rl.get("primary"));
+        let secondary = limit_window(rl.get("secondary"));
+        let credits = if id == ACCOUNT_LIMIT { credits_of(rl) } else { None };
+        let windows = primary.is_some() || secondary.is_some();
+        if !windows && credits.is_none() {
+            continue;
+        }
+        if let Some(held) = found.iter_mut().find(|r| r.id == id) {
+            // An older report gives only what the newer ones left unsaid:
+            // the windows of an account's limit whose newest report was its
+            // credits alone, and the credits of one that said none of them.
+            if windows && held.primary.is_none() && held.secondary.is_none() {
+                held.primary = primary;
+                held.secondary = secondary;
+                held.name = limit_name(rl.get("limit_name"));
+                held.plan = label(rl.get("plan_type"), 32, |b| b.is_ascii_lowercase() || b == b'_');
+                held.at = instant(v.get("timestamp"));
+            }
+            if held.credits.is_none() {
+                held.credits = credits;
+            }
+            continue;
+        }
+        let others = found.iter().filter(|r| r.id != ACCOUNT_LIMIT).count();
+        if id != ACCOUNT_LIMIT && others >= MAX_REPORTS - 1 {
+            continue;
+        }
+        found.push(Report {
+            id,
+            name: limit_name(rl.get("limit_name")),
+            plan: label(rl.get("plan_type"), 32, |b| b.is_ascii_lowercase() || b == b'_'),
+            at: instant(v.get("timestamp")),
+            primary,
+            secondary,
+            credits,
+        });
+    }
+    found.into_iter().map(Report::to_value).collect()
+}
+
+/// How many lines `text` holds (a last line with no line end counts).
+fn text_lines(text: &str) -> u64 {
+    if text.is_empty() {
+        return 0;
+    }
+    let breaks = text.matches('\n').count() as u64;
+    if text.ends_with('\n') {
+        breaks
+    } else {
+        breaks + 1
+    }
+}
+
+/// `<start>` or `<start>,<count>` of a hunk's header: the count (1 when left
+/// out) and what follows.
+fn hunk_range(s: &str) -> Option<(u64, &str)> {
+    let n = s.bytes().take_while(u8::is_ascii_digit).count();
+    if n == 0 {
+        return None;
+    }
+    let rest = &s[n..];
+    match rest.strip_prefix(',') {
+        Some(c) => {
+            let m = c.bytes().take_while(u8::is_ascii_digit).count();
+            Some((c[..m].parse().ok()?, &c[m..]))
+        }
+        None => Some((1, rest)),
+    }
+}
+
+/// The old and new line counts of `@@ -a,b +c,d @@`.
+fn hunk_header(line: &str) -> Option<(u64, u64)> {
+    let (old, rest) = hunk_range(line.strip_prefix("@@ -")?)?;
+    let (new, rest) = hunk_range(rest.strip_prefix(" +")?)?;
+    rest.starts_with(" @@").then_some((old, new))
+}
+
+/// The lines one unified diff adds and removes: only lines inside a hunk, each
+/// hunk read for the lines its header counts (as the app counts a local file,
+/// src/main/providers/codex/telemetry.ts).
+fn diff_lines(diff: &str) -> (u64, u64) {
+    let (mut added, mut removed, mut old_left, mut new_left) = (0u64, 0u64, 0u64, 0u64);
+    for line in diff.split('\n') {
+        if old_left > 0 || new_left > 0 {
+            match line.bytes().next() {
+                Some(b'+') => {
+                    added += 1;
+                    new_left = new_left.saturating_sub(1);
+                    continue;
+                }
+                Some(b'-') => {
+                    removed += 1;
+                    old_left = old_left.saturating_sub(1);
+                    continue;
+                }
+                Some(b' ') | None => {
+                    old_left = old_left.saturating_sub(1);
+                    new_left = new_left.saturating_sub(1);
+                    continue;
+                }
+                Some(b'\\') => continue,
+                _ => {
+                    old_left = 0;
+                    new_left = 0;
+                }
+            }
+        }
+        if let Some((old, new)) = hunk_header(line) {
+            old_left = old;
+            new_left = new;
+        }
+    }
+    (added, removed)
+}
+
+/// Milliseconds since 1970 (UTC) of an instant as Codex stamps a line.
+fn epoch_ms(v: Option<&Value>) -> Option<u64> {
+    let stamp = instant(v)?;
+    let s = stamp.as_str()?;
+    let n = |a: usize, b: usize| s.get(a..b).and_then(|x| x.parse::<u64>().ok());
+    let (y, m, d) = (n(0, 4)?, n(5, 7)?, n(8, 10)?);
+    let (h, min, sec) = (n(11, 13)?, n(14, 16)?, n(17, 19)?);
+    if y < 1970 || !(1..=12).contains(&m) || !(1..=31).contains(&d) || h > 23 || min > 59 || sec > 60 {
+        return None;
+    }
+    // Days from 1970-01-01, by the years counted from March.
+    let from_march = if m <= 2 { y - 1 } else { y };
+    let era = from_march / 400;
+    let year = from_march - era * 400;
+    let day_of_year = (153 * ((m + 9) % 12) + 2) / 5 + d - 1;
+    let days = era * 146_097 + year * 365 + year / 4 - year / 100 + day_of_year - 719_468;
+    let fraction = s.get(20..s.len() - 1).unwrap_or("");
+    let ms = fraction.bytes().take(3).fold((0u64, 100u64), |(sum, scale), b| (sum + u64::from(b - b'0') * scale, scale / 10)).0;
+    Some((days * 86_400 + h * 3600 + min * 60 + sec) * 1000 + ms)
+}
+
+/// What the whole file counts.
+struct Counted {
+    added: u64,
+    removed: u64,
+    /// The time of the turns recorded as done before `from`.
+    done_ms: u64,
+    /// Where this session's own time begins: when the holder started, or when
+    /// the conversation did if that was later. None: no start was given.
+    from: Option<u64>,
+}
+
+/// The lines the completed edits added and removed, and the time. None when an
+/// edit's line is over `MAX_EDIT_LINE_BYTES`: a part is never given.
+fn counted_in(bytes: &[u8], started: Option<u64>) -> Option<Counted> {
+    let mut out = Counted { added: 0, removed: 0, done_ms: 0, from: started };
+    for line in bytes.split(|&b| b == b'\n') {
+        let edit = holds(line, b"\"FileChange\"");
+        if edit && line.len() > MAX_EDIT_LINE_BYTES {
+            return None;
+        }
+        let turn = !edit && line.len() <= MAX_LINE_BYTES && (holds(line, b"\"task_complete\"") || holds(line, b"\"session_meta\""));
+        if !edit && !turn {
+            continue;
+        }
+        let v = match json::parse(line) {
+            Ok(v) => v,
+            Err(_) => continue,
+        };
+        let kind = v.get("type").and_then(Value::as_str);
+        if kind == Some("session_meta") {
+            out.from = match (out.from, epoch_ms(v.get("timestamp"))) {
+                (Some(started), Some(began)) => Some(started.max(began)),
+                (from, _) => from,
+            };
+            continue;
+        }
+        let p = match v.get("payload") {
+            Some(p) if kind == Some("event_msg") => p,
+            _ => continue,
+        };
+        match p.get("type").and_then(Value::as_str) {
+            Some("task_complete") => {
+                let before = matches!((epoch_ms(v.get("timestamp")), out.from), (Some(at), Some(from)) if at < from);
+                if before {
+                    out.done_ms = out.done_ms.saturating_add(p.get("duration_ms").and_then(Value::as_u64).unwrap_or(0));
+                }
+            }
+            Some("item_completed") => {
+                let changes = p
+                    .get("item")
+                    .filter(|i| i.get("type").and_then(Value::as_str) == Some("FileChange") && i.get("status").and_then(Value::as_str) == Some("completed"))
+                    .and_then(|i| i.get("changes"));
+                if let Some(Value::Obj(files)) = changes {
+                    for (_, change) in files {
+                        if let Some(diff) = change.get("unified_diff").and_then(Value::as_str) {
+                            let (added, removed) = diff_lines(diff);
+                            out.added = out.added.saturating_add(added);
+                            out.removed = out.removed.saturating_add(removed);
+                            continue;
+                        }
+                        let content = change.get("content").and_then(Value::as_str);
+                        match (change.get("type").and_then(Value::as_str), content) {
+                            (Some("add"), Some(text)) => out.added = out.added.saturating_add(text_lines(text)),
+                            (Some("delete"), Some(text)) => out.removed = out.removed.saturating_add(text_lines(text)),
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Some(out)
+}
+
+/// What the holder reads of a Codex session while a turn runs: from a prompt
+/// or tool event of the main agent until its `Stop`, the last session file an
+/// event named, looked at every `LOOK_EVERY` and read only when its size
+/// changed since it was last looked at.
+#[derive(Debug)]
+pub struct Watch {
+    /// The session's environment as its launch gave it.
+    env: Vec<(String, String)>,
+    /// The holder's own environment is under it (`envBase`, Windows).
+    own_env: bool,
+    named: Option<Named>,
+    working: bool,
+    looked: Option<Instant>,
+    size: Option<u64>,
+    busy: bool,
+}
+
+impl Watch {
+    /// A watch for a launch that asked for its status from Codex's file.
+    pub fn new(env: &[(String, String)], own_env: bool) -> Option<Watch> {
+        let watch = Watch { env: env.to_vec(), own_env, named: None, working: false, looked: None, size: None, busy: false };
+        (watch.var(STATUS_FROM_ENV).as_deref() == Some(STATUS_FROM_CODEX)).then_some(watch)
+    }
+
+    /// One variable of the session's environment (names without regard to
+    /// case on Windows).
+    fn var(&self, name: &str) -> Option<String> {
+        let given = self.env.iter().rev().find(|(k, _)| if cfg!(windows) { k.eq_ignore_ascii_case(name) } else { k == name });
+        match given {
+            Some((_, v)) => Some(v.clone()),
+            None if self.own_env => std::env::var(name).ok(),
+            None => None,
+        }
+    }
+
+    /// One hook event at `now`. A subagent's event (it names `agent_id`) is
+    /// not the main agent's turn. The hook mode reads at each event itself,
+    /// so the first look is `LOOK_EVERY` after it.
+    pub fn hook(&mut self, kind: &str, payload: &Value, now: Instant) {
+        if payload.get("agent_id").is_some() {
+            return;
+        }
+        match kind {
+            "UserPromptSubmit" | "PreToolUse" | "PostToolUse" => {
+                let found = named_file(payload, |name| self.var(name));
+                if let Some(named) = found {
+                    if self.named.as_ref() != Some(&named) {
+                        self.size = None;
+                    }
+                    self.named = Some(named);
+                    self.working = true;
+                    self.looked = Some(now);
+                }
+            }
+            "Stop" => self.working = false,
+            _ => {}
+        }
+    }
+
+    /// The file to look at now, when a turn runs and `LOOK_EVERY` has passed;
+    /// nothing more is due until `looked_at` is told.
+    pub fn due(&mut self, now: Instant) -> Option<Named> {
+        if !self.working || self.busy || self.looked.is_some_and(|t| now.saturating_duration_since(t) < LOOK_EVERY) {
+            return None;
+        }
+        let named = self.named.clone()?;
+        self.looked = Some(now);
+        self.busy = true;
+        Some(named)
+    }
+
+    /// The length found at a look: true when the file is to be read.
+    pub fn looked_at(&mut self, size: Option<u64>) -> bool {
+        self.busy = false;
+        if size.is_none() || size == self.size {
+            return false;
+        }
+        self.size = size;
+        true
+    }
+}
+
+/// A `\\?\` prefix dropped (Codex resolves a home it is given).
+fn verbatim_off(path: &str) -> &str {
+    path.strip_prefix("\\\\?\\").unwrap_or(path)
+}
+
+/// On Windows: a home folder as a drive path of plain names (`C:\Users\u`),
+/// `/` read as `\` and no separator at its end; None for anything else.
+pub fn windows_home(home: &str) -> Option<String> {
+    let home = verbatim_off(home).replace('/', "\\");
+    let home = home.trim_end_matches('\\');
+    let b = home.as_bytes();
+    let drive = b.len() >= 4 && b.len() <= 4096 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\';
+    (drive && home[3..].split('\\').all(crate::field::plain_windows_name)).then(|| home.to_string())
+}
+
+/// On Windows: Codex's home folder, `CODEX_HOME` when it is set, else
+/// `.codex` under `USERPROFILE`.
+pub fn codex_home_windows(env: &impl Fn(&str) -> Option<String>) -> Option<String> {
+    if let Some(home) = env(CODEX_HOME_ENV).filter(|h| !h.is_empty()) {
+        return windows_home(&home);
+    }
+    Some(format!("{}\\.codex", windows_home(&env("USERPROFILE")?)?))
+}
+
+/// On Windows: the session file `named` is, when it is Codex's one file for
+/// `conversation` under `home` (a drive path, as `windows_home` gives it). The
+/// drive letter is compared without case. Pure, so its tests run everywhere.
+pub fn windows_session_file(home: &str, named: &str, conversation: &str) -> Option<PathBuf> {
+    let named = verbatim_off(named).replace('/', "\\");
+    let head = named.as_bytes().get(..home.len())?;
+    let (drive, rest) = (home.as_bytes().first()?, home.as_bytes().get(1..)?);
+    if !head.first()?.eq_ignore_ascii_case(drive) || head.get(1..)? != rest {
+        return None;
+    }
+    let below = named.get(home.len()..)?.strip_prefix("\\sessions\\")?;
+    let parts: Vec<&str> = below.split('\\').collect();
+    rollout_names(&parts, conversation).then(|| PathBuf::from(format!("{home}\\sessions\\{}", parts.join("\\"))))
+}
+
+/// The Windows walk (see the top of this file).
+#[cfg(not(unix))]
+fn open_session_windows(named: &Named) -> Option<(std::fs::File, u64)> {
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    /// The attribute of a link, a junction and every other reparse point.
+    const REPARSE_POINT: u32 = 0x400;
+    /// Open the reparse point itself, never what it leads to.
+    const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    let linked = |md: &std::fs::Metadata| md.file_attributes() & REPARSE_POINT != 0;
+    let given = named.home.join("sessions");
+    let parts: Vec<_> = named.path.strip_prefix(&given).ok()?.components().collect();
+    if parts.len() != 4 {
+        return None;
+    }
+    let mut folder = given;
+    if linked(&std::fs::symlink_metadata(&folder).ok()?) {
+        // The app's account folder's link, to the user's own sessions folder.
+        let shared = named.shared.as_ref()?;
+        if std::fs::canonicalize(&folder).ok()? != std::fs::canonicalize(shared).ok()? {
+            return None;
+        }
+        folder = shared.clone();
+    }
+    for (i, part) in parts.iter().enumerate() {
+        let md = std::fs::symlink_metadata(&folder).ok()?;
+        if !md.is_dir() || linked(&md) {
+            return None;
+        }
+        if i < 3 {
+            folder = folder.join(part);
+        }
+    }
+    let path = folder.join(parts[3]);
+    let seen = std::fs::symlink_metadata(&path).ok()?;
+    if !seen.is_file() || linked(&seen) || seen.len() > MAX_FILE_BYTES {
+        return None;
+    }
+    let file = std::fs::OpenOptions::new().read(true).custom_flags(OPEN_REPARSE_POINT).open(&path).ok()?;
+    let md = file.metadata().ok()?;
+    (md.is_file() && !linked(&md) && md.len() <= MAX_FILE_BYTES).then(|| (file, md.len()))
 }
 
 /// A UUID as Codex names a conversation: 8-4-4-4-12 hex digits.
@@ -159,18 +727,23 @@ pub fn session_file(home: &Path, named: &str, conversation: &str) -> Option<Path
     let home = home.to_str()?;
     let rest = named.strip_prefix(home)?.strip_prefix("/sessions/")?;
     let parts: Vec<&str> = rest.split('/').collect();
-    if parts.len() != 4 {
-        return None;
-    }
-    let digits = |s: &str, n: usize| s.len() == n && s.bytes().all(|b| b.is_ascii_digit());
-    if !digits(parts[0], 4) || !digits(parts[1], 2) || !digits(parts[2], 2) {
-        return None;
-    }
-    let stamp = parts[3].strip_prefix("rollout-")?.strip_suffix(".jsonl")?.strip_suffix(conversation)?.strip_suffix('-')?;
-    if stamp.is_empty() || stamp.len() > 64 || !stamp.bytes().all(|b| b.is_ascii_digit() || b == b'T' || b == b'-') {
+    if !rollout_names(&parts, conversation) {
         return None;
     }
     Some(Path::new(home).join("sessions").join(parts[0]).join(parts[1]).join(parts[2]).join(parts[3]))
+}
+
+/// The four names below `sessions` of Codex's file for `conversation`.
+fn rollout_names(parts: &[&str], conversation: &str) -> bool {
+    if parts.len() != 4 {
+        return false;
+    }
+    let digits = |s: &str, n: usize| s.len() == n && s.bytes().all(|b| b.is_ascii_digit());
+    if !digits(parts[0], 4) || !digits(parts[1], 2) || !digits(parts[2], 2) {
+        return false;
+    }
+    let stamp = parts[3].strip_prefix("rollout-").and_then(|s| s.strip_suffix(".jsonl")).and_then(|s| s.strip_suffix(conversation)).and_then(|s| s.strip_suffix('-'));
+    matches!(stamp, Some(s) if !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_digit() || b == b'T' || b == b'-'))
 }
 
 /// The last `TAIL_BYTES` at most of `path`, a session file under `home`,
@@ -181,6 +754,21 @@ pub fn session_file(home: &Path, named: &str, conversation: &str) -> Option<Path
 #[cfg(unix)]
 pub fn read_tail(home: &Path, path: &Path, shared: Option<&Path>, me: u32) -> Option<Vec<u8>> {
     use std::io::{Read, Seek, SeekFrom};
+    let (mut file, len) = open_session(home, path, shared, me)?;
+    let start = len.saturating_sub(TAIL_BYTES);
+    file.seek(SeekFrom::Start(start)).ok()?;
+    let mut bytes = Vec::new();
+    file.take(TAIL_BYTES).read_to_end(&mut bytes).ok()?;
+    if start > 0 {
+        let cut = bytes.iter().position(|&b| b == b'\n').map_or(bytes.len(), |i| i + 1);
+        bytes.drain(..cut);
+    }
+    Some(bytes)
+}
+
+/// The file at `path`, opened by the walk `read_tail` names, and its length.
+#[cfg(unix)]
+fn open_session(home: &Path, path: &Path, shared: Option<&Path>, me: u32) -> Option<(std::fs::File, u64)> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
     let given = home.join("sessions");
     let parts: Vec<_> = path.strip_prefix(&given).ok()?.components().collect();
@@ -206,7 +794,7 @@ pub fn read_tail(home: &Path, path: &Path, shared: Option<&Path>, me: u32) -> Op
     if !named.file_type().is_file() || named.uid() != me || named.len() > MAX_FILE_BYTES {
         return None;
     }
-    let mut file = std::fs::OpenOptions::new()
+    let file = std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_CLOEXEC)
         .open(&path)
@@ -216,15 +804,7 @@ pub fn read_tail(home: &Path, path: &Path, shared: Option<&Path>, me: u32) -> Op
     if !md.is_file() || (md.dev(), md.ino()) != (named.dev(), named.ino()) || md.uid() != me || md.len() > MAX_FILE_BYTES {
         return None;
     }
-    let start = md.len().saturating_sub(TAIL_BYTES);
-    file.seek(SeekFrom::Start(start)).ok()?;
-    let mut bytes = Vec::new();
-    file.take(TAIL_BYTES).read_to_end(&mut bytes).ok()?;
-    if start > 0 {
-        let cut = bytes.iter().position(|&b| b == b'\n').map_or(bytes.len(), |i| i + 1);
-        bytes.drain(..cut);
-    }
-    Some(bytes)
+    Some((file, md.len()))
 }
 
 /// The folder to walk for `given`, a home folder's `sessions`: itself when
@@ -404,6 +984,12 @@ fn worth_reading(line: &[u8]) -> bool {
 
 /// The status from the end of a session file: None when nothing in it reads.
 pub fn status_from_tail(tail: &[u8]) -> Option<Value> {
+    let members = members_of(found_in(tail));
+    (!members.is_empty()).then(|| Value::obj(members))
+}
+
+/// The newest of each part in `tail`.
+fn found_in(tail: &[u8]) -> Found {
     let mut found = Found::default();
     for line in tail.split(|&b| b == b'\n').rev() {
         if found.whole() {
@@ -418,14 +1004,19 @@ pub fn status_from_tail(tail: &[u8]) -> Option<Value> {
             }
         }
     }
-    let mut members: Vec<(&str, Value)> = Vec::new();
+    found
+}
+
+/// The members of the parts found, in their order.
+fn members_of(found: Found) -> Vec<(&'static str, Value)> {
+    let mut members: Vec<(&'static str, Value)> = Vec::new();
     let Found { model, effort, window, tokens, last, at, limits } = found;
     for (k, v) in [("model", model), ("effort", effort), ("window", window), ("tokens", tokens), ("last", last), ("limits", limits), ("at", at)] {
         if let Some(v) = v {
             members.push((k, v));
         }
     }
-    (!members.is_empty()).then(|| Value::obj(members))
+    members
 }
 
 #[cfg(test)]
@@ -740,5 +1331,196 @@ mod tests {
         let status = status_from_tail(&tail).expect("a status");
         assert_eq!(status.get("model").and_then(Value::as_str), Some("gpt-5.5"));
         std::fs::remove_dir_all(&home).expect("clean up");
+    }
+
+    /// A conversation with two limits, a turn done before the session began
+    /// and one after, and a turn's edits.
+    fn measured() -> Vec<String> {
+        [
+            r#"{"timestamp":"2026-12-02T00:00:00.000Z","type":"session_meta","payload":{"id":"019a1b2c-3d4e-7f80-9a1b-2c3d4e5f6a7b"}}"#,
+            r#"{"timestamp":"2026-12-02T00:00:10.000Z","type":"event_msg","payload":{"type":"token_count","info":null,"rate_limits":{"limit_id":"codex_other","limit_name":"A model","primary":{"used_percent":90,"window_minutes":300}}}}"#,
+            r#"{"timestamp":"2026-12-02T00:00:20.000Z","type":"event_msg","payload":{"type":"task_complete","duration_ms":4000}}"#,
+            r#"{"timestamp":"2026-12-02T00:00:30.000Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"FileChange","status":"completed","changes":{"a.txt":{"type":"add","content":"one\ntwo\n"},"b.rs":{"type":"update","unified_diff":"--- a\n+++ b\n@@ -1,2 +1,3 @@\n x\n-y\n+z\n+w\n"},"c":{"type":"delete","content":"gone"}}}}}"#,
+            r#"{"timestamp":"2026-12-02T00:00:31.000Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"FileChange","status":"failed","changes":{"d":{"type":"add","content":"no\n"}}}}}"#,
+            r#"{"timestamp":"2026-12-02T00:00:40.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":10,"total_tokens":12}},"rate_limits":{"limit_id":"codex","plan_type":"plus","primary":{"used_percent":12.5,"window_minutes":300,"resets_at":1764640000},"credits":{"has_credits":true,"unlimited":false,"balance":"12.50"}}}}"#,
+            r#"{"timestamp":"2026-12-02T00:02:00.000Z","type":"event_msg","payload":{"type":"task_complete","duration_ms":7000}}"#,
+        ]
+        .iter()
+        .map(|l| l.to_string())
+        .collect()
+    }
+
+    /// 2026-12-02T00:01:00Z.
+    const BEGAN: u64 = 1_796_169_660_000;
+
+    fn file_of(lines: &[String]) -> Vec<u8> {
+        (lines.join("\n") + "\n").into_bytes()
+    }
+
+    #[test]
+    fn the_newest_report_of_each_limit_the_lines_and_the_time_are_sent() {
+        let status = status_from_file(&file_of(&measured()), true, Some(BEGAN), BEGAN + 90_000).expect("a status");
+        assert_eq!(
+            status.get("reports").expect("reports").to_json(),
+            concat!(
+                r#"[{"id":"codex","plan":"plus","at":"2026-12-02T00:00:40.000Z","primary":{"used":12.5,"minutes":300,"resets":1764640000},"credits":{"has":true,"unlimited":false,"balance":"12.50"}},"#,
+                r#"{"id":"codex_other","name":"A model","at":"2026-12-02T00:00:10.000Z","primary":{"used":90,"minutes":300}}]"#
+            )
+        );
+        assert_eq!(status.get("lines").expect("lines").to_json(), r#"{"added":4,"removed":2}"#);
+        // The turn done before the session began, and the time since it did.
+        assert_eq!(status.get("ms").and_then(Value::as_u64), Some(94_000));
+        // Part of a file says nothing of the lines or the time; no start, no time.
+        let part = status_from_file(&file_of(&measured()), false, Some(BEGAN), BEGAN).expect("a status");
+        assert!(part.get("lines").is_none() && part.get("ms").is_none() && part.get("reports").is_some());
+        let untimed = status_from_file(&file_of(&measured()), true, None, BEGAN).expect("a status");
+        assert!(untimed.get("lines").is_some() && untimed.get("ms").is_none());
+    }
+
+    #[test]
+    fn a_report_of_no_credits_clears_them_and_keeps_the_windows_said_before() {
+        let mut lines = measured();
+        lines.push(r#"{"timestamp":"2026-12-02T00:03:00.000Z","type":"event_msg","payload":{"type":"token_count","info":null,"rate_limits":{"limit_id":"codex","credits":null}}}"#.to_string());
+        let status = status_from_file(&file_of(&lines), true, None, BEGAN).expect("a status");
+        let first = &status.get("reports").and_then(Value::as_array).expect("reports")[0];
+        assert_eq!(first.get("credits").map(Value::to_json), Some(r#"{"none":true}"#.to_string()));
+        assert_eq!(first.get("primary").and_then(|p| p.get("used")).map(Value::to_json), Some("12.5".to_string()));
+        assert_eq!(first.get("at").and_then(Value::as_str), Some("2026-12-02T00:00:40.000Z"));
+    }
+
+    #[test]
+    fn at_most_eight_limits_are_sent_and_the_accounts_own_is_one_of_them() {
+        let mut lines = vec![r#"{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"limit_id":"codex","primary":{"used_percent":1}}}}"#.to_string()];
+        for n in 0..12 {
+            lines.push(format!(r#"{{"type":"event_msg","payload":{{"type":"token_count","rate_limits":{{"limit_id":"m{n}","primary":{{"used_percent":2}}}}}}}}"#));
+        }
+        let status = status_from_file(&file_of(&lines), true, None, 0).expect("a status");
+        let reports = status.get("reports").and_then(Value::as_array).expect("reports");
+        assert_eq!(reports.len(), MAX_REPORTS);
+        assert!(reports.iter().any(|r| r.get("id").and_then(Value::as_str) == Some("codex")));
+    }
+
+    #[test]
+    fn an_edit_line_over_the_bound_leaves_the_lines_and_the_time_out() {
+        let mut lines = measured();
+        lines.push(format!(
+            r#"{{"type":"event_msg","payload":{{"type":"item_completed","item":{{"type":"FileChange","status":"completed","changes":{{"x":{{"type":"add","content":"{}"}}}}}}}}}}"#,
+            "a".repeat(MAX_EDIT_LINE_BYTES)
+        ));
+        let status = status_from_file(&file_of(&lines), true, Some(BEGAN), BEGAN).expect("a status");
+        assert!(status.get("lines").is_none() && status.get("ms").is_none() && status.get("reports").is_some());
+    }
+
+    /// The environment and the file a watch test names, in this system's paths.
+    fn watched() -> (Vec<(String, String)>, String) {
+        let (name, home, sep) = if cfg!(windows) { ("USERPROFILE", "C:\\Users\\dev", "\\") } else { ("HOME", "/home/dev", "/") };
+        let leaf = format!("rollout-2026-12-02T00-59-00-{CONVERSATION}.jsonl");
+        let file = [home, ".codex", "sessions", "2026", "12", "02", leaf.as_str()].join(sep);
+        (vec![(STATUS_FROM_ENV.to_string(), STATUS_FROM_CODEX.to_string()), (name.to_string(), home.to_string())], file)
+    }
+
+    #[test]
+    fn the_holder_looks_every_15_seconds_while_a_turn_runs_and_reads_only_a_new_size() {
+        let (env, file) = watched();
+        assert!(Watch::new(&env[1..], false).is_none(), "a launch that did not ask is not watched");
+        let mut watch = Watch::new(&env, false).expect("a watch");
+        let event = |agent: bool| {
+            let mut members = vec![("session_id", Value::str(CONVERSATION)), ("transcript_path", Value::str(&file))];
+            if agent {
+                members.push(("agent_id", Value::str("a1")));
+            }
+            Value::obj(members)
+        };
+        let t = Instant::now();
+        let s = Duration::from_secs;
+        assert!(watch.due(t).is_none(), "no turn yet");
+        watch.hook("SessionStart", &event(false), t);
+        watch.hook("PreToolUse", &event(true), t);
+        assert!(watch.due(t + s(60)).is_none(), "neither a start nor a subagent's tool is the main agent's turn");
+        watch.hook("UserPromptSubmit", &event(false), t);
+        assert!(watch.due(t + s(14)).is_none());
+        let named = watch.due(t + s(15)).expect("due");
+        assert!(watch.due(t + s(40)).is_none(), "one look at a time");
+        assert!(watch.looked_at(Some(10)), "a size not seen is read");
+        assert!(watch.due(t + s(29)).is_none());
+        assert_eq!(watch.due(t + s(30)), Some(named));
+        assert!(!watch.looked_at(Some(10)), "the same size is not read");
+        assert!(watch.due(t + s(45)).is_some());
+        assert!(watch.looked_at(Some(20)));
+        watch.hook("Stop", &event(true), t + s(46));
+        assert!(watch.due(t + s(61)).is_some(), "a subagent's stop ends nothing");
+        assert!(!watch.looked_at(None));
+        watch.hook("Stop", &event(false), t + s(62));
+        assert!(watch.due(t + s(120)).is_none(), "the turn ended");
+    }
+
+    #[test]
+    fn on_windows_the_file_must_be_codexs_one_file_under_its_home() {
+        let home = windows_home("C:/Users/dev/.codex/").expect("a home");
+        assert_eq!(home, "C:\\Users\\dev\\.codex");
+        let tail = format!("sessions\\2026\\12\\02\\rollout-2026-12-02T00-59-00-{CONVERSATION}.jsonl");
+        let file = format!("c:\\Users\\dev\\.codex\\{tail}");
+        let expected = PathBuf::from(format!("{home}\\{tail}"));
+        for named in [file.clone(), format!("\\\\?\\{file}"), file.replace('\\', "/")] {
+            assert_eq!(windows_session_file(&home, &named, CONVERSATION), Some(expected.clone()), "{named}");
+        }
+        for bad in [file.replace("c:", "d:"), file.replace("\\02\\", "\\..\\"), file.replace(".codex", ".codexx"), "c:".to_string(), String::new()] {
+            assert_eq!(windows_session_file(&home, &bad, CONVERSATION), None, "{bad}");
+        }
+        for bad in ["C:\\", "\\\\server\\share\\x", "relative\\x", "C:\\a\\..\\b", "C:\\Users\\NUL"] {
+            assert_eq!(windows_home(bad), None, "{bad}");
+        }
+        let env = env_of(&[("USERPROFILE", "C:\\Users\\dev")]);
+        assert_eq!(codex_home_windows(&env), Some("C:\\Users\\dev\\.codex".to_string()));
+    }
+
+    /// A Windows machine's account folder holds `sessions` as a junction to the
+    /// user's own `.codex\sessions`: that one is followed, and no other.
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_no_link_is_followed_but_the_one_to_the_users_own_sessions() {
+        let user = std::env::temp_dir().join(format!("aicc-codex-status-win-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&user);
+        let shared = user.join(".codex\\sessions");
+        let day = shared.join("2026\\12\\02");
+        std::fs::create_dir_all(&day).expect("the day folder");
+        let leaf = format!("rollout-2026-12-02T00-59-00-{CONVERSATION}.jsonl");
+        std::fs::write(day.join(&leaf), rollout()).expect("write");
+        let account = user.join(".aicc\\accounts\\acct");
+        std::fs::create_dir_all(&account).expect("the account folder");
+        let junction = |link: &Path, to: &Path| {
+            let made = std::process::Command::new("cmd.exe").args(["/d", "/c", "mklink", "/J"]).arg(link).arg(to).output().expect("run mklink");
+            assert!(made.status.success(), "mklink /J: {}", String::from_utf8_lossy(&made.stderr));
+        };
+        let link = account.join("sessions");
+        junction(&link, &shared);
+        let user_s = user.to_str().expect("a UTF-8 path").to_string();
+        let account_s = account.to_str().expect("a UTF-8 path").to_string();
+        let env = |name: &str| match name {
+            STATUS_FROM_ENV => Some(STATUS_FROM_CODEX.to_string()),
+            CODEX_HOME_ENV => Some(account_s.clone()),
+            "USERPROFILE" => Some(user_s.clone()),
+            _ => None,
+        };
+        let named = format!("{account_s}\\sessions\\2026\\12\\02\\{leaf}");
+        let payload = Value::obj(vec![("session_id", Value::str(CONVERSATION)), ("transcript_path", Value::str(&named))]);
+        let status = status_for_event(&payload, &env).expect("a status through the account's link");
+        assert_eq!(status.get("model").and_then(Value::as_str), Some("gpt-5.5"));
+        // A link to another folder holding the same file is refused.
+        let elsewhere = user.join("elsewhere");
+        std::fs::create_dir_all(elsewhere.join("2026\\12\\02")).expect("elsewhere");
+        std::fs::write(elsewhere.join("2026\\12\\02").join(&leaf), rollout()).expect("write");
+        std::fs::remove_dir(&link).expect("the link goes");
+        junction(&link, &elsewhere);
+        assert_eq!(status_for_event(&payload, &env), None, "a link to another folder was followed");
+        std::fs::remove_dir(&link).expect("the link goes");
+        // A link below the sessions folder is refused too.
+        junction(&link, &shared);
+        std::fs::remove_dir_all(shared.join("2026")).expect("the year goes");
+        junction(&shared.join("2026"), &elsewhere.join("2026"));
+        assert_eq!(status_for_event(&payload, &env), None, "a link below the sessions folder was followed");
+        std::fs::remove_dir(shared.join("2026")).expect("the link goes");
+        std::fs::remove_dir(&link).expect("the link goes");
+        std::fs::remove_dir_all(&user).expect("clean up");
     }
 }

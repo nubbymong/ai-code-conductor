@@ -1504,7 +1504,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       b.call(2, 'during')
       b.send([{ jsonrpc: '2.0', id: 99, method: 'tools/call', params: { name: 'e2e_echo', arguments: { word: 'probe' } } }])
       await until('the relay to answer the batch as away', () => b.answers.length === 1)
-      expect(b.answers).toEqual([[{ jsonrpc: '2.0', id: 99, result: { content: [{ type: 'text', text: 'AI Code Conductor is updating, try again shortly' }], isError: true } }]])
+      expect(b.answers).toEqual([[{ jsonrpc: '2.0', id: 99, result: { content: [{ type: 'text', text: 'The app is not connected, try again shortly' }], isError: true } }]])
       expect([statusOf(id).length, eventsOf(id).length, pty.linkPid]).toEqual([1, 1, link])
 
       // The new link: the tab attaches again, and gets the newest status once,
