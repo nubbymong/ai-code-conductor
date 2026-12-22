@@ -8,7 +8,7 @@
 // PURE: the asks and the clock are stand-ins.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import {
-  LIMITS_ASK_EVERY_MS, limitsAskNow, limitsTabDue, limitsTabGone, limitsTabOf, limitsTabUp, _resetMachineLimitsForTest, type LimitsTab,
+  LIMITS_ASK_EVERY_MS, limitsTabOf, limitsTabUp, _resetMachineLimitsForTest, type LimitsTab,
 } from '../../../src/main/remote-helper/machine-limits'
 import type { HelperLimitsReport } from '../../../src/shared/helper-limits'
 
@@ -36,7 +36,7 @@ beforeEach(() => {
 describe('once a minute for a key, one answer for every tab', () => {
   it('a tab up asks once and takes the answer, with the time it came', async () => {
     const a = tab('d1|.claude.json')
-    limitsTabUp('tab-a', a.t)
+    limitsTabUp(a.t)
     await settle()
     expect(a.asks.n).toBe(1)
     expect(a.took).toEqual([{ report: REPORT(1), at: now }])
@@ -45,10 +45,10 @@ describe('once a minute for a key, one answer for every tab', () => {
   it('a second tab of the key within the minute asks nothing and takes the same answer', async () => {
     const a = tab('d1|.claude.json')
     const b = tab('d1|.claude.json', async () => REPORT(2))
-    limitsTabUp('tab-a', a.t)
+    limitsTabUp(a.t)
     await settle()
     now += 10_000
-    limitsTabUp('tab-b', b.t)
+    limitsTabUp(b.t)
     await settle()
     expect(a.asks.n + b.asks.n).toBe(1)
     expect(b.took).toEqual([{ report: REPORT(1), at: 1_000_000 }])
@@ -57,8 +57,8 @@ describe('once a minute for a key, one answer for every tab', () => {
   it('two tabs up together share one ask in flight', async () => {
     const a = tab('d1|.claude.json')
     const b = tab('d1|.claude.json')
-    limitsTabUp('tab-a', a.t)
-    limitsTabUp('tab-b', b.t)
+    limitsTabUp(a.t)
+    limitsTabUp(b.t)
     await settle()
     expect(a.asks.n + b.asks.n).toBe(1)
     expect(a.took).toHaveLength(1)
@@ -69,15 +69,15 @@ describe('once a minute for a key, one answer for every tab', () => {
     let n = 0
     const a = tab('d1|.claude.json', async () => REPORT(++n))
     const b = tab('d1|.claude.json', async () => REPORT(++n))
-    limitsTabUp('tab-a', a.t)
-    limitsTabUp('tab-b', b.t)
+    limitsTabUp(a.t)
+    const second = limitsTabUp(b.t)
     await settle()
     now += LIMITS_ASK_EVERY_MS - 1
-    limitsTabDue('tab-b')
+    second.due()
     await settle()
     expect(n).toBe(1)
     now += 1
-    limitsTabDue('tab-b')
+    second.due()
     await settle()
     expect(n).toBe(2)
     expect(a.took.at(-1)!.report).toEqual(REPORT(2))
@@ -88,9 +88,9 @@ describe('once a minute for a key, one answer for every tab', () => {
     const a = tab('d1|.claude.json')
     const b = tab('d1|.aicc/accounts/acct-1/.claude.json')
     const c = tab('d2|.claude.json')
-    limitsTabUp('tab-a', a.t)
-    limitsTabUp('tab-b', b.t)
-    limitsTabUp('tab-c', c.t)
+    limitsTabUp(a.t)
+    limitsTabUp(b.t)
+    limitsTabUp(c.t)
     await settle()
     expect([a.asks.n, b.asks.n, c.asks.n]).toEqual([1, 1, 1])
   })
@@ -98,15 +98,15 @@ describe('once a minute for a key, one answer for every tab', () => {
   it('a failed ask, or an answer that does not read, keeps nothing; the next due after the minute asks again', async () => {
     let n = 0
     const a = tab('d1|.claude.json', async () => { n++; if (n === 1) throw new Error('the link dropped'); if (n === 2) return null; return REPORT(3) })
-    limitsTabUp('tab-a', a.t)
+    const asker = limitsTabUp(a.t)
     await settle()
     expect(a.took).toEqual([])
     now += LIMITS_ASK_EVERY_MS
-    limitsTabDue('tab-a')
+    asker.due()
     await settle()
     expect(a.took).toEqual([])
     now += LIMITS_ASK_EVERY_MS
-    limitsTabDue('tab-a')
+    asker.due()
     await settle()
     expect(a.took).toHaveLength(1)
   })
@@ -114,13 +114,13 @@ describe('once a minute for a key, one answer for every tab', () => {
   it('a tab gone takes nothing more, and its due asks nothing', async () => {
     let release: (r: HelperLimitsReport) => void = () => {}
     const a = tab('d1|.claude.json', () => new Promise<HelperLimitsReport>((r) => { release = r }))
-    limitsTabUp('tab-a', a.t)
-    limitsTabGone('tab-a')
+    const asker = limitsTabUp(a.t)
+    asker.gone()
     release(REPORT(1))
     await settle()
     expect(a.took).toEqual([])
     now += LIMITS_ASK_EVERY_MS
-    limitsTabDue('tab-a')
+    asker.due()
     await settle()
     expect(a.asks.n).toBe(1)
   })
@@ -128,10 +128,11 @@ describe('once a minute for a key, one answer for every tab', () => {
   it('a tab up again (a new connection) is asked for on its own connection', async () => {
     const first = tab('d1|.claude.json')
     const second = tab('d1|.claude.json', async () => REPORT(9))
-    limitsTabUp('tab-a', first.t)
+    const before = limitsTabUp(first.t)
     await settle()
     now += LIMITS_ASK_EVERY_MS
-    limitsTabUp('tab-a', second.t)
+    before.gone()
+    limitsTabUp(second.t)
     await settle()
     expect([first.asks.n, second.asks.n]).toEqual([1, 1])
     expect(first.took).toHaveLength(1)
@@ -142,13 +143,18 @@ describe('a sign-in asks now, whatever the minute (the sign-in\'s own rule bound
   it('asks on the tab\'s own connection, answers with the report and gives it to the key\'s tabs', async () => {
     let n = 0
     const a = tab('c1|.claude.json', async () => REPORT(++n))
-    limitsTabUp('tab-a', a.t)
+    const asker = limitsTabUp(a.t)
     await settle()
-    await expect(limitsAskNow('tab-a')).resolves.toEqual(REPORT(2))
+    await expect(asker.now()).resolves.toEqual(REPORT(2))
     expect(a.took.at(-1)!.report).toEqual(REPORT(2))
   })
-  it('a tab that registered none answers null', async () => {
-    await expect(limitsAskNow('tab-x')).resolves.toBeNull()
+  it('a tab gone answers null and asks nothing', async () => {
+    const a = tab('c1|.claude.json')
+    const asker = limitsTabUp(a.t)
+    await settle()
+    asker.gone()
+    await expect(asker.now()).resolves.toBeNull()
+    expect(a.asks.n).toBe(1)
   })
 })
 

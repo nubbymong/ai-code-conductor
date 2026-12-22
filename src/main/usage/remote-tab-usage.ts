@@ -82,11 +82,18 @@ export function usageViewOf(u: AccountUsage | null | undefined, staleShown = fal
   // Credits of an earlier fetch (creditsFetchedAt set: a running session's
   // figure carries none) are not this reading's, so no extra usage block is
   // drawn from them.
-  const c = u.creditsFetchedAt === undefined ? u.credits : undefined
-  if (!c || c.enabled !== true || typeof c.used !== 'number' || !Number.isFinite(c.used)) return { shown: true, buckets, extra: EXTRA_USAGE_OFF }
-  const limit = typeof c.limit === 'number' && Number.isFinite(c.limit) && c.limit > 0 ? c.limit : 0
+  const extra = extraOfCredits(u.creditsFetchedAt === undefined ? u.credits : undefined)
+  if (!extra) return { shown: true, buckets, extra: EXTRA_USAGE_OFF }
   // Extra usage follows the same rule as a window: the time of its own reading, the figure's.
-  return { shown: true, buckets, extra: { enabled: true, utilization: limit > 0 ? Math.round((c.used / limit) * 100) : 0, usedUsd: c.used, limitUsd: limit }, ...(at !== undefined ? { extraAt: at } : {}) }
+  return { shown: true, buckets, extra, ...(at !== undefined ? { extraAt: at } : {}) }
+}
+
+/** The extra usage block the strip draws from a reading's credits, or null when the account has none switched on (PARI42 PR 8:
+ *  one rule for this computer's reading and a machine's saved copy, usage/machine-copy.ts). */
+export function extraOfCredits(c: AccountUsage['credits']): RateLimitExtra | null {
+  if (!c || c.enabled !== true || typeof c.used !== 'number' || !Number.isFinite(c.used)) return null
+  const limit = typeof c.limit === 'number' && Number.isFinite(c.limit) && c.limit > 0 ? c.limit : 0
+  return { enabled: true, utilization: limit > 0 ? Math.round((c.used / limit) * 100) : 0, usedUsd: c.used, limitUsd: limit }
 }
 
 /** The status line fields a helper tab's frame carries for its account's

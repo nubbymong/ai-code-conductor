@@ -569,6 +569,7 @@ describe('the repair of what earlier builds filed', () => {
 // copy's own time, by a frame's own checks; it is no status of the tab's.
 describe('a machine\'s saved copy of the limits, filed for a helper tab (PARI42 PR 8)', () => {
   it('an older copy never replaces a newer window, and adds the windows the held figure lacks, with its own time', async () => {
+    writeCreds(Date.now() + HOUR)
     const checkedAt = Date.now() - HOUR
     h.disk = { [P]: { buckets: [five(50), week(20)], fetchedAt: checkedAt } }
     noteHelperTabSession('tab-1', P)
@@ -580,6 +581,7 @@ describe('a machine\'s saved copy of the limits, filed for a helper tab (PARI42 
   })
 
   it('a tab not open on the account files nothing', async () => {
+    writeCreds(Date.now() + HOUR)
     usage.recordHelperTabCopy('tab-9', P, { buckets: [five(10)], at: Date.now() })
     expect((await accountUsageNow(P)).buckets).toEqual([])
   })

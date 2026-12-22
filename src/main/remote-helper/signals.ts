@@ -45,6 +45,8 @@ import { toolsChangedOn, wireToolStreams, type HelperToolLink } from '../session
 import type { ProviderId } from '../../shared/providers/ids'
 import type { ProviderRemoteLaunch, RemoteAccountUsage, RemoteLaunch, RemoteLaunchOptions, RemoteStatusLine } from '../providers/types'
 import { keepFields } from './session-files'
+import { limitsTabUp, type LimitsAsker, type LimitsTab } from './machine-limits'
+import type { HelperLimitsReport } from '../../shared/helper-limits'
 
 /** What a remote tab's status line, hook events and tool streams need of the app. */
 export interface RemoteSignalDeps {
@@ -76,7 +78,11 @@ export interface RemoteSignalDeps {
    *  (ProviderRemoteLaunch.accountUsage, this computer's own usage read of
    *  that account), undefined when it gives none, so nothing is looked up.
    *  Absent: the tab names no account. */
-  account?(appPtyId: string, read: HostAccountRead, usage: RemoteAccountUsage | undefined): void
+  account?(appPtyId: string, read: HostAccountRead, usage: RemoteAccountUsage | undefined, binding?: 'own' | 'folder'): void
+  /** 2.1.3-beta.42 (PARI42 PR 8): one answer of the limits read for the tab (./machine-limits.ts, or an older holder's field read at
+   *  a start, ./host-reads.ts), received at `receivedAt` by this computer's clock (session-signals/helper-status.ts
+   *  noteHelperLimits). Absent: not told. */
+  limits?(appPtyId: string, report: HelperLimitsReport, receivedAt: number): void
   /** Whether this start of the tab launched its session or attached to one
    *  kept for it, on the machine `machineId` (its did), once its holder
    *  answered (owner, 12 Dec 2026; session-signals/helper-status.ts noteHelperStart:
@@ -147,6 +153,11 @@ export class RemoteSignals {
   private shown = false
   /** The wait of one start for a status line, while it runs (D35). */
   private wait: ReturnType<typeof setTimeout> | null = null
+  /** PARI42 PR 8: the start's binding, for the header, and the windows its status line last reported. */
+  private binding: 'own' | 'folder' | undefined
+  private windows = ''
+  /** PARI42 PR 8: the asker of the tab's newest connection for its machine's copy of the limits (./machine-limits.ts). */
+  private asker: LimitsAsker | null = null
 
   constructor(private readonly o: RemoteSignalsOptions) {
     this.launch = o.launch
@@ -177,9 +188,37 @@ export class RemoteSignals {
    *  tab's account, by the folder it runs in). */
   account(read: HostAccountRead, options?: RemoteLaunchOptions): void {
     try {
-      this.o.deps.account?.(this.o.appPtyId, read, this.o.via.accountUsage?.(options))
+      const usage = this.o.via.accountUsage?.(options)
+      if (this.binding) this.o.deps.account?.(this.o.appPtyId, read, usage, this.binding)
+      else this.o.deps.account?.(this.o.appPtyId, read, usage)
     } catch (err) {
       this.o.log(`[remote-helper] ${this.o.appPtyId}: the account read did not reach the tab (${(err as Error).message})`)
+    }
+  }
+
+  /** PARI42 PR 8: whether this start runs on the account's own folder or on the machine's own sign-in, told with its account. */
+  bound(binding: 'own' | 'folder'): void {
+    this.binding = binding
+  }
+
+  /** PARI42 PR 8: a connection of the tab's is up and asks for its machine's copy of the limits; the one before it asks and takes
+   *  nothing more. */
+  limitsFrom(tab: LimitsTab): void {
+    this.asker?.gone()
+    this.asker = limitsTabUp(tab)
+  }
+
+  /** PARI42 PR 8: the copy asked at once on the tab's connection (a sign-in inside a container tab); null with no asker. */
+  askLimitsNow(): Promise<HelperLimitsReport | null> {
+    return this.asker ? this.asker.now() : Promise.resolve(null)
+  }
+
+  /** PARI42 PR 8: one answer of the limits read for the tab. */
+  limits(report: HelperLimitsReport, receivedAt: number): void {
+    try {
+      this.o.deps.limits?.(this.o.appPtyId, report, receivedAt)
+    } catch (err) {
+      this.o.log(`[remote-helper] ${this.o.appPtyId}: the machine's copy of the limits did not reach the tab (${(err as Error).message})`)
     }
   }
 
@@ -240,6 +279,9 @@ export class RemoteSignals {
   stop(): void {
     this.stopWaiting()
     this.shown = false
+    this.windows = ''
+    this.asker?.gone()
+    this.asker = null
   }
 
   /** One hook event's payload as the tab keeps it: cut to the launch's
@@ -255,6 +297,16 @@ export class RemoteSignals {
       this.o.log(`[remote-helper] ${this.o.appPtyId}: a hook event's fields did not read (${(err as Error).message})`)
       return {}
     }
+  }
+
+  /** PARI42 PR 8: windows other than the last status line's are new ones. */
+  private noteWindows(line: RemoteStatusLine): void {
+    const l = line as Readonly<Record<string, unknown>>
+    if (l.rateLimitCurrent === undefined && l.rateLimitWeekly === undefined) return
+    const windows = [l.rateLimitCurrent, l.rateLimitCurrentResets, l.rateLimitWeekly, l.rateLimitWeeklyResets].join('|')
+    if (windows === this.windows) return
+    this.windows = windows
+    try { this.asker?.due() } catch { /* the asker's own */ }
   }
 
   /** A connection of the tab's (its launch's or one that attached again). */
@@ -281,6 +333,7 @@ export class RemoteSignals {
       if (!line) return
       this.shown = true
       this.stopWaiting()
+      this.noteWindows(line)
       if (kept) {
         try { deps.relinked?.(appPtyId) } catch (err) { this.o.log(`[remote-helper] ${appPtyId}: a link that came back did not reach the tab (${(err as Error).message})`) }
       }

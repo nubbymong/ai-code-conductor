@@ -109,6 +109,8 @@ export function useStatuslineSubscription(sessionId: string) {
       // arrive clear it, as a reading clears usageUnavailable.
       if (data.usageBuckets != null && data.usageBuckets.length > 0) updates.remoteUsageNotShown = undefined
       else if (data.remoteUsageNotShown) updates.remoteUsageNotShown = data.remoteUsageNotShown
+      // 2.1.3-beta.42 (PARI42 PR 8): such a tab's binding (main's own), for the header's sign-in state.
+      if (data.remoteAccountBinding) updates.accountBinding = data.remoteAccountBinding
       // 2.1.3-beta.35 (CXSB): the sandbox screen main read on the run, or
       // none any more (null). Main's own: only its sends carry the object.
       if ('sandboxState' in data) updates.sandboxState = data.sandboxState ?? undefined

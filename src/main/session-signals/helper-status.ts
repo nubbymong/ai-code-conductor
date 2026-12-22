@@ -4,8 +4,10 @@
 // statusline-watcher.ts as it was; the status line's window is now the one
 // status-post.ts holds).
 import { canonicaliseEmail } from '../../shared/account-chip-color'
-import { REMOTE_ACCOUNT_NOT_SHOWN, type RemoteAccountNotShown, type RemoteUsageNotShown, type StatuslineData } from '../../shared/types'
+import { REMOTE_ACCOUNT_NOT_SHOWN, type RateLimitExtra, type RemoteAccountNotShown, type RemoteUsageNotShown, type StatuslineData } from '../../shared/types'
 import type { RemoteAccountUsage } from '../providers/types'
+import type { HelperLimitsReport } from '../../shared/helper-limits'
+import { machineCopyReading, type MachineCopyReading } from '../usage/machine-copy'
 import { EXTRA_USAGE_OFF, RemoteTabUsageReader, heldProfileFor, helperFrameBuckets } from '../usage/remote-tab-usage'
 import { CHECKED_WINDOW_KEYS, windowsAgainstHeld, windowsDrawn } from '../usage/reset-agreement'
 import type { UsageBucket } from '../../shared/usage-types'
@@ -252,6 +254,13 @@ interface HelperAccount {
    *  is not filed under this start's account. Cleared by the first frame
    *  with other windows. */
   earlierWindows?: string
+  /** PARI42 PR 8: the last answer of the limits read this run's tab was given, and when, by this computer's clock: judged again
+   *  against the account each start reads (noteHelperLimits). */
+  report?: { report: HelperLimitsReport; receivedAt: number }
+  /** PARI42 PR 8: the saved copy of the limits whose two account names agree with this start's account: one more reading of it. */
+  copy?: MachineCopyReading
+  /** PARI42 PR 8: whether the start runs on the account's own folder or on the machine's own sign-in, for the header. */
+  binding?: 'own' | 'folder'
 }
 
 const helperAccounts = new Map<string, HelperAccount>()
@@ -306,33 +315,42 @@ function helperAccountFields(appPtyId: string): Partial<StatuslineData> {
   const out: Partial<StatuslineData> = {}
   if (st.email) out.accountEmail = st.email
   else if (st.accountNotShown) out.remoteAccountNotShown = st.accountNotShown
+  if (st.binding) out.remoteAccountBinding = st.binding
   let why: RemoteUsageNotShown | undefined = st.usageNotShown
-  if (st.profileId && st.usage) {
-    const view = readerFor(st.usage).newest(st.profileId)
-    if (view?.shown) {
-      // What the strip draws: the tab's own windows and the reading held of
-      // the account as one list (PARI42 D10). A reading the tab's own windows
-      // contradict is another account's: none of it is drawn, nor its extra usage.
-      // Only against a reading that names the same windows (their keys): a
-      // provider whose limits have other keys than these two is drawn as it came,
-      // by key and not by provider.
-      const now = helperNow()
-      const own = (st.ownWindows ?? []).length > 0 && view.buckets.some((b) => st.ownWindows!.some((o) => o.key === b.key)) ? st.ownWindows! : []
-      const another = own.length > 0 && windowsAgainstHeld(own, view.buckets, now) === 'contradicts'
-      const buckets = sanitiseUsageBuckets(windowsDrawn(own, [view.buckets], now))
-      const extra = another ? null : sanitiseRateLimitExtra(view.extra)
-      if (buckets && buckets.length > 0) out.usageBuckets = buckets as StatuslineData['usageBuckets']
-      else why = 'no-reading'
-      // A figure the gate refuses switches the block off: the strip keeps
-      // the last extra usage it was given, so leaving it out would leave an
-      // earlier reading's block showing.
-      out.rateLimitExtra = extra ?? { ...EXTRA_USAGE_OFF }
-      if (extra?.enabled === true && view.extraAt !== undefined) out.rateLimitExtraAt = view.extraAt
-    } else if (view) {
-      why = view.why
-    }
-    // No reading yet: nothing, so no empty or zero bar shows while it comes.
+  const held = st.profileId && st.usage ? readerFor(st.usage).newest(st.profileId) : undefined
+  const view = held?.shown ? held : undefined
+  const now = helperNow()
+  // What the strip draws: the tab's own windows, the reading held of the
+  // account and the machine's saved copy of it as one list (PARI42 D10, PR 8).
+  // A reading the tab's own windows contradict is another account's: none of
+  // it is drawn, nor its extra usage.
+  const mine = st.ownWindows ?? []
+  const another = (buckets: UsageBucket[]): boolean => mine.length > 0 && windowsAgainstHeld(mine, buckets, now) === 'contradicts'
+  const copy = st.copy && !another(st.copy.buckets) ? st.copy : undefined
+  if (view || copy) {
+    const readings = [...(view ? [view.buckets] : []), ...(copy ? [copy.buckets] : [])]
+    // The own windows only against readings that name the same windows (their
+    // keys): a provider whose limits have other keys than these two is drawn
+    // as it came, by key and not by provider.
+    const own = mine.length > 0 && readings.some((r) => r.some((b) => mine.some((o) => o.key === b.key))) ? mine : []
+    const buckets = sanitiseUsageBuckets(windowsDrawn(own, readings, now))
+    // Extra usage: the newer of the held reading's and the copy's (both times this computer's).
+    const extras: Array<{ extra: RateLimitExtra; at: number | undefined }> = []
+    if (view && !another(view.buckets) && view.extra.enabled) extras.push({ extra: view.extra, at: view.extraAt })
+    if (copy?.extra) extras.push({ extra: copy.extra, at: copy.at })
+    const newest = extras.sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0]
+    const extra = sanitiseRateLimitExtra(newest?.extra ?? (view && !another(view.buckets) ? view.extra : EXTRA_USAGE_OFF))
+    if (buckets && buckets.length > 0) { out.usageBuckets = buckets as StatuslineData['usageBuckets']; why = undefined }
+    else why = 'no-reading'
+    // A figure the gate refuses switches the block off: the strip keeps
+    // the last extra usage it was given, so leaving it out would leave an
+    // earlier reading's block showing.
+    out.rateLimitExtra = extra ?? { ...EXTRA_USAGE_OFF }
+    if (extra?.enabled === true && newest?.at !== undefined) out.rateLimitExtraAt = newest.at
+  } else if (held && !held.shown) {
+    why = held.why
   }
+  // No reading yet: nothing, so no empty or zero bar shows while it comes.
   if (why) {
     out.remoteUsageNotShown = why
     // An earlier start's bars and extra usage (another account) are cleared.
@@ -429,13 +447,17 @@ function endHelperTabSession(appPtyId: string, st: HelperAccount | undefined): v
  * reads the usage of an account this computer holds through that source.
  * With no source, nothing is looked up: the strip says "not available".
  */
-export function setHelperAccount(appPtyId: string, read: HelperAccountRead, usage: RemoteAccountUsage | undefined): void {
+export function setHelperAccount(appPtyId: string, read: HelperAccountRead, usage: RemoteAccountUsage | undefined, binding?: 'own' | 'folder'): void {
   // The earlier start's session on its account is over: this start reads its own.
   const earlier = helperAccounts.get(appPtyId)
   endHelperTabSession(appPtyId, earlier)
   const gen = ++helperAccountGen
   const email = read && 'account' in read ? sanitiseRemoteAccountEmail(read.account) : undefined
   const st: HelperAccount = { gen }
+  const bound = binding ?? earlier?.binding
+  if (bound) st.binding = bound
+  // The run's last answer of the limits read is judged again against this start's account (PARI42 PR 8).
+  if (earlier?.report) st.report = earlier.report
   // Another account than the earlier start's: that start's last windows
   // (or the ones it was still waiting to see pass) are not this account's.
   const carried = earlier?.seenWindows ?? earlier?.earlierWindows
@@ -448,6 +470,7 @@ export function setHelperAccount(appPtyId: string, read: HelperAccountRead, usag
   if (!email || !source) st.usageNotShown = 'own-sign-in'
   else st.usage = source
   helperAccounts.set(appPtyId, st)
+  applyHelperCopy(st)
   deliverHelperAccount(appPtyId)
   if (!email || !source) {
     st.resolved = true
@@ -485,7 +508,54 @@ export function setHelperAccount(appPtyId: string, read: HelperAccountRead, usag
     if (now.statusSeen) tellTabStatus(appPtyId, now)
     await readHelperUsage(appPtyId, gen)
     await applyHelperStart(appPtyId)
+    // A copy that came before the account was found here is filed now (PARI42 PR 8).
+    const found = helperAccounts.get(appPtyId)
+    if (found?.gen === gen) fileHelperCopy(appPtyId, found)
   })().catch(() => { /* a reading that fails shows not available */ })
+}
+
+/**
+ * 2.1.3-beta.42 (PARI42 PR 8, scope 5.2 and 5.4): the answer of the limits read for one tab (the holder's `limits.report`, or an
+ * older holder's field read), received at `receivedAt` by this computer's clock. The copy is taken only when both account names
+ * agree: it belongs to the folder's sign-in (its accountUuid is the folder's account's), and that sign-in is the tab's (the
+ * folder's address is the tab's, in the canonical form). Then it is one more reading of what the strip draws, and, for an account
+ * this computer holds, filed under it with its own time. Otherwise nothing is drawn or filed. It never moves the tab's account.
+ */
+export function noteHelperLimits(appPtyId: string, report: HelperLimitsReport, receivedAt: number): void {
+  const st = helperAccounts.get(appPtyId)
+  if (!st) return
+  st.report = { report, receivedAt }
+  if (!applyHelperCopy(st)) return
+  deliverHelperAccount(appPtyId)
+  fileHelperCopy(appPtyId, st)
+}
+
+/** Takes the copy of the run's last answer for this start's account, when both names agree; a copy older than the one held
+ *  replaces nothing. True when it was taken. */
+function applyHelperCopy(st: HelperAccount): boolean {
+  const held = st.report
+  if (!held || !st.email) return false
+  const { copy, account } = held.report
+  if (!copy || !account || copy.accountUuid !== account.uuid || canonicaliseEmail(account.email) !== canonicaliseEmail(st.email)) return false
+  const reading = machineCopyReading(held.report, held.receivedAt)
+  if (!reading || (st.copy && reading.at < st.copy.at)) return false
+  st.copy = reading
+  return true
+}
+
+/** The copy, handed to the tab's usage source for the account this computer holds (RemoteAccountUsage.tabCopy), in the order of the
+ *  tab's calls; the strip's reading is then read again. */
+function fileHelperCopy(appPtyId: string, st: HelperAccount): void {
+  const source = st.usage
+  const copy = st.copy
+  if (!st.profileId || !source?.tabCopy || !copy) return
+  const { gen, profileId } = st
+  const reading = { buckets: copy.buckets, ...(copy.credits ? { credits: copy.credits } : {}), at: copy.at }
+  void inTabOrder(appPtyId, () => source.tabCopy?.(appPtyId, profileId, reading)).then(async () => {
+    if (helperAccounts.get(appPtyId)?.gen !== gen) return
+    readerFor(source).markDue(profileId)
+    await readHelperUsage(appPtyId, gen)
+  }).catch(() => { /* a reading that fails shows not available */ })
 }
 
 /**
@@ -540,6 +610,8 @@ async function applyHelperStart(appPtyId: string): Promise<void> {
   const want = kept.profileId !== null && st.held?.some((p) => p.id === kept.profileId) ? kept.profileId : undefined
   if (want === st.profileId) return
   // The session kept for the tab runs on the account it was launched on.
+  // A copy taken for the account the start read is not that one's (PARI42 PR 8).
+  st.copy = undefined
   endHelperTabSession(appPtyId, st)
   const gen = st.gen
   st.profileId = want
@@ -556,6 +628,7 @@ async function applyHelperStart(appPtyId: string): Promise<void> {
   const named = typeof source.account === 'string' && source.account !== ''
   const label = named ? undefined : sanitiseRemoteAccountEmail(st.held?.find((p) => p.id === want)?.accountEmail)
   if (label) { st.email = label; st.accountNotShown = undefined }
+  applyHelperCopy(st)
   if (source.tabSession) await inTabOrder(appPtyId, () => source.tabSession?.(appPtyId, want))
   if (helperAccounts.get(appPtyId)?.gen !== gen) return
   if (st.statusSeen) tellTabStatus(appPtyId, st) // the session was opened afresh: what this start's status said is told again (PARI42 D18)

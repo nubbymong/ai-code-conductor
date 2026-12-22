@@ -551,6 +551,9 @@ export interface StatuslineData {
    *  usage are not shown, and why (the strip says "not available" with it).
    *  Set and dropped as `remoteAccountNotShown` is. */
   remoteUsageNotShown?: RemoteUsageNotShown
+  /** 2.1.3-beta.42 (PARI42 PR 8): such a tab runs on its account's own folder on its machine, or on the machine's own sign-in
+   *  (the start's binding, so the header judges its sign-in as main does). Set and dropped as `remoteAccountNotShown` is. */
+  remoteAccountBinding?: 'own' | 'folder'
   /** Active-account email surfaced by the bridge script. Renderer displays it left of the model name. */
   accountEmail?: string
   /** Pre-computed by main process via `colourForEmail()` as an identity-palette KEY;

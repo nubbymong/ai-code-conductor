@@ -612,6 +612,25 @@ export function recordHelperTabUsage(tabId: string, profileId: string, buckets: 
   fileLiveReading(tabId, profileId, clean, now)
 }
 
+/**
+ * 2.1.3-beta.42 (PARI42 PR 8, scope 5.4): the saved copy of the limits the tab's machine keeps (both of its account names agreed),
+ * filed under the account the tab is open on by a frame's own checks, with the copy's own time, `at`: an older copy never replaces
+ * a newer window, it only fills the windows the held figure lacks. It is no status of the tab's (PARI42 D18) and no live reading of
+ * the session's.
+ */
+export function recordHelperTabCopy(tabId: string, profileId: string, reading: { buckets: unknown; credits?: CreditsInfo; at: number }, now: number = Date.now()): void {
+  if (typeof tabId !== 'string' || !tabId || typeof profileId !== 'string' || !profileId) return
+  if (!Array.isArray(reading.buckets) || !Number.isFinite(reading.at)) return
+  const clean = reading.buckets.filter(isLiveBucket)
+  if (clean.length === 0) return
+  if (!remoteSessionsOnProfile(profileId).includes(tabId)) return
+  hydrateSnapshots()
+  if (!helperFrameMayBeFiled(tabId, clean, lastGoodUsage.get(profileId)?.buckets, now, (why) => noteHelperFrameRefused(tabId, why))) return
+  const buckets = clean.map(({ readingAt: _at, ...b }) => b)
+  rememberReading(profileId, { buckets, fetchedAt: Math.min(reading.at, now), ...(reading.credits ? { credits: reading.credits } : {}) }, false)
+  saveSnapshotsSoon()
+}
+
 /** Whether a session reports usage on the app's status line: false for one
  *  launched without it (per-session-settings.ts
  *  sessionLaunchedWithoutAppStatusLine), set by main. Unset, or for a session

@@ -1,7 +1,7 @@
 import type { BrowserWindow } from 'electron'
 import type { IPty, IPtyForkOptions } from 'node-pty'
 import type { CodexOptions, LegacyVersion, PromptButtonResult, ProviderId, SessionSandboxState, SshConfig, StatuslineData, SubmitTextResult } from '../../shared/types'
-import type { AccountUsage, UsageBucket } from '../../shared/usage-types'
+import type { AccountUsage, CreditsInfo, UsageBucket } from '../../shared/usage-types'
 import type { RealmOwnership } from '../../shared/providers'
 import type { HarnessStatus } from '../../shared/providers/harness'
 import type { AccountLease } from './core'
@@ -348,6 +348,9 @@ export interface RemoteAccountUsage {
    *  reported for that account (usage/remote-tab-usage.ts
    *  helperFrameBuckets), as its session's live reading. Absent: not kept. */
   tabReading?(tabId: string, profileId: string, buckets: UsageBucket[]): void | Promise<void>
+  /** 2.1.3-beta.42 (PARI42 PR 8): the saved copy of the limits the tab's machine keeps, both of its account names agreed, with the
+   *  time it was read there by this computer's clock (`at`): filed under that account by a frame's checks. Absent: not kept. */
+  tabCopy?(tabId: string, profileId: string, reading: { buckets: UsageBucket[]; credits?: CreditsInfo; at: number }): void | Promise<void>
   /** PARI42 D18: the tab has sent a status (any frame of its status line, with or without a window in it, also the one its holder
    *  kept and replays at an attach), told after the tab's session on its account is open. A provider that counts a session's account
    *  in use only while the session reports (Claude Code's, whose status line the app can switch off: the session then runs on the
@@ -620,6 +623,10 @@ export interface ProviderRemoteLaunch {
    *  (remote-helper/host-reads.ts readHostForStart). Absent or null: no
    *  account is read for the tab. */
   accountField?(options: RemoteLaunchOptions, machine: RemoteLaunchMachine): RemoteHostField | null
+  /** 2.1.3-beta.42 (PARI42 PR 8, scope 5.2): the file, under the home folder there, in which the CLI keeps a saved copy of its
+   *  limits and the account it belongs to, in the shape the helper's limits read takes (`limits.read`, and the field name
+   *  `usageLimits` of an older holder): the same file as the account field's. Absent: the CLI keeps none, and nothing asks. */
+  limitsCopyFile?(options: RemoteLaunchOptions, machine: RemoteLaunchMachine): string | null
   /** 2.1.3-beta.19 section 3: the source of the tab's
    *  weekly bars and extra usage for the account its account field named:
    *  this computer's own reading of that account, when it holds it. Handed

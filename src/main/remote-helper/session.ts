@@ -142,6 +142,8 @@ import { sessionFilesInput } from './session-files'
 import { PLUGIN_FLAT_NAMES } from '../canvas/canvas-plugin-text'
 import { readHostForStart } from './host-reads'
 import { RemoteSignals, type RemoteSignalDeps } from './signals'
+import { limitsTabOf } from './machine-limits'
+import type { HelperLimitsReport } from '../../shared/helper-limits'
 import { launchFailure, launchHash, machineName, refusalText, type LaunchWords, type RemoteMachineRecord } from './machines'
 import type { ScriptHost } from './host-scripts'
 import { hasWindowsScript, windowsUploadLines } from './scripts-windows'
@@ -2768,12 +2770,31 @@ export class RemoteDriver implements HelperPtyDriver {
    * helper copy the app put on the machine (review MINOR).
    */
   attachedOn(conn: HolderConnection): void {
+    this.askLimits(conn)
     if (conn.isClosed || !this.takesInbox()) return
     if (!conn.inbox) {
       try { decisionInbox()?.noteRoute(this.o.appPtyId, noInboxWhy(conn.hello.helperVersion, this.o.machine.helper?.version)) } catch { /* the record's own */ }
       return
     }
     this.attachInbox(conn)
+  }
+
+  /** 2.1.3-beta.42 (PARI42 PR 8, scope 5.3): the tab's connection is up (its holder answered its attach, so the ask is at no
+   *  start's expense): it asks its machine, or the container on it, for the saved copy of the limits of the sign-in folder the tab
+   *  runs on (machine-limits.ts, at most once a minute for each). Only on a connection that acked `limits`, for a provider that
+   *  names the file (ProviderRemoteLaunch.limitsCopyFile). */
+  private askLimits(conn: HolderConnection): void {
+    const plan = this.current.plan
+    if (conn.isClosed || !plan || !this.signals) return
+    let file: string | null = null
+    try { file = plan.via.limitsCopyFile?.(plan.options, this.o.machine) ?? null } catch { file = null }
+    const tab = limitsTabOf({ conn, did: this.o.machine.did, file, take: (report, at) => this.signals?.limits(report, at) })
+    if (tab) this.signals.limitsFrom(tab)
+  }
+
+  /** PARI42 PR 8: the machine's copy of the limits asked at once on the tab's connection (a sign-in inside a container tab). */
+  askLimitsNow(): Promise<HelperLimitsReport | null> {
+    return this.signals ? this.signals.askLimitsNow() : Promise.resolve(null)
   }
 
   /** 2.1.3-beta.31: one connection that acked `inbox`, attached to the
@@ -2867,6 +2888,7 @@ export class RemoteDriver implements HelperPtyDriver {
    */
   private async launchWithReads(plan: RemoteLaunchPlan, sid: string): Promise<{ launch: RemoteLaunch; files: RemoteHostFile[] }> {
     let files: Awaited<ReturnType<typeof readHostForStart>>['files']
+    if (this.boundTo) this.signals?.bound(this.boundTo)
     try {
       files = (await readHostForStart({ runner: this.o.runner, machine: this.o.machine, installId: this.o.installId, log: this.o.log, ...(this.signals ? { signals: this.signals } : {}) }, plan, sid)).files
     } catch (err) {
@@ -4111,6 +4133,12 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     if (this.driver.closed) return false
     this.endOnKill = false
     return true
+  }
+
+  /** 2.1.3-beta.42 (PARI42 PR 8): the copy of the limits the tab's machine (or the container it runs in) keeps, asked at once on
+   *  the tab's connection (a sign-in inside a container tab, sign-in-notice.ts); null where nothing can ask. */
+  askLimitsNow(): Promise<HelperLimitsReport | null> {
+    return this.driver.askLimitsNow()
   }
 
   /** A close, a Restart, a quit or an update. A holder that runs until it is

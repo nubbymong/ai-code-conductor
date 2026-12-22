@@ -1617,9 +1617,10 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       ...(anchored ? { anchored: true } : {}),
       // 2.1.3-beta.42 (PARI42 PR 5, D8): a sign-in inside the session (its provider's notice) reads this machine once, and the tab takes the
       // account found, with the usage source of the launch the start made (the driver's current plan: a tab bound to the machine's own
-      // sign-in started on that, not on its account folder's plan). None for a tab apart (a container: its account is the container's, which
-      // that read does not see; PR 8's `limits.read` is its door), and none for a provider that names no notice or has no accounts on hosts.
-      ...(d.signals ? { signals: notingTyping(watchingSignIn(remote.conversationOf ? keepingConversation(d.signals, remote, remoteCwd(sshHere.remotePath, mm.home), mm.did) : d.signals, remote, signInTabOf({ apart, machine: m, accounts, profileId, usage: () => remote.accountUsage?.(pty.launchOptions ?? plan.options) }), { read: (rec, via) => readMachineAccounts(accountsCtx(d), rec, via), log: d.log })) } : {}),
+      // sign-in started on that, not on its account folder's plan). A tab in a container reads its container's own door instead (its
+      // account is the container's: PARI42 PR 8's `limits.read`, for a provider that keeps a copy of the limits), and none for a
+      // provider that names no notice or has no accounts on hosts.
+      ...(d.signals ? { signals: notingTyping(watchingSignIn(remote.conversationOf ? keepingConversation(d.signals, remote, remoteCwd(sshHere.remotePath, mm.home), mm.did) : d.signals, remote, signInTabOf({ apart, machine: m, accounts, profileId, usage: () => remote.accountUsage?.(pty.launchOptions ?? plan.options), ...(run && remote.limitsCopyFile ? { readAccount: async () => (await pty.askLimitsNow())?.account?.email ?? null } : {}) }), { read: (rec, via) => readMachineAccounts(accountsCtx(d), rec, via), log: d.log })) } : {}),
       ...(account ? { account } : {}),
       ...(sudo ? { sudo } : {}),
       // Never attached to the session its CLI's Restart ended.

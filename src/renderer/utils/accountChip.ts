@@ -241,6 +241,9 @@ export interface CliSignInSession {
   remoteDid?: string
   /** The account the tab's start read on its machine; used only where the tab runs on the machine's own sign-in. */
   accountEmail?: string
+  /** Main's word of where an account tab runs there: its account's own folder, or the machine's own sign-in (PARI42 PR 8). Absent
+   *  (nothing told yet): inferred from the read (machineKind). */
+  accountBinding?: 'own' | 'folder'
 }
 
 /** One machine's last read, for the account a tab is on (`accountId`, as its provider names it: sessionHostAccountId) or, with none
@@ -253,17 +256,24 @@ export interface CliSignInSession {
  *  /login in the session made the machine's own sign-in another address: its own folder never held a sign-in. A tab that read an
  *  address there (`tabEmail`: its start's, or the sign-in's it moved to) is judged by the machine's own sign-in as the one with no
  *  account is, when its provider's accounts take it (`takesOwn`); a tab that read none started nothing there, and its account's own
- *  state stands. */
-function machineKind(read: HostMachineAccounts | undefined, accountId: string | undefined, tabEmail: string | undefined, takesOwn: boolean): CliSignInKind {
+ *  state stands.
+ *
+ *  Main tells the header the start's binding (PARI42 PR 8), which the above infers only when it is not told: a tab on the machine's
+ *  own sign-in is judged by that one whatever its folder says, and a tab on its own folder by the folder alone. A folder signed in
+ *  as the account the tab is on (it took it at a /login in the session) is signed in, as a local tab is after one. */
+function machineKind(read: HostMachineAccounts | undefined, accountId: string | undefined, tabEmail: string | undefined, takesOwn: boolean, binding: 'own' | 'folder' | undefined): CliSignInKind {
   if (!read || !read.ok) return 'not-read'
   if (accountId !== undefined) {
     const a = read.accounts.find((x) => x.profileId === accountId)
     if (!a) return 'not-read'
-    if (a.state === 'not-signed-in' && takesOwn && tabEmail) {
+    const onOwn = binding === 'own' || (binding === undefined && a.state === 'not-signed-in' && takesOwn)
+    if (onOwn && tabEmail) {
       const own = read.own
       if (!own?.credentials) return 'signed-out'
       return own.identity && canonicaliseEmail(tabEmail) !== canonicaliseEmail(own.identity) ? 'other-account' : 'signed-in'
     }
+    const identity = a.facts?.identity
+    if (binding === 'folder' && a.state === 'someone-else' && tabEmail && identity && canonicaliseEmail(identity) === canonicaliseEmail(tabEmail)) return 'signed-in'
     return MACHINE_READ_KIND[a.state]
   }
   const own = read.own
@@ -285,7 +295,7 @@ export function cliSignInOf(session: CliSignInSession, here: CliSignInKind, mach
   const machine = sessionMachine(session, machines.machines)
   if (!machine) return { kind: 'not-read', place: 'machine' }
   const read = hostAccountsIn(machines.byProvider, session.provider, machine.did)
-  const kind = machineKind(read, sessionHostAccountId(session), session.accountEmail, !signsInByRegistry(session.provider))
+  const kind = machineKind(read, sessionHostAccountId(session), session.accountEmail, !signsInByRegistry(session.provider), session.accountBinding)
   return { kind, place: 'machine', machine: machineLabel(machine) }
 }
 

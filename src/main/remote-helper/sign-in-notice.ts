@@ -20,8 +20,10 @@
  * the account the tab is on puts the filing back as it was. Only the tab's own notice moves it: another tab on the machine, and the
  * folder's sign-in done elsewhere, never do.
  *
- * A tab in a container makes no read here (its account is the container's, which this read does not see; the container's own door is
- * PR 8's, `limits.read`): the caller hands none, and the signals come back as they are.
+ * A tab in a container (PARI42 PR 8): its account is the container's, which the read of the machine's accounts does not see, so
+ * after its notice the app asks the container's holder `limits.read` once (machine-limits.ts limitsAskNow), at most once a minute
+ * for a tab, and takes the address the answer's account names. A container tab whose provider keeps no copy of the limits, or whose
+ * holder does not offer the read, is not watched or names nobody.
  *
  * The notice is untrusted input from the machine: it can only ask for that one bounded read, and what the read finds is passed
  * through the same gates every account label is (host-accounts.ts identityOf, then sanitiseRemoteAccountEmail).
@@ -47,10 +49,12 @@ export function _resetSignInReadsForTest(): void {
 export interface SignInTab {
   /** The machine it runs on. */
   machine: RemoteMachineRecord
-  /** Its provider's accounts as they sign in on a host. */
-  accounts: RemoteAccounts
+  /** Its provider's accounts as they sign in on a host; none for a tab in a container, which reads its own door (`readAccount`). */
+  accounts?: RemoteAccounts
   /** The account folder it runs in (its profile id), or none on the machine's own sign-in. */
   profileId: string | undefined
+  /** A tab in a container: the address its container's sign-in names now, read through its holder; null when nothing names one. */
+  readAccount?(): Promise<string | null>
   /** The provider package's usage source for the account the tab moves to (RemoteSignals.account hands it with each start's read). */
   usage(): RemoteAccountUsage | undefined
 }
@@ -70,7 +74,7 @@ export interface SignInDeps {
  *  unless its provider's accounts never take it (RemoteAccounts.folderMatch 'folder': the same person's other workspace has the same
  *  address). None for a read that did not answer, an account the read does not list, a sign-in that holds no credentials, and one that
  *  names nobody. */
-function accountOf(found: HostMachineAccounts, tab: Pick<SignInTab, 'accounts' | 'profileId'>): string | null {
+function accountOf(found: HostMachineAccounts, tab: { accounts: RemoteAccounts; profileId: string | undefined }): string | null {
   if (!found.ok) return null
   const own = (): string | null => (found.own?.credentials === true ? found.own.identity : null)
   if (tab.profileId === undefined) return own()
@@ -86,21 +90,27 @@ async function onNotice(appPtyId: string, signals: RemoteSignalDeps, tab: SignIn
   setFilesOnAgreement(appPtyId, true)
   const did = tab.machine.did
   const at = deps.now?.() ?? Date.now()
-  const last = lastReadAt.get(did)
+  // A container tab's read is its own container's, so its minute is the tab's.
+  const minute = tab.readAccount ? `tab:${appPtyId}` : did
+  const last = lastReadAt.get(minute)
   if (last !== undefined && at - last < SIGN_IN_READ_EVERY_MS) {
     deps.log(`[remote-helper] ${appPtyId}: a sign-in in the session, and its machine was read less than a minute ago: not read again, the tab files on agreement`)
     return
   }
-  lastReadAt.set(did, at)
-  let found: HostMachineAccounts
+  lastReadAt.set(minute, at)
+  let account: string | null
   try {
-    found = await deps.read(tab.machine, tab.accounts)
+    if (tab.readAccount) account = await tab.readAccount()
+    else {
+      const accounts = tab.accounts
+      if (!accounts) return
+      account = accountOf(await deps.read(tab.machine, accounts), { accounts, profileId: tab.profileId })
+    }
   } catch (err) {
     deps.log(`[remote-helper] ${appPtyId}: the accounts on its machine did not read after a sign-in in the session (${(err as Error).message})`)
     return
   }
   if (over()) return
-  const account = accountOf(found, tab)
   if (!account) {
     deps.log(`[remote-helper] ${appPtyId}: after a sign-in in the session, the machine's read names no account for the tab: it stays as it was, on agreement`)
     return
@@ -110,12 +120,13 @@ async function onNotice(appPtyId: string, signals: RemoteSignalDeps, tab: SignIn
 }
 
 /** What the start hands the watch of the tab it starts: the tab, or none for one that makes no read here. `apart`: the tab runs in a
- *  container (its account is the container's, which a read of the machine's accounts does not see; PR 8's `limits.read` is its door,
- *  and it joins this one's half of D8 there). `accounts`: its provider's accounts as they sign in on a host, none for a provider that has
- *  none there. `usage` is asked at each move and gives the provider package's source for the launch the start made, as that start's
+ *  container (its account is the container's, which a read of the machine's accounts does not see): it is watched when it has its
+ *  own door (`readAccount`, PARI42 PR 8's `limits.read`). `accounts`: its provider's accounts as they sign in on a host, none for a
+ *  provider that has none there. `usage` is asked at each move and gives the provider package's source for the launch the start made, as that start's
  *  own account read was (RemoteSignals.account). */
-export function signInTabOf(o: { apart: boolean; machine: RemoteMachineRecord; accounts: RemoteAccounts | undefined; profileId: string | undefined; usage(): RemoteAccountUsage | undefined }): SignInTab | undefined {
-  if (o.apart || !o.accounts) return undefined
+export function signInTabOf(o: { apart: boolean; machine: RemoteMachineRecord; accounts: RemoteAccounts | undefined; profileId: string | undefined; usage(): RemoteAccountUsage | undefined; readAccount?(): Promise<string | null> }): SignInTab | undefined {
+  if (o.apart) return o.readAccount ? { machine: o.machine, profileId: undefined, usage: o.usage, readAccount: o.readAccount } : undefined
+  if (!o.accounts) return undefined
   return { machine: o.machine, accounts: o.accounts, profileId: o.profileId, usage: o.usage }
 }
 

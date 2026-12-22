@@ -66,7 +66,7 @@ import { claudeImagePasteKey } from './clipboard-paste'
 import { remoteCliNotFoundWhere } from '../types'
 import { remoteSessionNameArgs } from '../../session-name-launch'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteAccountUsage, RemoteHelperCommands, RemoteHostField, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchMachine, RemoteLaunchOptions, RemoteStatusLine } from '../types'
-import type { UsageBucket } from '../../../shared/usage-types'
+import type { CreditsInfo, UsageBucket } from '../../../shared/usage-types'
 
 /** The Claude Code the launch starts on machine `m`: where its last Check
  *  found it. 2.1.3-beta.25 phase 2 (fix round 1): a machine's Check passes
@@ -349,6 +349,8 @@ const CLAUDE_ACCOUNT_USAGE: RemoteAccountUsage = Object.freeze({
   staleReadingShown: true,
   tabSession: async (tabId: string, profileId: string | null) => { (await import('../../usage/account-usage')).noteHelperTabSession(tabId, profileId) },
   tabReading: async (tabId: string, profileId: string, buckets: UsageBucket[]) => { (await import('../../usage/account-usage')).recordHelperTabUsage(tabId, profileId, buckets) },
+  // PARI42 PR 8: the copy the machine's Claude Code keeps, filed with its own time; no status of the tab's.
+  tabCopy: async (tabId: string, profileId: string, reading: { buckets: UsageBucket[]; credits?: CreditsInfo; at: number }) => { (await import('../../usage/account-usage')).recordHelperTabCopy(tabId, profileId, reading) },
   // PARI42 D18: with the app's status line off the tab is sent none and holds nothing; from its first status it holds the account.
   tabStatus: async (tabId: string) => { (await import('../../usage/account-usage')).noteHelperTabStatus(tabId) },
 })
@@ -653,6 +655,8 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
   // workflow journals to the id Claude Code goes on under there.
   companionHome: '.claude',
   accountField: claudeAccountField,
+  // PARI42 PR 8: the account field's file is where Claude Code keeps its last /usage answer (cachedUsageUtilization).
+  limitsCopyFile: (o, m) => claudeAccountField(o, m)?.file ?? null,
   accountUsage: () => CLAUDE_ACCOUNT_USAGE,
   accounts: () => CLAUDE_REMOTE_ACCOUNTS,
   // 2.1.3-beta.21: a Claude Code tab asks for a review
