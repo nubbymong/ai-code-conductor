@@ -21,14 +21,17 @@
 - The real Codex reads merged files in CI (the codex-conformance job): the four
   cases of the issue's plan, the F6 block's start among them.
 - A table the app brought as one inline value is brought again when the user adds
-  a key to it or changes its only one. Nothing new is brought of a tool or group
-  the account took a key out of, and no tool is written without a command or an
-  address. A tool with both stays at home. Turning the tools off also takes out
-  equal entries after a rewrite of the account's file lost the app's line.
+  a key to it or changes its only one. A tool or group the account took a key
+  out of is the account's own as it stands, whole, and no tool is written without
+  a command or an address. A tool with both stays at home. The two names of a
+  tool's start timeout are one setting. A tool the account switched off comes
+  back switched off, and the log names what went with it. Turning the tools off
+  also takes out equal entries after a rewrite of the account's file lost the
+  app's line.
 - On an account's details the line now opens with Settings were not added where
   every warning on it is about the user's own settings, for a Claude Code account
   too (it read A session started unchecked there before).
-- Lines: the product code is +1084/-85 and the tests +1687/-24 (without the
+- Lines: the product code is +1121/-85 and the tests +1887/-24 (without the
   changelog, the guide, the fixture and the ledger), against about 250/15 of
   product code planned. Not in the estimate: the owner's switch for each account
   (record, channel, page), the line an account says, the rules for tool servers

@@ -139,11 +139,12 @@ is staged and placed only while the account's file still holds what was read, as
 before each rename attempt.
 
 The file is the only record, so a rewrite that loses every comment (Codex's
-`/import` writes it anew) costs two things. A key the user changes in their own
+`/import` writes it anew) costs three things. A key the user changes in their own
 file after it and before the account's next start reads as the account's own, and
-stays until it is deleted there, a tool with its choice turned off included. And a
-key the account had taken out comes back once. A second record beside the file
-would close both, and would be a record that can be behind.
+stays until it is deleted there, a tool with its choice turned off included. A key the
+account had taken out comes back once. And a tool the account had switched off,
+and that is away just then, comes back switched on. A second record beside the
+file would close all three, and would be a record that can be behind.
 
 ## Why this is not ADR-049 rule 3
 
