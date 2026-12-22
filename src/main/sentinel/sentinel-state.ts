@@ -31,8 +31,12 @@ export function isUnlistedLeftover(f: SentinelFinding): boolean {
 
 /** 2.1.3-beta.42 (#845): the analysis's mild note of a deprecation that still
  *  works: info, with the surface it names. It gives way to a warning of the
- *  same passage (upsertFinding). */
+ *  same passage, and takes the place of one the app closed (upsertFinding). */
 const isMildNote = (f: SentinelFinding): boolean => f.severity === 'info' && f.surface != null
+
+/** A warning the app itself closed, as a change it is proven to handle
+ *  (repairAtLoad's closedBy): never one the user dismissed or muted. */
+const isClosedByApp = (f: SentinelFinding): boolean => f.severity !== 'info' && f.status === 'dismissed' && typeof f.closedBy === 'string'
 
 /** Fixer 10: the most versions of one provider whose counts of unmatched
  *  analyses the file keeps (countUnverified). */
@@ -137,7 +141,8 @@ export class SentinelState {
    *  2.1.3-beta.34 (TK, B1): the leftover findings the panel does not list
    *  (isUnlistedLeftover) are dismissed, never dropped: a finding kept stands
    *  for any later one with the same quote (analysisFindingKey), so none
-   *  comes back (a warning still takes the place of a mild note, upsertFinding).
+   *  comes back (a warning still takes the place of a mild note, and a mild note
+   *  that of a warning closed here as handled, upsertFinding).
    *  2.1.3-beta.39 (SENT39): an OPEN analysis finding of a change the app is
    *  proven to handle (handledBy) is dismissed the same way, with the entry's
    *  id as closedBy; a muted one is the user's choice and stays. So does a
@@ -210,9 +215,10 @@ export class SentinelState {
     const met = existing ?? (key === null ? undefined : this.state.findings.find((x) => analysisFindingKey(x) === key))
     // 2.1.3-beta.42 (#845): a warning takes the place of a mild note of its
     // passage. What the user dismissed or muted was a note of a deprecation,
-    // not of a break, so a dismissed one opens again; a mute stays. The other way
-    // about (a note meeting a warning) changes nothing.
-    if (met && isMildNote(met) && f.severity !== 'info') {
+    // not of a break, so a dismissed one opens again; a mute stays. A mild note
+    // takes the place of a warning only when the app closed that warning
+    // (isClosedByApp): the user never chose to. Meeting any other, it changes nothing.
+    if (met && ((isMildNote(met) && f.severity !== 'info') || (isMildNote(f) && isClosedByApp(met)))) {
       const taken: SentinelFinding = { ...f, id: met.id, status: met.status === 'muted' ? 'muted' : 'open' }
       this.state = { ...this.state, findings: this.state.findings.map((x) => (x === met ? taken : x)) }
       this.persist()

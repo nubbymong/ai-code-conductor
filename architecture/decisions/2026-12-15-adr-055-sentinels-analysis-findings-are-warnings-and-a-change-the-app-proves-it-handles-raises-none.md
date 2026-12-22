@@ -116,7 +116,9 @@ severe breaks only and the list silenced the line. Four rules now read so:
   warnings only, on a reply and at load.
 - A warning takes the place of a mild finding of the same passage (its id or its
   quote): what was dismissed or muted was a note, not a break. A dismissed one
-  opens again, a muted one stays muted. A note never changes a warning.
+  opens again, a muted one stays muted. A note changes no warning but one the
+  app closed as handled (closedBy), whose place it takes: the user never chose
+  to close that one. One the user dismissed or muted stays as it is.
 - A mild finding carries a surface; an info finding with none is a leftover of
   before July 2026 and closes at load, as before.
 

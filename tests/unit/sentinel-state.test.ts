@@ -758,7 +758,8 @@ describe('SentinelState: the stored analysis findings of severity high load as w
 
 // 2.1.3-beta.42 (#845): the analysis also lists a deprecation that still works, as a mild finding (info, with a
 // surface). It stays open across a load, is not silenced by the list of handled changes, and gives way to a warning
-// of the same passage: the user dismissed or muted a note, not a break. A mild one never lowers a stored warning.
+// of the same passage: the user dismissed or muted a note, not a break. A mild one never lowers a stored warning,
+// and takes the place of one only when the app itself closed it.
 describe('SentinelState: a mild note of a deprecation and the warning that takes its place (#845)', () => {
   const stateFile = () => path.join(dir, 'sentinel', 'sentinel-state.json')
   const HANDLED_LINE = 'Deprecated `-c` and `--config` and restricted them to legacy configuration keys. Use dedicated flags or `config.toml` for other settings. (#65357)'
@@ -827,8 +828,25 @@ describe('SentinelState: a mild note of a deprecation and the warning that takes
     expect(s.snapshot().findings).toEqual([other, { ...warning(), id: 'codex-update:0.179.0:older-id', status: 'open' }])
   })
 
-  for (const status of ['open', 'dismissed'] as const) {
-    it(`a mild finding meets a ${status} warning of its id or of its quote: nothing changes and nothing is written`, () => {
+  // The app's own closing is not the user's choice. An earlier check can have stored the 0.179.0 line as a warning:
+  // the load closes it as handled, and the note of the same passage is then listed in its place.
+  const NOTICE = '- #68347 Warn once per TUI launch about deprecated `-c` overrides'
+  for (const [how, stored] of [['its id', 'codex-update:0.179.0:aaaaaaaaaaaa'], ['its quote under another id', 'codex-update:0.179.0:older-id']] as const) {
+    it(`a mild finding takes the place of a warning the app closed as handled, met by ${how}: the stored id kept, open, written once`, () => {
+      write([warning({ id: stored, evidence: NOTICE })])
+      const s = new SentinelState(dir)
+      expect(s.snapshot().findings[0]).toMatchObject({ status: 'dismissed', closedBy: 'startup-notice-on-config-overrides' })
+      vi.mocked(atomicWriteFileSync).mockClear()
+      s.upsertFinding(mild({ evidence: NOTICE }))
+      const listed = [mild({ id: stored, evidence: NOTICE })]
+      expect(s.snapshot().findings).toEqual(listed)
+      expect(atomicWriteFileSync).toHaveBeenCalledTimes(1)
+      expect(new SentinelState(dir).snapshot().findings).toEqual(listed)
+    })
+  }
+
+  for (const status of ['open', 'dismissed', 'muted'] as const) {
+    it(`a mild finding never takes the place of a warning that is ${status} by no act of the app: nothing changes and nothing is written`, () => {
       const s = new SentinelState(dir)
       s.upsertFinding(warning({ status }))
       vi.mocked(atomicWriteFileSync).mockClear()

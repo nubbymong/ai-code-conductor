@@ -9,6 +9,8 @@
 - The store keeps a mild finding open at a load (an info finding is a leftover
   only when it has no surface), asks the list of handled changes about warnings
   only, and lets a warning take a mild finding's place (open again, a mute kept).
+  A mild finding takes the place of a warning the app closed as handled (an
+  earlier check had stored it), never of one the user dismissed or muted.
 - Both prompts ask for the two lists, with one shared paragraph. A cut of the
   notes now keeps the lines that say "deprecat" (20 in all, 300 characters each):
   Codex 0.179.0 says it at character 14,606 of its notes. A cut goes back to a
