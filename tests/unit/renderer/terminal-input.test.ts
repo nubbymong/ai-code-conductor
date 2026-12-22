@@ -112,9 +112,20 @@ describe('decideContextMenuAction: the program acts on the press', () => {
   const decide = (over: Partial<Parameters<typeof decideContextMenuAction>[0]> = {}) =>
     decideContextMenuAction({ hasSelection: false, classicMode: true, mouseTracking: true, ...over })
 
-  it('leaves the click to a program that copies and pastes', () => {
+  it('leaves the click to a program that copies and pastes, when nothing was drawn selected at the press', () => {
     expect(decide({ press: 'copies-and-pastes' })).toBe('leave')
+    expect(decide({ press: 'copies-and-pastes', highlighted: false })).toBe('leave')
     expect(decide({ press: 'copies-and-pastes', classicMode: false })).toBe('leave')
+  })
+
+  // With something drawn selected the program may copy it, or ignore this press
+  // (on its prompt, outside the pane that holds the selection): no click may
+  // end with nobody doing anything.
+  it('opens the menu unless the press copied, where something was drawn selected, even if the program also pastes', () => {
+    expect(decide({ press: 'copies-and-pastes', highlighted: true })).toBe('menu-unless-copied')
+    expect(decide({ press: 'copies-and-pastes', highlighted: true, classicMode: false })).toBe('menu-unless-copied')
+    expect(decide({ press: 'nothing', highlighted: true })).toBe('menu')
+    expect(decide({ highlighted: true, mouseTracking: false })).toBe('paste')
   })
 
   it('opens the menu after a press only where no copy is seen, for a program that only copies', () => {
@@ -398,6 +409,12 @@ describe('resolveContextMenuIntent (the term.modes and buffer wiring)', () => {
           },
     }
   }
+
+  it('hands on whether the program drew something selected at the press', () => {
+    const tracking = fakeTerm({ mouseTrackingMode: 'any' })
+    expect(resolveContextMenuIntent(tracking, true, CURSOR, false, 'copies-and-pastes').action).toBe('leave')
+    expect(resolveContextMenuIntent(tracking, true, CURSOR, false, 'copies-and-pastes', true).action).toBe('menu-unless-copied')
+  })
 
   it('maps a mouse-tracking terminal (no selection) to the menu, not a paste', () => {
     expect(resolveContextMenuIntent(fakeTerm({ mouseTrackingMode: 'any' }), true, CURSOR).action).toBe('menu')

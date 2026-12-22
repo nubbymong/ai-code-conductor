@@ -350,6 +350,30 @@ describe('a program that copies and pastes by itself (this computer, Windows and
   })
 })
 
+// The program may have a selection it copies on this press, or it may ignore the
+// press (on its prompt, with the selection in the conversation above): the menu
+// must still be there, so no click ends with nobody doing anything.
+describe('a program that does both, with something drawn selected at the press', () => {
+  it.each(['win32', 'linux'])('no menu when the press copied (%s)', async (platform) => {
+    const term = await mount({ platform, version: '0.160.0', lit: SELECTED })
+    const { reachedProgram } = await rightClick(term, { after: () => { setTimeout(() => { H.state.lit = [] }, 60) } })
+    expect(reachedProgram).toBe(true)
+    await pass(2000)
+    expect(menuOpen()).toBe(false)
+    expect(term.pasted).toEqual([])
+  })
+
+  it('the menu opens when the press copied nothing', async () => {
+    const term = await mount({ version: '0.160.0', lit: SELECTED })
+    const { reachedProgram } = await rightClick(term)
+    expect(reachedProgram).toBe(true)
+    await pass(300)
+    expect(menuOpen()).toBe(false)
+    await pass(200)
+    expect(menuOpen()).toBe(true)
+  })
+})
+
 describe('whose click it was is settled at the press, not at the release', () => {
   it('Shift let go before the release still opens the menu the press was taken for', async () => {
     const term = await mount({ version: '0.160.0' })
