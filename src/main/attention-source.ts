@@ -283,7 +283,8 @@ export function noteScreenQuestion(sid: string, reading: ScreenQuestionReading, 
   // Neither: the screen does not say.
   if (reading.shows === null) return hooked.length > 0 ? 'again' : otherwise
   const byKey = state.unseenOver
-  const gone = new Set(hooked.filter((q) => (q.shown && (q.seq ?? 0) <= asOf) || (q.seq ?? 0) <= (byKey ?? 0)))
+  // `shown` is only ever set by a reading asked after the question came.
+  const gone = new Set(hooked.filter((q) => q.shown || (q.seq ?? 0) <= (byKey ?? 0)))
   if (gone.size === 0) return hooked.length > 0 ? 'unseen' : otherwise
   // A key's reads have shown none several times over, so they need no more.
   if (state.many && !state.noneOnce && byKey === undefined) {
