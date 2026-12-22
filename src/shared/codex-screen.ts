@@ -595,13 +595,16 @@ function warningRowOf(row: ScreenLine, body: string): UnderFooterRow | null {
   const hint = left.slice(0, left.length - gap[0].length)
   return HINT_ROWS.some((h) => !h.busy && h.text === hint) ? { busy: false, countAlone: false } : null
 }
+/** 0.179.0, as the conformance job recorded it (2.1.3-beta.42): in Plan mode
+ *  the mode's name stands at the right of the hint row under the footer. */
+const HINT_PLAN_MODE_RE = / {3,}Plan mode(?: \(shift\+tab to cycle\))?$/
 /** Which row Codex draws under the footer `row` is, at the indent of the
  *  footer row above it: one of HINT_ROWS, or (C7) the warning row. */
 function underFooterRowOf(row: ScreenLine, footerRow: ScreenLine): UnderFooterRow | null {
   const indent = /^ */.exec(footerRow.text)?.[0] ?? ''
   if (!row.text.startsWith(indent)) return null
   const body = row.text.slice(indent.length)
-  const hint = HINT_ROWS.find((h) => body === h.text)
+  const hint = HINT_ROWS.find((h) => body.replace(HINT_PLAN_MODE_RE, '') === h.text)
   if (hint) return { busy: hint.busy === true, countAlone: false }
   return warningRowOf(row, body)
 }
@@ -1255,6 +1258,18 @@ export function codexFooterReading(lines: ScreenLine[] | null | undefined, model
     level: groups.level === 'default' ? null : groups.level,
     planMode: planModeIn(footer),
   }
+}
+
+/** #853: whether a row under the composer says Codex is in its Plan mode: at
+ *  the right of the footer, or of the hint row under it (0.179.0), or in the
+ *  queue hint that stands in the footer's place. A question with choices can
+ *  come up in a turn of that mode. */
+export function codexPlanModeUnderComposer(lines: ScreenLine[] | null | undefined): boolean {
+  if (!lines || lines.length === 0) return false
+  const shown = shownRows(lines)
+  const i = composerIndex(shown)
+  if (i < 0) return false
+  return shown.slice(i + 1).some((l) => planModeIn(l) || (QUEUE_FOOTER_RE.test(l.text) && l.text.includes(`${MIDDLE_DOT} Plan mode`)))
 }
 
 /** Whether the footer row `footer` shows Codex's Plan mode (codexPlanModeOnScreen). */

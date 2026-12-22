@@ -61,7 +61,7 @@
 // the rest, shown whole, is sent without them and the answer counts them
 // (`leftOut`), as plan D24 has it.
 import {
-  readCodexScreen, codexTextTyped, codexCommandTyped, codexPastedContentShown, codexComposerRows, codexComposerDraft,
+  readCodexScreen, codexTextTyped, codexCommandTyped, codexPastedContentShown, codexComposerRows, codexComposerDraft, codexPlanModeUnderComposer,
   codexComposerText, codexPromptKeeps, codexPickerShown, codexTitleBusy, type CodexConfirmOptions, type CodexFooterModels, type ScreenLine,
 } from '../../../shared/codex-screen'
 import type { SubmitNotDeliveredReason, SubmitNotSentWhy, SubmitTextResult } from '../../../shared/types'
@@ -872,6 +872,10 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     if (!wanted()) return withdrawn()
     let shot = await read()
     if (firstTaken(shot)) return interrupted()
+    // #853: a turn of Plan mode can ask a question with choices, and the app's
+    // Enter there asks the user to send it unanswered (recorded on the real
+    // Codex, 0.153.4 and 0.155.1): such a turn takes no text.
+    if (rule === 'take' && codexPlanModeUnderComposer(shot.lines) && turnRunning(shot, models)) rule = 'after'
     let state = readyState(shot, models, rule === 'take')
     if (typeable(state)) {
       await deps.sleep(SUBMIT_READY_SECOND_READ_MS)

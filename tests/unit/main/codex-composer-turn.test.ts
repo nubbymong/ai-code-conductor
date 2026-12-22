@@ -44,6 +44,8 @@ interface Options {
   askedAtStart?: boolean
   /** A question Codex asks as a command line runs. */
   asksOnEnter?: 'full access' | 'approval'
+  /** Codex is in its Plan mode: the footer says so at its right. */
+  planMode?: boolean
 }
 
 function codex(o: Options = {}) {
@@ -78,7 +80,8 @@ function codex(o: Options = {}) {
     const row = composer === '' ? { text: `${P} Ask Codex to do anything`, typed: P } : plain(`${P} ${shows}`)
     if (/^\/[a-z]*$/.test(composer)) return [...head, ...status, row, plain('  /model        choose what model and reasoning effort to use'), plain('  /permissions  choose what Codex is allowed to do')]
     const hint = running() && composer !== '' ? [plain('  tab to queue message')] : []
-    return [...head, ...status, row, plain(`  gpt-5.5 medium ${DOT} /tmp/work`), ...hint]
+    const mode = o.planMode ? `${' '.repeat(40)}Plan mode (shift+tab to cycle)` : ''
+    return [...head, ...status, row, plain(`  gpt-5.5 medium ${DOT} /tmp/work${mode}`), ...hint]
   }
 
   /** One key as Codex takes it: at a question, or at the composer. */
@@ -339,6 +342,21 @@ describe('a text that waits for the turn to end', () => {
     const plainWords = codex()
     expect(await take(plainWords, TEXT, {}, { textReadsAsKeys: true })).toEqual({ delivered: true })
     expect(plainWords.sent).toEqual([{ text: TEXT, inTurn: true }])
+  })
+
+  it('every text of a turn in Plan mode waits: a question with choices can come up there', async () => {
+    const s = codex({ planMode: true, turnEndsAt: 30_000 })
+    let told = 0
+    expect(await take(s, TEXT, { onWaiting: () => { told++ } })).toEqual({ delivered: true })
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
+    expect(s.writes).not.toContain('/')
+    expect(told).toBe(1)
+  })
+
+  it('an idle prompt in Plan mode takes a text as every idle prompt does', async () => {
+    const s = codex({ planMode: true, turnEndsAt: 0 })
+    expect(await take(s)).toEqual({ delivered: true })
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
   })
 
   it('the wait is handed to the caller of the door, who is asked when it is over', async () => {

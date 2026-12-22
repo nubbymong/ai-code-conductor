@@ -20,7 +20,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
-  readCodexScreen, codexComposerDraft, codexComposerRows, codexCommandTyped, codexTextTyped, codexPastedContentShown, type ScreenLine,
+  readCodexScreen, codexComposerDraft, codexComposerRows, codexCommandTyped, codexTextTyped, codexPastedContentShown, codexPlanModeUnderComposer, type ScreenLine,
 } from '../../../src/shared/codex-screen'
 
 const P = String.fromCharCode(0x203a)
@@ -168,5 +168,28 @@ describe('a reply that streams on Codex 0.179.0, a hint about agents under the f
     const typed = screen(plain(`${P} carry on please`))
     expect(codexTextTyped(typed, 'carry on please', null, null, { working: true })).toBe(true)
     expect(codexComposerDraft(typed)).toBe('carryonplease')
+  })
+})
+
+describe('Plan mode, as the rows under the composer say it', () => {
+  const label = 'Plan mode (shift+tab to cycle)'
+  const right = (left: string, text = label): ScreenLine => plain(`${left}${' '.repeat(118 - left.length - text.length)}${text}`)
+  const footer = plain(`  GPT-5.5 medium ${DOT} /tmp/work`)
+
+  it('0.179.0 names it at the right of the hint row: the composer still reads ready', () => {
+    const screen = [plain(RULE), EMPTY, plain(RULE), footer, right(`  ${ARROW} for agents ${DOT} ? for shortcuts`)]
+    expect(readCodexScreen(screen, null, { title: 'work' })).toEqual({ screen: 'ready', text: '' })
+    expect(codexPlanModeUnderComposer(screen)).toBe(true)
+  })
+
+  it('at the right of the footer, and in the queue hint that stands in its place', () => {
+    expect(codexPlanModeUnderComposer([STATUS, EMPTY, right(footer.text)])).toBe(true)
+    expect(codexPlanModeUnderComposer([STATUS, plain(`${P} carry on`), queueRow(PLAN)])).toBe(true)
+  })
+
+  it('not where no row says it', () => {
+    expect(codexPlanModeUnderComposer([STATUS, EMPTY, footer])).toBe(false)
+    expect(codexPlanModeUnderComposer([STATUS, plain(`${P} carry on`), queueRow()])).toBe(false)
+    expect(codexPlanModeUnderComposer([plain(`  ${label}`), footer])).toBe(false)
   })
 })
