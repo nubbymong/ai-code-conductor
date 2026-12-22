@@ -641,12 +641,50 @@ describe('activeStore — the end of a turn', () => {
     hook('cl', 'SubagentStart', 'a1')
     hook('cl', 'Stop')
     applyWatchdogSubflows([{ sessionId: 'cl', hasSubflows: true }])
+    vi.advanceTimersByTime(CHECK_EVERY_MS)
     applyWatchdogSubflows([])            // no SubagentStop was heard
     expect(isWorking('cl')).toBe(false)
     vi.advanceTimersByTime(TURN_END_GRACE_MS)
     emit('cl')
     hook('cl', 'Stop')
     expect(isWorking('cl')).toBe(false)
+  })
+
+  // An agent can start after the Watchdog read the screen: the flag going must not forget it.
+  it('an agent heard just before the flag goes outlives it: no flip, and its own end is followed by the check', () => {
+    emit('cl')
+    const seen = recordFlips('cl')
+    applyWatchdogSubflows([{ sessionId: 'cl', hasSubflows: true }])
+    hook('cl', 'Stop')
+    vi.advanceTimersByTime(20_000)
+    hook('cl', 'SubagentStart', 'a2')
+    vi.advanceTimersByTime(1_000)
+    applyWatchdogSubflows([])
+    hook('cl', 'PreToolUse', 'a2')
+    expect(seen.flips).toEqual([])
+    hook('cl', 'SubagentStop', 'a2')
+    vi.advanceTimersByTime(CHECK_EVERY_MS)
+    expect(isWorking('cl')).toBe(false)
+    seen.stop()
+  })
+
+  it('the card a flag alone held stays on for such an agent, with no flip', () => {
+    const cardOn = (): boolean => useActiveStore.getState().activeIds.has('cl') || useActiveStore.getState().subflowIds.has('cl')
+    emit('cl')
+    applyWatchdogSubflows([{ sessionId: 'cl', hasSubflows: true }])
+    hook('cl', 'Stop')
+    vi.advanceTimersByTime(100_000)      // quiet past the silence window: the flag alone holds the card
+    expect(isWorking('cl')).toBe(false)
+    hook('cl', 'SubagentStart', 'a2')
+    let off = 0
+    const stop = useActiveStore.subscribe(() => { if (!cardOn()) off++ })
+    applyWatchdogSubflows([])
+    expect(off).toBe(0)
+    expect(cardOn()).toBe(true)
+    hook('cl', 'SubagentStop', 'a2')
+    vi.advanceTimersByTime(CHECK_EVERY_MS)
+    expect(cardOn()).toBe(false)
+    stop()
   })
 
   it('a session that is removed forgets its agents', () => {
