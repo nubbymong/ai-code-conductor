@@ -27,7 +27,7 @@
 //! conversation's settings say the session may do (`rights`: the running
 //! turn's and the conversation's, each label from a closed list), which the
 //! app shows on the session's mode pill (`status_at` leaves it out at a
-//! start and a prompt).
+//! start and a prompt, and the running turn's at a Stop).
 //!
 //! The file is read only when all of this holds, else nothing is posted:
 //!
@@ -142,14 +142,25 @@ pub fn look_for(kind: &str) -> Look {
 
 /// The status one hook event's read posts. At a session's start and at a
 /// prompt the record's newest rights may be the last run's (this run has
-/// written none yet), so none are sent then.
+/// written none yet), so none are sent then. At a Stop the turn is over,
+/// whether or not the record says so yet: its rights are left out, the
+/// conversation's stand.
 pub fn status_at(named: &Named, started: Option<u64>, kind: &str) -> Option<Value> {
     let status = status_of(named, started, look_for(kind))?;
-    if !matches!(kind, "SessionStart" | "UserPromptSubmit") {
+    if !matches!(kind, "SessionStart" | "UserPromptSubmit" | "Stop") {
         return Some(status);
     }
     let Value::Obj(mut members) = status else { return None };
-    members.retain(|(k, _)| k != "rights");
+    if kind == "Stop" {
+        for (key, value) in members.iter_mut() {
+            if let (true, Value::Obj(rights)) = (key == "rights", value) {
+                rights.retain(|(k, _)| k != "turn");
+            }
+        }
+        members.retain(|(k, v)| k != "rights" || !matches!(v, Value::Obj(r) if r.is_empty()));
+    } else {
+        members.retain(|(k, _)| k != "rights");
+    }
     members.iter().any(|(k, _)| k != "now").then(|| Value::Obj(members))
 }
 
@@ -1475,6 +1486,36 @@ mod tests {
             let status = status_at(&named, None, kind).expect("a status");
             assert!(status.get("rights").and_then(|r| r.get("conv")).is_some(), "{kind}");
         }
+        std::fs::remove_dir_all(&user).expect("clean up");
+    }
+
+    /// The Stop hook can run before the turn's end is written: the ended turn's
+    /// rights are not posted beside the conversation's, which may have been
+    /// widened while it ran.
+    #[test]
+    fn a_stop_posts_the_conversation_s_rights_and_not_the_ending_turn_s() {
+        let user = crate::test_folder::fresh(&std::env::temp_dir().join(format!("aicc-codex-status-stop-{}", std::process::id())));
+        let day = crate::test_folder::made(&user.join(".codex").join("sessions").join("2026").join("12").join("02"));
+        let file = day.join(format!("rollout-2026-12-02T00-59-00-{CONVERSATION}.jsonl"));
+        let begun = r#"{"timestamp":"2026-12-02T01:00:02.000Z","type":"event_msg","payload":{"type":"task_started"}}"#;
+        let turn = r#"{"timestamp":"2026-12-02T01:00:03.000Z","type":"turn_context","payload":{"cwd":"/home/dev/work","approval_policy":"on-request","approvals_reviewer":"user","sandbox_policy":{"type":"read-only"}}}"#;
+        let widened = r#"{"timestamp":"2026-12-02T01:00:04.000Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"cwd":"/home/dev/work","approval_policy":"never","approvals_reviewer":"user","sandbox_policy":{"type":"danger-full-access"}}}}"#;
+        std::fs::write(&file, format!("{}{begun}\n{turn}\n{widened}\n", rollout())).expect("write");
+        let home = user.to_str().expect("a UTF-8 path").to_string();
+        let env = |name: &str| match name {
+            STATUS_FROM_ENV => Some(STATUS_FROM_CODEX.to_string()),
+            "HOME" | "USERPROFILE" => Some(home.clone()),
+            _ => None,
+        };
+        let payload = Value::obj(vec![("session_id", Value::str(CONVERSATION)), ("transcript_path", Value::str(file.to_str().expect("a UTF-8 path")))]);
+        let named = named_file(&payload, env).expect("the file named");
+        let during = status_at(&named, None, "PreToolUse").expect("a status");
+        let rights = during.get("rights").expect("the rights");
+        assert!(rights.get("turn").is_some() && rights.get("conv").is_some(), "{}", during.to_json());
+        let ended = status_at(&named, None, "Stop").expect("a status");
+        let rights = ended.get("rights").expect("the rights");
+        assert!(rights.get("turn").is_none(), "{}", ended.to_json());
+        assert_eq!(rights.get("conv").and_then(|c| c.get("sandbox")).and_then(Value::as_str), Some("none"), "{}", ended.to_json());
         std::fs::remove_dir_all(&user).expect("clean up");
     }
 
