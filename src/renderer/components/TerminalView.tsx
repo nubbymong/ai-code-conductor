@@ -2644,8 +2644,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // #854: the user's own gestures in this tab, for a program's copy
       // (programCopyAllowed): a right press and the release of a press begun
       // here (wherever it lands: a drag may end outside), for a press the
-      // program is given alone (pressGoesToProgram). A copy key is read from
-      // xterm's onKey, above.
+      // program is given (pressGoesToProgram: a plain right press counts, also
+      // where it opens the app's menu). A copy key is read from xterm's onKey,
+      // above.
       handleGestureDown = (e: MouseEvent) => {
         forgetRelease()
         if (!term || !term.element?.contains(e.target as Node) || !pressGoesToProgram(e, term, window.electronPlatform)) return

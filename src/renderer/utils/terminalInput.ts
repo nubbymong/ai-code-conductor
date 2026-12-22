@@ -140,12 +140,13 @@ export function pressIsTheApps(
   return e.button === 2 && press !== 'nothing' && isMouseTracking(term) && (e.shiftKey || !!term.getSelection())
 }
 
-/** Is this press one the program in the terminal is given, and the app keeps
- *  nothing of? Given as xterm decides it: the program uses the mouse now, the
- *  button is one it reports, and the select key is not held. The app keeps the
- *  right button's press for its own menu (Shift) or copy (a selection of its
- *  own), and a Mac's Ctrl+click on a selection. Only such a press, and its
- *  release, can be followed by the program's copy (ADR-069). */
+/** Is this press one the program in the terminal is given? Given as xterm
+ *  decides it: the program uses the mouse now, the button is one it reports,
+ *  and the select key is not held. The app keeps a right press back only with
+ *  Shift held (its menu) or on a selection of its own (its copy), and a Mac's
+ *  Ctrl+click on a selection: a plain right press is given, also where it opens
+ *  the app's menu. Only a press given, and its release, can be followed by the
+ *  program's copy (ADR-069). */
 export function pressGoesToProgram(
   e: PointerGestureLike & { button: number; shiftKey: boolean; altKey: boolean },
   term: { getSelection: () => string; modes?: { mouseTrackingMode?: string } },
