@@ -9,7 +9,7 @@
 // holds the app's side of the rule: what it writes, in which order, and when
 // it writes nothing more.
 import { describe, it, expect } from 'vitest'
-import { submitToCodexComposer, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, type ComposerSubmitDeps } from '../../../src/main/providers/codex/composer-submit'
+import { submitToCodexComposer, submitIngestionWindowMs, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, type ComposerSubmitDeps } from '../../../src/main/providers/codex/composer-submit'
 import type { ScreenLine } from '../../../src/shared/codex-screen'
 
 const P = String.fromCharCode(0x203a)
@@ -83,6 +83,8 @@ function codex(o: Options = {}) {
   let stalled = false
   let slowRead = false
   let unread = ''
+  /** The user's own key writes, as main counts them (not the app's). */
+  let userKeys = 0
   const running = (): boolean => t < turnEndsAt
   const settle = (): void => {
     const due = pending.filter((p) => p.at <= t)
@@ -124,6 +126,7 @@ function codex(o: Options = {}) {
       question.heldUntil = t + 1_000
       return
     }
+    if (k.startsWith(`${String.fromCharCode(27)}[A`)) return
     if (k === TAKE_BACK_JOIN_KEY) composer = composer.slice(0, -1)
     else if (k === TAKE_BACK_KEY) composer = ''
     else if (k === ENTER) {
@@ -181,6 +184,7 @@ function codex(o: Options = {}) {
       if (o.slow?.write === n) { t += o.slow.ms; slowRead = true }
     },
     live: () => o.endsAt === undefined || writes.length <= o.endsAt,
+    userKeys: () => userKeys,
     now: () => t,
     sleep: async (ms) => {
       t += Math.max(0, ms)
@@ -194,6 +198,9 @@ function codex(o: Options = {}) {
     get composer() { settle(); return composer },
     get now() { return t },
     endTurnAt: (at: number) => { turnEndsAt = at },
+    /** The user presses a key of their own at `at`: main counts it, then Codex takes it. */
+    userPresses: (k: string, at: number) => { pending.push({ at, run: () => { userKeys++; key(k) } }) },
+    userPressesNow: (k: string) => { settle(); userKeys++; key(k) },
   }
 }
 
@@ -573,5 +580,48 @@ describe('#868: a screen Codex has only half drawn says nothing about what the b
     expect(await take(s)).toEqual({ delivered: true })
     expect(s.writes).toEqual(['/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`, TAKE_BACK_KEY, TEXT, ENTER])
     expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
+  })
+})
+
+describe('#853: a text the user sends as the app takes it back is never typed again', () => {
+  /** The user's Enter `after` ms past the take-back's first look: the first read at or after the time a long enough
+   *  wait for the paste ends. */
+  function entersAfterTheFirstLook(s: ReturnType<typeof codex>, after: number) {
+    const { readScreen, write } = s.deps
+    let wroteAt: number | null = null
+    let done = false
+    s.deps.write = (d) => { write(d); if (wroteAt === null && d.includes(PASTE_START)) wroteAt = s.now }
+    s.deps.readScreen = () => {
+      const lines = readScreen()
+      if (!done && wroteAt !== null && s.now >= wroteAt + submitIngestionWindowMs(TEXT.length)) { done = true; s.userPresses(ENTER, s.now + after) }
+      return lines
+    }
+  }
+
+  it.each([1, 50, 99])('the Enter %i ms after the first look: sent once, no key after it, nothing typed again', async (after) => {
+    // Plan mode seen once the text is typed: the text is taken back and would go after the turn.
+    const s = codex({ planModeAfterWrite: 1, turnEndsAt: 30_000 })
+    entersAfterTheFirstLook(s, after)
+    expect(await take(s)).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
+    expect(s.writes).toEqual(['/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`])
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
+  })
+
+  it('the Enter between the second look and the take-back\'s key: sent once, nothing typed again', async () => {
+    const s = codex({ planModeAfterWrite: 1, turnEndsAt: 30_000 })
+    const write = s.deps.write
+    s.deps.write = (d) => { if (d === TAKE_BACK_KEY) s.userPressesNow(ENTER); write(d) }
+    expect(await take(s)).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
+    expect(s.writes).toEqual(['/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`, TAKE_BACK_KEY])
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
+  })
+
+  it('a key of the user\'s that sends nothing: the text is taken back and not typed again by itself', async () => {
+    const s = codex({ planModeAfterWrite: 1, turnEndsAt: 30_000 })
+    const write = s.deps.write
+    s.deps.write = (d) => { if (d === TAKE_BACK_KEY) s.userPressesNow(`${String.fromCharCode(27)}[A`); write(d) }
+    expect((await take(s)).delivered).toBe(false)
+    expect(s.sent).toEqual([])
+    expect(s.writes.filter((w) => w.includes(TEXT))).toHaveLength(1)
   })
 })

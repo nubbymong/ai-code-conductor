@@ -25,6 +25,8 @@ interface Options {
   spinUntil?: number
   /** The user's own keys are drawn this long after the text was written. */
   lateKeys?: { after: number; text: string }
+  /** The user presses Enter just as the app's first take-back key goes. */
+  entersBeforeTakeBack?: boolean
 }
 
 function codex(o: Options = {}) {
@@ -34,6 +36,8 @@ function codex(o: Options = {}) {
   let typedAt = Number.POSITIVE_INFINITY
   let texts = 0
   let late = false
+  /** The user's own key writes, as main counts them. */
+  let userKeys = 0
   let pending: Array<{ at: number; run: () => void }> = []
   const writes: string[] = []
   const sent: string[] = []
@@ -57,6 +61,7 @@ function codex(o: Options = {}) {
     write: (data) => {
       settle()
       writes.push(data)
+      if (o.entersBeforeTakeBack && data === TAKE_BACK_KEY && userKeys === 0) { userKeys++; if (composer !== '') { sent.push(composer); composer = '' } }
       if (data !== ENTER && data !== TAKE_BACK_KEY) {
         typedAt = t
         if (o.row && texts++ < o.row.times) rowUntil = t + o.row.ms
@@ -70,6 +75,7 @@ function codex(o: Options = {}) {
       })
     },
     live: () => true,
+    userKeys: () => userKeys,
     now: () => t,
     sleep: async (ms) => { t += Math.max(0, ms) },
   }
@@ -92,6 +98,13 @@ describe("a launch's command for the first prompt, with Codex's start-up row com
     expect(s.writes).toEqual(Array(4).fill(['/plan', TAKE_BACK_KEY]).flat())
     expect(s.composer).toBe('')
     expect(s.sent).toEqual([])
+  })
+
+  it('the user presses Enter as it is erased: sent once, never typed again', async () => {
+    const s = codex({ row: { text: BOOTING, ms: 9_000, times: 1 }, entersBeforeTakeBack: true })
+    expect((await first(s)).delivered).toBe(false)
+    expect(s.writes).toEqual(['/plan', TAKE_BACK_KEY])
+    expect(s.sent).toEqual(['/plan'])
   })
 
   it('a title that spins as Codex starts is waited out: /plan goes once it stops', async () => {
