@@ -29,7 +29,7 @@ const hashOf = (v: TomlValue): string => createHash('sha256').update(JSON.string
 // ---------------------------------------------------------------------------
 
 /** The account's own: never taken from the user's file, and nothing to say about it. */
-const ACCOUNTS_OWN = split(['hooks.state', 'projects', 'notice', 'tui.model_availability_nux', 'windows.sandbox',
+const ACCOUNTS_OWN = split(['hooks.state', 'projects', 'notice', 'tui.model_availability_nux', 'windows.sandbox', 'windows.allow_mxc',
   'features.elevated_windows_sandbox', 'features.experimental_windows_sandbox', 'features.enable_experimental_windows_sandbox',
   'features.windows_sandbox_service', 'skills', 'plugins', 'marketplaces', 'apps', 'tool_suggest'])
 
@@ -117,6 +117,9 @@ const GROUPS: string[][][] = [
   ['features.imagegenext', 'features.image_generation'],
   ['features.request_permissions', 'features.exec_permission_approvals'],
   ['experimental_use_unified_exec_tool', 'features.experimental_use_unified_exec_tool', 'features.unified_exec'],
+  // Codex checks these against each other and loads no file where they disagree.
+  ['features.rollout_budget'],
+  ['features.multi_agent_v2.min_wait_timeout_ms', 'features.multi_agent_v2.default_wait_timeout_ms', 'features.multi_agent_v2.max_wait_timeout_ms'],
 ].map(split)
 
 /** The keys of a server entry that say how it is used, not what runs: an account may hold its own beside a
