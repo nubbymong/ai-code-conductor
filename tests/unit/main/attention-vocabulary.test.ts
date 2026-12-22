@@ -5,7 +5,7 @@
 // they now live.
 import { describe, it, expect, afterEach } from 'vitest'
 import { HOOK_EVENT_KINDS } from '../../../src/shared/hook-types'
-import { attentionForEvent, _resetAttentionSourceForTest, ATTENTION_NOTIFICATIONS, ATTENTION_CLEAR_EVENTS } from '../../../src/main/attention-source'
+import { attentionForEvent, _resetAttentionSourceForTest, ATTENTION_NOTIFICATIONS, ATTENTION_RAISE_EVENTS, ATTENTION_CLEAR_EVENTS } from '../../../src/main/attention-source'
 
 const SID = 'attn-vocab-1'
 
@@ -22,11 +22,13 @@ describe('the attention indicator: what raises it and what clears it', () => {
     }
   })
 
-  it('the clearing events clear; over every hook event the gateway knows, nothing else clears and only Notification raises', () => {
-    expect([...ATTENTION_CLEAR_EVENTS].sort()).toEqual(['PostToolUse', 'PreToolUse', 'UserPromptSubmit'])
+  it('over every hook event the gateway knows: a question\'s own events raise, the events of someone acting clear, and nothing else says either (a Notification by its type)', () => {
+    expect([...ATTENTION_RAISE_EVENTS].sort()).toEqual(['Elicitation', 'PermissionRequest'])
+    expect([...ATTENTION_CLEAR_EVENTS].sort()).toEqual(['ElicitationResult', 'Interrupt', 'PostToolUse', 'PostToolUseFailure', 'PreToolUse', 'UserPromptSubmit'])
     for (const ev of HOOK_EVENT_KINDS) {
       const v = attentionForEvent({ sessionId: SID, event: ev, payload: {}, ts: 0 })
-      if (ATTENTION_CLEAR_EVENTS.has(ev)) expect(v, ev).toBe(false)
+      if (ATTENTION_RAISE_EVENTS.has(ev)) expect(v, ev).toBe(true)
+      else if (ATTENTION_CLEAR_EVENTS.has(ev)) expect(v, ev).toBe(false)
       else expect(v, ev).toBeNull()
     }
   })

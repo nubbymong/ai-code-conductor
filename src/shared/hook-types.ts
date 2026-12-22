@@ -6,6 +6,8 @@ export const HOOK_EVENT_KINDS = [
   'UserPromptSubmit',
   'PreCompact', 'SubagentStart', 'SubagentStop', 'StopFailure',
   'PermissionRequest', 'FileChanged',
+  // #861: what shows a question was asked, answered or called off.
+  'PostToolUseFailure', 'Elicitation', 'ElicitationResult', 'Interrupt',
 ] as const
 export type HookEventKind = typeof HOOK_EVENT_KINDS[number]
 

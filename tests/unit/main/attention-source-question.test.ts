@@ -84,8 +84,7 @@ beforeEach(() => {
   })
   startSessionSignals({ onTranscriptPath: () => {}, emit: () => {} })
   startAttentionSource({
-    isCodexSession: (id) => codexTabs.has(id),
-    questionTools: (id) => toolsByTab.get(id),
+    assistantOf: (id) => ({ questionTools: toolsByTab.get(id), ...(codexTabs.has(id) ? { attentionHooks: new CodexProvider().attentionHooks } : {}) }),
     push: (sid, v) => { pushed.push([sid, v]) },
   })
   beginHelperHooks(TAB)
@@ -166,14 +165,14 @@ describe('the wiring in src/main/index.ts hands the attention source the session
     expect(at).toBeGreaterThanOrEqual(0)
     const codex = new CodexProvider()
     const claude = new ClaudeProvider()
-    const wired = runCut<{ questionTools: (id: string) => readonly string[] | undefined }>(block(MAIN_INDEX, at + 'startAttentionSource('.length), {
+    const wired = runCut<{ assistantOf: (id: string) => { questionTools?: readonly string[] } | undefined }>(block(MAIN_INDEX, at + 'startAttentionSource('.length), {
       providerOfSession: (id: string) => ({ live: 'codex', other: 'claude' } as Record<string, string>)[id] ?? null,
       gatewayTokenProvider: (id: string) => (id === 'unseen' ? 'codex' : null),
       tryGetProvider: (id: string) => ({ codex, claude } as Record<string, unknown>)[id] ?? null,
     })
-    expect(wired.questionTools('live')).toEqual([ASK])
-    expect(wired.questionTools('unseen')).toEqual([ASK])
-    expect(wired.questionTools('other')).toBeUndefined()
-    expect(wired.questionTools('shell')).toBeUndefined()
+    expect(wired.assistantOf('live')?.questionTools).toEqual([ASK])
+    expect(wired.assistantOf('unseen')?.questionTools).toEqual([ASK])
+    expect(wired.assistantOf('other')).toBe(claude)
+    expect(wired.assistantOf('shell')).toBeUndefined()
   })
 })

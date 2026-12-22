@@ -486,7 +486,7 @@ function use(id: string, kind: Kind, run: Run | null, only = 'ICMSBAPNFV'): void
   // The effort first: a turn's level is the main window's only while no sub-agent runs (isBackgroundContext).
   if (can('F')) emitEffort({ event: 'UserPromptSubmit', sessionId: id, payload: { effort: { level: 'high' } } } as never)
   if (can('B')) { noteSessionStart(id, path.join(project, 'main.jsonl')); noteSubagentStart(id) }
-  if (can('A')) routeAttentionEvent({ event: 'Stop', sessionId: id, ts: Date.now(), payload: {} } as never, { [named('is{W}Session')]: () => true, push: () => {} } as never)
+  if (can('A')) routeAttentionEvent({ event: 'Stop', sessionId: id, ts: Date.now(), payload: {} } as never, { assistantOf: () => ({ attentionHooks: { waitingMarkAfterTurnMs: 60_000 } }), push: () => {} } as never)
   if (can('P')) pasteEnvelope(id, 'x'.repeat(40))
   if (can('N')) rememberSessionName(id, 'moment tab')
   if (can('V')) void openWebview(paneWindow, id, 'https://example.com/', { x: 0, y: 0, width: 100, height: 100 })

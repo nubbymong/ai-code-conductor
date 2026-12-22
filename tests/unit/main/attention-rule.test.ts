@@ -136,7 +136,8 @@ describe.each(ASSISTANTS)('one rule for a question: %s', (_name, facts, turn) =>
     expect(s.said()).toEqual(['off'])
   })
 
-  it('a prompt sent answers the main agent\'s question, never another agent\'s', () => {
+  it('a prompt sent answers the main agent\'s question; another agent\'s only where the CLI\'s prompts come from its user alone', () => {
+    const fromTheUser = facts.attentionHooks?.promptIsAlwaysTheUsers === true
     const s = session(facts)
     s.send(...asks('c1'))
     s.said()
@@ -145,7 +146,8 @@ describe.each(ASSISTANTS)('one rule for a question: %s', (_name, facts, turn) =>
     s.send(...asks('c2', 'a1'))
     s.said()
     s.send(ev('UserPromptSubmit', { turn }))
-    expect(s.said()).toEqual([])
+    expect(s.said()).toEqual(fromTheUser ? ['off'] : [])
+    if (fromTheUser) return
     s.send(ran('c2', 'a1'))
     expect(s.said()).toEqual(['off'])
   })

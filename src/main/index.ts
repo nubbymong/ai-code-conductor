@@ -13,7 +13,7 @@ import { sweepAbandonedProfiles } from './account-web/sign-in'
 import { setSignInWindowsQuitting } from './account-web/in-app-sign-in'
 import { warnAboutOrphanedSharedPartitions } from './account-web/orphan-partitions'
 import { killAllPty, gracefulExitAllPty, isSessionWritable, routeHookTranscriptPath, noteCodexHookEvent, isCodexPtySession, codexRolloutForSessionContext, applyLoggingSwitches } from './pty-manager'
-import { gatewayTokenProvider, holdsCodexGatewayToken } from './sessions/launch-bindings'
+import { gatewayTokenProvider } from './sessions/launch-bindings'
 import { carryTranscriptReported } from './sessions/carry-doors'
 import { submitRetry, submitMarker, providerOfSession } from './session-input'
 import { isRemoteHelperTab, resumeMachineReach, suspendMachineReach } from './remote-helper'
@@ -1443,14 +1443,12 @@ if (!gotTheLock) {
       // make the tab's next run count as one whose turn events are heard.
       live: (sessionId) => isSessionWritable(sessionId),
     })
-    // P3.10 (row 47): Codex sessions' own hook events map to attention too;
-    // B1d: so do those of a session holding a Codex
-    // token with no PTY here yet (one kept for a restored tab not shown).
-    // #855: a question the session's assistant asks raises Needs you (the
-    // tools it asks by are its package's).
+    // P3.10 (row 47), #861: every assistant's hook events drive Needs you by one
+    // rule; what one of them needs besides, its package declares. B1d: a session
+    // holding a gateway token with no PTY here yet (one kept for a restored tab
+    // not shown) is its assistant's too.
     startAttentionSource({
-      isCodexSession: (id) => isCodexPtySession(id) || holdsCodexGatewayToken(id),
-      questionTools: (id) => { const p = providerOfSession(id) ?? gatewayTokenProvider(id); return p ? tryGetProvider(p)?.questionTools : undefined },
+      assistantOf: (id) => { const p = providerOfSession(id) ?? gatewayTokenProvider(id); return p ? tryGetProvider(p) ?? undefined : undefined },
     })
     // P3.10 round 1 (B4): a conversation a Codex session's own Codex started
     // (its SessionStart hook) proves another session's inferred claim of it

@@ -1,27 +1,32 @@
 // P3.10 (row 47): a Codex session's own hook events drive the attention dot and
-// waiting-for-input, mapped as Claude Code's are. Codex's PermissionRequest is
-// Claude's permission_prompt (raise at once); Codex has no idle notification,
-// so its turn's end (Stop) arms the wait Claude Code's idle_prompt makes (about
-// 60 s), raised then unless something happened; a prompt, or a tool about to
-// run or just run, clears. A Claude session's events map exactly as before.
+// waiting-for-input, by the one rule every assistant uses (#861). Its
+// PermissionRequest raises at once; it has no idle notification, so its package
+// declares the wait after a turn's end (Stop), raised then unless something
+// happened. It does not wait for the app's hooks, which its package declares too.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
 vi.mock('../../../src/main/ipc/channel-handlers', () => ({ pushAttention: vi.fn() }))
 // 2.1.3-beta.8 A2: the hook feed comes from the session signals module.
 vi.mock('../../../src/main/session-signals/hooks', () => ({ onHookEvent: () => () => {} }))
 
-import { routeAttentionEvent, codexAttentionForEvent, CODEX_IDLE_ATTENTION_MS, CODEX_OWN_PRE_WINDOW_MS, _resetAttentionSourceForTest, clearAttentionState } from '../../../src/main/attention-source'
+import { routeAttentionEvent, attentionForEvent, _resetAttentionSourceForTest, clearAttentionState, type AttentionFacts } from '../../../src/main/attention-source'
+import { CodexProvider } from '../../../src/main/providers/codex'
+import { ClaudeProvider } from '../../../src/main/providers/claude'
+import { CODEX_IDLE_ATTENTION_MS, CODEX_OWN_PRE_WINDOW_MS } from '../../../src/main/providers/codex/hooks'
 import { onInternal } from '../../../src/main/internal-events'
 import type { HookEvent } from '../../../src/shared/hook-types'
 import { MAIN_INDEX, block, runCut } from '../../helpers/main-index-cut'
 
 const ev = (sessionId: string, event: string, payload: Record<string, unknown> = {}): HookEvent => ({ sessionId, event, payload, ts: 0 })
 
+const CODEX: AttentionFacts = new CodexProvider()
+const CLAUDE: AttentionFacts = new ClaudeProvider()
+
 function harness(codex: Set<string>) {
   const pushed: Array<[string, boolean]> = []
   const timers: Array<{ cb: () => void; ms: number; cleared: boolean }> = []
   const opts = {
-    isCodexSession: (sid: string) => codex.has(sid),
+    assistantOf: (sid: string) => (codex.has(sid) ? CODEX : CLAUDE),
     push: (sid: string, v: boolean) => { pushed.push([sid, v]) },
     setTimer: (cb: () => void, ms: number) => { const t = { cb, ms, cleared: false }; timers.push(t); return t as unknown as ReturnType<typeof setTimeout> },
     clearTimer: (h: ReturnType<typeof setTimeout>) => { (h as unknown as { cleared: boolean }).cleared = true },
@@ -33,11 +38,10 @@ function harness(codex: Set<string>) {
 describe('Codex attention (row 47)', () => {
   beforeEach(() => _resetAttentionSourceForTest())
 
-  it('codexAttentionForEvent: PermissionRequest raises, Stop waits, a prompt or a tool clears, the rest is ignored', () => {
-    expect(codexAttentionForEvent(ev('c', 'PermissionRequest'))).toBe(true)
-    expect(codexAttentionForEvent(ev('c', 'Stop'))).toBe('idle')
-    for (const e of ['UserPromptSubmit', 'PreToolUse', 'PostToolUse']) expect(codexAttentionForEvent(ev('c', e)), e).toBe(false)
-    for (const e of ['SessionStart', 'SessionEnd', 'Notification', 'Interrupt']) expect(codexAttentionForEvent(ev('c', e)), e).toBeNull()
+  it('Codex\'s events are read by the one mapping: a request raises, a prompt or a tool clears, the rest says neither', () => {
+    expect(attentionForEvent(ev('c', 'PermissionRequest'))).toBe(true)
+    for (const e of ['UserPromptSubmit', 'PreToolUse', 'PostToolUse']) expect(attentionForEvent(ev('c', e)), e).toBe(false)
+    for (const e of ['SessionStart', 'SessionEnd', 'Stop']) expect(attentionForEvent(ev('c', e)), e).toBeNull()
   })
 
   it('a Codex approval request raises at once, and the tool running clears it', () => {
@@ -83,39 +87,41 @@ describe('Codex attention (row 47)', () => {
     expect(h.pushed).toEqual([])
   })
 
-  it('a Claude session\'s events map exactly as before (no idle wait on its Stop; Notification raises)', () => {
+  it('a Claude session has no idle wait on its Stop; its request raises, and its idle notification', () => {
     const h = harness(new Set(['c']))
     routeAttentionEvent(ev('k', 'Stop'), h.opts)
     routeAttentionEvent(ev('k', 'PermissionRequest'), h.opts)
     routeAttentionEvent(ev('k', 'Notification', { notification_type: 'idle_prompt' }), h.opts)
     routeAttentionEvent(ev('k', 'UserPromptSubmit'), h.opts)
     expect(h.timers).toEqual([])
-    expect(h.pushed).toEqual([['k', true], ['k', false]])
+    expect(h.pushed).toEqual([['k', true], ['k', true], ['k', false]])
   })
 
-  it('a Codex session\'s Notification-shaped event (a forger\'s) is not Claude\'s mapping', () => {
+  it('a Notification is read for any assistant: a session can say no more about itself with it than with a request of its own', () => {
     const h = harness(new Set(['c']))
     routeAttentionEvent(ev('c', 'Notification', { notification_type: 'idle_prompt' }), h.opts)
-    expect(h.pushed).toEqual([])
+    expect(h.pushed).toEqual([['c', true]])
   })
 
   // B1d: a Codex session kept for a restored tab that is
   // not shown has its hook file written again with a new token, and no PTY
   // here until its take-over. The check src/main/index.ts hands the
-  // attention source, cut from it and run with stand-ins for the two answers.
-  it('B1d: a session holding a Codex token with no PTY here (one kept for a restored tab not shown) maps as Codex: its approval raises the dot, and its turn\'s end arms the idle wait', () => {
+  // attention source, cut from it and run with stand-ins for the answers.
+  it('B1d: a session holding a gateway token with no PTY here (one kept for a restored tab not shown) is its assistant\'s: its approval raises the dot, and its turn\'s end arms that assistant\'s wait', () => {
     const at = MAIN_INDEX.indexOf('startAttentionSource(')
     expect(at).toBeGreaterThanOrEqual(0)
-    const wired = runCut<{ isCodexSession: (id: string) => boolean }>(block(MAIN_INDEX, at + 'startAttentionSource('.length), {
-      isCodexPtySession: (id: string) => id === 'live',
-      holdsCodexGatewayToken: (id: string) => id === 'unseen',
+    const wired = runCut<{ assistantOf: (id: string) => AttentionFacts | undefined }>(block(MAIN_INDEX, at + 'startAttentionSource('.length), {
+      providerOfSession: (id: string) => ({ live: 'codex', k: 'claude' } as Record<string, string>)[id] ?? null,
+      gatewayTokenProvider: (id: string) => (id === 'unseen' ? 'codex' : null),
+      tryGetProvider: (id: string) => ({ codex: CODEX, claude: CLAUDE } as Record<string, unknown>)[id] ?? null,
     })
-    expect(['live', 'unseen', 'k'].map((id) => wired.isCodexSession(id))).toEqual([true, true, false])
+    expect(['live', 'unseen', 'k', 'shell'].map((id) => wired.assistantOf(id))).toEqual([CODEX, CODEX, CLAUDE, undefined])
     const h = harness(new Set())
-    const opts = { ...h.opts, isCodexSession: wired.isCodexSession }
+    const opts = { ...h.opts, assistantOf: wired.assistantOf }
     routeAttentionEvent(ev('unseen', 'PermissionRequest'), opts)
     routeAttentionEvent(ev('unseen', 'Stop'), opts)
-    expect(h.pushed).toEqual([['unseen', true]])
+    // The turn ending answers the main agent's question; the wait then marks it.
+    expect(h.pushed).toEqual([['unseen', true], ['unseen', false]])
     expect(h.timers.map((t) => t.ms)).toEqual([CODEX_IDLE_ATTENTION_MS])
   })
 })
@@ -219,7 +225,8 @@ describe('Codex attention: an approval and its own PreToolUse, in either order (
     routeAttentionEvent(perm(), h2.opts)
     routeAttentionEvent(ev('c', 'Stop', { turn_id: TURN }), h2.opts)
     routeAttentionEvent(pre(), h2.opts)
-    expect(h2.pushed).toEqual([['c', true], ['c', false]])
+    // #861: the main agent's turn ending takes its own question down at once.
+    expect(h2.pushed).toEqual([['c', true], ['c', false], ['c', false]])
   })
 
   it('a Claude session is untouched: its PreToolUse after its PermissionRequest clears as before', () => {

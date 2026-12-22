@@ -20,7 +20,7 @@ import { detectCodexUi } from './ui-detection'
 import { watchAndClaimRollout, removeCodexPickFolder } from './telemetry'
 import { warmCodexResume } from './rollout-lookup'
 import { deployCodexResumePickerScript } from './resume-picker'
-import { deployCodexHookScripts, writeCodexHookFile, removeCodexHookFile, removeKeptCodexHookFolder, prepareCodexHookFolders, preparedCodexHookRoot, codexPlainWrapperDir, codexLocalAppData, codexHookCommand, CODEX_HOOK_EVENTS, CODEX_QUESTION_TOOLS } from './hooks'
+import { deployCodexHookScripts, writeCodexHookFile, removeCodexHookFile, removeKeptCodexHookFolder, prepareCodexHookFolders, preparedCodexHookRoot, codexPlainWrapperDir, codexLocalAppData, codexHookCommand, CODEX_HOOK_EVENTS, CODEX_QUESTION_TOOLS, CODEX_OWN_PRE_WINDOW_MS, CODEX_IDLE_ATTENTION_MS } from './hooks'
 import type { SecureHookFolders } from './hooks'
 import { rewriteKeptCodexHookFile } from './kept-hooks'
 import { CODEX_PINNED_CLI_VERSION, CODEX_MIN_SUPPORTED_VERSION, CODEX_MAX_TESTED_VERSION } from './cli-contract'
@@ -331,6 +331,15 @@ export class CodexProvider implements SessionProvider {
 
   /** #855: a question Codex asks the user raises Needs you (attention-source.ts). */
   readonly questionTools: readonly string[] = CODEX_QUESTION_TOOLS
+
+  /** #861: what Needs you's one rule must know of Codex's hooks. Its prompt
+   *  events come from its user alone, and an approval on the screen takes the
+   *  keyboard, so a prompt sent means no question is up. */
+  readonly attentionHooks = Object.freeze({
+    ownCallWindowMs: CODEX_OWN_PRE_WINDOW_MS,
+    waitingMarkAfterTurnMs: CODEX_IDLE_ATTENTION_MS,
+    promptIsAlwaysTheUsers: true,
+  })
 
   async deployResumePickerScript(resourcesDir: string): Promise<void> {
     // Two steps, each tried whatever the other did (a failed picker deploy

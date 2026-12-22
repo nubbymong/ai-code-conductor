@@ -302,7 +302,7 @@ describe('a Codex launch and its hooks (rows 43, 46, 47, 63)', () => {
     const clear = vi.fn()
     // The mark is armed through the attention source's door, which says the tab holds it (S2.9: the idleMarks row).
     const turnEnds = (handle: number): void => routeAttentionEvent({ event: 'Stop', sessionId: SID, ts: Date.now(), payload: {} } as never, {
-      isCodexSession: () => true, push: () => {}, setTimer: () => handle as unknown as ReturnType<typeof setTimeout>, clearTimer: clear,
+      assistantOf: () => ({ attentionHooks: { waitingMarkAfterTurnMs: 60_000 } }), push: () => {}, setTimer: () => handle as unknown as ReturnType<typeof setTimeout>, clearTimer: clear,
     })
     turnEnds(1)
     expect(idleMarks.has(SID)).toBe(true)

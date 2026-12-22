@@ -1,44 +1,58 @@
 // src/main/attention-state.ts
-// P3.10 (row 47): what the attention source keeps per Codex session between
-// its hook events -- the pending idle mark a turn's end arms, and (round 1,
-// V1) the approval request the dot is raised for. A leaf module (no imports),
-// so the release table's held row idleMarks can drop both (round 1, Q1)
+// What the attention source keeps per session between its hook events (#861): the
+// questions that wait for the user, the calls its agents have open, and the mark a
+// finished turn arms for a CLI that says nothing of its own when it waits. A leaf
+// module (no imports), so the release table's held row idleMarks can drop all three
 // without loading the attention source's IPC side.
 
-/** One pending idle mark per Codex session: the timer, and how to stop it. */
+/** One pending mark per session: the timer, and how to stop it. */
 export interface IdleMark {
   handle: ReturnType<typeof setTimeout>
   clear: (h: ReturnType<typeof setTimeout>) => void
 }
 export const idleMarks = new Map<string, IdleMark>()
 
-/** The approval request a Codex session's dot is raised for: its turn and
- *  tool, as the PermissionRequest named them (Codex's carries no tool call
- *  id), when it did. Round 2 (R3): `awaitingOwnPre` while the request came
- *  before its own call's PreToolUse (which is then taken as its own, once);
- *  `callId`, that PreToolUse's tool_use_id once taken, or (round 4, P3) the
- *  open call's when the request came after its PreToolUse. */
-export interface PendingApproval {
+/**
+ * One question that waits for the user.
+ *  - 'approval': a permission the CLI asks for (PermissionRequest).
+ *  - 'ask': a tool by which the assistant asks a question (SessionProvider.questionTools).
+ *  - 'elicitation': a question of an MCP server.
+ *  - 'notice': told only by a notification, which names no call.
+ *  - 'screen': a question on the screen that no hook tells of.
+ */
+export interface PendingQuestion {
+  kind: 'approval' | 'ask' | 'elicitation' | 'notice' | 'screen'
+  /** The agent that asked (`agent_id`); absent: the main agent, or none named. */
+  agent?: string
   turn?: string
   tool?: string
-  awaitingOwnPre: boolean
+  /** The call it is about, where known (an approval's request carries no call
+   *  id: it is the open call the request pairs with). */
   callId?: string
+  /** An approval's, for a CLI that does not wait for its hooks: the request came
+   *  before its own call's PreToolUse, which is then taken as its own, once. */
+  awaitingOwnPre?: boolean
 }
-export const pendingQuestions = new Map<string, PendingApproval>()
+export const pendingQuestions = new Map<string, PendingQuestion[]>()
 
-/** Round 2 (R3): each Codex session's latest PreToolUse whose PostToolUse
- *  has not come yet: its turn, tool and tool_use_id. Round 3 (F1): and when
- *  the gateway received it (the event's ts). */
+/** A PreToolUse whose PostToolUse has not come: its agent, turn, tool and call
+ *  id, and when the app received it (the event's ts). */
 export interface OpenCall {
+  agent?: string
   turn?: string
   tool?: string
   callId?: string
   at: number
 }
-export const openCalls = new Map<string, OpenCall>()
+export const openCalls = new Map<string, OpenCall[]>()
 
-/** Drop the session's pending idle mark (its timer stopped) and its pending
- *  approval: its run ended, restarted or moved to another account. */
+/** The most questions, and open calls, kept for a session: the bound for an end
+ *  that never comes (a question or a call is otherwise let go of by its own
+ *  events, or its agent's turn end). */
+export const PENDING_MAX = 64
+
+/** Drop the session's pending mark (its timer stopped), its questions and its
+ *  open calls: its run ended, restarted or moved to another account. */
 export function clearAttentionState(sessionId: string): void {
   const mark = idleMarks.get(sessionId)
   if (mark) {

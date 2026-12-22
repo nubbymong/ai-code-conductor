@@ -1192,6 +1192,24 @@ export interface ProviderStatusStream {
   subscribe(sessionId: string, sink: StatusStreamSink): { stop(): void }
 }
 
+/** #861: how a CLI's hooks differ for the one rule that says when a session
+ *  waits on the user (attention-source.ts). Each is left out where it does not
+ *  hold. */
+export interface AttentionHookTraits {
+  /** Its approval hooks are not waited for: a request may come before its own
+   *  call's PreToolUse, and its other calls run on beside a waiting approval.
+   *  A PreToolUse of the same turn and tool that began this close before the
+   *  request is the call's own. */
+  readonly ownCallWindowMs?: number
+  /** It has no notification for a finished turn that waits for the next prompt:
+   *  the app marks the session this long after the turn ends. */
+  readonly waitingMarkAfterTurnMs?: number
+  /** A prompt event of its main agent only ever comes from its user, whom a
+   *  question on the screen does not let type: a prompt then answers every
+   *  question, a sub-agent's too. */
+  readonly promptIsAlwaysTheUsers?: boolean
+}
+
 export interface SessionProvider {
   readonly id: ProviderId
   readonly displayName: string
@@ -1289,8 +1307,13 @@ export interface SessionProvider {
    *  request_user_input). The start of such a call raises Needs you
    *  (attention-source.ts); its end, or the next prompt, clears it. Absent: a
    *  CLI that tells of a question another way (Claude Code, by its
-   *  Notification). */
+   *  PermissionRequest and its Notification). */
   readonly questionTools?: readonly string[]
+  /** Optional -- #861: what the one rule for Needs you must know of this CLI's
+   *  hooks, where it differs. Absent: its hooks are waited for, it says for
+   *  itself when a finished turn waits, and it may send a prompt event by
+   *  itself. */
+  readonly attentionHooks?: AttentionHookTraits
   /**
    * Optional -- copy the provider's resume-picker script into
    * `<resourcesDir>/scripts/`. Both providers implement this in P4. The

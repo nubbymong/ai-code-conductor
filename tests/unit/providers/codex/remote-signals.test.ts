@@ -22,6 +22,7 @@ import { codexRemoteStatusLine } from '../../../../src/main/providers/codex/remo
 import { computeCodexCostUsd } from '../../../../src/main/providers/codex/pricing'
 import { routeAttentionEvent } from '../../../../src/main/attention-source'
 import { CODEX_HOOK_EVENTS } from '../../../../src/main/providers/codex/hooks'
+import { CodexProvider } from '../../../../src/main/providers/codex'
 import type { HolderConnection } from '../../../../src/main/session-helper/connection'
 import type { HookEventFrame } from '../../../../src/main/session-helper/protocol'
 import type { RemoteStatusLine } from '../../../../src/main/providers/types'
@@ -119,7 +120,7 @@ describe('a Codex hook event from another machine', () => {
     const pushed: Array<[string, boolean]> = []
     for (const [i, e] of t.events.entries()) {
       const event: HookEvent = { sessionId: TAB, event: e.kind as HookEvent['event'], ts: 1_000 + i, payload: e.payload, toolName: typeof e.payload.tool_name === 'string' ? e.payload.tool_name : undefined } as HookEvent
-      routeAttentionEvent(event, { isCodexSession: () => true, push: (id, v) => { pushed.push([id, v]) } })
+      routeAttentionEvent(event, { assistantOf: () => new CodexProvider(), push: (id, v) => { pushed.push([id, v]) } })
     }
     expect(pushed).toEqual([[TAB, true], [TAB, false]])
   })
