@@ -13,7 +13,8 @@
 //! Only numbers and labels leave the file: the model and effort of the
 //! newest turn, the token counts and context window of the newest count, the
 //! account's newest limits (their id, plan, use, window length and reset),
-//! and that count's time; from 0.5.0 also the helper's own clock (`now`),
+//! and that count's time; from 0.5.0 also the time of the line that gave
+//! those limits (`limits.at`), the helper's own clock (`now`),
 //! the newest report of each limit by
 //! its id (at most 8, with the account's credits), the lines its completed
 //! edits added and removed, and the conversation's time, the last two only
@@ -919,9 +920,9 @@ fn limit_window(v: Option<&Value>) -> Option<Value> {
     Some(Value::obj(members))
 }
 
-/// The account's limits from one count's `rate_limits`; None when neither
-/// window reads.
-fn limits(v: Option<&Value>) -> Option<Value> {
+/// The account's limits from one count's `rate_limits`, with `at`, the time
+/// of the line that gave them, when it reads; None when neither window reads.
+fn limits(v: Option<&Value>, at: Option<Value>) -> Option<Value> {
     let rl = v?;
     let primary = limit_window(rl.get("primary"));
     let secondary = limit_window(rl.get("secondary"));
@@ -940,6 +941,9 @@ fn limits(v: Option<&Value>) -> Option<Value> {
     }
     if let Some(s) = secondary {
         members.push(("secondary", s));
+    }
+    if let Some(at) = at {
+        members.push(("at", at));
     }
     Some(Value::obj(members))
 }
@@ -1004,7 +1008,7 @@ fn take_line(line: &Value, found: &mut Found) {
                         }
                     }
                     if found.limits.is_none() {
-                        found.limits = limits(p.get("rate_limits"));
+                        found.limits = limits(p.get("rate_limits"), instant(line.get("timestamp")));
                     }
                 }
                 Some("task_started") if found.window.is_none() => {

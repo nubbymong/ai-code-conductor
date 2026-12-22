@@ -67,6 +67,8 @@ export const CODEX_REMOTE_STATUS_KEEP: readonly string[] = [
   'limits.id', 'limits.plan',
   'limits.primary.used', 'limits.primary.minutes', 'limits.primary.resets',
   'limits.secondary.used', 'limits.secondary.minutes', 'limits.secondary.resets',
+  // 2.1.3-beta.42 (PARI42 PR 8): the time of the line that gave `limits`, which need not be the count's `at`.
+  'limits.at',
   'at',
   // The helper's own clock when it made the status (PARI42 PR 8): a report's age is that clock less the report's time.
   'now',
@@ -241,7 +243,8 @@ export function codexRemoteStatusLine(payload: Readonly<Record<string, unknown>>
   if (!reading && (primary || secondary)) {
     const id = label(limits.id, /^[A-Za-z0-9._-]{1,64}$/)
     const plan = label(limits.plan, PLAN_RE)
-    const at = label(payload.at, AT_RE)
+    // The pair's own line's time, else (a helper that sends none) the count's.
+    const at = label(limits.at !== undefined ? limits.at : payload.at, AT_RE)
     const atMs = at ? Date.parse(at) : NaN
     // A holder from before the status's clock sends none: its pair is read as it always was (no time of its own).
     const machineNow = count(payload.now)

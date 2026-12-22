@@ -2855,7 +2855,10 @@ event, a tool's before and after) and post numbers and labels with
 own and no link (but `sessions`, which may be a link to the user's own
 `.codex/sessions`), and the file is at most 1 GiB. The payload's fields, each
 optional: `model`, `effort`, `window`, `tokens`, `last`, `at` and `limits`
-(the newest report of any limit, as before), and from 0.5.0:
+(the newest report of any limit, as before; from 0.5.0 with `at`, the time of
+the line that gave it, which is not always the count's: the app dates the
+five-hour and weekly pair by it, and by the status's own `at` for a helper
+that sends none), and from 0.5.0:
 
 | Field | What it holds |
 | --- | --- |
