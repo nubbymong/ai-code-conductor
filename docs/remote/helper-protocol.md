@@ -2844,9 +2844,11 @@ passes the newest on: it runs, opens and writes nothing for one. Fixtures: the
 
 **The Codex status, from the session file (from 2.1.3-beta.25; the fields
 named below from helper 0.5.0, 2.1.3-beta.42).** A launch that sets
-`AICC_HELPER_STATUS_FROM=codex-session-file` has the hook mode read the end
-of Codex's one session file at each hook event and post numbers and labels
-with `status.set`: never a text, a path or a folder of the file. The file is
+`AICC_HELPER_STATUS_FROM=codex-session-file` has the hook mode read Codex's
+one session file at each hook event (the whole of it, to 32 MiB, at a
+session's start, a prompt and a `Stop`; its last 512 KiB at every other
+event, a tool's before and after) and post numbers and labels with
+`status.set`: never a text, a path or a folder of the file. The file is
 `sessions/<year>/<month>/<day>/rollout-<stamp>-<conversation>.jsonl` under
 `CODEX_HOME` (or `.codex` under the home folder), matched to the event's
 `session_id`; each folder below the home folder and the file are this user's
@@ -2862,15 +2864,18 @@ optional: `model`, `effort`, `window`, `tokens`, `last`, `at` and `limits`
 | `now` | the helper's wall clock when it read the file, in milliseconds since 1970 (UTC). A report's age is `now` less its `at`, both by the machine's clock, so a wrong clock there does no harm and an old report is old in the app. A report with no time that reads, or later than `now`, is of a time not known: the app never calls it new |
 | `ms` | the time of the conversation: the turns recorded as done before this session, and the time since it began |
 
-`lines` and `ms` are left out, never a part, for a file over 32 MiB or with a
-line of an edit over 8 MiB. The app drops any name it does not keep, so an
+Read by its end alone, a file longer than 512 KiB posts the parts above
+`reports` and `now` only: the app keeps what the last whole read said of the
+rest. `lines` and `ms` are left out, never a part, for a file over 32 MiB or
+with a line of an edit over 8 MiB. The app drops any name it does not keep, so an
 older app shows what it did. Of a file over 32 MiB the holder reads its last 32 MiB, for the reports alone.
 
 - **While a turn runs.** The holder also reads the status itself: from a
   `UserPromptSubmit`, `PreToolUse` or `PostToolUse` hook event of the main
   agent until its `Stop`, it looks at the last session file an event named
-  every 15 seconds, reads it only when its size changed since it last looked,
-  and posts what it reads as a status. It stops at the turn's end.
+  every 15 seconds (a tool's event does not put the look off), reads it, to
+  32 MiB, only when its size changed since it last looked, and posts what it
+  reads as a status. It stops at the turn's end.
 - **On Windows.** The same read with Windows paths: `CODEX_HOME` or
   `.codex` under the profile folder, a drive path of plain names, the file
   under it (the drive letter compared without case). No link or junction is

@@ -44,9 +44,10 @@
 //! as before.
 //!
 //! From 2.1.3-beta.25 (plan phase 3), for a Codex session whose launch set
-//! `AICC_HELPER_STATUS_FROM`, it also reads the end of Codex's one session
-//! file the event names and posts the session's status from it, as the
-//! status mode posts one, on a connection of its own (`codex_status.rs`).
+//! `AICC_HELPER_STATUS_FROM`, it also reads Codex's one session file the
+//! event names (the whole of it at a turn's edges, its end at every other
+//! event) and posts the session's status from it, as the status mode posts
+//! one, on a connection of its own (`codex_status.rs`).
 
 use crate::client::Client;
 use crate::frame::Body;
@@ -158,7 +159,8 @@ fn deliver(args: &[String], deadline: Instant) -> Option<()> {
     let named = crate::codex_status::named_file(&payload, from_env);
     let rec = store::read(&store_dir, &sid)?.ok()?;
     let sent = send_event(&rec, &kind, payload, deadline);
-    if let Some(status) = named.and_then(|named| crate::codex_status::status_of(&named, Some(rec.started))) {
+    let look = crate::codex_status::look_for(&kind);
+    if let Some(status) = named.and_then(|named| crate::codex_status::status_of(&named, Some(rec.started), look)) {
         crate::status::post(&rec, status, deadline);
     }
     sent

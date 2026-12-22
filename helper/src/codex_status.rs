@@ -48,10 +48,13 @@
 //!   link, without waiting and without becoming a controlling terminal, and
 //!   the file opened must be the one looked at.
 //!
-//! A file of at most `MAX_COUNT_FILE_BYTES` is read whole, a larger one only
-//! its end of that size (a line cut at the start is skipped), for the reports
-//! of its limits alone. The end's lines
-//! are read from the newest back for the status's first parts, a line over
+//! A hook event at a turn's edges (a session's start, a prompt, a `Stop`) and
+//! the holder's look read the whole file, to `MAX_COUNT_FILE_BYTES`, a larger
+//! one only its end of that size (for the reports of its limits alone); every
+//! other event, a tool's before and after among them, reads its last
+//! `TAIL_BYTES` alone (`look_for`), and of a longer file posts the status's
+//! first parts only. A line cut at the start is skipped. The end's lines are
+//! read from the newest back for those first parts, a line over
 //! `MAX_LINE_BYTES` is not parsed there, and that reading stops once every
 //! part is found. Nothing is written or run.
 //!
@@ -81,7 +84,8 @@ pub const CODEX_HOME_ENV: &str = "CODEX_HOME";
 pub const SHARED_SESSIONS: &str = ".codex/sessions";
 /// A session file larger than this is not read at all: 1 GiB.
 pub const MAX_FILE_BYTES: u64 = 1024 * 1024 * 1024;
-/// The most of the file's end read: 512 KiB.
+/// The most of the file's end read at a tool's event, and searched for the
+/// status's first parts in any read: 512 KiB.
 pub const TAIL_BYTES: u64 = 512 * 1024;
 /// A line longer than this is not parsed (a count or a turn's settings is a
 /// few hundred bytes; a longer line is a response's text).
@@ -105,7 +109,27 @@ const ACCOUNT_LIMIT: &str = "codex";
 /// no conversation and file of the right shape, the file is refused, or
 /// nothing in its end reads.
 pub fn status_for_event(payload: &Value, env: impl Fn(&str) -> Option<String>) -> Option<Value> {
-    status_of(&named_file(payload, env)?, None)
+    status_of(&named_file(payload, env)?, None, Look::Whole)
+}
+
+/// How much of the session file one read takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Look {
+    /// Its last `TAIL_BYTES`: what a tool's event costs. Of a longer file,
+    /// the status's first parts alone, no reports, lines or time.
+    End,
+    /// The whole of it, to `MAX_COUNT_FILE_BYTES`: a turn's edges and the
+    /// holder's look.
+    Whole,
+}
+
+/// The read for one hook event: the whole file at a turn's edges, its end at
+/// every other event, which comes before and after every tool call.
+pub fn look_for(kind: &str) -> Look {
+    match kind {
+        "SessionStart" | "UserPromptSubmit" | "Stop" => Look::Whole,
+        _ => Look::End,
+    }
 }
 
 /// The session file one event named, with the home it is under and, when
@@ -183,13 +207,18 @@ pub fn file_len(named: &Named) -> Option<u64> {
     open_named(named).map(|(_, len)| len)
 }
 
-/// The status the named file gives now. `started`: when the holder started,
-/// in milliseconds since 1970, for the conversation's time (None: no time).
-pub fn status_of(named: &Named, started: Option<u64>) -> Option<Value> {
+/// The status the named file gives now, read as `look` says. `started`: when
+/// the holder started, in milliseconds since 1970, for the conversation's time
+/// (None: no time).
+pub fn status_of(named: &Named, started: Option<u64>, look: Look) -> Option<Value> {
     use std::io::{Read, Seek, SeekFrom};
     let (mut file, len) = open_named(named)?;
-    // A larger file: its end of that size, for the reports of its limits.
-    let start = len.saturating_sub(MAX_COUNT_FILE_BYTES);
+    let most = match look {
+        Look::End => TAIL_BYTES,
+        Look::Whole => MAX_COUNT_FILE_BYTES,
+    };
+    // A longer file: its end of that size.
+    let start = len.saturating_sub(most);
     let whole = start == 0;
     file.seek(SeekFrom::Start(start)).ok()?;
     let mut bytes = Vec::new();
@@ -198,7 +227,18 @@ pub fn status_of(named: &Named, started: Option<u64>) -> Option<Value> {
         let cut = bytes.iter().position(|&b| b == b'\n').map_or(bytes.len(), |i| i + 1);
         bytes.drain(..cut);
     }
-    status_from_file(&bytes, whole, started, crate::store::now_ms())
+    let now = crate::store::now_ms();
+    // The end of a longer file: its newest parts alone. Reports from a part of
+    // it would replace what the whole file said of the other limits.
+    if !whole && look == Look::End {
+        let mut members = members_of(found_in(&bytes));
+        if members.is_empty() {
+            return None;
+        }
+        members.push(("now", Value::uint(now.min(MAX_COUNT))));
+        return Some(Value::obj(members));
+    }
+    status_from_file(&bytes, whole, started, now)
 }
 
 /// The status from what was read of a file: `status_from_tail` of its end,
@@ -555,8 +595,10 @@ impl Watch {
     }
 
     /// One hook event at `now`. A subagent's event (it names `agent_id`) is
-    /// not the main agent's turn. The hook mode reads at each event itself,
-    /// so the first look is `LOOK_EVERY` after it.
+    /// not the main agent's turn. The hook mode reads the whole file at a
+    /// prompt, so the first look is `LOOK_EVERY` after it; at a tool's event
+    /// it reads the end alone, so the look keeps its own time however often
+    /// those come.
     pub fn hook(&mut self, kind: &str, payload: &Value, now: Instant) {
         if payload.get("agent_id").is_some() {
             return;
@@ -570,7 +612,9 @@ impl Watch {
                     }
                     self.named = Some(named);
                     self.working = true;
-                    self.looked = Some(now);
+                    if kind == "UserPromptSubmit" || self.looked.is_none() {
+                        self.looked = Some(now);
+                    }
                 }
             }
             "Stop" => self.working = false,
@@ -749,27 +793,10 @@ fn rollout_names(parts: &[&str], conversation: &str) -> bool {
     matches!(stamp, Some(s) if !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_digit() || b == b'T' || b == b'-'))
 }
 
-/// The last `TAIL_BYTES` at most of `path`, a session file under `home`,
-/// with a line cut at the start left out: None when a folder on the way or
-/// the file is refused (see the top of this file). `shared`: the user's own
-/// sessions folder (`shared_sessions`), the one folder `<home>/sessions`
-/// may be a link to. `me`: this user's id.
-#[cfg(unix)]
-pub fn read_tail(home: &Path, path: &Path, shared: Option<&Path>, me: u32) -> Option<Vec<u8>> {
-    use std::io::{Read, Seek, SeekFrom};
-    let (mut file, len) = open_session(home, path, shared, me)?;
-    let start = len.saturating_sub(TAIL_BYTES);
-    file.seek(SeekFrom::Start(start)).ok()?;
-    let mut bytes = Vec::new();
-    file.take(TAIL_BYTES).read_to_end(&mut bytes).ok()?;
-    if start > 0 {
-        let cut = bytes.iter().position(|&b| b == b'\n').map_or(bytes.len(), |i| i + 1);
-        bytes.drain(..cut);
-    }
-    Some(bytes)
-}
-
-/// The file at `path`, opened by the walk `read_tail` names, and its length.
+/// The file at `path`, a session file under `home`, opened by the walk at the
+/// top of this file, and its length: None when a folder on the way or the file
+/// is refused. `shared`: the user's own sessions folder (`shared_sessions`),
+/// the one folder `<home>/sessions` may be a link to. `me`: this user's id.
 #[cfg(unix)]
 fn open_session(home: &Path, path: &Path, shared: Option<&Path>, me: u32) -> Option<(std::fs::File, u64)> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};

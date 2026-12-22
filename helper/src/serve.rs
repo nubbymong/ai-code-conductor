@@ -2259,7 +2259,7 @@ impl Serve {
             let len = codex_status::file_len(&named);
             let read = lock(&serve.turn_watch).as_mut().is_some_and(|watch| watch.looked_at(len));
             if read {
-                if let Some(status) = codex_status::status_of(&named, Some(started)) {
+                if let Some(status) = codex_status::status_of(&named, Some(started), codex_status::Look::Whole) {
                     let _ = serve.post_status(status);
                 }
             }
