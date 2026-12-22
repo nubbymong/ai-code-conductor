@@ -124,6 +124,10 @@ pub fn keys_problem(keys: &[&str]) -> Option<&'static str> {
 /// The field mode on `--file` and `--key`: what it prints, without the line
 /// end, or None for nothing (a key it does not read included).
 pub fn run(file: &str, key: &str) -> Option<String> {
+    if key == crate::limits::FIELD_KEY {
+        // The closed object of the limits read, as one line (`limits.rs`).
+        return Some(crate::limits::field_object(crate::limits::now_ms(), &crate::limits::read(file)).to_json());
+    }
     if !key_allowed(key) {
         return None;
     }
@@ -316,6 +320,29 @@ pub fn read_field(path: &Path, key: &str, me: u32) -> Option<String> {
 #[cfg(unix)]
 pub fn read_fields(path: &Path, keys: &[&str], me: u32) -> Option<Value> {
     Some(object_of(&read_doc(path, me)?, keys))
+}
+
+/// The JSON document `file` names under `home`, read by the walk above, only
+/// when it is still inside `home` once every link on the way is followed (the
+/// limits read, `limits.rs`, which gives a link out of the home folder
+/// nothing). None for anything else.
+pub(crate) fn read_inside_home(home: &str, file: &str) -> Option<Value> {
+    #[cfg(unix)]
+    let path = path_under(home, file)?;
+    #[cfg(not(unix))]
+    let path = path_under_windows(home, file)?;
+    let real = std::fs::canonicalize(&path).ok()?;
+    if !real.starts_with(std::fs::canonicalize(home).ok()?) {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        read_doc(&real, crate::store::euid())
+    }
+    #[cfg(not(unix))]
+    {
+        read_doc_windows(&real)
+    }
 }
 
 /// The JSON document at `path`, read as the module comment says.

@@ -809,7 +809,9 @@ fn cmd_field(raw: &[OsString]) -> ExitCode {
     };
     let printed = match (a.get("--file"), a.get("--key"), a.get("--keys")) {
         (Some(file), Some(key), None) => {
-            if !field::key_allowed(key) {
+            // `usageLimits` is not a member of a file: the closed object of the
+            // limits read (`limits.rs`, from helper 0.5.0), for `--key` alone.
+            if !field::key_allowed(key) && key != aicc_helper::limits::FIELD_KEY {
                 return usage("field reads only the keys on its list");
             }
             field::run(file, key)
