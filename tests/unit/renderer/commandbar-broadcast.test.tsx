@@ -1201,6 +1201,26 @@ describe('a text that waits for a session\'s turn to end', () => {
     expect(usePasteHintStore.getState().held['s-1']).toBeUndefined()
   })
 
+  it('Send again that misses as before says so again, also when its toast was dismissed while the send was under way', async () => {
+    COMMANDS = [BROADCAST]
+    let go: (r: unknown) => void = () => {}
+    let asked = 0
+    submitPrompt.mockImplementation(async (args: { sessionId: string }) => {
+      if (args.sessionId !== 's-3') return { outcome: 'sent' }
+      if (asked++ === 0) return { outcome: 'not-sent', reason: 'busy-timeout' }
+      return new Promise((resolve) => { go = resolve })
+    })
+    render()
+    await sendToAll()
+    expect(toast()).toMatchObject({ text: 'Not delivered to 1 session', hint: ['1 busy'] })
+    await sendAgain()
+    act(() => { usePasteHintStore.getState().dismiss('s-1', toast()!.key) })
+    expect(toast()).toBeUndefined()
+    await act(async () => { go({ outcome: 'not-sent', reason: 'busy-timeout' }); await settle() })
+    expect(toast()).toMatchObject({ text: 'Not delivered to 1 session', hint: ['1 busy'] })
+    expect(toast()!.action!.label).toBe('Send again')
+  })
+
   it('an older broadcast\'s late miss waits behind a newer one\'s toast: both offers stay', async () => {
     COMMANDS = [BROADCAST]
     const go = waitingFirst()

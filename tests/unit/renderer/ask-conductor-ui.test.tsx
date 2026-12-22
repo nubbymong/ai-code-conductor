@@ -247,6 +247,19 @@ describe('the Ask Conductor dock row (P4.3)', () => {
     check()
   })
 
+  it('a run that ends just after the Enter says May already be sent, not that the session was still starting', async () => {
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, claudeEnabled: false, codexEnabled: true, codexAnswered: true } })
+    useSessionStore.setState({ sessions: [{ id: 'ask', kind: 'ask', label: 'Ask Conductor', workingDirectory: 'C:/res/help', model: '', color: '', status: 'idle', createdAt: 1, sessionType: 'local', provider: 'codex', codexOptions: { permissionsPreset: 'read-only' } } as never] })
+    // The tab is live again by the time of the answer, as after a Restart.
+    handOff.mockResolvedValueOnce({ delivered: false, reason: 'session-gone', typed: true })
+    ;(globalThis as any).window.electronAPI.askConductor.handOff = handOff
+    renderDock()
+    await act(async () => { await askConductor.launchAskConductor('how do I hide tips?'); for (let i = 0; i < 5; i++) await Promise.resolve() })
+    expect(q('sidebar-ask-notice-line')!.textContent).toBe('May already be sent')
+    expect(q('sidebar-ask-notice-send')).toBeNull()
+    expect(q('sidebar-ask-notice-copy')).not.toBeNull()
+  })
+
   it('a notice about another session, or one main could not have sent, keeps no question / is not drawn', () => {
     renderDock()
     act(() => { noticeCb!({ sessionId: 'other', kind: 'not-delivered', reason: 'too-tall' }) })
