@@ -1,11 +1,12 @@
 /**
- * No test file ends with a waiting part still mounted (#836, 2.1.3-beta.42, lane FLAKE42).
+ * No test file ends with a moment of a waiting part still registered (#836, 2.1.3-beta.42, lane FLAKE42).
  *
  * The waiting part (src/renderer/components/ui/Waiting.tsx) keeps ONE module-level timer for every mounted part. A part takes its moments back
  * only when it unmounts. A test that leaves one mounted leaves that timer armed, and when the file ends first and its page is torn down, the
  * timer fires into no window ("window is not defined"): the run reports one unhandled error with every test green, and names the file that
  * happened to be running, which is the one that leaked (each file has a process of its own). This is registered as a setup file, so every
- * file gets it: a file that ends with a moment still registered fails there, in its own afterAll, where its own leak is.
+ * file gets it: a file that ends with a moment still registered fails there, in its own afterAll, where its own leak is. What is read is the
+ * moments, not the parts: a mounted part with no moment left is not counted and fails nothing, as it cannot fire.
  *
  * It runs after the file's own afterAll hooks (hooks of a setup file are registered first and after-hooks run in reverse), and only in a
  * file whose environment has a window: a node file mounts nothing.
@@ -30,7 +31,7 @@ export async function waitingMomentsLeft(): Promise<number> {
   }
 }
 
-/** Throws when a waiting part is still mounted: what each file's own afterAll asks. Exported so the failing branch has a test of its own. */
+/** Throws when a moment of a waiting part is still registered (so a part is still mounted): what each file's own afterAll asks. Exported so the failing branch has a test of its own. */
 export async function assertNoWaitingLeft(): Promise<void> {
   const left = await waitingMomentsLeft()
   if (left > 0) {

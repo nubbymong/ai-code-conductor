@@ -155,7 +155,7 @@ function schedule(at: number, run: (now: number) => void): () => void {
 }
 
 /** How many moments the mounted parts have registered with the one timer. For a test's reading only: a page that is torn down while one is left
- *  has the timer fire into it. A test file that ends with a part still mounted fails on it (tests/helpers/waiting-guard.ts). */
+ *  has the timer fire into it. A test file that ends with a moment still registered fails on it (tests/helpers/waiting-guard.ts). */
 export function waitDeadlinesLeft(): number {
   return deadlines.size
 }

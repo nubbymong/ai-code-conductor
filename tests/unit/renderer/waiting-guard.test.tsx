@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 //
-// The guard that no test file ends with a waiting part mounted (tests/helpers/waiting-guard.ts, #836): what it counts, and that the count
-// goes down to 0 only when the part unmounts, and the check each file's afterAll runs (assertNoWaitingLeft) throws while a part is mounted and
-// not after. The file's own afterAll of the guard then runs here too: this file ends clean.
+// The guard that no test file ends with a moment of a waiting part registered (tests/helpers/waiting-guard.ts, #836): what it counts, that the
+// count of a part that waits goes down to 0 only when it unmounts, and that the check each file's afterAll runs (assertNoWaitingLeft) throws
+// while such a part is mounted and not after. The file's own afterAll of the guard then runs here too: this file ends clean.
 
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import React, { act } from 'react'
