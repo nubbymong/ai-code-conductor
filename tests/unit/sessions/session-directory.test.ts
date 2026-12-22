@@ -210,7 +210,7 @@ describe('the pending start', () => {
 
 describe('the run\'s input (plan S2.4)', () => {
   const fields = (pid: number) => ({ ptyProcess: proc(pid), window: win, agent: null, appStartedCli: false })
-  const FRESH = { pending: [], lastSubmit: null }
+  const FRESH = { pending: [], lastSubmit: null, userKeys: 0 }
 
   it('a run is adopted with its own input: the launch line\'s hold only when asked, nothing held, no submitted write', () => {
     expect(dir.adoptRun(fresh(), fields(30), true).input).toEqual({ launchPending: true, ...FRESH })
@@ -237,6 +237,7 @@ describe('the run\'s input (plan S2.4)', () => {
       const a = dir.adoptRun(id, fields(34), true)
       a.input.pending.push('held\r')
       a.input.lastSubmit = { data: 'held\r', at: 1 }
+      a.input.userKeys = 2
       dir.dropRun(id, phase)
       expect(dir.currentRun(id)?.input, phase).toBeUndefined()
       expect(a.input, `${phase}: the dropped run's own, emptied`).toEqual({ launchPending: false, ...FRESH })
