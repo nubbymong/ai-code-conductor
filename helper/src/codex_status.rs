@@ -1651,6 +1651,27 @@ mod tests {
         assert!(quiet.due(t + LOOK_EVERY).is_some(), "the last look");
     }
 
+    /// A conversation that starts while no turn runs forgets the one before:
+    /// a `Stop` that names no file then owes no look at it.
+    #[test]
+    fn a_start_outside_a_turn_forgets_the_last_conversation_s_file() {
+        let (env, file) = watched();
+        let mut watch = Watch::new(&env, false).expect("a watch");
+        let event = Value::obj(vec![("session_id", Value::str(CONVERSATION)), ("transcript_path", Value::str(&file))]);
+        let nameless = Value::obj(vec![("session_id", Value::str(CONVERSATION))]);
+        let t = Instant::now();
+        let s = Duration::from_secs;
+        watch.hook("UserPromptSubmit", &event, t);
+        watch.hook("Stop", &event, t + s(1));
+        watch.hook("SessionStart", &nameless, t + s(2));
+        watch.hook("Stop", &nameless, t + s(3));
+        assert!(watch.due(t + s(60)).is_none(), "a look at the conversation before");
+        // The next turn names its own file, and it is looked at and read.
+        watch.hook("UserPromptSubmit", &event, t + s(100));
+        assert!(watch.due(t + s(115)).is_some(), "the turn's look");
+        assert!(watch.looked_at(Some(10)), "read: no size is kept from before");
+    }
+
     /// How long the holder's read of a whole session file takes, printed for
     /// the runner it ran on. No limit on the time: a slow runner fails nothing.
     /// Written to standard error itself, which the test runner does not capture.
