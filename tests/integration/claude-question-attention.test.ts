@@ -167,7 +167,10 @@ async function start(name: string): Promise<Run> {
     DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
   })
   const pane = new Terminal({ cols: COLS, rows: ROWS, scrollback: 500, allowProposedApi: true })
-  const term = spawnPty(BIN, ['--settings', settingsFile], d.work, env)
+  // The mode that asks. Claude Code 2.1.283 and later starts in auto mode when
+  // nothing says otherwise, which asks no permission question of its own (and,
+  // behind a gateway like this one, shows its own notice that it cannot check).
+  const term = spawnPty(BIN, ['--permission-mode', 'default', '--settings', settingsFile], d.work, env)
   let exited = false
   pane.onData((x) => { try { term.write(x) } catch { /* ended */ } })
   term.onData((x) => pane.write(x))
