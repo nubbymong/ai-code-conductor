@@ -1522,6 +1522,23 @@ mod tests {
         assert!(watch.due(t + s(120)).is_none(), "the turn ended");
     }
 
+    /// A look that began before a turn's Stop reads an older file than the
+    /// Stop's own status does, so it must not be posted after it.
+    #[test]
+    fn a_look_begun_before_a_stop_is_of_a_turn_that_ended() {
+        let (env, file) = watched();
+        let mut watch = Watch::new(&env, false).expect("a watch");
+        let event = Value::obj(vec![("session_id", Value::str(CONVERSATION)), ("transcript_path", Value::str(&file))]);
+        let t = Instant::now();
+        watch.hook("UserPromptSubmit", &event, t);
+        let (_, turn) = watch.due(t + LOOK_EVERY).expect("due");
+        assert!(watch.still(turn), "the turn runs");
+        watch.hook("Stop", &event, t + LOOK_EVERY);
+        assert!(!watch.still(turn), "the turn ended");
+        watch.hook("UserPromptSubmit", &event, t + LOOK_EVERY);
+        assert!(!watch.still(turn), "another turn runs");
+    }
+
     #[test]
     fn on_windows_the_file_must_be_codexs_one_file_under_its_home() {
         let home = windows_home("C:/Users/dev/.codex/").expect("a home");
