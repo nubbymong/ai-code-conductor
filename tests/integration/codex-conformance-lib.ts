@@ -385,7 +385,7 @@ function saysName(line: string, name: string): boolean {
 
 const CONFIG_FLAGS = ['-c', '--config']
 /** A short flag the CLI may also name by its long form. */
-const FLAG_FORMS: Record<string, readonly string[]> = { '-m': ['-m', '--model'] }
+const FLAG_FORMS: Record<string, readonly string[]> = { '-m': ['-m', '--model'], '-s': ['-s', '--sandbox'] }
 
 export interface AppWarning { line: string; names: string[] }
 
