@@ -200,19 +200,37 @@ describe('a user\'s instructions file in an added account', () => {
 
     const open = fs.openSync
     const failing = vi.spyOn(fs, 'openSync').mockImplementation(((file: fs.PathLike, ...rest: unknown[]) => {
+      if (String(file) === mine()) throw Object.assign(new Error(`EACCES: ${String(file)}`), { code: 'EACCES' })
+      return (open as (...a: unknown[]) => number)(file, ...rest)
+    }) as typeof fs.openSync)
+    try {
+      // The plain name cannot be read: there is no name after it, so it is said, and the account's stays as it was.
+      expect(run()).toEqual({ file: 'user', why: 'unreadable' })
+      expect(held()).toHaveLength(128 * 1024)
+      expect(logged.join('\n')).not.toContain(tmp)
+    } finally {
+      failing.mockRestore()
+    }
+  })
+
+  it('passes by a first name that cannot be read, as the program does, and says nothing of it on the account', () => {
+    give('the plain one')
+    give('the override', 'RULES.first.md')
+    const open = fs.openSync
+    const failing = vi.spyOn(fs, 'openSync').mockImplementation(((file: fs.PathLike, ...rest: unknown[]) => {
       if (String(file) === mine('RULES.first.md')) throw Object.assign(new Error(`EACCES: ${String(file)}`), { code: 'EACCES' })
       return (open as (...a: unknown[]) => number)(file, ...rest)
     }) as typeof fs.openSync)
     try {
-      // The override cannot be read: the next name does not take its place.
-      give('the override', 'RULES.first.md')
-      expect(run()).toEqual({ file: 'user', why: 'unreadable' })
-      expect(held()).toHaveLength(128 * 1024)
-      expect(logged.join('\n')).not.toContain(tmp)
-      expect(logged.join('\n')).not.toContain('the override')
+      bringSettingsAtStart({ part, userHome: userDir, home, providerAccountId: 'acct-1', displayName: 'Prog', leftOut: [], settings: true })
     } finally {
       failing.mockRestore()
     }
+    expect(held()).toBe('the plain one')
+    expect(accountSettingsFindingsFor('acct-1')).toBeNull()
+    expect(logged.join('\n')).toContain('passed by')
+    expect(logged.join('\n')).not.toContain(tmp)
+    expect(logged.join('\n')).not.toContain('the override')
   })
 
   it('leaves a folder at the account\'s file as it is', () => {
@@ -332,8 +350,8 @@ describe('at a start: the account\'s line', () => {
   })
 
   it('words the other refusals: one the app cannot read, and one it cannot write', () => {
-    fs.mkdirSync(mine())
-    give('the override', 'RULES.first.md')
+    fs.mkdirSync(mine('RULES.first.md'))
+    give('the plain one')
     vi.mocked(atomicWriteFileSync).mockImplementationOnce(() => { throw Object.assign(new Error('no'), { code: 'EPERM' }) })
     at()
     expect(accountSettingsFindingsFor('acct-1')!.findings).toEqual([{
@@ -343,7 +361,7 @@ describe('at a start: the account\'s line', () => {
     }])
     const open = fs.openSync
     const failing = vi.spyOn(fs, 'openSync').mockImplementation(((file: fs.PathLike, ...rest: unknown[]) => {
-      if (String(file) === mine('RULES.first.md')) throw Object.assign(new Error('no'), { code: 'EACCES' })
+      if (String(file) === mine()) throw Object.assign(new Error('no'), { code: 'EACCES' })
       return (open as (...a: unknown[]) => number)(file, ...rest)
     }) as typeof fs.openSync)
     try {
