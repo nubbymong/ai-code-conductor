@@ -90,6 +90,12 @@ describe('the status row while a turn runs', () => {
     expect(count(screen(status(1), dim(`  ${ELBOW} Tip: press ? for shortcuts`)))).toBe(1)
   })
 
+  it('counts under the header Codex shows while it waits for one, which holds the same words', () => {
+    const full = `${BULLET} Waiting for background terminal (3s ${BULLET} esc to interrupt) ${DOT} ${summary(1)}`
+    const typed = `${BULLET} Waiting for background terminal`.padEnd(full.indexOf('esc')) + 'esc'
+    expect(count(screen({ text: full, typed, width: 120, end: full.length }, dim(`  ${ELBOW} cargo test`)))).toBe(1)
+  })
+
   it('a turn with no background terminal counts none', () => {
     expect(count(screen(bareStatus))).toBe(0)
   })
