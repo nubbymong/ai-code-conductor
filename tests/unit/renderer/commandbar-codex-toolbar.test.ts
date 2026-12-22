@@ -621,23 +621,22 @@ describe('the Codex Model and Effort controls on a live session (P3.8 round 1)',
     expect(container.textContent).not.toContain('Restart session to apply')
   })
 
-  // 2.1.3-beta.42 (#852): 'default' gives Codex no permission flag, and a
-  // conversation already there keeps its own permissions at a Restart, so
-  // the pill's note says for whom it is, not that a Restart applies it.
-  it("the permissions pill on 'default' says it is for new conversations, not that a Restart applies it", () => {
+  // 2.1.3-beta.42 (#852): a Restart does apply config.toml's sandbox to the
+  // conversation that is there, so 'default' has the note of every choice.
+  it("the permissions pill on 'default' has the note of every choice: Restart session to apply", () => {
     const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!
     const sel = () => container.querySelector('[data-testid="codex-permissions-pill"]') as HTMLSelectElement
     // A live run that launched with Standard, set to Default since.
     mockSessions = [liveCodex({ launchedCodexPreset: 'standard', codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' } })]
     show()
     expect(sel().value).toBe('default')
-    expect(container.textContent).toContain('For new conversations')
-    expect(container.textContent).not.toContain('Restart session to apply')
-    expect(sel().title).toContain('For new conversations')
+    expect(container.textContent).toContain('Restart session to apply')
+    expect(sel().title).toBe('Permissions. Restart session to apply')
     // A live run that launched with Default, still on it: no note.
     mockSessions = [liveCodex({ createdAt: 2000, launchedCodexPreset: 'default', codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' } })]
     show()
-    expect(container.textContent).not.toContain('For new conversations')
+    expect(container.textContent).not.toContain('Restart session to apply')
+    expect(sel().title).toBe('Permissions')
     // A stopped session: the pick saves it for the next start.
     mockSessions = [{ ...mkStopped(), createdAt: 3000, codexOptions: { model: 'gpt-5.5', permissionsPreset: 'standard' } }]
     show()
@@ -645,14 +644,21 @@ describe('the Codex Model and Effort controls on a live session (P3.8 round 1)',
     expect(mockUpdate).toHaveBeenLastCalledWith('s-1', { codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' } })
   })
 
-  it("on 'default', leaving Unrestricted, the pill's title says the conversation goes on as Standard", () => {
+  it("the hints say what Default is, and recommend no choice over the one a new config starts on", async () => {
+    const { getRendererProvider } = await import('../../../src/renderer/providers/core')
+    const hint = (value: string) => getRendererProvider('codex').configForm!.permissions.find((p) => p.value === value)!.hint
+    expect(hint('default')).toBe("Codex's own settings (config.toml)")
+    expect(hint('standard')).toBe('Workspace writes, prompts on tool use')
+  })
+
+  it("on 'default', a tab the app gave full access says the conversation restarts as Standard", () => {
     const sel = () => container.querySelector('[data-testid="codex-permissions-pill"]') as HTMLSelectElement
     mockSessions = [liveCodex({ launchedCodexPreset: 'unrestricted', fullAccessGiven: true, codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' } })]
     show()
-    expect(sel().title).toContain('goes on as Standard')
+    expect(sel().title).toBe('Permissions. This conversation restarts as Standard')
     mockSessions = [liveCodex({ createdAt: 2000, launchedCodexPreset: 'standard', fullAccessGiven: false, codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' } })]
     show()
-    expect(sel().title).not.toContain('goes on as Standard')
+    expect(sel().title).not.toContain('restarts as Standard')
   })
 
   it('both hints go with a session that started again on its own, its view alone mounted again (the same createdAt, a new sessionGeneration)', () => {
