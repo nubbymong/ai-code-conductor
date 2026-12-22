@@ -538,6 +538,17 @@ describe('a lone spinner frame after a title at rest is no turn after CODEX_TITL
     expect(w.watch.read(SPIN_B)).toBeNull()
   })
 
+  it('also on the run\'s first read: a spinner the output never showed gives the frame after it the long limit', () => {
+    const w = watched()
+    w.watch.feed(OSC0(REST))
+    expect(w.watch.read(SPIN_A)).toBe(SPIN_A) // the run's first read: set where the output was not seen
+    expect(w.stamped(), 'the first read stamps nothing').toBe(false)
+    w.watch.feed(OSC0(SPIN_B))
+    w.move(CODEX_TITLE_LONE_MS + 1)
+    expect(w.watch.alone()).toBe(false)
+    expect(w.watch.read(SPIN_B)).toBe(SPIN_B)
+  })
+
   it('a spinner read from the screen that the output did not set is not taken for the lone one', () => {
     const w = watched()
     w.watch.feed(OSC0(REST))
@@ -697,7 +708,8 @@ function play(make: WatchMaker, seed: number, steps: number): Played {
     if (allowed.length > 1) out.either++
     else if (lastKind === 'hidden' && changed) out.fromTheRead++
     refSetAt = stamp
-    if (changed && seen !== lastShownText) refSpins = undefined
+    // On the first read too (lastRead unknown): a title the output did not set ends the count.
+    if (seen !== lastRead && seen !== lastShownText) refSpins = undefined
     const alone = refSpins === 1 && seen === lastShownText
     const limit = alone ? CODEX_TITLE_LONE_MS : CODEX_TITLE_STALE_MS
     const expected = typeof seen === 'string' && codexTitleBusy(seen) && t - refSetAt >= limit ? null : seen
