@@ -11,9 +11,10 @@
 // own primitives (`base`), which index.ts hands in, so a test can hand
 // fakes of them.
 import type { RunScreenClipboardResult, RunScreenTyping, SessionRunScreen } from '../types'
-import type { PromptButtonResult, SubmitTextResult } from '../../../shared/types'
+import type { PromptButtonResult, SubmitNotSentWhy, SubmitTextResult } from '../../../shared/types'
 import { codexPromptKeeps } from '../../../shared/codex-screen'
 import { logInfo } from '../../debug-logger'
+import { CODEX_EFFORTS } from '../../sanitize-restored-spawn-options'
 import type { ComposerSubmitOptions, ComposerSubmitResult } from './composer-submit'
 
 /** The run screen's own primitives the door members type through: whether
@@ -36,9 +37,40 @@ function sentLeftOut(leftOut: number): PromptSentLeftOut {
   return { outcome: 'sent', leftOut }
 }
 
+/** 2.1.3-beta.42 (#853): a prompt that was not sent with what was in the way
+ *  (`why`), carried whole over IPC as the count above is, and read by the
+ *  command bar (commandBroadcast.ts, submitNotSentWhyOf). */
+export type PromptNotSentWhy = Extract<PromptButtonResult, { outcome: 'not-sent' }> & { why: SubmitNotSentWhy }
+
+/** Codex's own /model on its line: alone, a model, a level, or both. */
+const MODEL_LINE = /^\/model(?: [A-Za-z0-9][A-Za-z0-9._:-]{0,127})?(?: --reasoning=([a-z]+))?$/
+/** Codex's own /permissions: alone, or one of its own profiles. */
+const PERMISSIONS_LINE = /^\/permissions(?: :(?:read-only|workspace|danger-full-access|approve-for-me))?$/
+
+/** #847, #853: Codex's own control lines, the only commands the app types for
+ *  the user. /model and /permissions run while a turn does ('take');
+ *  /compact and /plan are refused by Codex then ('idle'). Anything else is
+ *  null: the door is not a way to type any text. */
+export function codexControlLine(command: string): 'take' | 'idle' | null {
+  if (command === '/compact' || command === '/plan') return 'idle'
+  if (PERMISSIONS_LINE.test(command)) return 'take'
+  const model = MODEL_LINE.exec(command)
+  if (!model) return null
+  return model[1] === undefined || (CODEX_EFFORTS as readonly string[]).includes(model[1]) ? 'take' : null
+}
+
+/** #853, #851: what a text does while a turn runs. A plain message goes into
+ *  it, as a Claude Code session takes one. A "/" line Codex does not run in
+ *  a turn waits for no turn: it gets the ready prompt or is not sent. */
+function turnRule(text: string): { whileWorking?: 'take'; command?: true } {
+  if (!text.trimStart().startsWith('/')) return { whileWorking: 'take' }
+  return codexControlLine(text) === 'take' ? { whileWorking: 'take', command: true } : {}
+}
+
 /** The door members, over `base`. */
-export function codexDoorMembers(base: CodexScreenPrimitives): Required<Pick<SessionRunScreen, 'retry' | 'prompt' | 'marker' | 'ask' | 'clipboard'>> {
+export function codexDoorMembers(base: CodexScreenPrimitives): Required<Pick<SessionRunScreen, 'retry' | 'prompt' | 'marker' | 'ask' | 'clipboard' | 'controlLine'>> {
   return {
+    controlLine: codexControlLine,
     /** ADR-032 (plan 2.1.3-beta.21 phase 2): Codex's own clipboard image
      *  paste, the key as one write, then its placeholder, then (a press from
      *  outside the terminal, and Snap) the sentence and Enter through the
@@ -76,24 +108,30 @@ export function codexDoorMembers(base: CodexScreenPrimitives): Required<Pick<Ses
      *  before typing (another control character, the escape character among
      *  them, or a lone surrogate) is not typed at all, and the answer is not
      *  sent (`refused-text`): written raw, a paste-end sequence inside it
-     *  would reach the session as keys (plan section 7, A11). */
-    async prompt(sessionId: string, text: string, opts: { readyWaitMs: number; maxCodePoints: number; enterDelayMs: number }, _typing: RunScreenTyping): Promise<PromptButtonResult> {
+     *  would reach the session as keys (plan section 7, A11). Since
+     *  2.1.3-beta.42 (#853) it goes into a running turn as well (turnRule);
+     *  one that must wait for the turn says so (`onWaiting`). */
+    async prompt(sessionId: string, text: string, opts: { readyWaitMs: number; maxCodePoints: number; enterDelayMs: number; onWaiting?: () => void }, _typing: RunScreenTyping): Promise<PromptButtonResult> {
       if ([...text].length > opts.maxCodePoints) return { outcome: 'not-sent', reason: 'refused-text' }
       // The primitive answers a session whose screen it does not read itself.
-      const result = await base.submit(sessionId, text, { readyWaitMs: opts.readyWaitMs, paste: true })
+      const result = await base.submit(sessionId, text, {
+        readyWaitMs: opts.readyWaitMs, paste: true, explain: true, ...turnRule(text), ...(opts.onWaiting ? { onWaiting: opts.onWaiting } : {}),
+      })
       // 2.1.3-beta.31 (#538, F6, plan D24): sent without the characters the
       // composer dropped, and the answer counts them, so the bar says so.
       if (result.delivered) return 'leftOut' in result && result.leftOut > 0 ? sentLeftOut(result.leftOut) : { outcome: 'sent' }
-      return { outcome: 'not-sent', reason: result.reason }
+      const notSent: PromptButtonResult = { outcome: 'not-sent', reason: result.reason }
+      return result.why ? { ...notSent, why: result.why } as PromptNotSentWhy : notSent
     },
     /** An Agent Canvas marker (WP2 PR 4, P4.1): the submit primitive, which
-     *  types it only at Codex's ready, empty composer, waiting within the
-     *  marker queue's own fallback bound while a turn runs or a prompt is up,
-     *  and submits it once it is confirmed on screen: Codex never submits
-     *  one write of a line and its Enter (PB3). */
+     *  types it only at Codex's ready, empty composer and submits it once it
+     *  is confirmed on screen: Codex never submits one write of a line and
+     *  its Enter (PB3). While a turn runs it waits for the turn to end, as a
+     *  Claude Code session's does, and that time does not count in the marker
+     *  queue's own fallback bound (2.1.3-beta.42, #851). */
     marker(sessionId: string, line: string, opts: { readyWaitMs: number }): Promise<SubmitTextResult> {
       // The primitive answers a session whose screen it does not read itself (review A-8).
-      return base.submit(sessionId, line, { readyWaitMs: opts.readyWaitMs })
+      return base.submit(sessionId, line, { readyWaitMs: opts.readyWaitMs, whileWorking: 'after' })
     },
     /** Ask Conductor's question (WP2 PR 4, P4.3, row 53): the characters
      *  Codex's prompt would drop are removed first and `removed` told how
@@ -110,7 +148,7 @@ export function codexDoorMembers(base: CodexScreenPrimitives): Required<Pick<Ses
         } else {
           const { text, removed } = codexPromptKeeps(question)
           if (removed > 0) opts.removed(removed)
-          result = text.trim() ? await base.submit(sessionId, text, { readyWaitMs: opts.readyWaitMs }) : { delivered: false, reason: 'refused-text' }
+          result = text.trim() ? await base.submit(sessionId, text, { readyWaitMs: opts.readyWaitMs, ...turnRule(text) }) : { delivered: false, reason: 'refused-text' }
         }
       } catch {
         result = { delivered: false, reason: 'session-gone' }

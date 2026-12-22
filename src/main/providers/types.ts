@@ -1450,7 +1450,12 @@ export interface SessionRunScreen {
    *  screen shows the prompt taken first (the user's typing, a turn running),
    *  nothing is typed and `interrupted` is told. Absent (2.1.3-beta.18
    *  section 4): the package reads no screen to confirm a text on. */
-  submit?(sessionId: string, text: string, opts: { readyWaitMs: number; readyBy?: number; stillWanted?: () => boolean; command?: boolean; firstReady?: { interrupted: () => void } }): Promise<SubmitTextResult>
+  submit?(sessionId: string, text: string, opts: { readyWaitMs: number; readyBy?: number; stillWanted?: () => boolean; command?: boolean; firstReady?: { interrupted: () => void }; whileWorking?: 'take' | 'after'; onWaiting?: () => void; explain?: boolean }): Promise<SubmitTextResult>
+  /** #847, #853: whether `command` is one of the CLI's own control lines,
+   *  which the app may type for the user, and when: 'take' while a turn runs,
+   *  'idle' only at the ready prompt; null for any other text, which is not
+   *  typed. Absent: the package has none of its own to type this way. */
+  controlLine?(command: string): 'take' | 'idle' | null
   /** ADR-032 (plan 2.1.3-beta.21 phase 2): the CLI's own clipboard image
    *  paste on the package's own screen reading, after anything already in
    *  flight for the run (the door member `clipboard` says what it does).
@@ -1477,7 +1482,7 @@ export interface SessionRunScreen {
    *  for the ready, empty composer; `maxCodePoints`: the longest text the
    *  door hands such a rule; `enterDelayMs`: how long an Enter typed as its
    *  own write follows the text's last slice. Never rejects. */
-  prompt?(sessionId: string, text: string, opts: { readyWaitMs: number; maxCodePoints: number; enterDelayMs: number }, typing: RunScreenTyping): Promise<PromptButtonResult>
+  prompt?(sessionId: string, text: string, opts: { readyWaitMs: number; maxCodePoints: number; enterDelayMs: number; onWaiting?: () => void }, typing: RunScreenTyping): Promise<PromptButtonResult>
   /** An Agent Canvas marker line (submitMarker), filed on `canvasId` when the
    *  caller named one. A rule that reads the screen answers whether it was
    *  delivered, waiting up to `readyWaitMs`; a rule that holds the line for

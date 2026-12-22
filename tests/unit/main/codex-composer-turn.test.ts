@@ -303,6 +303,15 @@ describe('a text that waits for the turn to end', () => {
     expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
   })
 
+  it('a canvas line in a turn of ten minutes is typed when it ends', async () => {
+    const s = codex({ turnEndsAt: 600_000 })
+    // The marker queue's own bound (its fallback flush) is two minutes.
+    const result = await submitToCodexComposer(TEXT, s.deps, { readyWaitMs: 120_000, whileWorking: 'after' })
+    expect(result).toEqual({ delivered: true })
+    expect(s.now).toBeGreaterThanOrEqual(600_000)
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
+  })
+
   it('never past readyBy, and the answer says Codex was working', async () => {
     const s = codex()
     const result = await submitToCodexComposer(TEXT, s.deps, { readyWaitMs: 5_000, readyBy: 8_000, whileWorking: 'after' })

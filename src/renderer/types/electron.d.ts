@@ -379,7 +379,7 @@ export interface ElectronAPI {
      *  in a session's main pane. Main types it by one rule for every session
      *  and reads the Send or Type it only setting itself; never pass the Enter.
      *  Shell line buttons keep `write`. */
-    submitPrompt: (args: { sessionId: string; text: string }) => Promise<PromptButtonResult>
+    submitPrompt: (args: { sessionId: string; text: string }, onWaiting?: () => void) => Promise<PromptButtonResult>
     /** 2.1.3-beta.25 plan phase 3: Compact (the status
      *  strip) or the model pill (the command bar) on a Codex session on
      *  another machine through the session helper. Main types the command by

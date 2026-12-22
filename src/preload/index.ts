@@ -59,6 +59,24 @@ function onChannel<T>(channel: string, cb: (data: T) => void): () => void {
   return () => ipcRenderer.removeListener(channel, handler)
 }
 
+/** 2.1.3-beta.42 (#853): the calls of pty:submitPrompt and pty:submitCommand
+ *  that asked to be told their text waits for a turn to end, by the number
+ *  each sent with it, until the call ends. One listener, added at the first
+ *  such call: a broadcast makes one call per session. */
+const submitWaits = new Map<number, () => void>()
+let submitWaitSeq = 0
+let hearsSubmitWaits = false
+function invokeSubmit<T>(channel: string, args: object, onWaiting?: () => void): Promise<T> {
+  if (!onWaiting) return ipcRenderer.invoke(channel, args)
+  if (!hearsSubmitWaits) {
+    hearsSubmitWaits = true
+    ipcRenderer.on(IPC.PTY_SUBMIT_WAITING, (_e, id: number) => submitWaits.get(id)?.())
+  }
+  const waitId = ++submitWaitSeq
+  submitWaits.set(waitId, onWaiting)
+  return ipcRenderer.invoke(channel, { ...args, waitId }).finally(() => { submitWaits.delete(waitId) })
+}
+
 /**
  * A stream on a private per-call channel (usage track MP8 round 2). Main
  * sends the items with `webContents.send` and its result as the `invoke`
@@ -1410,7 +1428,7 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.invoke(IPC.PTY_SPAWN, sessionId, options),
     write: (sessionId, data) =>
       ipcRenderer.send(IPC.PTY_WRITE, sessionId, data),
-    submitPrompt: (args: { sessionId: string; text: string }) => ipcRenderer.invoke(IPC.PTY_SUBMIT_PROMPT, args),
+    submitPrompt: (args: { sessionId: string; text: string }, onWaiting?: () => void) => invokeSubmit<PromptButtonResult>(IPC.PTY_SUBMIT_PROMPT, args, onWaiting),
     submitCommand: (args: { sessionId: string; command: CliBarCommand }) => ipcRenderer.invoke(IPC.PTY_SUBMIT_COMMAND, args),
     resize: (sessionId, cols, rows) =>
       ipcRenderer.send(IPC.PTY_RESIZE, sessionId, cols, rows),

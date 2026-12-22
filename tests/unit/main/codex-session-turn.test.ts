@@ -16,6 +16,8 @@ const { Terminal } = await import('@xterm/headless')
 const { readXtermScreen } = await import('../../../src/shared/codex-screen')
 const { PASTE_START, PASTE_END } = await import('../../../src/main/providers/codex/composer-submit')
 const { clampAnsiChunk } = await import('../../../src/main/watchdog/watchdog-manager')
+const { codexDoorMembers } = await import('../../../src/main/providers/codex/run-screen-doors')
+const { tallyBroadcast, broadcastNote } = await import('../../../src/renderer/lib/commandBroadcast')
 
 const P = '\u203a'
 const DOT = '\u00b7'
@@ -29,12 +31,14 @@ const SID = 'turn2222turn2222turn2222'
 /** A fake Codex in a turn until `end()`: it draws what it holds, takes each
  *  write as keys, and submits on Enter. On another machine (`remote`) its
  *  screen is read there, as the session helper's holder gives it. */
-function fakeCodex(opts: { running?: boolean; remote?: 'windows' | 'posix' } = {}) {
+function fakeCodex(opts: { running?: boolean; remote?: 'windows' | 'posix'; sid?: string; asks?: boolean } = {}) {
+  const SID_OF = opts.sid ?? SID
   const sent: string[] = []
   const submitted: Array<{ text: string; inTurn: boolean }> = []
   let running = opts.running ?? true
   let composer = ''
   const rows = (): string[] => {
+    if (opts.asks) return ['  p11', '  Would you like to run the following command?', `${P} 1. Yes, proceed`, '  2. No']
     const status = running ? [`${BULLET} Working (2s ${BULLET} esc to interrupt)`] : []
     const row = composer === '' ? `${P} ${DIM('Ask Codex to do anything')}` : `${P} ${composer}`
     if (/^\/[a-z]*$/.test(composer)) return ['  p11', ...status, row, '  /model  choose the model', '  /permissions  choose']
@@ -46,7 +50,7 @@ function fakeCodex(opts: { running?: boolean; remote?: 'windows' | 'posix' } = {
   const redraw = (): void => {
     const frame = `${CLEAR}${rows().join('\r\n')}`
     if (opts.remote) there.write(frame)
-    else screen.feedCodexScreen(SID, `\x1b]0;${title()}\x07${frame}`)
+    else screen.feedCodexScreen(SID_OF, `\x1b]0;${title()}\x07${frame}`)
   }
   const take = (data: string): void => {
     let i = 0
@@ -62,7 +66,7 @@ function fakeCodex(opts: { running?: boolean; remote?: 'windows' | 'posix' } = {
       else composer += data[i++]
     }
   }
-  screen.openCodexScreen(SID, {
+  screen.openCodexScreen(SID_OF, {
     cols: 100,
     rows: 30,
     current: () => true,
@@ -130,6 +134,47 @@ describe('a text that waits for the turn', () => {
     expect(await first).toEqual({ delivered: false, reason: 'session-gone' })
     expect([await other, await second]).toEqual([{ delivered: true }, { delivered: true }])
     expect(codex.submitted.map((s) => s.text)).toEqual(['/permissions :workspace', '/model --reasoning=high'])
+  }, 20_000)
+})
+
+const door = codexDoorMembers({ has: (id) => screen.hasCodexScreen(id), submit: (id, text, o) => screen.submitCodexText(id, text, o), submitClipboard: undefined })
+const typing = {} as Parameters<typeof door.prompt>[3]
+const press = (sid: string, text: string, readyWaitMs = 3_000) => door.prompt(sid, text, { readyWaitMs, maxCodePoints: 8_000, enterDelayMs: 100 }, typing)
+
+describe('the doors of a session while it works', () => {
+  it('a message to two working tabs and one with a question on screen: two take it, one says why not', async () => {
+    const one = fakeCodex({ sid: 'turnAAAAturnAAAAturnAAAA' })
+    const two = fakeCodex({ sid: 'turnBBBBturnBBBBturnBBBB' })
+    const asked = fakeCodex({ sid: 'turnCCCCturnCCCCturnCCCC', asks: true })
+    await drawn()
+    const ids = ['turnAAAAturnAAAAturnAAAA', 'turnBBBBturnBBBBturnBBBB', 'turnCCCCturnCCCCturnCCCC']
+    const results = await Promise.all(ids.map((id) => press(id, 'carry on')))
+    expect(results).toEqual([{ outcome: 'sent' }, { outcome: 'sent' }, { outcome: 'not-sent', reason: 'prompt-on-screen' }])
+    expect([...one.submitted, ...two.submitted]).toEqual([{ text: 'carry on', inTurn: true }, { text: 'carry on', inTurn: true }])
+    expect(asked.sent).toEqual([])
+    expect(broadcastNote(tallyBroadcast(results, ids))).toEqual({ text: 'Not delivered to 1 session', hint: '1 question on screen', tone: 'needs' })
+  }, 20_000)
+
+  it('a "/" line Codex does not run in a turn is not typed in one, and says Codex is working', async () => {
+    const codex = fakeCodex()
+    await drawn()
+    const lines = ['/compact', '/review x', '/plan', '/new', '/clear', '/fork']
+    for (const line of [...lines, ...lines.map((l) => ` ${l}`)]) {
+      expect(await press(SID, line, 150), line).toEqual({ outcome: 'not-sent', reason: 'busy-timeout', why: 'working' })
+    }
+    expect(codex.sent).toEqual([])
+  }, 30_000)
+
+  it('the same canvas line filed twice in a turn is typed twice once the turn ends, in order', async () => {
+    const codex = fakeCodex()
+    await drawn()
+    const first = door.marker(SID, 'Review R3', { readyWaitMs: 300 })
+    const second = door.marker(SID, 'Review R3', { readyWaitMs: 300 })
+    await new Promise((r) => setTimeout(r, 600))
+    expect(codex.sent).toEqual([])
+    codex.endTurn()
+    expect([await first, await second]).toEqual([{ delivered: true }, { delivered: true }])
+    expect(codex.submitted).toEqual([{ text: 'Review R3', inTurn: false }, { text: 'Review R3', inTurn: false }])
   }, 20_000)
 })
 

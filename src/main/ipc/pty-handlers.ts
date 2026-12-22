@@ -1,4 +1,4 @@
-import { ipcMain, BrowserWindow, app } from 'electron'
+import { ipcMain, BrowserWindow, app, type IpcMainInvokeEvent } from 'electron'
 import { z } from 'zod'
 import { spawnPty, writePty, resizePty, killPty, holdsCodexLaunchLease, codexLaunchLeaseTaken, beginSpawnPreparation, isSessionLiveOrStarting, SSHOptions, getKeptCodexConversation, getKeptCodexConversationSource, codexRunEnded, codexConversationHeldElsewhere, endAgentRunsInFolder } from '../pty-manager'
 import type { CodexLaunch } from '../pty-manager'
@@ -759,6 +759,8 @@ export const PROMPT_BUTTON_MAX_CHARS = 100_000
 const promptSubmitSchema = z.object({
   sessionId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
   text: z.string().min(1).max(PROMPT_BUTTON_MAX_CHARS),
+  /** #853: the number the preload hears "waiting" back by. */
+  waitId: z.number().int().positive().optional(),
 }).strict()
 
 /** 2.1.3-beta.25 plan phase 3: `pty:submitCommand`'s
@@ -768,6 +770,15 @@ const cliCommandSchema = z.object({
   sessionId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
   command: z.enum(['/compact', '/model']),
 }).strict()
+
+/** #853: tells the window that the text of its call `waitId` waits for a turn
+ *  to end, for a call that asked to be told. */
+function tellWaiting(e: IpcMainInvokeEvent, waitId: number | undefined): [() => void] | [] {
+  if (waitId === undefined) return []
+  return [() => {
+    try { if (!e.sender.isDestroyed()) e.sender.send(IPC.PTY_SUBMIT_WAITING, waitId) } catch { /* the window is going */ }
+  }]
+}
 
 /** #333: Settings, Custom Commands, "Prompt buttons": type only when the
  *  saved settings say exactly 'type'; anything else sends (the default). */
@@ -972,7 +983,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const parsed = promptSubmitSchema.safeParse(args)
     if (!parsed.success) return { outcome: 'not-sent', reason: 'refused-text' }
     if (isPartnerPtyId(parsed.data.sessionId)) return { outcome: 'not-sent', reason: 'session-gone' }
-    return submitPrompt(parsed.data.sessionId, parsed.data.text, promptButtonMode())
+    return submitPrompt(parsed.data.sessionId, parsed.data.text, promptButtonMode(), ...tellWaiting(e, parsed.data.waitId))
   })
 
   // 2.1.3-beta.25 plan phase 3: Compact (the status
