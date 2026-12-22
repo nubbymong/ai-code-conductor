@@ -1,7 +1,7 @@
 import { TOP_BORDER_ROW_RE } from '../../shared/claude-screen'
 import { isContextMenuGesture, type PointerGestureLike } from '../lib/pointer'
 import { compareVersions, finalRelease } from '../../shared/version-order'
-import type { ProviderRightPress } from '../providers/core'
+import type { ProviderRightPress, ProviderScreenRow } from '../providers/core'
 
 // Detects xterm onData payloads that are terminal CONTROL REPORTS only (focus
 // in/out, cursor-position report, mouse report) -- NOT genuine user input.
@@ -137,12 +137,9 @@ export function isClipboardWrite(data: string): boolean {
   return payload !== '' && payload !== '?'
 }
 
-/** One row of the live screen as the copy signs read it (the screen reader's
- *  text, and the same row with every cell that is not reverse video blank). */
-export interface DrawnRow {
-  readonly text: string
-  readonly inverse?: string
-}
+/** One row of the live screen as the copy signs read it: the screen reader's
+ *  row, its text and what is drawn in reverse video. */
+export type DrawnRow = Pick<ProviderScreenRow, 'text' | 'inverse'>
 
 /** What the screen showed at a press, and what it shows now. */
 export interface PressScreen {
