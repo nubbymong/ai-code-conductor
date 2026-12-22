@@ -34,7 +34,7 @@ export function useStatuslineSubscription(sessionId: string) {
       const context = statusContextReading(data, autoCompactLevel(bounds))
       if (context) Object.assign(updates, context, { autoCompactBounds: bounds })
       if (data.costUsd != null) updates.costUsd = data.costUsd
-      // #852: the resume list's word that a pick was given the resume words. Taken only as true, and kept.
+      // #852: the resume list's word that the conversation picked may have had full access. Taken only as true, and kept.
       if (data.fullAccessGiven === true) updates.fullAccessGiven = true
       if (data.model) updates.modelName = data.model
       if (data.reasoningEffort) updates.reasoningEffort = data.reasoningEffort

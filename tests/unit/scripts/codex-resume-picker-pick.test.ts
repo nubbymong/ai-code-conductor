@@ -1,5 +1,5 @@
-// 2.1.3-beta.42 (#852): the resume list's mark of a pick says when the pick was
-// given the app's resume words, so the tab keeps that the app gave it that. The
+// 2.1.3-beta.42 (#852): the resume list's mark of a pick says when the
+// conversation picked may have had full access, so the tab keeps that. The
 // script is run in a context of its own with stand-ins for what it would start
 // (nothing is started) and the real library on files of the test's own.
 import { describe, it, expect, afterEach } from 'vitest'

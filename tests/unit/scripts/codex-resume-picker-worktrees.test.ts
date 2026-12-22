@@ -181,13 +181,13 @@ describe('everything shown is plain text (row 32)', () => {
     // goes through launchCodex, which records its decision first; the
     // fallback after a failed resume records a new conversation.
     const launch = script.slice(script.indexOf('function launchCodex('))
-    expect(launch.indexOf('noteUnrecorded(lib.recordPick(process.env.CCC_CODEX_PICK_FILE, resumeUuid, process.env.CCC_CODEX_PICK_DIR_ID, undefined, words.length > 0))')).toBeGreaterThan(-1)
+    expect(launch.indexOf('noteUnrecorded(lib.recordPick(process.env.CCC_CODEX_PICK_FILE, resumeUuid, process.env.CCC_CODEX_PICK_DIR_ID, undefined, full))')).toBeGreaterThan(-1)
     expect(launch.indexOf('run(lib.buildResumeArgs(resumeUuid, forwarded, words))')).toBeGreaterThan(-1)
-    expect(launch.indexOf('noteUnrecorded(lib.recordPick(process.env.CCC_CODEX_PICK_FILE, resumeUuid, process.env.CCC_CODEX_PICK_DIR_ID, undefined, words.length > 0))')).toBeLessThan(launch.indexOf('run(lib.buildResumeArgs('))
+    expect(launch.indexOf('noteUnrecorded(lib.recordPick(process.env.CCC_CODEX_PICK_FILE, resumeUuid, process.env.CCC_CODEX_PICK_DIR_ID, undefined, full))')).toBeLessThan(launch.indexOf('run(lib.buildResumeArgs('))
     const fallback = launch.slice(launch.indexOf('if (lib.shouldFallback('))
-    expect(fallback.indexOf('noteUnrecorded(lib.recordPick(process.env.CCC_CODEX_PICK_FILE, null, process.env.CCC_CODEX_PICK_DIR_ID, undefined, words.length > 0))')).toBeGreaterThan(-1)
+    expect(fallback.indexOf('noteUnrecorded(lib.recordPick(process.env.CCC_CODEX_PICK_FILE, null, process.env.CCC_CODEX_PICK_DIR_ID, undefined, full))')).toBeGreaterThan(-1)
     expect(fallback.indexOf('run(forwarded)')).toBeGreaterThan(-1)
-    expect(fallback.indexOf('noteUnrecorded(lib.recordPick(process.env.CCC_CODEX_PICK_FILE, null, process.env.CCC_CODEX_PICK_DIR_ID, undefined, words.length > 0))')).toBeLessThan(fallback.indexOf('run(forwarded)'))
+    expect(fallback.indexOf('noteUnrecorded(lib.recordPick(process.env.CCC_CODEX_PICK_FILE, null, process.env.CCC_CODEX_PICK_DIR_ID, undefined, full))')).toBeLessThan(fallback.indexOf('run(forwarded)'))
     // A decision not recorded is said, and the launch goes on either way.
     const note = script.slice(script.indexOf('function noteUnrecorded('), script.indexOf('function launchCodex('))
     expect(note).toContain('if (notice) console.error(notice)')

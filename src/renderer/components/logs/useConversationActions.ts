@@ -19,7 +19,6 @@ import {
   type LaunchGateSettings, type LaunchOpening,
 } from '../../hooks/useLaunchConfig'
 import { harnessName } from '../sidebar/Badges'
-import { tryGetRendererProvider } from '../../providers/core'
 import { numOf } from './list-words'
 import { PROVIDER_IDS } from '../../../shared/providers'
 import { DEFAULT_PROVIDER_ID } from '../../../shared/providers/ids'
@@ -227,12 +226,8 @@ export function useConversationActions(a: {
         if (fresh.fileThere) {
           if (!fresh.uuid || !fresh.cwd) { say('Gone'); return }
           opening = { resume: { uuid: fresh.uuid, cwd: fresh.cwd } }
-          // #852: a pick as the resume list's is: a yes only where this start takes the resume words (asked of the
-          // harness's own rule, as for a pick) and the conversation may have had full access.
-          if (fresh.fullAccess !== undefined) {
-            const rights = cfg.provider && tryGetRendererProvider(cfg.provider)?.conversationRights?.(cfg, true)
-            opening = { ...opening, fullAccessGiven: fresh.fullAccess && !!rights && Object.keys(rights.request).length > 0 }
-          }
+          // #852: the yes follows the conversation: the tab keeps what main read of it, whatever this start names.
+          if (fresh.fullAccess !== undefined) opening = { ...opening, fullAccessGiven: fresh.fullAccess }
         } else {
           if (!fresh.startText) { say('Gone'); return }
           opening = { startFrom: fresh.startText }

@@ -297,7 +297,10 @@ export function buildLaunchSession(config: TerminalConfig, opts?: LaunchSessionO
   // here makes the resumed spawn a reconnect — attach reattaches the live claude,
   // and if the remote session is gone the fresh-create branch adds `--continue`.
   if (opts?.reconnect) session.sshReachedClaudeRunning = true
-  if (opts?.fullAccessGiven !== undefined) session.fullAccessGiven = opts.fullAccessGiven
+  // #852: a tab made from a card or by Re-attach (a reconnect) with no saved yes or no starts with a yes: on Default its
+  // starts then ask for Standard. Only a tab whose harness holds options for the conversation keeps one.
+  const given = opts?.fullAccessGiven ?? (opts?.reconnect && session.codexOptions ? true : undefined)
+  if (given !== undefined) session.fullAccessGiven = given
   if (opts?.keptOn && session.sessionType === 'ssh') {
     session.remoteVia = 'helper'
     session.remoteDid = opts.keptOn

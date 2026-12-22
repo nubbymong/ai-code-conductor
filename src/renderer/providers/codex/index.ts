@@ -260,7 +260,8 @@ const codexRestoredRights = (record: object): object => {
 // Unrestricted on, and never back while the tab lives, so every later start on
 // Default asks for Standard on the conversation it resumes. A start from the
 // list asks too: the list says which conversations take it. On this computer
-// its mark of a pick that did says so; on another machine every pick takes it.
+// its mark says which conversation picked may have had full access; on another
+// machine every pick takes the words.
 const codexConversationRights: ConversationRights = (record, list) => {
   const { codexOptions, fullAccessGiven, sessionType } = record as { codexOptions?: Opts; fullAccessGiven?: unknown; sessionType?: string }
   const preset = codexOptions?.permissionsPreset

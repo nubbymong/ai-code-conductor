@@ -160,10 +160,12 @@ async function launchCodex(resumeUuid, sourceCwd, rollout) {
     process.exit(1)
   }
   // A resumed conversation that may have had full access last also gets the
-  // app's resume words (lib.resumeWords); `rollout` is its file. The pick's
-  // mark says when they were given, so the tab keeps that.
-  const words = resumeUuid && (await lib.mayHaveFullAccess(rollout)) ? lib.resumeWords(process.env) : []
-  noteUnrecorded(lib.recordPick(process.env.CCC_CODEX_PICK_FILE, resumeUuid, process.env.CCC_CODEX_PICK_DIR_ID, undefined, words.length > 0))
+  // app's resume words (lib.resumeWords), where this start has any; `rollout`
+  // is its file. The pick's mark says it may have had it, words or not, so the
+  // tab keeps that.
+  const full = !!resumeUuid && (await lib.mayHaveFullAccess(rollout))
+  const words = full ? lib.resumeWords(process.env) : []
+  noteUnrecorded(lib.recordPick(process.env.CCC_CODEX_PICK_FILE, resumeUuid, process.env.CCC_CODEX_PICK_DIR_ID, undefined, full))
   const retarget = lib.resolveRetargetCwd(resumeUuid, sourceCwd, process.cwd(), lib.isDirectory)
   // Codex itself never gets the pick file's name.
   const env = lib.childEnv(process.env)
@@ -196,7 +198,7 @@ async function launchCodex(resumeUuid, sourceCwd, rollout) {
     // one tab at a time write a conversation), or one that was not resumed.
     console.log(`\n  ${lib.fallbackNotice(resumeUuid, lib.openElsewhereIds(process.env))}\n`)
     // The session now runs a new conversation: the app follows that one.
-    noteUnrecorded(lib.recordPick(process.env.CCC_CODEX_PICK_FILE, null, process.env.CCC_CODEX_PICK_DIR_ID, undefined, words.length > 0))
+    noteUnrecorded(lib.recordPick(process.env.CCC_CODEX_PICK_FILE, null, process.env.CCC_CODEX_PICK_DIR_ID, undefined, full))
     const fresh = run(forwarded)
     if (fresh.error) {
       console.error(`\n  Failed to launch codex: ${fresh.error.message}\n`)

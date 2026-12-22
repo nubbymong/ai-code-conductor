@@ -532,9 +532,10 @@ describe('fixtures', () => {
   })
 })
 
-// 2.1.3-beta.42 (#852): the list's mark of a pick that was given the resume
-// words reaches the tab, also when the run ends before the mark was read.
-describe('the resume list\'s word that a pick was given the resume words', () => {
+// 2.1.3-beta.42 (#852): the list's mark of a pick of a conversation that may
+// have had full access reaches the tab, also when the run ends before the mark
+// was read.
+describe('the resume list\'s word that the conversation picked may have had full access', () => {
   const launched = (mark: object) => {
     vi.useFakeTimers()
     const sessions = realm()

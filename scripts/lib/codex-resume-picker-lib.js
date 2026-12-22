@@ -716,7 +716,8 @@ function fallbackNotice(resumeUuid, openElsewhere) {
 // claims nothing before one): `{ id }` when it resumes that conversation,
 // `{ fresh: true }` when it starts a new one (New conversation, nothing to
 // list, or the fallback after a resume failed). The latest decision wins.
-// `full: true` beside either: the pick was given the resume words (#852).
+// `full: true` beside either: the conversation picked may have had full access
+// last (#852).
 function pickDecision(resumeUuid, full) {
   const what = isResumeId(resumeUuid) ? { id: resumeUuid } : { fresh: true }
   return full ? { ...what, full: true } : what
