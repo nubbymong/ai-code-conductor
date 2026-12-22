@@ -98,6 +98,7 @@ export function buildSessionState(): SessionState {
       loggingEnabled: s.loggingEnabled,
     } : undefined,
     codexOptions: s.codexOptions,
+    ...(s.launchedCodexPreset ? { launchedCodexPreset: s.launchedCodexPreset } : {}),
     ...(s.fullAccessGiven === undefined ? {} : { fullAccessGiven: s.fullAccessGiven }),
     // WP2: a reopened Codex session keeps the account it ran under. The
     // account id only: a launch acknowledgement is never saved, so the
@@ -783,6 +784,7 @@ export async function restoreSavedSessions(
         resumeUuid: saved.resumeUuid,
         resumeCwd: saved.resumeCwd,
         codexOptions: saved.codexOptions,
+        ...(saved.launchedCodexPreset ? { launchedCodexPreset: saved.launchedCodexPreset } : {}),
         // #852: a saved yes or no is kept. A tab an earlier version saved has
         // none, and is a yes when it is saved on Unrestricted; any other value
         // is a yes.

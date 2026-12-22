@@ -1800,12 +1800,11 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // P3.8 round 3 (PB1): the permissions preset this run launched with,
       // main's record of what it started, so the renderer's pill compares a
       // choice for the next start with what is running.
-      // #852: a start that asked for Standard on a resumed conversation answers
-      // Standard when this launch resumed one here (never for a session kept
-      // for the tab, which launched nothing).
-      const chosen = options?.provider === 'codex' && !options?.shellOnly ? resolvedOptions?.codexOptions : undefined
-      const resumedAs = chosen?.permissionsPreset === 'default' && claim.keptAtStart !== true && getKeptCodexConversation(sessionId) ? chosen.resumePermissions : undefined
-      const launched = chosen ? { codexPreset: resumedAs ?? chosen.permissionsPreset } : undefined
+      // #852: the chosen preset, also where a resumed conversation is given other
+      // rights on top of it, here or on another machine. None for a session
+      // kept for the tab, which launched nothing: the tab keeps what it had.
+      const chosen = options?.provider === 'codex' && !options?.shellOnly && claim.keptAtStart !== true ? resolvedOptions?.codexOptions : undefined
+      const launched = chosen ? { codexPreset: chosen.permissionsPreset } : undefined
       // P3.6: what the terminal says when the conversation did not come
       // along whole, from what the launch actually did (it resumed that
       // conversation, from a copy already in the account, or started anew).

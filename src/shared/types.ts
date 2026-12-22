@@ -292,6 +292,9 @@ export interface SavedSession {
   pendingResumeUuid?: string
   claudeOptions?: ClaudeOptions
   codexOptions?: CodexOptions
+  /** #852: the permissions preset the tab's run was started with, for a
+   *  session that is kept across the restart. */
+  launchedCodexPreset?: CodexPermissionsPreset
   /** #852: whether the app gave this tab full access, where the harness's
    *  resumed conversations can keep it (the renderer provider's
    *  conversationRights). */

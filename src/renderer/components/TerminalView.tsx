@@ -1727,7 +1727,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 const ranVersion = !nothingStarted && !resume && !keptAtStart && !session?.sshConfig && session?.sessionType !== 'ssh'
                   ? useProviderAccountsStore.getState().snapshot?.providers.find((p) => p.providerId === provider)?.version || undefined
                   : undefined
-                if (provider === 'codex' && !shellOnly) updateSession(sessionId, { launchedCodexPreset: nothingStarted ? undefined : launchedPreset, launchedCliVersion: ranVersion })
+                // #852: a session that was kept launched nothing, so the tab keeps
+                // the preset it had for that run.
+                if (provider === 'codex' && !shellOnly) updateSession(sessionId, { ...(keptAtStart ? {} : { launchedCodexPreset: nothingStarted ? undefined : launchedPreset }), launchedCliVersion: ranVersion })
                 // P3.8 (L2; round 2, PM1): Plan mode, Claude's launch option.
                 // Codex has no launch flag for it: the session starts read-only
                 // (main), and its own /plan is typed into its FIRST ready
