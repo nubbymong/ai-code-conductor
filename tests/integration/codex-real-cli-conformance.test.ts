@@ -2060,7 +2060,9 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
       stand!.release('hold-picture-1')
       await tui.stop()
     }
-    expect(counts, 'the warning count stood on a row for one of the two').toContain(true)
+    // The count under the prompt is drawn from 0.157.1: for the same server 0.153.4 writes two warning lines in the
+    // conversation and 0.155.1 "1 MCP startup issue", so below it there is no row to ask for.
+    if (codexVersionAtLeast(VERSION, '0.157.1')) expect(counts, 'the warning count stood on a row for one of the two').toContain(true)
   }, TURN_CASE_MS * 2)
 
   it.each(APPROVALS)('(g) an approval (%s) that comes up %s is not answered', (kind, where, at) => withTui(async (tui) => {
