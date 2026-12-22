@@ -1612,7 +1612,7 @@ button.grp-tw:hover { color: var(--text-primary); }
 .side[data-density="compact"] .lr-card .cd-rows { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "top top" "mach model"; }
 .lr-card[data-state="checking"] { cursor: default; }
 .lr-next { flex: none; }
-.lr-next::before { content: '\00B7'; display: inline-block; width: 13px; text-align: center; }
+.cd-mach-n + .lr-next::before { content: '\00B7'; display: inline-block; width: 13px; text-align: center; }
 /* The one status: a dot and a word in one capsule, the colour of its state. Checking and Ended are neutral, Ended with a hollow dot;
    it never steps back, it is the card's state. */
 .lr-st { --tone: var(--text-muted); flex: none; display: inline-flex; align-items: center; gap: 5px; height: 18px; padding: 0 8px 0 7px; border-radius: 999px; font-size: 10px; line-height: 1; font-weight: 600; letter-spacing: .01em; white-space: nowrap; color: var(--tone); background: color-mix(in srgb, var(--text-primary) 7%, transparent); }
