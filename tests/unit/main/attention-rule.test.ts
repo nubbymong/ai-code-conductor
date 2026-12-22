@@ -126,6 +126,18 @@ describe.each(ASSISTANTS)('one rule for a question: %s', (_name, facts, turn) =>
     expect(s.said()).toEqual(['off'])
   })
 
+  it('two calls of one agent side by side: the second starting and ending leaves the first one\'s question', () => {
+    const s = session(facts)
+    s.send(...asks('A', 'a1', 'Read'))
+    s.said()
+    s.send(ev('PreToolUse', { agent: 'a1', tool: 'Read', call: 'B', turn }))
+    s.send(ev('Notification', { payload: { notification_type: 'permission_prompt' } }))
+    s.send(ran('B', 'a1', 'Read'))
+    expect(s.said()).not.toContain('off')
+    s.send(ran('A', 'a1', 'Read'))
+    expect(s.said()).toEqual(['off'])
+  })
+
   it('two questions: the mark goes with the last one', () => {
     const s = session(facts)
     s.send(...asks('c1', 'a1'), ...asks('c2', 'a2'))
@@ -256,9 +268,9 @@ describe('what only one CLI needs, declared by its package', () => {
   const claude: AttentionFacts = new ClaudeProvider()
   const codex: AttentionFacts = new CodexProvider()
 
-  it('Claude Code\'s hooks are waited for, so its asking agent\'s next call means the question is over', () => {
+  it('an MCP server\'s question names no call, so its asking agent\'s next call means it is over', () => {
     const s = session(claude)
-    s.send(ev('PreToolUse', { agent: 'a1', tool: 'Bash', call: 'c1' }), ev('PermissionRequest', { agent: 'a1', tool: 'Bash' }))
+    s.send(ev('PreToolUse', { agent: 'a1', tool: 'mcp__x__ask', call: 'm1' }), ev('Elicitation', { agent: 'a1' }))
     s.said()
     s.send(ev('PreToolUse', { agent: 'a1', tool: 'Read', call: 'c2' }))
     expect(s.said()).toEqual(['off'])
