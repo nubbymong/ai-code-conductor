@@ -607,12 +607,17 @@ export function unserveKeptLaunchUnseen(sessionId: string): void {
   ports().dropGatewayToken(sessionId)
 }
 
-/** Whether a Codex launch's gateway token is the session's latest (one
- *  served while its tab is not shown too, B1d): its hook events are Codex's,
- *  for the attention source, whether or not a PTY of it runs here. */
+/** The provider whose launch's gateway token is the session's latest (one
+ *  served while its tab is not shown too, B1d), or null. */
+export function gatewayTokenProvider(sessionId: string): ProviderId | null {
+  return PROVIDER_IDS.find((each) => tryGetProvider(each)?.lifecycle?.holdsGatewayToken?.(sessionId) === true) ?? null
+}
+
+/** Whether a Codex launch's gateway token is the session's latest: its hook
+ *  events are Codex's, for the attention source, whether or not a PTY of it
+ *  runs here. */
 export function holdsCodexGatewayToken(sessionId: string): boolean {
-  for (const each of PROVIDER_IDS) if (tryGetProvider(each)?.lifecycle?.holdsGatewayToken?.(sessionId) === true) return true
-  return false
+  return gatewayTokenProvider(sessionId) !== null
 }
 
 /** The session's own end (its exit, when no newer process has taken the

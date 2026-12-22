@@ -223,6 +223,19 @@ describe('the second provider\'s launch through its hook file', () => {
   })
 })
 
+describe('whose launch holds the token (#855: its package names the tool it asks the user by)', () => {
+  it('the launching provider while it is held, none before and after', () => {
+    const tokenProvider = bindings.gatewayTokenProvider as (sid: string) => string | null
+    const sid = fresh()
+    expect(tokenProvider(sid)).toBeNull()
+    start(sid)
+    expect(tokenProvider(sid)).toBe(W.id)
+    killPty(sid)
+    exitLast()
+    expect(tokenProvider(sid)).toBeNull()
+  })
+})
+
 describe('a kept session\'s hook file written again at its take-over', () => {
   it('written again with a token minted for the take-over: held', () => {
     const sid = fresh()
