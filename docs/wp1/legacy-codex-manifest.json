@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-22T19:09:04.686Z",
-  "head": "14fc38283e0c67b4f7f899961cb4a3ccf6af3182",
-  "tree": "0c17e11c916ec02e37325e5cbc7d3d942ecc5fdb",
+  "generatedAt": "2026-12-22T20:57:07.536Z",
+  "head": "1eadf98f47dce59608cd45ed52c0a5210c8dd9c9",
+  "tree": "0e2d5c50ed2aa33d5f46e78a2caface5aba157df",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,8 +116,8 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6197,
-  "excludedFileCount": 1142,
+  "trackedFileCount": 6198,
+  "excludedFileCount": 1143,
   "scannedFileCount": 5055,
   "unscopedFileCount": 16,
   "unscoped": [
@@ -177,7 +177,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 74
+      "lineCount": 84
     },
     {
       "path": "README.md",
@@ -2537,7 +2537,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 33
+      "lineCount": 34
     },
     {
       "path": "src/main/providers/codex/spawn.ts",
@@ -8015,7 +8015,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 30
+      "lineCount": 33
     },
     {
       "path": "tests/unit/providers/codex/spawn-ask-git-ceiling.test.ts",
@@ -10499,7 +10499,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 816,
+      "lineCount": 818,
       "truncated": true
     },
     {
