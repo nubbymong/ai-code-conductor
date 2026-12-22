@@ -1095,6 +1095,8 @@ describe('CXSB: the facts of the Windows sandbox choice', async () => {
     ['the table twice', '[windows]\nsandbox = "elevated"\n\n[windows]\nsandbox = "unelevated"\n', null],
     ['the dotted key and the table', 'windows.sandbox = "unelevated"\n[windows]\nsandbox = "elevated"\n', null],
     ['the key once beside another key of the table', '[windows]\nsandbox = "unelevated"\nsomething_else = true\n', 'unelevated'],
+    ['a file that cannot be loaded for a line below the choice', '[windows]\nsandbox = "elevated"\n[x]\ny = \n', null],
+    ['a sandbox key deeper in an inline table', 'windows = { x = { sandbox = "elevated" } }\n', null],
   ])('the saved choice: %s', (_n, toml, want) => {
     expect(d.codexSavedWindowsSandbox(toml)).toBe(want)
   })

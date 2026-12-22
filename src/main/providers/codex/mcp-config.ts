@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { homedir } from 'os'
 import { logInfo, logError } from '../../debug-logger'
+import { readTomlStatements, type TomlStatement } from '../../toml-statements'
 
 /**
  * Codex MCP TOML injection -- conductor config.toml support.
@@ -18,8 +19,8 @@ import { logInfo, logError } from '../../debug-logger'
  * Spec: docs/superpowers/specs/2026-04-29-codex-integration-design.md sec 12.2.
  */
 
-const MARKER_SECTION = '[mcp_servers.conductor]'
-const LEGACY_MARKER_SECTION = '[mcp_servers.conductor-vision]'
+/** The names our table has had under `mcp_servers`: now, and in older builds. */
+const MANAGED_SERVERS = ['conductor', 'conductor-vision']
 const MARKER_COMMENT = '# Managed by Claude Command Center -- do not edit directly.'
 
 function getCodexHome(): string {
@@ -31,51 +32,39 @@ function getCodexConfigPath(): string {
 }
 
 /**
- * Strip our managed block (current OR legacy section header) from a TOML
- * string. Walks line-by-line so user-authored sections surrounding the
- * block are left untouched. Idempotent -- runs the strip pass once per
- * known section header so a config holding both gets cleaned in one call.
- *
- * Shared by inject (to allow re-emission with a fresh port -- mirrors
- * Claude's overwrite-on-write JSON semantics) and remove.
+ * The text without our managed block(s): each table the app's TOML reader finds
+ * by its path, and every table under it, each with its keys, our comment above
+ * it and one blank line before that. Every other character stays as it is.
+ * Codex adds such tables (a tool allowed for good), and one left alone is a
+ * server with no command and no url, which Codex does not load.
  */
-function stripOne(content: string, header: string): string {
-  if (!content.includes(header)) return content
-
-  const lines = content.split('\n')
-  const sectionIdx = lines.findIndex((l) => l.trim() === header)
-  if (sectionIdx < 0) return content
-
-  // Walk the start backwards over our managed-by comment and a single
-  // blank line before it, if present. Anything else above is user content.
-  let blockStart = sectionIdx
-  if (blockStart > 0 && lines[blockStart - 1].trim() === MARKER_COMMENT) {
-    blockStart -= 1
+function withoutManagedBlocks(content: string, statements: readonly TomlStatement[]): string {
+  const lineStart = (at: number) => (at > 0 ? content.lastIndexOf('\n', at - 1) + 1 : 0)
+  const lineEnd = (at: number) => content.indexOf('\n', at) + 1 || content.length
+  /** `from`, or the start of the line before it when that line reads `text`. */
+  const above = (from: number, text: string) => {
+    const start = lineStart(from - 1)
+    return from > 0 && content.slice(start, from).trim() === text ? start : from
   }
-  if (blockStart > 0 && lines[blockStart - 1].trim() === '') {
-    blockStart -= 1
+  const afterMark = content.startsWith('\ufeff') ? 1 : 0
+  // Our names that have a table of their own here: what stands under one goes
+  // with it. Under a name with no such table it is the user's own entry.
+  const ours = new Set(
+    statements
+      .filter((s) => s.kind === 'table' && !s.inArray && s.path.length === 2 && s.path[0] === 'mcp_servers' && MANAGED_SERVERS.includes(s.path[1]))
+      .map((s) => s.path[1]),
+  )
+  let out = content
+  // The last block first, so the offsets before it still hold.
+  for (let i = statements.length - 1; i >= 0; i--) {
+    const s = statements[i]
+    if (s.kind === 'key' || s.path[0] !== 'mcp_servers' || !ours.has(s.path[1])) continue
+    let end = s.end
+    for (let k = i + 1; k < statements.length && statements[k].kind === 'key'; k++) end = statements[k].end
+    const start = above(above(lineStart(s.start), MARKER_COMMENT), '')
+    out = out.slice(0, Math.max(start, afterMark)) + out.slice(lineEnd(end))
   }
-
-  // Walk forward through the section body until the next [section] header
-  // or EOF. The section body is everything between `[...]` and the next
-  // `[...]`.
-  let blockEnd = sectionIdx + 1
-  while (blockEnd < lines.length && !lines[blockEnd].trim().startsWith('[')) {
-    blockEnd += 1
-  }
-
-  const newLines = [...lines.slice(0, blockStart), ...lines.slice(blockEnd)]
-  // Collapse the run of blank lines our removal may have produced; trim a
-  // run of leading blank lines so re-injection lands cleanly.
-  return newLines.join('\n').replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '')
-}
-
-function stripManagedBlock(content: string): string {
-  // Strip both names so a re-injection picks up the new port AND clears any
-  // legacy conductor-vision block left behind by an older CCC build.
-  let next = stripOne(content, MARKER_SECTION)
-  next = stripOne(next, LEGACY_MARKER_SECTION)
-  return next
+  return out
 }
 
 /**
@@ -86,17 +75,27 @@ export function removeConductorVisionFromCodexConfig(): void {
   const tomlPath = getCodexConfigPath()
   if (!existsSync(tomlPath)) return
 
-  let content: string
+  let bytes: Buffer
   try {
-    content = readFileSync(tomlPath, 'utf-8')
+    bytes = readFileSync(tomlPath)
   } catch (err: any) {
     logError(`[codex-mcp] failed to read ${tomlPath}: ${err?.message}`)
     return
   }
+  const content = bytes.toString('utf8')
+  if (!content.includes('conductor')) return
 
-  if (!content.includes(MARKER_SECTION) && !content.includes(LEGACY_MARKER_SECTION)) return
+  // The user's own file: one the app cannot read is left as it is, and so is
+  // one that is not UTF-8, which writing it back as text would change.
+  const read = readTomlStatements(content)
+  if (!read.ok || !Buffer.from(content, 'utf8').equals(bytes)) {
+    const why = read.ok ? 'it is not UTF-8 text' : `line ${read.line} cannot be read`
+    logError(`[codex-mcp] config.toml left as it is: ${why}`)
+    return
+  }
 
-  const stripped = stripManagedBlock(content)
+  const stripped = withoutManagedBlocks(content, read.statements)
+  if (stripped === content) return
   try {
     writeFileSync(tomlPath, stripped, 'utf-8')
     logInfo(`[codex-mcp] removed conductor from ${tomlPath}`)

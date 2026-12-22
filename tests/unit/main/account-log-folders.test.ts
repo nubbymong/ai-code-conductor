@@ -490,6 +490,12 @@ describe("config.toml's log_dir, read as TOML reads it", () => {
     }
   })
 
+  it('a file broken below its first table sets no log_dir: nothing of it can be loaded', () => {
+    for (const below of ['[tui]\nx = \n', '[tui]\nx = 1\nx = 2\n', '[t]\n[t]\n', '[features]\ny = "\n']) {
+      expect(parseLogDirSetting(`log_dir = "/a"\n${below}`), JSON.stringify(below)).toEqual({ kind: 'invalid' })
+    }
+  })
+
   it('none set is unset', () => {
     expect(parseLogDirSetting('')).toEqual({ kind: 'unset' })
     expect(parseLogDirSetting('# only a comment\n\nmodel = "gpt-5.5"\n')).toEqual({ kind: 'unset' })
