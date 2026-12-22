@@ -19,9 +19,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('../../../src/renderer/components/terminal/tmuxWheelScroll', () => ({ writeSessionInput: () => {} }))
 
-const { applyPasteResult } = await import('../../../src/renderer/utils/imagePaste')
+const { applyPasteResult, reportImagePaste, reportSnapPaste } = await import('../../../src/renderer/utils/imagePaste')
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
-const { PASTE_NOTES, PASTE_MAY_BE_SENT_NOTE, PASTE_SENTENCE } = await import('../../../src/shared/clipboard-paste')
+const { PASTE_NOTES, PASTE_MAY_BE_SENT_NOTE, PASTE_SENTENCE, PASTE_MAY_BE_SENT_WHY } = await import('../../../src/shared/clipboard-paste')
 import type { HookEventSignal } from '../../../src/shared/hook-types'
 import type { PasteKeyResult } from '../../../src/shared/clipboard-paste'
 
@@ -106,5 +106,66 @@ describe('a paste hint about a picture that may be at the prompt goes once that 
     delete (window as unknown as { electronAPI?: unknown }).electronAPI
     applyPasteResult('s9', notPasted('no-placeholder', PASTE_MAY_BE_SENT_NOTE), HOW)
     expect(hint('s9')).toBe(PASTE_MAY_BE_SENT_NOTE)
+  })
+})
+
+// #869 (2.1.3-beta.42): a message sent while the app still waits for the
+// picture empties the prompt. Where main cannot say what became of the picture
+// (the prompt could not be read to the end) and the session's prompt was sent
+// since the press, no notice is shown: it would be stale at once.
+describe('a picture that went with a message sent during the wait raises no notice', () => {
+  const maySent: PasteKeyResult = { outcome: 'not-pasted', reason: 'no-placeholder', note: PASTE_MAY_BE_SENT_NOTE, why: PASTE_MAY_BE_SENT_WHY }
+  /** A press whose answer comes after `during` has run, as main's does. */
+  function pressAnswers(answer: PasteKeyResult | Error, during: () => void = () => {}) {
+    const imageKey = vi.fn(async () => {
+      during()
+      if (answer instanceof Error) throw answer
+      return answer
+    })
+    ;(window as unknown as { electronAPI: unknown }).electronAPI = { hooks: { onEvent }, paste: { imageKey } }
+    return imageKey
+  }
+
+  it('the prompt sent since the press: no notice, and nothing left listening', async () => {
+    pressAnswers(maySent, () => hookEvent('p1', 'UserPromptSubmit'))
+    await reportImagePaste('p1', 'image', true)
+    expect(hint('p1')).toBeUndefined()
+    expect(listeners.size).toBe(0)
+  })
+
+  it('the same for Snap\'s picture', async () => {
+    pressAnswers(maySent, () => hookEvent('p2', 'UserPromptSubmit'))
+    await reportSnapPaste('p2', 'token-1', { kind: 'region' } as never)
+    expect(hint('p2')).toBeUndefined()
+    expect(listeners.size).toBe(0)
+  })
+
+  it('no prompt sent since the press: the notice shows, and goes when the prompt is sent', async () => {
+    pressAnswers(maySent, () => { hookEvent('other', 'UserPromptSubmit'); hookEvent('p3', 'UserPromptSubmit', 'agent-1') })
+    await reportImagePaste('p3', 'image', true)
+    expect(hint('p3')).toBe(PASTE_MAY_BE_SENT_NOTE)
+    hookEvent('p3', 'UserPromptSubmit')
+    expect(hint('p3')).toBeUndefined()
+    expect(listeners.size).toBe(0)
+  })
+
+  it('a prompt sent before the press is not one sent since it', async () => {
+    pressAnswers(maySent)
+    hookEvent('p4', 'UserPromptSubmit')
+    await reportImagePaste('p4', 'image', true)
+    expect(hint('p4')).toBe(PASTE_MAY_BE_SENT_NOTE)
+  })
+
+  it('a picture that did not arrive says so, a prompt sent since the press or not', async () => {
+    pressAnswers({ outcome: 'not-pasted', reason: 'no-placeholder', note: PASTE_NOTES['no-placeholder'] }, () => hookEvent('p5', 'UserPromptSubmit'))
+    await reportImagePaste('p5', 'image', true)
+    expect(hint('p5')).toBe(PASTE_NOTES['no-placeholder'])
+  })
+
+  it('a press main never answers leaves nothing listening', async () => {
+    pressAnswers(new Error('gone'))
+    await reportImagePaste('p6', 'image', true)
+    await reportSnapPaste('p6', 'token-2', { kind: 'region' } as never)
+    expect(listeners.size).toBe(0)
   })
 })
