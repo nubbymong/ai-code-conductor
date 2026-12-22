@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "3716cf1809cb399b4f2a736cef7442ece8dde64d554e1d9fe9d0d0935ca60a99",
-  "manifestHead": "bc0e748631745ad3026fabd01877ca01e47e6b86",
+  "manifestPathDigest": "01cf39ca1f4aa5c7779f19e0bf0bfefb8da32559ec8419f496e4305847202c1f",
+  "manifestHead": "734a2ce8caab1b5cf72cf9f2aec3e9938d92e53f",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -3736,6 +3736,17 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.42 lane PARI42 PR 6 (D35): a new file in the Codex package that holds one constant, the wait after which a session with no claimed rollout (local) or no status line (on a machine) is told that no limits are coming; the local tail (telemetry.ts, WP1.68) takes its 30 seconds from it, unchanged in value, and the package's remote launch names it; tests/unit/remote-helper/remote-no-reading.test.ts pins both",
       "note": "P01 and P14: the file name and one mention; created by PARI42 PR 6, a constant and no logic"
+    },
+    {
+      "path": "src/main/providers/codex/over-ssh-env.ts",
+      "predicates": [
+        "P01",
+        "P14"
+      ],
+      "category": "LAUNCH",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 (#854, ADR-069): a new file in the Codex package that holds one function, the variable its launch on a machine sets (SSH_TTY) so that Codex sends what it copies to the terminal; the package's remote launch merges it, a sign-in there and a local start are as before (WP1.68); tests/unit/providers/codex/remote-launch.test.ts, tests/integration/codex-right-press.test.ts",
+      "note": "P01 and P14: the file name and its mentions of Codex; one variable and no logic, no process"
     },
     {
       "path": "src/main/providers/codex/permissions.ts",
