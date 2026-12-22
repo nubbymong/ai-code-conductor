@@ -723,6 +723,53 @@ describe('a copy a program sends to the terminal', () => {
     expect(written().mock.calls.length, row.what).toBe(row.counts ? 1 : 0)
   })
 
+  // One press, one release: nothing is left waiting to count a later one.
+  it('a release counts once: a later release elsewhere is none of this tab\'s', async () => {
+    const term = await mount({ ssh: true })
+    await click(term)
+    await pass(2001)
+    await release(document.body)
+    await copies(term, 'x')
+    expect(written()).not.toHaveBeenCalled()
+  })
+
+  it('a release that never came is not waited for once the window has lost the focus', async () => {
+    const term = await mount({ ssh: true })
+    await press(term)
+    await act(async () => { window.dispatchEvent(new FocusEvent('blur')) })
+    await pass(60_000)
+    await release(document.body)
+    await copies(term, 'x')
+    expect(written()).not.toHaveBeenCalled()
+  })
+
+  it('nor once another press begins in the tab', async () => {
+    const term = await mount({ ssh: true })
+    await press(term)
+    await pass(60_000)
+    await mouse(term.screen, 'mousedown', { shiftKey: true })
+    await mouse(term.screen, 'mouseup', { shiftKey: true })
+    await copies(term, 'x')
+    expect(written()).not.toHaveBeenCalled()
+  })
+
+  it('what is copied goes to no log', async () => {
+    const consoles = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}))
+    vi.mocked((window as any).electronAPI.inputDebug.log).mockClear()
+    try {
+      const term = await mount({ ssh: true })
+      await click(term)
+      await copies(term, 'the secret of the program')
+      await pass(2001)
+      await copies(term, 'a second secret, dropped')
+      expect(written()).toHaveBeenCalledTimes(1)
+      const logged = JSON.stringify([...consoles.map((c) => c.mock.calls), vi.mocked((window as any).electronAPI.inputDebug.log).mock.calls])
+      expect(logged).not.toContain('secret')
+    } finally {
+      consoles.forEach((c) => c.mockRestore())
+    }
+  })
+
   it('a copy key pressed outside the tab is not a gesture', async () => {
     const term = await mount({ ssh: true })
     act(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'c', ctrlKey: true })) })
