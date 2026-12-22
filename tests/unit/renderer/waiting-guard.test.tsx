@@ -4,7 +4,7 @@
 // goes down to 0 only when the part unmounts, and the check each file's afterAll runs (assertNoWaitingLeft) throws while a part is mounted and
 // not after. The file's own afterAll of the guard then runs here too: this file ends clean.
 
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { WaitColumn, WaitCover, waitDeadlinesLeft } from '../../../src/renderer/components/ui/Waiting'
@@ -71,6 +71,16 @@ describe('the check each file ends with (assertNoWaitingLeft)', () => {
 
   it('throws while a part is mounted, naming how many moments are left, and passes again once it is unmounted', async () => {
     const root = await mount(<WaitColumn word="Loading" />)
+    await expect(assertNoWaitingLeft()).rejects.toThrow(/ends with a waiting part still mounted: \d+ of its moments/)
+    await act(async () => root.unmount())
+    await expect(assertNoWaitingLeft()).resolves.toBeUndefined()
+  })
+
+  it('sees a part left mounted on the copy of Waiting the file loaded first, after the file reset its modules', async () => {
+    const root = await mount(<WaitColumn word="Loading" />)
+    // vi.resetModules() makes the next import a fresh copy of Waiting.tsx with no moments of its own: the part above is on the copy this
+    // file's imports got, and a check that reads only the copy loaded last (the fresh one) sees 0 here and lets the leak through.
+    vi.resetModules()
     await expect(assertNoWaitingLeft()).rejects.toThrow(/ends with a waiting part still mounted: \d+ of its moments/)
     await act(async () => root.unmount())
     await expect(assertNoWaitingLeft()).resolves.toBeUndefined()
