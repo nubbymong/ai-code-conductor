@@ -106,6 +106,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
+import { execFileSync } from 'node:child_process'
 import { Terminal } from '@xterm/headless'
 import { spawn as spawnPty, type IPty } from 'node-pty'
 import { readXtermScreen, readCodexScreen, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, codexCommandTyped, codexFooterReading, codexFooterModels, codexModelLine, codexBackgroundTerminals, CODEX_MODEL_LINE_MIN_VERSION, codexPlanModeUnderComposer, codexPastedContentShown, type ScreenLine } from '../../src/shared/codex-screen'
@@ -118,6 +119,8 @@ import { askCodexMxcInBackground } from '../../src/main/providers/codex/index'
 import { codexMxcReadingFor } from '../../src/main/providers/codex/discovery'
 import { CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
 import { submitToCodexComposer, needsBracketedPaste, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, type ComposerSubmitDeps, type ComposerSubmitResult } from '../../src/main/providers/codex/composer-submit'
+import { pasteClipboardIntoCodexComposer } from '../../src/main/providers/codex/session-screen'
+import { codexImagePasteKey } from '../../src/main/providers/codex/clipboard-paste'
 import {
   createCodexPackage, CodexProvider, discoverCodex, runCodexCli, cliCommandLine, codexCommandLine, codexShellEnv, codexCliEnv,
   parseCodexModelCatalogue, classifyCodexVersion, codexCompatibilityAllowsUse, CODEX_CATALOGUE_MAX_CHARS, CODEX_ACCOUNT_MODELS_TIMEOUT_MS,
@@ -1512,11 +1515,11 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
   const lastRows = (t: Tui): string[] => t.shown().split('\n').filter((l) => l.trim() !== '').slice(-12)
 
   /** One Codex at its ready prompt (the screens before it answered as F6 answers them). */
-  async function launch(work = dirs.work): Promise<Tui> {
+  async function launch(work = dirs.work, extra: string[] = []): Promise<Tui> {
     for (const f of ['p11-ran.txt', 'p11-tool-ran.txt', 'p11-tool-ran.txt.started', 'p11-tool-ran.txt.listed']) fs.rmSync(path.join(dirs.work, f), { force: true })
     const before = new Set(rolloutFiles())
     // As the app starts it: on Windows with its sandbox named, the daemon off.
-    const args = [...codexWindowsSandboxArgs(process.platform === 'win32' ? 'unelevated' : null), '-c', CODEX_DAEMON_AUTO_START_OFF]
+    const args = [...codexWindowsSandboxArgs(process.platform === 'win32' ? 'unelevated' : null), '-c', CODEX_DAEMON_AUTO_START_OFF, ...extra]
     const file = process.platform === 'win32' ? process.execPath : BIN
     const argv = process.platform === 'win32' ? [path.join(path.dirname(BIN), 'node_modules', '@openai', 'codex', 'bin', 'codex.js'), ...args] : args
     const term = new Terminal({ cols: F6_COLS, rows: F6_ROWS, allowProposedApi: true, scrollback: 0 })
@@ -1925,6 +1928,57 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     expect(result, PROVE_RED ? WRONG : 'sent').toEqual(PROVE_RED ? { delivered: false } : { delivered: true })
     expect(carrying(text), 'whole and once').toHaveLength(1)
   }), TURN_CASE_MS)
+
+  // #869: a picture pasted in the terminal, at rest and while a turn is held,
+  // through the app's own picture door with the key the package gives, from this
+  // runner's own clipboard (Windows). The held one is launched with a tool
+  // server that cannot start, so Codex's warning count stands on the row.
+  const BROKEN_SERVER = ['-c', "mcp_servers.p11broken.command='aicc-no-such-program'"]
+  const WARNING_SHOWN_RE = /\u26a0 \d+ warnings? \u00b7 f2 to view/
+  /** A picture put on this runner's clipboard, or the clipboard emptied. */
+  function clipboardPicture(put: boolean): void {
+    const script = put
+      ? '$ErrorActionPreference = "Stop"; Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $b = New-Object System.Drawing.Bitmap 32, 32; $g = [System.Drawing.Graphics]::FromImage($b); $g.Clear([System.Drawing.Color]::Teal); $g.Dispose(); [System.Windows.Forms.Clipboard]::SetImage($b); if (-not [System.Windows.Forms.Clipboard]::ContainsImage()) { throw "no picture on the clipboard after SetImage" }'
+      : 'Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Clipboard]::Clear()'
+    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-Command', script], { timeout: 60_000, stdio: ['ignore', 'pipe', 'pipe'] })
+  }
+  const pasteDoor = (tui: Tui) => pasteClipboardIntoCodexComposer(codexImagePasteKey(process.platform).bytes as string, null, depsOf(tui), { readyWaitMs: 30_000, placeholderWaitMs: 10_000 })
+
+  it.skipIf(process.platform !== 'win32')('(i) a picture pasted at rest and into a held turn is read as pasted, the warning count on a row', async () => {
+    const counts: boolean[] = []
+    const paste = async (tui: Tui, name: string, before: string) => {
+      clipboardPicture(true)
+      try {
+        const result = await pasteDoor(tui)
+        await tui.settled()
+        const draft = codexComposerDraft(tui.screen(), null) ?? ''
+        const counted = WARNING_SHOWN_RE.test(tui.shown())
+        counts.push(counted)
+        screens[`picture ${name}`] = tui.screen()
+        record({ case: `(i) a picture pasted ${name}`, result, counted, draft, rows: lastRows(tui) })
+        expect(result, PROVE_RED ? WRONG : 'read as pasted').toEqual(PROVE_RED ? { outcome: 'no-placeholder' } : { outcome: 'placeholder' })
+        expect(draft.split('[Image#').length - 1, 'one picture in the box').toBe(1)
+        expect(draft).toContain('[Image#1]')
+        expect(draft).toContain(before.replace(/ /g, ''))
+      } finally {
+        clipboardPicture(false)
+        tui.write('\u0015')
+      }
+    }
+    await withTui((tui) => paste(tui, 'at rest', ''))
+    const tui = await launch(dirs.work, BROKEN_SERVER)
+    try {
+      record({ case: '(i) the warning count at the start of the held run', shown: await until(() => WARNING_SHOWN_RE.test(tui.shown()), 30_000) })
+      await held(tui, 'hold-picture-1')
+      tui.write('look at this')
+      expect(await until(() => codexComposerDraft(tui.screen(), null) === 'lookatthis', 15_000), 'the text is in the box').toBe(true)
+      await paste(tui, 'into a held turn', 'look at this')
+    } finally {
+      stand!.release('hold-picture-1')
+      await tui.stop()
+    }
+    expect(counts, 'the warning count stood on a row for one of the two').toContain(true)
+  }, TURN_CASE_MS * 2)
 
   it.each(APPROVALS)('(g) an approval (%s) that comes up %s is not answered', (kind, where, at) => withTui(async (tui) => {
     const run = `hold-${kind}-${['first', 'text', 'enter'][at]}-1`
