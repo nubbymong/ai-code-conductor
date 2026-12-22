@@ -41,7 +41,10 @@ export const CONDUCTOR_TOOL_TIMEOUT_SEC = '1000.0'
  *  app sets (Codex's frozen list of legacy fields has each; the read in
  *  tests/fixtures/cli-config-routes.json), and no key has a flag or
  *  a per-launch layer the app can use at every supported version, so each
- *  stays on `-c`. */
+ *  stays on `-c`. From 0.179.0 Codex warns once at a launch about some of
+ *  them (on a session's line the effort and the reviewer, on a background
+ *  run's agents.enabled): the keys still apply, and ADR-049's amendment of
+ *  22 Dec 2026 says why they stay (#845). */
 export const CODEX_DAEMON_AUTO_START_OFF = 'features.daemon_auto_start=false'
 
 /** The first version whose `codex` and `codex resume` take `--no-daemon`
@@ -237,7 +240,10 @@ export interface CodexLaunchSandbox {
  *  Codex's own settings (config.toml) decide for a new conversation. From
  *  0.160.0 a conversation already there keeps how it asks, and full access if
  *  it was given that, and takes its sandbox from config.toml again; before it,
- *  config.toml decides all three. */
+ *  config.toml decides all three. From 0.179.0 a launch with an effort or a
+ *  named preset shows Codex's warning that the key is deprecated on -c; the
+ *  interactive CLI has no flag for either (ADR-049, amended 22 Dec 2026;
+ *  #845). The conformance job fails on a warning its list does not allow. */
 export function codexLeadingFlags(co: Pick<CodexOptions, 'model' | 'reasoningEffort' | 'permissionsPreset'>, sandbox?: CodexLaunchSandbox | null): string[] {
   const flags: string[] = []
   if (co.model) flags.push('-m', co.model)
