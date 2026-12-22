@@ -1591,9 +1591,11 @@ export const powershellEncoded = (script: string): string => Buffer.from(script,
  *  it is read. */
 export const powershellLiteral = (value: string): string => `'${value.replace(/['\u2018\u2019\u201a\u201b]/g, (q) => q + q)}'`
 
-/** The PowerShell text that takes a post-connect command from
- *  POST_CONNECT_ENV into `$aicc_post_connect` and clears that variable. */
-const PS_TAKE_COMMAND = `$aicc_post_connect = $env:${POST_CONNECT_ENV}; Remove-Item -LiteralPath Env:${POST_CONNECT_ENV}`
+/** The PowerShell expression that gives a post-connect command from
+ *  POST_CONNECT_ENV and clears that variable, in a scope of its own: the text
+ *  goes straight to Invoke-Expression, so no variable of the user's shell ever
+ *  holds it, and a Ctrl-C that stops the command leaves nothing behind (#865). */
+const PS_TAKE_COMMAND = `(& { $env:${POST_CONNECT_ENV}; Remove-Item -LiteralPath Env:${POST_CONNECT_ENV} })`
 
 /**
  * 2.1.3-beta.30 (plan C7, step L6.5): Windows PowerShell's script for a
@@ -1602,14 +1604,15 @@ const PS_TAKE_COMMAND = `$aicc_post_connect = $env:${POST_CONNECT_ENV}; Remove-I
  * command from POST_CONNECT_ENV (that variable cleared), run by
  * Invoke-Expression in the global scope, as the usual path's typed line
  * runs at its prompt, so its folder, variables and functions stay; the
- * script's own variable goes after it, after Ctrl-C too. `-NoExit` keeps
- * PowerShell as the tab's shell after the command, and `exit` in it ends
- * the tab.
+ * script has no variable of its own (PS_TAKE_COMMAND). The `try` is kept so
+ * that an error that stops a statement stops the rest of the command, as it
+ * did before. `-NoExit` keeps PowerShell as the tab's shell after the
+ * command, and `exit` in it ends the tab.
  */
-export const POWERSHELL_PLAIN_SCRIPT = `${PS_TAKE_COMMAND}; try { Invoke-Expression $aicc_post_connect } finally { Remove-Variable -Name aicc_post_connect -Scope Global -ErrorAction SilentlyContinue }`
+export const POWERSHELL_PLAIN_SCRIPT = `try { Invoke-Expression ${PS_TAKE_COMMAND} } finally { }`
 
 /** The command's last step's own success (`$?`), read on a line after it, as sh reads the status of a command's last step; an error that stops it leaves `$aicc_failed` set. */
-const PS_RUN_COMMAND = 'try { Invoke-Expression ($aicc_post_connect + [char]10 + \'$global:aicc_failed = -not $?\') } catch { Write-Host $_ }'
+const PS_RUN_COMMAND = `try { Invoke-Expression (${PS_TAKE_COMMAND} + [char]10 + '$global:aicc_failed = -not $?') } catch { Write-Host $_ }`
 
 /**
  * 2.1.3-beta.39 (lane CPC39): Windows PowerShell's (or PowerShell 7's) script for
@@ -1622,10 +1625,8 @@ const PS_RUN_COMMAND = 'try { Invoke-Expression ($aicc_post_connect + [char]10 +
  * ends PowerShell with N. Nothing is handed on and no sudo answer is made.
  */
 export const POWERSHELL_STEP_SCRIPT = [
-  PS_TAKE_COMMAND,
   '$aicc_failed = $true',
   PS_RUN_COMMAND,
-  'Remove-Variable -Name aicc_post_connect -Scope Global -ErrorAction SilentlyContinue',
   'if ($aicc_failed) { exit 1 } else { exit 0 }',
 ].join('\n')
 
@@ -1676,11 +1677,9 @@ export function powershellCliScript(m: RemoteMachineRecord, folder: string, name
   const say = (text: string): string => `Write-Host ''; Write-Host ${powershellLiteral(text)}`
   const mine = 'Remove-Variable -Name aicc_failed -Scope Global -ErrorAction SilentlyContinue'
   return [
-    PS_TAKE_COMMAND,
     '$aicc_failed = $true',
     // The command's last step's own success ($?), read on a line after it (PS_RUN_COMMAND).
     PS_RUN_COMMAND,
-    'Remove-Variable -Name aicc_post_connect -Scope Global -ErrorAction SilentlyContinue',
     `if ($aicc_failed) { ${say(`[The post-connect command failed, so ${name} was not started. ${WINDOWS_PLAIN_SHELL} If the command can fail for a harmless reason, end it with ; $null in the config's After connecting, run, and ${name} starts anyway.]`)} }`,
     `elseif (-not (Test-Path -LiteralPath ${powershellLiteral(folder)} -PathType Container) -or -not $(try { [IO.Directory]::SetCurrentDirectory(${powershellLiteral(folder)}); $true } catch { $false })) { ${say(`[The session's folder could not be opened, so ${name} was not started. ${WINDOWS_PLAIN_SHELL}]`)} }`,
     `else { Set-Location -LiteralPath ${powershellLiteral(folder)}; ${mine}; ${start} }`,

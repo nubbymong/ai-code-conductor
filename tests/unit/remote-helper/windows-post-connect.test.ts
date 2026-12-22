@@ -155,7 +155,8 @@ describe('a Terminal only tab\'s post-connect command on a Windows machine', () 
     }
     // The command goes from the environment variable straight to Invoke-Expression: no variable of the
     // shell holds it, so a Ctrl-C that stops it leaves none behind.
-    expect(POWERSHELL_PLAIN_SCRIPT).toBe('Invoke-Expression (& { $env:AICC_POST_CONNECT; Remove-Item -LiteralPath Env:AICC_POST_CONNECT })')
+    // The `try` stays: an error that stops a statement stops the rest of the command.
+    expect(POWERSHELL_PLAIN_SCRIPT).toBe('try { Invoke-Expression (& { $env:AICC_POST_CONNECT; Remove-Item -LiteralPath Env:AICC_POST_CONNECT }) } finally { }')
   })
 
   it('no Windows PowerShell script keeps the command in a variable of the shell', () => {
