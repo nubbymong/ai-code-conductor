@@ -20,6 +20,7 @@
 //  - the session's run ending (the release table's row idleMarks).
 // What only one CLI needs it declares in its package (SessionProvider
 // questionTools and attentionHooks); nothing here asks which CLI a session runs.
+import { createHash } from 'node:crypto'
 import { onHookEvent } from './session-signals/hooks'
 import { pushAttention } from './ipc/channel-handlers'
 import { emitInternal } from './internal-events'
@@ -84,6 +85,22 @@ export interface AttentionSourceOptions {
   push?: (sessionId: string, needsAttention: boolean, question?: boolean) => void
   setTimer?: (cb: () => void, ms: number) => ReturnType<typeof setTimeout>
   clearTimer?: (h: ReturnType<typeof setTimeout>) => void
+}
+
+/** A digest of what a call was asked to do, to pair a permission request with
+ *  its call; undefined where the event carries no input (another machine's
+ *  events are cut). A command is compared by its text alone: a request may add
+ *  why it asks and what it asks leave for. Anything else by all of its input but
+ *  such a reason ('description'). Compared in memory only, never logged. */
+function inputOf(e: HookEvent): string | undefined {
+  const input = (e.payload as { tool_input?: unknown } | undefined)?.tool_input
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return undefined
+  const { description: _why, ...rest } = input as Record<string, unknown>
+  // A payload too large for another machine's link says only its size.
+  if (Object.keys(rest).join() === 'cut') return undefined
+  const asked = typeof rest.command === 'string' ? rest.command : rest
+  const sorted = (_k: string, v: unknown): unknown => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v)
+  return createHash('sha256').update(JSON.stringify(asked, sorted)).digest('base64')
 }
 
 /** What an event says of itself. */
@@ -157,20 +174,31 @@ function endCalls(sid: string, gone: (c: OpenCall) => boolean): void {
 }
 
 /** The approval a PermissionRequest asks for. It names no call, so it is paired
- *  with the asking agent's latest open call of that tool that no other question
- *  holds. A CLI that does not wait for its hooks may send the request before that
- *  call's PreToolUse: only a call of the same turn that began within its window
- *  is its own, else the next PreToolUse that may be it is taken as it. */
-function approvalFor(sid: string, by: Of, at: number, facts: AttentionFacts | undefined): PendingQuestion {
+ *  with the asking agent's open call of that tool and of equal input that no
+ *  other question holds; where the events carry no input, with its one open call
+ *  of that tool. Where more than one call fits, it may be about any of them. A
+ *  CLI that does not wait for its hooks may send the request before that call's
+ *  PreToolUse: only a call of the same turn that began within its window is its
+ *  own, else the next PreToolUse that may be it is taken as it. */
+function approvalFor(sid: string, by: Of, e: HookEvent, facts: AttentionFacts | undefined): PendingQuestion {
   const window = facts?.attentionHooks?.ownCallWindowMs
+  const input = inputOf(e)
   const taken = new Set(questionsOf(sid).map((q) => q.callId))
-  const own = [...(openCalls.get(sid) ?? [])].reverse().find((c) => {
+  let fits = [...(openCalls.get(sid) ?? [])].reverse().filter((c) => {
     if (c.agent !== by.agent || c.tool !== by.tool || (c.callId && taken.has(c.callId))) return false
     if (window === undefined) return true
-    const gap = at - c.at
+    const gap = e.ts - c.at
     return !!c.turn && c.turn === by.turn && !!c.tool && Number.isFinite(gap) && gap >= 0 && gap <= window
   })
-  return { kind: 'approval', ...by, ...(own?.callId ? { callId: own.callId } : {}), ...(window !== undefined && !own ? { awaitingOwnPre: true } : {}) }
+  if (input !== undefined) {
+    const equal = fits.filter((c) => c.input === input)
+    if (equal.length > 0) fits = equal
+    // Every open one was asked for something else: its own call is still to come.
+    else if (window !== undefined && fits.every((c) => c.input !== undefined)) fits = []
+  }
+  if (fits.length > 1) return { kind: 'approval', ...by, among: new Set(fits.flatMap((c) => (c.callId ? [c.callId] : []))) }
+  const own = fits[0]
+  return { kind: 'approval', ...by, ...(own?.callId ? { callId: own.callId } : {}), ...(window !== undefined && !own ? { awaitingOwnPre: true, ...(input !== undefined ? { input } : {}) } : {}) }
 }
 
 /** Arm the mark for a finished turn of a CLI that says nothing of its own. */
@@ -234,7 +262,7 @@ export function routeAttentionEvent(e: HookEvent, opts: AttentionSourceOptions =
 
   switch (e.event) {
     case 'PermissionRequest':
-      asks = approvalFor(sid, by, e.ts, facts)
+      asks = approvalFor(sid, by, e, facts)
       break
     case 'Elicitation':
       asks = { kind: 'elicitation', ...by }
@@ -250,21 +278,22 @@ export function routeAttentionEvent(e: HookEvent, opts: AttentionSourceOptions =
       asks = { kind: 'notice', ...by }
       break
     case 'PreToolUse': {
-      startCall(sid, { ...by, at: e.ts })
+      const input = inputOf(e)
+      startCall(sid, { ...by, at: e.ts, ...(input !== undefined ? { input } : {}) })
       const asksByTool = by.tool !== undefined && facts?.questionTools?.includes(by.tool) === true
       if (asksByTool) asks = { kind: 'ask', ...by }
       // The approval that came before this call's PreToolUse takes it as its own, once.
-      const early = asksByTool ? undefined : before.find((q) => q.awaitingOwnPre && q.agent === by.agent && !newerTurn(q, by) && !(q.tool && by.tool && q.tool !== by.tool))
-      if (early) { early.awaitingOwnPre = false; if (by.callId) early.callId = by.callId }
+      const early = asksByTool ? undefined : before.find((q) => q.awaitingOwnPre && q.agent === by.agent && !newerTurn(q, by) && !(q.tool && by.tool && q.tool !== by.tool) && !(q.input && input && q.input !== input))
+      if (early) { early.awaitingOwnPre = false; delete early.input; if (by.callId) early.callId = by.callId }
       const beside = facts?.attentionHooks?.ownCallWindowMs !== undefined
       over = (q) => {
         if (q.agent !== by.agent) return false
         if (newerTurn(q, by)) return true
         // Calls run beside a waiting approval there: only a newer turn ends it here.
         if (q.kind === 'approval' && beside) return false
-        // A question whose own call is known: another call of the agent beside
-        // it answers nothing.
-        return !q.callId
+        // A question whose own call is known, or that may be any of several
+        // open ones: another call of the agent beside it answers nothing.
+        return !q.callId && !q.among
       }
       break
     }
@@ -274,6 +303,9 @@ export function routeAttentionEvent(e: HookEvent, opts: AttentionSourceOptions =
       over = (q) => {
         if (q.agent !== by.agent) return false
         if (newerTurn(q, by)) return true
+        // Which of several calls it asks for is not known: the end of one of
+        // them ends nothing, and only when all have ended is it over.
+        if (q.among) return !!by.callId && q.among.delete(by.callId) && q.among.size === 0
         // A call that ran beside the waiting one finished.
         if (q.awaitingOwnPre && by.callId) return false
         return !(q.callId && by.callId && q.callId !== by.callId)

@@ -29,6 +29,12 @@ export interface PendingQuestion {
   /** The call it is about, where known (an approval's request carries no call
    *  id: it is the open call the request pairs with). */
   callId?: string
+  /** An approval's, where more than one open call may be the one it asks for:
+   *  their ids, less each that has ended. The end of one of them ends nothing. */
+  among?: Set<string>
+  /** An approval's that came before its own call's PreToolUse: a digest of
+   *  what it asks to do, to know that call by. Kept until then, never logged. */
+  input?: string
   /** An approval's, for a CLI that does not wait for its hooks: the request came
    *  before its own call's PreToolUse, which is then taken as its own, once. */
   awaitingOwnPre?: boolean
@@ -36,13 +42,15 @@ export interface PendingQuestion {
 export const pendingQuestions = new Map<string, PendingQuestion[]>()
 
 /** A PreToolUse whose PostToolUse has not come: its agent, turn, tool and call
- *  id, and when the app received it (the event's ts). */
+ *  id, when the app received it (the event's ts), and a digest of its input
+ *  where the event carries it (kept in memory with the call, never logged). */
 export interface OpenCall {
   agent?: string
   turn?: string
   tool?: string
   callId?: string
   at: number
+  input?: string
 }
 export const openCalls = new Map<string, OpenCall[]>()
 
