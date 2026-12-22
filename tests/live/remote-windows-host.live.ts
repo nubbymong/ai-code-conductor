@@ -113,7 +113,10 @@ import { createHash } from 'crypto'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { readWindowsAnswer, windowsCommand, windowsLegOf, windowsTools } from './host-tools'
+import { hostActions, readWindowsAnswer, windowsCommand, windowsLegOf, windowsTools } from './host-tools'
+import { drawnFromLimits } from './drawn-limits'
+import { readLimitsCopyOnHost } from '../../src/main/remote-helper/host-reads'
+import type { HelperLimitsReport } from '../../src/shared/helper-limits'
 import { checkTarget } from './never-hosts'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
 import { reasonDataText } from '../../src/shared/machine-reason-words'
@@ -1296,18 +1299,67 @@ async function partnerOn(r: Round, shell: ShellId): Promise<void> {
   ran('E6', r.name)
 }
 
+// ---------------------------------------------------------------- the machine's copy of the limits (PARI42 PR 8)
+
+/** A made-up copy of the limits in the account's profile, read there both ways (the installed helper's field mode, which is
+ *  an older holder's path, and the holder's limits read over a tab's connection) and followed to what the strip draws. The
+ *  account's own `.claude.json` is never read or written here. */
+async function limitsCopyOn(r: Round): Promise<void> {
+  const m: RemoteMachineRecord = { ...r.m, claudePath: fakeCli, check: { at: Date.now(), ok: true } }
+  const file = 'aicc-e2e-limits.json'
+  const uuid = '00000000-0000-4000-8000-000000000001'
+  const fetched = Date.now() - 60_000
+  const doc = JSON.stringify({ oauthAccount: { accountUuid: uuid, emailAddress: 'e2e@example.com' }, cachedUsageUtilization: { fetchedAtMs: fetched, accountUuid: uuid, utilization: { limits: [{ group: 'weekly', kind: 'weekly_scoped', percent: 10, resets_at: '2030-03-17T17:46:40Z', severity: 'normal', scope: { model: { display_name: 'E2E' } } }] } } })
+  const copy = { at: fetched, accountUuid: uuid, limits: [{ group: 'weekly', kind: 'weekly_scoped', percent: 10, resetsAt: '2030-03-17T17:46:40Z', severity: 'normal', model: 'E2E' }], extra: null }
+  const account = { uuid, email: 'e2e@example.com' }
+  const actions = hostActions({ os: 'Windows' } as Parameters<typeof hostActions>[0])
+  const put = onHost(r.a, [actions.putFile(`${m.home}\\${file}`, '', doc).command])
+  expect(put.out.toString('utf8'), put.err).toContain('PUT-OK')
+  const id = `e2e-${r.name}-limits`
+  try {
+    // The installed helper's field mode, by the app's own read (the version here is the build's, so it is named as 0.5.0).
+    const older = await readLimitsCopyOnHost({ runner, machine: { ...m, helper: { ...m.helper, version: '0.5.0' } }, installId: r.machines.installId(), log }, file, id)
+    note(`${r.name}-limits-field`, older?.report ?? null)
+    expect([older?.report.copy, older?.report.account], logs.slice(-5).join('\n')).toEqual([copy, account])
+    // The holder's limits read, over a tab's own connection.
+    const via: typeof claudeRemoteLaunch = { ...claudeRemoteLaunch, limitsCopyFile: () => file }
+    const route = helperRoute(routeOf(m, r.a, { shellOnly: false, persistent: false }))
+    const plan = remoteLaunchOf(via, m, { model: 'e2e-model' }, null, () => true, remoteSessionId(id), 200, 30, true)
+    inUse = 1
+    const t = watch(new RemoteHelperPty({ appPtyId: id, machine: m, installId: r.machines.installId(), runner, spec: plan.spec, plan, signals, log, kind: route.kind, ...(route.anchored ? { anchored: true } : {}) }))
+    try {
+      await until('the copy of the limits', () => got.limits.some((l) => l.id === id))
+      const sent = got.limits.find((l) => l.id === id)!.report
+      note(`${r.name}-limits-read`, sent)
+      expect([sent.copy, sent.account]).toEqual([copy, account])
+      // Followed to what the strip draws: the made-up window by its name, with the time it was read; its reset, further ahead
+      // than a week, is left out.
+      const drawn = await drawnFromLimits(id, sent, account.email)
+      note(`${r.name}-limits-drawn`, drawn)
+      expect(drawn.usageBuckets).toEqual([expect.objectContaining({ key: 'weekly_scoped:E2E', label: 'E2E', percent: 10, resetsAt: '', readingAt: expect.any(Number) })])
+    } finally {
+      await closeTab(t, id)
+    }
+    await untilHost(`${id}'s holder to end`, () => processesWith(plan.helper.sid), (v) => v.length === 0)
+    await untilHost(`${id}'s folder to go`, () => existsThere(r.a, plan.helper.folder), (v) => v === 'none')
+  } finally {
+    onHost(r.a, [actions.removeFromHome(file)])
+  }
+}
+
 // ---------------------------------------------------------------- E8, E11 and a project folder (lane L7 part 2b's fix round)
 
 type StatusLine = Parameters<RemoteSignalDeps['status']>[1]
 type HookEvent = Parameters<RemoteSignalDeps['event']>[1]
 /** What reached the app's side, by tab, as the device check keeps it. */
-const got = { status: [] as Array<{ id: string; line: StatusLine }>, events: [] as Array<{ id: string; e: HookEvent }>, served: [] as Array<{ id: string; provider: string }> }
+const got = { status: [] as Array<{ id: string; line: StatusLine }>, events: [] as Array<{ id: string; e: HookEvent }>, served: [] as Array<{ id: string; provider: string }>, limits: [] as Array<{ id: string; report: HelperLimitsReport }> }
 /** The app's side of a tab, with no Electron: a status strip and a hook sink
  *  that keep what they are given, and a tool host that answers each call
  *  with the tab and provider its stream was served for and the word sent. */
 const signals: RemoteSignalDeps = {
   toolsServed: () => true,
   status: (id, line) => { got.status.push({ id, line }) },
+  limits: (id, report) => { got.limits.push({ id, report }) },
   event: (id, e) => { got.events.push({ id, e }) },
   serve: (id, provider, link) => {
     got.served.push({ id, provider })
@@ -1840,6 +1892,11 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
         it(`E8 parity with the fake CLI under ${SHELLS[shell].name}: a status line, a hook event and a tool call each reach this side once, and the program sees plan C11's names`, async () => {
           await parityOn(round())
         }, 300_000)
+        if (shell === 'cmd') {
+          it(`the machine's copy of the limits under ${SHELLS[shell].name}: a made-up file read by the field mode and by the holder's limits read over a tab's connection, and followed to the drawn fields`, async () => {
+            await limitsCopyOn(round())
+          }, 300_000)
+        }
         it(`E11 the scrollback reading under ${SHELLS[shell].name}: the bundled console keeps every scrolled line, the system console as the control`, async () => {
           await scrollbackOn(round())
         }, 300_000)

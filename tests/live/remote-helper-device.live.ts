@@ -144,6 +144,7 @@ import { hostTools, legOf, legTarget } from './host-tools'
 import { listKept, untilEnded } from '../../src/main/remote-helper/kept'
 import { fieldAnswerOf, readHostForStart, type HostAccountRead } from '../../src/main/remote-helper/host-reads'
 import { readLimitsObject, type HelperLimitsReport } from '../../src/shared/helper-limits'
+import { drawnFromLimits } from './drawn-limits'
 import { holderLabel, scriptCommand } from '../../src/main/remote-helper/scripts'
 import { accountFolder, prepareAccountFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine } from '../../src/main/remote-helper/host-accounts'
 
@@ -1950,6 +1951,11 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       const sent = got.limits.find((l) => l.id === id)!.report
       note('limits-read', sent)
       expect([sent.copy, sent.account]).toEqual([copy, account])
+      // Followed to what the strip draws (noteHelperLimits): the made-up window by its name, with the time it was read; its
+      // reset, further ahead than a week, is left out.
+      const drawn = await drawnFromLimits(id, sent, account.email)
+      note('limits-drawn', drawn)
+      expect(drawn.usageBuckets).toEqual([expect.objectContaining({ key: 'weekly_scoped:E2E', label: 'E2E', percent: 10, resetsAt: '', readingAt: expect.any(Number) })])
       expect(await pty.end()).toEqual({ ok: true })
     } finally {
       pty.kill()
