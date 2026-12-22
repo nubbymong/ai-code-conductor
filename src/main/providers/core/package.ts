@@ -357,6 +357,9 @@ export interface LaunchPreparation {
   realmEnv: RealmEnvPatch
   /** Where the provider writes this realm's session transcripts. */
   sessionsDir: string
+  /** The user's own home of the program, as this preparation found it: an account the app added takes the user's
+   *  settings from it (ADR-068). Null where there is none, or where the launch's settings are not taken from it. */
+  userHome: string | null
 }
 
 /** Launching sessions and reviewer invocations in a bound realm. The account

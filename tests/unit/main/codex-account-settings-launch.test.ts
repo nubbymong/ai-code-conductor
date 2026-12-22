@@ -68,7 +68,8 @@ describe('a launch on an account the app added', () => {
     const { h, calls } = await app('project_doc_max_bytes = 65536\n')
     const id = await addCodexAccount(h)
     const review = await launch(h, id, 'review')
-    await launch(h, id, 'session', { remote: true })
+    // A Codex session on another machine prepares nothing on this computer.
+    await expect(launch(h, id, 'session', { remote: true })).rejects.toThrow('unsupported')
     expect(calls).toEqual([])
     expect(accountFile(review.env.CODEX_HOME)).toBeNull()
   })

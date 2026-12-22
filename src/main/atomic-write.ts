@@ -289,15 +289,16 @@ function writeAtomicallyHere(file: string, data: string | Uint8Array, opts?: Ato
       tagStage(err, 'write')
       throw err
     }
-    let placed: boolean
+    let placed = false
     try {
       placed = renameWithRetry(tmp, file, opts?.retry !== false, opts?.stillWanted)
     } catch (err: any) {
-      try { unlinkSync(tmp) } catch { /* best-effort */ }
       tagStage(err, 'rename')
       throw err
+    } finally {
+      // Refused, or no longer wanted: the staged file goes.
+      if (!placed) { try { unlinkSync(tmp) } catch { /* best-effort */ } }
     }
-    if (!placed) { try { unlinkSync(tmp) } catch { /* best-effort */ } }
     return placed
   }
 }

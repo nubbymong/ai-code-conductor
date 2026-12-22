@@ -47,7 +47,7 @@ import type {
   ResolveConflictRequest, SetReviewerDefaultRequest, ReviewerChoice, ReviewRefusalView, ReviewReadinessView, ProviderLaunchRefusal,
   ProviderAccountUsageView, ProviderUsageStreamResult, AuthRealm, SignInAgainResult, SignInPhase, ProviderAccount, ProviderUsageAllowance,
 } from '../../../shared/providers'
-import type { ProviderPackage, DiscoveryResult, AuthCredentialKind, AuthOperationResult, AuthLoginInput, InstallRecipe, InstalledCli, ExternalDefaultRealmSpec, RealmRef, TabUsageSession, UsageReading, UsageReadOutcome, ModelCatalogueResult, ProviderAccountFolders } from './package'
+import type { ProviderPackage, DiscoveryResult, AuthCredentialKind, AuthOperationResult, AuthLoginInput, InstallRecipe, InstalledCli, ExternalDefaultRealmSpec, RealmRef, TabUsageSession, UsageReading, UsageReadOutcome, ModelCatalogueResult, ProviderAccountFolders, ProviderSettingsPart } from './package'
 import type { AccountRegistryStore, StoreResult } from './account-registry-store'
 import type { ConsumerLeaseRegistry, AccountLease, LaunchLeaseKind } from './consumer-leases'
 import { LAUNCH_LEASE_KINDS } from './consumer-leases'
@@ -93,6 +93,10 @@ export interface AccountsServiceDeps {
    *  throw counts as in use (fail closed). */
   legacyRecordInUse?: (providerId: ProviderId, legacyId: string) => boolean
   log?: (message: string) => void
+  /** Brings the user's own settings of the program into an account before a program starts in it here (ADR-068):
+   *  main's one reader and writer of that file. `leftOut`: the choices the user turned off for the account. Absent:
+   *  nothing is brought. */
+  bringSettings?(o: { part: ProviderSettingsPart; userHome: string; home: string; providerAccountId: string; displayName: string; leftOut: readonly string[] }): void
   /** Usage track MP8: the fresh reads' clock and pacing. Absent: the
    *  shipped values (tests shorten them). */
   usageReads?: { now?: () => number; gapMs?: number; reuseMs?: number; retryFloorMs?: number; settleMaxMs?: number; accountFolderRetryMs?: readonly number[] }
@@ -3862,6 +3866,17 @@ export class AccountsService {
       env = realmEnvForProvider(p.id, prep.baseEnv, prep.realmEnv)
     } catch {
       return release(failure('internal', 'The launch environment could not be prepared.'))
+    }
+    // ADR-068: the user's own settings reach an account the app added before a
+    // program starts in it here: a session or an agent. A review takes none of
+    // them, the user's own home is never written, and a failure never stops a
+    // launch.
+    if (p.settings && this.deps.bringSettings && prep.userHome && !external && input.remote !== true && (input.kind === 'session' || input.kind === 'background')) {
+      try {
+        this.deps.bringSettings({ part: p.settings, userHome: prep.userHome, home: prep.home, providerAccountId: chosen.accountId, displayName: p.displayName, leftOut: [] })
+      } catch {
+        this.deps.log?.('[accounts] the user\'s own settings could not be brought into the account; the launch goes on')
+      }
     }
     // ADR-025: a launch on this computer starts the executable on the main
     // thread, which on Windows holds for seconds at a new program's first

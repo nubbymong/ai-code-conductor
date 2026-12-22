@@ -220,7 +220,7 @@ type Env = Readonly<Record<string, string | undefined>>
 /** `kills`: what this operation's runs left still being ended -- a stopped
  *  run's kill, or what a run whose own process had exited left behind
  *  (CodexRunResult.killSettled); its realm hold outlasts them. */
-interface Ready { ok: true; home: string; canonical: string; ownership: RealmOwnership; lock: string; base: Env; kills: Promise<void>[] }
+interface Ready { ok: true; home: string; canonical: string; ownership: RealmOwnership; lock: string; base: Env; kills: Promise<void>[]; /** The user's own home of the program, or null (realm-folders). */ userHome: string | null }
 type Observed = { state: 'signed-in'; via?: CodexLoginVia } | { state: 'signed-out' } | Refusal & { state: 'error' }
 
 const credentialOf = (via: CodexLoginVia | undefined): AuthCredentialKind => (via === 'chatgpt' ? 'account' : via === 'api-key' ? 'api-key' : 'unknown')
@@ -322,7 +322,7 @@ export function createCodexAuthOperations(deps: CodexAuthDeps): CodexAuthOperati
   /** The realm's home and ownership, from the looked-up record. Anything odd
    *  about the reference or the record -- a throwing getter included -- is
    *  `realm-unavailable`. */
-  async function locate(ref: RealmRef, use: RealmUse): Promise<{ ok: true; home: string; ownership: RealmOwnership } | Refusal> {
+  async function locate(ref: RealmRef, use: RealmUse): Promise<{ ok: true; home: string; ownership: RealmOwnership; userHome: string | null } | Refusal> {
     try {
       const id = ref && typeof ref === 'object' ? (ref as { authRealmId?: unknown }).authRealmId : undefined
       if (typeof id !== 'string' || !id) return refuse('realm-unavailable')
@@ -332,7 +332,7 @@ export function createCodexAuthOperations(deps: CodexAuthDeps): CodexAuthOperati
       if (ownership !== 'conductor-managed' && ownership !== 'external-default') return refuse('realm-unavailable')
       if (found.roots.externalConflict === true) return refuse('external-overlap')
       const where = codexRealmHome(found.realm, found.roots, pathApi)
-      return where.ok ? { ok: true, home: where.home, ownership } : refuse('realm-unavailable')
+      return where.ok ? { ok: true, home: where.home, ownership, userHome: found.roots.externalDefaultHome } : refuse('realm-unavailable')
     } catch {
       return refuse('realm-unavailable')
     }
@@ -357,7 +357,7 @@ export function createCodexAuthOperations(deps: CodexAuthDeps): CodexAuthOperati
     let base: Env
     try { base = await deps.baseEnv() } catch { return refuse('not-started') }
     if (!base || typeof base !== 'object') return refuse('not-started')
-    return { ok: true, home: where.home, canonical: fsid.canonical, ownership, lock: codexRealmLockKey(fsid.canonical, fsid.dev, fsid.ino), base, kills: [] }
+    return { ok: true, home: where.home, canonical: fsid.canonical, ownership, lock: codexRealmLockKey(fsid.canonical, fsid.dev, fsid.ino), base, kills: [], userHome: where.userHome }
   }
 
   /** One run, from the executable re-verified for THIS run: `exe` is that
@@ -573,6 +573,7 @@ export function createCodexAuthOperations(deps: CodexAuthDeps): CodexAuthOperati
           ok: true, home: r.home, executable: exe.executable, baseEnv: r.base,
           realmEnv: { set: { CODEX_HOME: r.home } },
           sessionsDir: pathApi.join(r.home, 'sessions'),
+          userHome: r.userHome,
         }
       } catch {
         return refuse('not-started')

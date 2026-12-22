@@ -107,24 +107,17 @@ export function bringAccountSettings(part: ProviderSettingsPart | undefined, use
 
   let raw: string
   try {
-    // The buffer is the bound, not a stat: one descriptor, one read of at most the cap and one byte more, so a file that
-    // grows between a stat and a read is never read whole. A byte past the cap is the refusal. Read only.
-    const fd = fs.openSync(src, 'r')
-    let bytesRead: number
-    const buf = Buffer.allocUnsafe(MAX_SHARED_SETTINGS_BYTES + 1)
-    try {
-      bytesRead = fs.readSync(fd, buf, 0, MAX_SHARED_SETTINGS_BYTES + 1, 0)
-    } finally {
-      fs.closeSync(fd)
-    }
-    if (bytesRead > MAX_SHARED_SETTINGS_BYTES) {
+    const bytes = readUpTo(src, MAX_SHARED_SETTINGS_BYTES)
+    if (bytes === 'too-large') {
       note({ removed: [], refused: `shared ${part.file} is larger than ${Math.floor(MAX_SHARED_SETTINGS_BYTES / 1024)} KB, so no copy was written` },
         `shared ${part.file} is over the ${MAX_SHARED_SETTINGS_BYTES}-byte cap; not copying it into profile ${account}`)
       drop()
       return null
     }
+    // Gone between the check above and here: said as any read that failed.
+    if (bytes === null) throw Object.assign(new Error('gone'), { code: 'ENOENT' })
     // Decoded as the program decodes it (a byte-order mark, UTF-16LE), so a file it applies is one the copy carries.
-    raw = decodeSettingsText(buf, bytesRead)
+    raw = decodeSettingsText(bytes, bytes.length)
   } catch (e) {
     // The errno ONLY: a filesystem error's message holds the absolute path, and so the user's name, and this string
     // reaches the screen.
@@ -159,7 +152,9 @@ export function bringAccountSettings(part: ProviderSettingsPart | undefined, use
   return null
 }
 
-/** The bytes of a file, read once and bounded; null: no file. Throws for any other failure. */
+/** The bytes of a file; null: no file. Throws for any other failure. The buffer is the bound, not a stat: one
+ *  descriptor, one read of at most the cap and one byte more, so a file that grows between a stat and a read is never
+ *  read whole. A byte past the cap is the refusal. Read only. */
 function readUpTo(file: string, max: number): Buffer | 'too-large' | null {
   let fd: number
   try {
