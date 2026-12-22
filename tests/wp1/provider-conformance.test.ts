@@ -496,9 +496,6 @@ describe('the harness contract: each registered package claims a level, and is h
    *  how the gap was first named. */
   const KNOWN_GAPS: ReadonlyArray<readonly [string, string, Place, string]> = [
     ['claude', 'sentinel', 'helperThere', 'versionOnMachine'],
-    // The user's own settings of the program (ADR-068, #846): Codex takes them into an account the app added on this
-    // computer, not yet on another machine.
-    ['codex', 'settings', 'helperThere', 'userSettings'],
     ['codex', 'status', 'local', 'activeStatusInEveryState'],
     ['codex', 'status', 'helperHere', 'activeStatusInEveryState'],
     ['codex', 'status', 'helperThere', 'activeStatusInEveryState'],
@@ -552,8 +549,6 @@ describe('the harness contract: each registered package claims a level, and is h
    *  fails as unneeded. */
   const SAME_MEMBER_GAPS: ReadonlyArray<readonly [string, string, Place]> = [
     ['codex', 'statusLine', 'helperThere'],
-    // The part and the machine's account members exist; the machine does not merge a file of the program's own yet.
-    ['codex', 'settings', 'helperThere'],
   ]
 
   const builtInRows = (pkg: ProviderPackage) => cellsOf(pkg).flatMap((c) => ('builtIn' in c.cell ? [[pkg.id, c.item, c.place, c.cell.builtIn.file, c.cell.builtIn.export] as const] : []))

@@ -853,15 +853,8 @@
   {
    "id": "N6",
    "what": "The user's own CLI settings in an account the app added",
-   "state": "missing",
-   "issues": [
-    846
-   ],
-   "closes": "SETC42 PR 4",
-   "why": "Claude Code: the same on both sides (the account's settings file is the app's copy of the user's own, one part, settings.compose, here and on a machine). Codex brings the user's own config.toml into an added account on this computer, and not yet on a machine, where the contract names the gap. Mend when built: the same part on the accounts of the remote launch, with the choices of the account record.",
-   "gaps": [
-    "codex|settings|helperThere|userSettings"
-   ]
+   "state": "same",
+   "why": "One part for each program, the same object here and on a machine: the account's settings file is brought from the user's own file of that computer at each start on an added account, a copy for Claude Code and, for Codex, composed with the account's own config.toml by the one merge, with the choices of the account record."
   },
   {
    "id": "K1",

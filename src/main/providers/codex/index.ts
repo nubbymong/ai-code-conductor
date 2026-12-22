@@ -719,8 +719,8 @@ export const CODEX_HARNESS: HarnessClaim = {
       helperThere: { members: ['session.remoteLaunch.launch'] },
     },
     accountIsolation: { local: CODEX_REALM, helperHere: CODEX_REALM, helperThere: { members: ['session.remoteLaunch.accounts'] } },
-    // An added account takes the user's own config.toml on this computer, not yet on a machine (#846); ADR-068.
-    settings: { local: CODEX_SETTINGS_HERE, helperHere: CODEX_SETTINGS_HERE, helperThere: { gap: 'userSettings' } },
+    // An added account takes the user's own config.toml, on this computer and on a machine (#846); ADR-068.
+    settings: { local: CODEX_SETTINGS_HERE, helperHere: CODEX_SETTINGS_HERE, helperThere: { members: ['settings.compose', 'session.remoteLaunch.accounts'] } },
     signIn: { local: CODEX_SIGN_IN, helperHere: CODEX_SIGN_IN, helperThere: { members: ['session.remoteLaunch.accounts'] } },
     weeklyUsage: { local: CODEX_USAGE, helperHere: CODEX_USAGE, helperThere: { members: ['session.remoteLaunch.accountUsage', 'session.remoteLaunch.accountField'] } },
     tokenomics: { members: ['pricing', 'session.ingestSessionTelemetry'] },

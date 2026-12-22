@@ -71,7 +71,9 @@
 //   token, through the session helper's field mode, never a token), the
 //   folder's links into `~/.codex` (its conversations, prompts, skills and
 //   AGENTS.md, so a Switch Account carries a conversation), and `codex
-//   logout`. The folder's config.toml is Codex's own, never written.
+//   logout`. The folder's config.toml is Codex's own file: a start on the
+//   account composes that machine's `~/.codex/config.toml` into it
+//   (`settings`, ADR-068), the account's own value always winning.
 //
 // Pure, with no import that reaches Electron: core asks this launch under
 // plain Node too (tests/live/remote-helper-device.live.ts).
@@ -96,6 +98,7 @@ import type { ConductorToolSwitches } from './conductor-tools'
 import { codexImagePasteKey } from './clipboard-paste'
 import { remoteCliNotFoundWhere } from '../types'
 import { codexRemoteUpdateArgv } from './install-recipes'
+import { CODEX_SETTINGS } from './settings'
 import type { ProviderRemoteLaunch, RemoteAccountUsage, RemoteAccounts, RemoteHelperCommands, RemoteHostField, RemoteLaunch, RemoteLaunchMachine, RemoteLaunchOptions } from '../types'
 
 export { CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_STATUS_KEEP } from './remote-status'
@@ -290,7 +293,7 @@ export const CODEX_SIGN_IN_KEYS = Object.freeze({
 /** 2.1.3-beta.25 phase 4: what an account's folder links into `~/.codex`:
  *  the conversations (so a Switch Account on a machine continues one), the
  *  saved prompts and skills, and the user's own AGENTS.md. Its sign-in and
- *  config.toml stay its own. */
+ *  config.toml stay its own (the settings part composes into the latter). */
 export const CODEX_SHARED_FOLDERS: readonly string[] = Object.freeze(['sessions', 'prompts', 'skills'])
 export const CODEX_SHARED_FILES: readonly string[] = Object.freeze(['AGENTS.md'])
 
@@ -312,7 +315,7 @@ export const CODEX_SHARED_FILES: readonly string[] = Object.freeze(['AGENTS.md']
  *  confirmed) is listed `stopped`, so a tab on it starts none there
  *  either, as a launch here, Switch Account and the notice's list refuse
  *  it. */
-async function codexHostProfiles(): Promise<Array<{ id: string; name?: string; accountEmail?: string; stopped?: true }>> {
+async function codexHostProfiles(): Promise<Array<{ id: string; name?: string; accountEmail?: string; stopped?: true; settingsLeftOut?: readonly string[] }>> {
   const service = (await import('../../provider-accounts')).getAccountsService()
   const snap = service?.snapshot()
   if (!snap || snap.registry.mode !== 'ready') throw new Error('the Codex accounts of this computer did not read')
@@ -322,7 +325,9 @@ async function codexHostProfiles(): Promise<Array<{ id: string; name?: string; a
       const name = snap.identities.find((i) => i.id === a.identityId)?.friendlyName?.trim() || a.providerLabel?.trim()
       const accountEmail = codexSignInEmail(a.providerLabel)
       const stopped = a.lifecycle !== 'active' || a.operationalState === 'blocked'
-      return { id: a.id, ...(name ? { name } : {}), ...(accountEmail ? { accountEmail } : {}), ...(stopped ? { stopped: true as const } : {}) }
+      // The groups of the user's own settings this account has turned off, for a start on a machine (ADR-068).
+      const off = (a.settingsChoices ?? []).filter((c) => !c.on).map((c) => c.id)
+      return { id: a.id, ...(name ? { name } : {}), ...(accountEmail ? { accountEmail } : {}), ...(stopped ? { stopped: true as const } : {}), ...(off.length ? { settingsLeftOut: off } : {}) }
     })
 }
 
@@ -350,8 +355,9 @@ const CODEX_PROVIDER = 'codex' as const
  *  CLAUDE_REMOTE_ACCOUNTS): each in its own folder under `~/.aicc/accounts/`
  *  by its registry id (`acct-...`, a shape no Claude Code profile id has:
  *  `owns`), its sign-in Codex's `auth.json` there (the machine's own:
- *  `~/.codex/auth.json`), read by the claims of its ID token. No settings
- *  copy: the folder's config.toml is Codex's own. */
+ *  `~/.codex/auth.json`), read by the claims of its ID token. `settings`:
+ *  the folder's config.toml is Codex's own file, so a start there composes
+ *  the user's own of that machine into it, as on this computer. */
 export const CODEX_REMOTE_ACCOUNTS: RemoteAccounts = Object.freeze({
   provider: CODEX_PROVIDER,
   owns: (folderName: string) => isOpaqueId(folderName, 'account'),
@@ -372,6 +378,7 @@ export const CODEX_REMOTE_ACCOUNTS: RemoteAccounts = Object.freeze({
   signOut: { program: 'codex', args: ['logout'] },
   cliName: 'Codex',
   endItThere: 'in your ChatGPT account settings on chatgpt.com',
+  settings: CODEX_SETTINGS,
 })
 
 /** 2.1.3-beta.25 plan phase 5 (the phase 4 leftover): the field that names

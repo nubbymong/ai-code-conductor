@@ -239,11 +239,11 @@ describe('a Codex tab\'s account on its machine', () => {
     expect(tabAccountId(CODEX_VIA, { providerAccountId: '../x' })).toBeUndefined()
   })
 
-  it('signed in in its own folder: the folder is brought up to date (its own config kept), then Codex starts with it as CODEX_HOME', async () => {
+  it('signed in in its own folder: the folder is brought up to date (its own config kept, with nothing of the user\'s there to bring), then Codex starts with it as CODEX_HOME', async () => {
     const id = 'codex-on-work'
     const pty = start(id, { providerAccountId: WORK })
     await until(() => launchOf() !== null)
-    expect(ssh.scripts()).toEqual(['accounts', 'field', 'account', 'hold', 'files', 'bridge'])
+    expect(ssh.scripts()).toEqual(['accounts', 'reads', 'field', 'account', 'hold', 'files', 'bridge'])
     // The read is the Codex package's: its files and the claims of auth.json.
     expect(ssh.calls[0].values.slice(5)).toEqual(['.codex/auth.json', '.codex/auth.json', 'auth.json', 'auth.json', 'tokens.id_token.email', 'tokens.id_token.chatgpt_plan_type,tokens.id_token.exp'])
     // Plan phase 5: the tab's label is the email claim of the sign-in in the
@@ -251,7 +251,7 @@ describe('a Codex tab\'s account on its machine', () => {
     const field = ssh.calls.find((c) => c.script === 'field') as ExecCall
     expect(field.values.slice(5)).toEqual([`.aicc/accounts/${WORK}/auth.json`, 'tokens.id_token.email'])
     const refresh = ssh.calls.find((c) => c.script === 'account') as ExecCall
-    expect(refresh.values.slice(3)).toEqual([WORK, 'refresh', '.codex', 'sessions,prompts,skills', 'AGENTS.md', 'settings.json', 'keep', 'any'])
+    expect(refresh.values.slice(3)).toEqual([WORK, 'refresh', '.codex', 'sessions,prompts,skills', 'AGENTS.md', 'config.toml', 'keep', 'any'])
     expect(refresh.stdin.length).toBe(0)
     expect(launchOf()?.env?.CODEX_HOME).toBe(`/home/dev/.aicc/accounts/${WORK}`)
     expect(launchOf()?.argv).toContain('/usr/local/bin/codex')
@@ -439,7 +439,7 @@ describe('a Codex sign-in tab', () => {
     start(id, { providerAccountId: FRESH, remoteAccountSignIn: true, shellOnly: true })
     await until(() => launchOf() !== null)
     expect(ssh.scripts()).toEqual(['account', 'hold', 'bridge'])
-    expect(ssh.calls[0].values.slice(3)).toEqual([FRESH, 'make', '.codex', 'sessions,prompts,skills', 'AGENTS.md', 'settings.json', 'keep', 'any'])
+    expect(ssh.calls[0].values.slice(3)).toEqual([FRESH, 'make', '.codex', 'sessions,prompts,skills', 'AGENTS.md', 'config.toml', 'keep', 'any'])
     expect(launchOf()?.argv?.slice(4)).toEqual(['/usr/local/bin/codex', 'login', '--device-auth'])
     expect(launchOf()?.env?.CODEX_HOME).toBe(`/home/dev/.aicc/accounts/${FRESH}`)
     folders.set(FRESH, codexSignIn('fresh@example.com'))
@@ -568,15 +568,6 @@ describe('reads, sign-out and Remove, per provider', () => {
 describe('a Codex account\'s config.toml on a machine: that machine\'s own settings reach it (ADR-068, #846)', () => {
   const THEIRS = '.codex/config.toml'
   const MINE = `.aicc/accounts/${WORK}/config.toml`
-  let settings = CODEX_SETTINGS
-  const via: RemoteAccounts = { ...CODEX_VIA, get settings() { return settings } }
-  const wired = { ...base, id: 'codex', displayName: 'Codex', remoteLaunch: { ...codexRemoteLaunch, accounts: () => via } } as unknown as SessionProvider
-  beforeEach(() => {
-    settings = CODEX_SETTINGS
-    registerProvider(wired)
-  })
-  afterEach(() => { registerProvider(codex) })
-
   const file = (text: string): Buffer => Buffer.from(text, 'utf8')
   const written = (): string | null => { const f = there.get(MINE); return Buffer.isBuffer(f) ? f.toString('utf8') : null }
   const account = (): ExecCall => ssh.calls.find((c) => c.script === 'account') as ExecCall
@@ -654,7 +645,8 @@ describe('a Codex account\'s config.toml on a machine: that machine\'s own setti
   })
 
   it('a part that throws while composing is a refusal with fixed words, never its own message', async () => {
-    settings = { ...CODEX_SETTINGS, compose: () => { throw new Error('could not parse near SECRETVALUE') } }
+    const throwing: RemoteAccounts = { ...CODEX_VIA, settings: { ...CODEX_SETTINGS, compose: () => { throw new Error('could not parse near SECRETVALUE') } } }
+    registerProvider({ ...base, id: 'codex', displayName: 'Codex', remoteLaunch: { ...codexRemoteLaunch, accounts: () => throwing } } as unknown as SessionProvider)
     there.set(THEIRS, file('model = "o3"\n'))
     expect(await run('codex-throws')).toEqual(['keep', 'any'])
     expect(logged.some((l) => l.includes('your own config.toml could not be read, so nothing was brought'))).toBe(true)

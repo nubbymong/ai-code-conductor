@@ -41,6 +41,7 @@ vi.mock('../../../../src/main/config-manager', async (importOriginal) => ({
 import { CodexProvider } from '../../../../src/main/providers/codex'
 import { codexHookCommand, codexHookConfigArgs, CODEX_HOOK_EVENTS } from '../../../../src/main/providers/codex/hooks'
 import { codexHeldToolLaunch } from '../../../../src/main/providers/codex/held-tool-launch'
+import { CODEX_SETTINGS } from '../../../../src/main/providers/codex/settings'
 import { codexRemoteLaunch, codexRemoteArgs, codexRemoteConversation, codexRemoteProgram, codexAccountField, codexAccountUsage, codexHomeEnv, CODEX_REMOTE_ACCOUNTS, CODEX_REMOTE_USAGE_CURRENT_MS, CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_LAUNCH_FILE, CODEX_SIGN_IN_ARGS } from '../../../../src/main/providers/codex/remote-launch'
 import { helperHookCommandFromEnv } from '../../../../src/main/hooks/helper-hook-commands'
 import { claudeRemoteHookLauncher } from '../../../../src/main/providers/claude/remote-launch'
@@ -478,8 +479,9 @@ describe('Codex accounts on a machine (2.1.3-beta.25 plan phase 4)', () => {
     expect(a?.folderMatch).toBe('folder')
     expect(a?.configVar).toBe('CODEX_HOME')
     expect(a?.links).toEqual({ home: '.codex', folders: ['sessions', 'prompts', 'skills'], files: ['AGENTS.md'] })
-    // The folder's config.toml is Codex's own: no settings part yet (#846), so a launch leaves it as it is.
-    expect(a?.settings).toBeUndefined()
+    // The folder's config.toml is Codex's own file: the same settings part as on this computer composes into it (ADR-068).
+    expect(a?.settings).toBe(CODEX_SETTINGS)
+    expect(a?.settings?.whole).toBe(false)
   })
 
   // Phase 4 merge review (finding 1): a tab on an account's folder runs with
@@ -516,8 +518,8 @@ describe('Codex accounts on a machine (2.1.3-beta.25 plan phase 4)', () => {
       registry: { mode: 'ready' },
       identities: [{ id: 'idn-1', friendlyName: ' Work ', colourKey: 'c' }, { id: 'idn-2', colourKey: 'c' }],
       accounts: [
-        { id: 'acct-00000000000000a1', providerId: 'codex', identityId: 'idn-1', lifecycle: 'active', external: false },
-        { id: 'acct-00000000000000a2', providerId: 'codex', identityId: 'idn-2', lifecycle: 'active', external: false, providerLabel: 'Second' },
+        { id: 'acct-00000000000000a1', providerId: 'codex', identityId: 'idn-1', lifecycle: 'active', external: false, settingsChoices: [{ id: 'tools', label: 'l', help: 'h', on: false }] },
+        { id: 'acct-00000000000000a2', providerId: 'codex', identityId: 'idn-2', lifecycle: 'active', external: false, providerLabel: 'Second', settingsChoices: [{ id: 'tools', label: 'l', help: 'h', on: true }] },
         { id: 'acct-00000000000000a3', providerId: 'codex', identityId: 'idn-2', lifecycle: 'active', external: false },
         { id: 'acct-00000000000000a4', providerId: 'codex', identityId: 'idn-1', lifecycle: 'archived', external: false },
         { id: 'acct-00000000000000a5', providerId: 'codex', identityId: 'idn-1', lifecycle: 'active', external: true },
@@ -531,7 +533,8 @@ describe('Codex accounts on a machine (2.1.3-beta.25 plan phase 4)', () => {
     const spy = vi.spyOn(pa, 'getAccountsService').mockReturnValue({ snapshot: () => snapshot } as never)
     try {
       expect(await CODEX_REMOTE_ACCOUNTS.profiles()).toEqual([
-        { id: 'acct-00000000000000a1', name: 'Work' },
+        // A group of the user's own settings turned off goes with the account to a machine (ADR-068).
+        { id: 'acct-00000000000000a1', name: 'Work', settingsLeftOut: ['tools'] },
         { id: 'acct-00000000000000a2', name: 'Second' },
         { id: 'acct-00000000000000a3' },
         { id: 'acct-00000000000000a7', name: 'Parked', stopped: true },
