@@ -219,6 +219,20 @@ describe.each(ASSISTANTS)('a question ends once the screen no longer shows it: %
     expect(s.marked()).toBe(true)
   })
 
+  it('once the screen has ended the last question, a key brings no reading', async () => {
+    const s = session(facts)
+    s.shows(Q)
+    s.send(...asks('c1'))
+    await drawn()
+    s.shows(GONE)
+    s.key('\r')
+    await drawn()
+    expect(s.marked()).toBe(false)
+    const reads = s.reads()
+    for (let i = 0; i < 10; i++) { s.key(); await drawn() }
+    expect(s.reads()).toBe(reads)
+  })
+
   it('the run ending takes its watch with it', async () => {
     const s = session(facts)
     s.shows(Q)
@@ -333,8 +347,30 @@ describe('the app\'s wiring', () => {
     await show([`${G} Explain this codebase`, '', `  gpt-6-astra medium ${D} /work/project`])
     expect(mark).toBe(false)
     const n = reads
+    questionScreenKey(SID, 'h')
     await show([`${G} Explain this codebase`, '', `  gpt-6-astra medium ${D} /work/project`])
-    expect(reads, 'nothing more is read after the composer').toBe(n)
+    expect(reads, 'nothing more is read after the composer, keys or not').toBe(n)
+    codex.runScreen.close(SID)
+  })
+
+  it('a new run whose composer is seen at once is not read again for the keys of its first prompt', async () => {
+    const codex = new CodexProvider()
+    let reads = 0
+    startAttentionSource({
+      assistantOf: () => codex,
+      push: () => {},
+      readScreen: async (id) => { reads++; return codex.runScreen.readQuestion!(id) },
+      screenRuns: (sink) => codex.runScreen.onRun!(sink),
+    })
+    const show = async (): Promise<void> => {
+      emitSessionOutput(win, SID, '\x1b[2J\x1b[H' + [`${String.fromCharCode(0x203a)} Explain this codebase`, '', `  gpt-6-astra medium ${String.fromCharCode(0xb7)} /work/project`].join('\r\n'), { screen: codex.runScreen })
+      await later(2_000)
+    }
+    codex.runScreen.open(SID, { cols: 130, rows: 30, write: () => {}, current: () => true, clamp: (d) => d })
+    await show()
+    const n = reads
+    for (let i = 0; i < 10; i++) { questionScreenKey(SID, 'h'); await show() }
+    expect(reads).toBe(n)
     codex.runScreen.close(SID)
   })
 })
