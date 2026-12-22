@@ -264,6 +264,43 @@ describe('a user\'s instructions file in an added account', () => {
     expect(fs.readdirSync(path.join(home, '.acct')).filter((f) => f.endsWith('.tmp'))).toEqual([])
   })
 
+  /** Runs `during` with the record's write refused, after `first` when given. */
+  function withNoRecord<R>(during: () => R, first?: () => void): R {
+    const real = vi.mocked(atomicWriteFileSync).getMockImplementation()!
+    vi.mocked(atomicWriteFileSync).mockImplementation((file, data, opts) => {
+      if (file !== record()) return real(file, data, opts)
+      first?.()
+      throw Object.assign(new Error('EPERM: secret-path'), { code: 'EPERM' })
+    })
+    try {
+      return during()
+    } finally {
+      vi.mocked(atomicWriteFileSync).mockImplementation(real)
+    }
+  }
+
+  it('takes a new copy out again when its record cannot be written, so the next start brings the file as it is then', () => {
+    give('one')
+    expect(withNoRecord(() => run())).toEqual({ file: 'user', why: 'not-written' })
+    expect(held()).toBeNull()
+    expect(logged.join('\n')).not.toContain('secret-path')
+    give('two')
+    expect(run()).toBeNull()
+    expect(held()).toBe('two')
+  })
+
+  it('leaves what it did not write just now when the record cannot be written', () => {
+    // A copy the account changed between its write and the record's.
+    give('one')
+    expect(withNoRecord(() => run(), () => fs.writeFileSync(copy(), 'the account changed it'))).toEqual({ file: 'user', why: 'not-written' })
+    expect(held()).toBe('the account changed it')
+    // A copy that was there already and says the same: it stays, and nothing was left unwritten.
+    fs.writeFileSync(copy(), 'one')
+    expect(withNoRecord(() => run())).toBeNull()
+    expect(held()).toBe('one')
+    expect(fs.existsSync(record())).toBe(false)
+  })
+
   it('a write that fails is a refusal, never a throw', () => {
     give('one')
     vi.mocked(atomicWriteFileSync).mockImplementationOnce(() => { throw Object.assign(new Error('ENOSPC: secret-path'), { code: 'ENOSPC' }) })
