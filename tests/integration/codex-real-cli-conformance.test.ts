@@ -1343,7 +1343,8 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     for (const k of ['home', 'appdata', 'localappdata', 'codex', 'tmp', 'work']) { dirs[k] = path.join(base, k); fs.mkdirSync(dirs[k], { recursive: true }) }
     // A folder short enough for Codex to say Plan mode on every system, and
     // one so long that it may not.
-    dirs.short = fs.realpathSync.native(fs.mkdtempSync(path.join(process.platform === 'win32' ? process.env.RUNNER_TEMP || os.tmpdir() : '/tmp', 'q-')))
+    // The runner's own temp folder, which is short on all three systems.
+    dirs.short = fs.realpathSync.native(fs.mkdtempSync(path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'q-')))
     dirs.long = path.join(base, 'a-folder-name-long-enough-that-the-footer-has-no-room-left-for-the-mode', 'work')
     fs.mkdirSync(dirs.long, { recursive: true })
     stand = turnStandIn({ onEvent: (e) => { events.push(e) }, keepUserTexts: true })
