@@ -29,8 +29,9 @@ export interface PendingQuestion {
   /** The call it is about, where known (an approval's request carries no call
    *  id: it is the open call the request pairs with). */
   callId?: string
-  /** An approval's, where more than one open call may be the one it asks for:
-   *  their ids, less each that has ended. The end of one of them ends nothing. */
+  /** An approval's, where which call it asks for is not certain: the ids of
+   *  those it may be, less each that has ended. The end of one of them ends
+   *  nothing while another is left. */
   among?: Set<string>
   /** An approval's that came before its own call's PreToolUse: a digest of
    *  what it asks to do, to know that call by. Kept until then, never logged. */

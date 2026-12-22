@@ -319,10 +319,14 @@ describe('Codex attention: an approval pairs only with a PreToolUse close to it 
     routeAttentionEvent(perm(7013), h.opts)
     routeAttentionEvent(postId('y', 7020), h.opts)
     expect(h.pushed).toEqual([['c', false], ['c', false], ['c', true]])
-    // Another call's PreToolUse in the turn clears nothing either; the approved call's PostToolUse clears.
+    // Another call's PreToolUse in the turn clears nothing either. These events
+    // carry no input, so it may be the request's own call: it joins the one
+    // before, and the end of one of the two ends nothing (#861).
     routeAttentionEvent(preId('w', 7030), h.opts)
     expect(h.pushed).toEqual([['c', false], ['c', false], ['c', true]])
     routeAttentionEvent(postId('z', 9000), h.opts)
+    expect(h.pushed.at(-1)).toEqual(['c', true])
+    routeAttentionEvent(postId('w', 9100), h.opts)
     expect(h.pushed.at(-1)).toEqual(['c', false])
   })
 })
