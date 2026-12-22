@@ -117,7 +117,8 @@ the old order or named Start the rest; and the run is told of a tab's first outp
 - Words: three is what a run has under way, not a ceiling; neither What's New nor the Feature Guide gives a time for a start.
 
 **On the aggregate, after the merge** (each red first).
-- At the cover's 30 s a tab never begun, on a machine that had answered another tab, read No answer. The machine's own state decides now for a tab never
-  begun. A tab that was begun is judged as before, so one begun shortly before the cover's end, and not yet heard from, still reads No answer.
+- At the cover's 30 s a tab never begun, on a machine that had answered another tab, read No answer, and so did one begun shortly before the end on such
+  a machine, and one whose machine was never asked. At 30 s a tab now says No answer only when its machine was asked and has answered nothing, and Not
+  ready otherwise. A session's own 10 s are judged as before.
 - The front tab was told it was shown in the 120 ms between the release notes closing and the GitHub page opening over it. The flag now stays set while a
   page is due and not yet drawn (`pageDueNotDrawn` in `utils/bootGates.ts`).

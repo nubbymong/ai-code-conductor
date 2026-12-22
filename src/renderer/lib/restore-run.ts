@@ -13,7 +13,7 @@
  *   MACHINES a machine is asked once: its first tab begins alone; while it has not answered its other tabs wait; when it does not answer
  *            (10 s, or it says it was not reached) that tab and every other tab of it are kept at once, none of the others begun. A tab whose
  *            machine has answered but that has printed nothing yet lets the machine's other tabs go, and says Not ready if its time runs out.
- *            At the cover's end a tab never begun says Not ready when its machine has answered, and No answer when nothing has been heard from it.
+ *            At the cover's end a tab says No answer only when its machine was asked and has answered nothing, and Not ready otherwise.
  *   ASKS     a session whose first click would ask the user something (an account to choose, a sign-in to confirm) is kept and its start is not
  *            begun: it starts at the user's click, as today. A dialog a started tab opens is read the same way.
  *   COVER    not drawn for the first 300 ms (a run that ends before is never drawn); late after 5 s with nothing back; held whole 0.5 s after the end
@@ -83,9 +83,10 @@ export const RESTORE_LIMITS = Object.freeze({
 
 /** What the cover says of a session that did not come back, by what ended its wait. */
 export const KEPT_WORDS = Object.freeze({
-  /** A machine that did not answer (10 s, or not reached). */
+  /** A machine that did not answer (10 s, or not reached); at the cover's end, one that was asked and has answered nothing. */
   noAnswer: 'No answer',
-  /** A session of this computer, one its machine answered, or one never begun on a machine that had answered, that was not back in time. */
+  /** A session of this computer, or one its machine answered, that was not back in time; at the cover's end also one whose machine had answered
+   *  another tab, or was not asked. */
   notReady: 'Not ready',
 })
 
@@ -347,18 +348,24 @@ class Active {
   }
 
   private applyLimits(n: number): void {
-    /** Whether its time ran out on a machine that has said nothing: to this tab, or, for a tab never begun, to any tab (the machine's state). */
-    const unanswered = (r: Rec): boolean =>
-      r.machine !== null && !r.answered && !(r.state === 'waiting' && this.machines.get(r.machine)?.state === 'answered')
+    /** Whether a tab's own time ran out with its machine having said nothing to it. */
+    const unanswered = (r: Rec): boolean => r.machine !== null && !r.answered
     for (const r of this.recs) {
       if (r.state === 'starting' && r.startedAt !== null && n - r.startedAt >= RESTORE_LIMITS.tabMs) {
         this.keep(r, unanswered(r) ? KEPT_WORDS.noAnswer : KEPT_WORDS.notReady, unanswered(r) ? 'silence' : 'late')
       }
     }
     if (n - this.t0 >= RESTORE_LIMITS.coverMs) {
-      for (const r of this.recs) {
-        if (r.state === 'waiting' || r.state === 'starting') this.keep(r, unanswered(r) ? KEPT_WORDS.noAnswer : KEPT_WORDS.notReady, 'late')
+      // At the cover's end No answer is said only of a machine that was asked and has answered nothing. Every word is read before any tab is kept:
+      // keeping the tab that was asking takes its machine's mark away.
+      const askedAndSilent = (r: Rec): boolean => {
+        const state = r.machine === null ? undefined : this.machines.get(r.machine)?.state
+        return !r.answered && (state === 'asking' || state === 'silent')
       }
+      const open = this.recs
+        .filter((r) => r.state === 'waiting' || r.state === 'starting')
+        .map((r) => ({ r, word: askedAndSilent(r) ? KEPT_WORDS.noAnswer : KEPT_WORDS.notReady }))
+      for (const { r, word } of open) this.keep(r, word, 'late')
     }
   }
 
