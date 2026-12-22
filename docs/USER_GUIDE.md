@@ -49,8 +49,8 @@ instance of it. You can run many sessions from the same config.
 - **Close or update the app** with sessions open and it asks first: **Keep
   running**, **Close all** or **Cancel**. A session it would end that is still
   working, or has background tasks, is a row of its own with **Tell session**
-  (it asks that session to stop its background agents and write a resume
-  prompt) and **Go to tab**. Nothing waits for an answer: close when you are
+  (it asks that session to stop its background agents and commands, then write
+  a resume prompt) and **Go to tab**. Nothing waits for an answer: close when you are
   ready. A close asks each session on this computer to exit and stops what still
   runs after 5 seconds.
 - **Pages open in one page tab** (from 2.1.3-beta.40). A page from the left rail
@@ -365,7 +365,7 @@ instance of it. You can run many sessions from the same config.
   the folder when none was named yet), with the tab's account, folder, model
   and partner terminal kept. Every press opens a short warning first, *Restart
   session*, with the session's state; **Tell session** asks a busy session to
-  stop its background agents and write a resume prompt, and nothing restarts
+  stop its background agents and commands, then write a resume prompt, and nothing restarts
   until you press **Restart**. When an update is waiting, Restart says so,
   installs it where the session runs (on a machine, through the session
   helper) and then restarts; an update that fails ends nothing, and **Restart
@@ -1352,8 +1352,8 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   and continue*. On a Linux machine through the session helper it asks for
   each account there, and again for the first session after an app update
   brings a new session helper to that machine. Without them the session works,
-  but the attention dot does not light up for Codex's approvals or finished
-  turns, and on a machine its status line stays empty and Restart may not carry
+  but the attention dot does not light up for Codex's approvals, questions or
+  finished turns, and on a machine its status line stays empty and Restart may not carry
   on with its conversation (see the Feature Guide's known issues for what the
   hooks send and how to trust them later). Codex may also offer a newer model
   in an account's first session: *Try new model* moves the session to it, and

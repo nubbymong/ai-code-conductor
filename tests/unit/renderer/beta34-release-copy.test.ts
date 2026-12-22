@@ -342,7 +342,7 @@ describe('the cards, the onboarding pages, the README and the user guide (beta.3
   it('the user guide says the one Restart, the freeze record, /rename and that Tokenomics counts this computer only', () => {
     const g = read('docs/USER_GUIDE.md')
     expect(g).toContain('**Restart**, at the right of every session\'s status line, ends Claude Code or')
-    expect(g).toContain('**Tell session** asks a busy session to stop its background agents and write a resume prompt')
+    expect(g).toContain('**Tell session** asks a busy session to stop its background agents and commands, then write a resume prompt')
     expect(g).toContain('**Freezes.** The app records each freeze')
     expect(g).toContain('**A server that could not start** says why')
     expect(g).toContain('**`/rename`** in Claude Code: the tab takes the new name too')

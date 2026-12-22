@@ -76,7 +76,7 @@ export const trainingSteps: TrainingStep[] = [
       '**Terminal only over SSH** is a terminal and nothing more: an **After connecting** command runs first, in the machine\'s login shell, with no launch questions, and quitting closes Terminal only tabs and partner terminals without typing into them',
       '**Multi spawn**, in the config\'s **Session behaviour** group, decides whether the config can run more than one session at a time. Off by default: its row then gets a copy count you can launch several at once from, and without it a running config declines a second launch and says so',
       '**Restart**, at the right of every session\'s status line, ends the assistant where it runs and starts it again on the same conversation, on this computer or on a machine; every press asks first, with **Tell session** for a busy one, and a tab its machine keeps has **Reconnect** beside it',
-      'Closing or updating the app lists each session it would end that is still working, with **Tell session** (asks it to stop its background agents and write a resume prompt) and **Go to tab**',
+      'Closing or updating the app lists each session it would end that is still working, with **Tell session** (asks it to stop its background agents and commands, then write a resume prompt) and **Go to tab**',
       'After an update or **Resume**, every session comes back together behind one **Restoring** cover; a notice at the top right of the tabs names a session that stopped in the update. The tab\'s name is the session\'s name: **/rename** in Claude Code renames the tab',
     ],
     howToTrigger: [
