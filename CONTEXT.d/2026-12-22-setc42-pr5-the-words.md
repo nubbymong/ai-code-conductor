@@ -9,7 +9,7 @@
   entry: the guide and its known issues, the tips (one new), the Feature Guide
   cards, the README, the User Guide and PRIVACY.md. PRIVACY.md no longer says
   that every file the app creates is on your computer.
-- Two release lines that named agents or a New cloud agent list were trimmed:
+- Four release lines that named agents or a New cloud agent list were trimmed:
   no cloud agent can be started in this version.
 - ADR-049 has its dated line: the user's keys in an added account are not the
   app's own, so its rule stands.
