@@ -1336,6 +1336,8 @@ const CODEX_OWN_ROWS = [
   'tab to queue',
   'ctrl+q to queue message',
   'alt+a for agents',
+  `alt+a for agents ${DOT} ctrl+x to interrupt`,
+  `ctrl+q to queue message ${DOT} esc to interrupt`,
   'f7 for shortcuts',
   'reverse-i-search: p11',
 ]
@@ -1389,16 +1391,19 @@ describe('a row of Codex\'s own under a wrapped footer is never more title (#845
     refused('one row', 50, [one, sized(50)('  something-Codex-has-not-drawn-yet')])
   })
 
-  it('every pane width from 19 to 130 refuses each of them that fits it', () => {
+  // Codex leaves out a hint that does not fit; the quit and edit reminders (footer.rs) it draws whatever the width.
+  it('every pane width from 19 to 130 refuses each of them that fits it, the two reminders cut at the edge too', () => {
     for (let width = 19; width <= 130; width++) {
       for (const words of CODEX_OWN_ROWS) {
-        if (words.length + 2 > width) continue
+        const clipped = / again to |to edit previous/.test(words)
+        if (words.length + 2 > width && !clipped) continue
+        const drawn = `  ${words}`.slice(0, width).trimEnd()
         for (const rows of [2, 3] as const) {
           for (const cut of [false, true]) {
             const end = width - words.split(' ')[0].length
             const footer = titledFooter(rows, width, end, cut)
             expect(readCodexScreen([...ruled(width), ...footer]).screen, `${width}, rows ${rows}, cut ${cut}, end ${end}`).toBe('ready')
-            const screen = [...ruled(width), ...footer, sized(width)(`  ${words}`)]
+            const screen = [...ruled(width), ...footer, sized(width)(drawn)]
             expect(readCodexScreen(screen).screen, `${words} | ${width}, rows ${rows}, cut ${cut}`).not.toBe('ready')
           }
         }
@@ -1409,10 +1414,14 @@ describe('a row of Codex\'s own under a wrapped footer is never more title (#845
   // The safe side: a title that itself begins a row with such words refuses the screen.
   it('a title row beginning with those words refuses too, and one that only looks alike reads ready', () => {
     const at = (words: string) => [...ruled(50), ...titledFooter(2, 50, 46, false).slice(0, 1), sized(50)(`  ${words}`)]
-    for (const words of ['Paste pending. in the title of this thread', 'how to interrupt a long running turn']) {
+    for (const words of ['Paste pending. in the title of this thread', 'Steps to interrupt a long running turn', 'notes for agents']) {
       expect(readCodexScreen(at(words)).screen, words).not.toBe('ready')
     }
-    for (const words of ['Side effects of the last change', 'Paste the pending rows into it', 'notes for side panels and more', 'notes about the Side from main bug', 'notes about ctrl+x to interrupt']) {
+    const alike = [
+      'Side effects of the last change', 'Paste the pending rows into it', 'notes about the Side from main bug', 'notes about ctrl+x to interrupt',
+      'notes for side panels and more', 'docs for agents and their tools', 'when to queue messages for later',
+    ]
+    for (const words of alike) {
       expect(readCodexScreen(at(words)), words).toEqual({ screen: 'ready', text: '' })
     }
   })
