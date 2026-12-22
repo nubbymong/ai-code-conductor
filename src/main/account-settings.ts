@@ -467,16 +467,18 @@ export function bringAccountInstructions(part: ProviderSettingsPart, userDir: st
   }
   loggedKept.delete(dest)
 
-  /** Whether the account's file is still what was read: asked right before it is replaced or removed. */
-  const unchanged = (): boolean => {
+  /** Whether the account's file holds `bytes` (null: there is none): asked right before it is replaced or removed. */
+  const stillHolds = (bytes: Buffer | null): boolean => {
     try {
       const now = isLink(dest) ? 'own' : readUpTo(dest, MAX_SHARED_SETTINGS_BYTES)
-      return held === null ? now === null : Buffer.isBuffer(now) && Buffer.isBuffer(held) && now.equals(held)
+      return bytes === null ? now === null : Buffer.isBuffer(now) && now.equals(bytes)
     } catch {
       return false
     }
   }
   const changed = `${decl.file} changed while the app prepared it, so nothing was written`
+  const unchanged = (): boolean => stillHolds(Buffer.isBuffer(held) ? held : null)
+  let wrote = false
   try {
     if (!wanted) {
       // The user's own is gone, or holds nothing: the copy the app made goes, and its record.
@@ -487,18 +489,26 @@ export function bringAccountInstructions(part: ProviderSettingsPart, userDir: st
       }
     } else if (heldHash !== wantedHash) {
       if (!atomicWriteFileSync(dest, wanted, { mode: 0o600, stillWanted: unchanged })) return skip(changed)
+      wrote = true
       logInfo(`[profiles] ${decl.file} of ${account} updated: brought your own instructions`)
     }
   } catch (e) {
     return refuse('user', 'not-written', `your own ${decl.file} could not be written into this account (${code(e)})`)
   }
-  // The record after the copy. One that cannot be written leaves a copy that equals the user's file, which the next start
-  // records again.
+  // The record after the copy. A copy with no record stops following as soon as the user's file changes, so one written
+  // just now whose record cannot be written is taken out again, and the next start begins clean. One that was there
+  // already and says the same stays: a later start records it, unless the user's file has changed by then.
   try {
     if (!wanted) { if (recorded) removeFile(record) }
     else if (recorded !== wantedHash) atomicWriteFileSync(record, wantedHash!, { mode: 0o600 })
   } catch (e) {
-    logWarn(`[profiles] ${account}: the record of ${decl.file} could not be written (${code(e)})`)
+    const why = `the record of ${decl.file} could not be written (${code(e)})`
+    if (!wrote) logWarn(`[profiles] ${account}: ${why}`)
+    else {
+      // Only while it is what was written: what the program put there meanwhile is the account's.
+      try { if (stillHolds(wanted)) removeFile(dest) } catch { /* it stays, and the line says it was not added */ }
+      return refuse('user', 'not-written', why)
+    }
   }
   loggedRefusals.delete(dest)
   return null
