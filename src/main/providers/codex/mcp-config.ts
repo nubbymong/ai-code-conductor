@@ -31,6 +31,17 @@ function getCodexConfigPath(): string {
   return join(getCodexHome(), 'config.toml')
 }
 
+/** A name of ours that holds nothing but tools' approval_mode, with no table of its own, so no command and no url: what
+ *  an earlier release left when it cut its block at the next header. Codex loads no file with such an entry (invalid
+ *  transport), so it goes with the block. */
+function onlyToolApprovals(name: string, statements: readonly TomlStatement[]): boolean {
+  const under = (p: readonly string[]) => p[0] === 'mcp_servers' && p[1] === name
+  const mine = statements.filter((s) => under(s.path))
+  return mine.some((s) => s.kind === 'table') && mine.every((s) => !s.inArray && (s.kind === 'key'
+    ? under(s.table) && s.path.length === 5 && s.path[2] === 'tools' && s.path[4] === 'approval_mode'
+    : s.kind === 'table' && s.path.length >= 3 && s.path.length <= 4 && s.path[2] === 'tools'))
+}
+
 /**
  * The text without our managed block(s): each table the app's TOML reader finds
  * by its path, and every table under it, each with its keys, our comment above
@@ -48,12 +59,14 @@ function withoutManagedBlocks(content: string, statements: readonly TomlStatemen
   }
   const afterMark = content.startsWith('\ufeff') ? 1 : 0
   // Our names that have a table of their own here: what stands under one goes
-  // with it. Under a name with no such table it is the user's own entry.
-  const ours = new Set(
-    statements
+  // with it. Under a name with no such table it is the user's own entry, unless
+  // it is one no Codex can load.
+  const ours = new Set([
+    ...statements
       .filter((s) => s.kind === 'table' && !s.inArray && s.path.length === 2 && s.path[0] === 'mcp_servers' && MANAGED_SERVERS.includes(s.path[1]))
       .map((s) => s.path[1]),
-  )
+    ...MANAGED_SERVERS.filter((n) => onlyToolApprovals(n, statements)),
+  ])
   let out = content
   // The last block first, so the offsets before it still hold.
   for (let i = statements.length - 1; i >= 0; i--) {

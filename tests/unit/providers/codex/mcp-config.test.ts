@@ -212,4 +212,33 @@ describe('removeConductorVisionFromCodexConfig (Codex config heal)', () => {
     mod.removeConductorVisionFromCodexConfig()
     expect(readFileSync(tomlPath, 'utf-8')).toBe('\ufeff\n[t]\nx = 1\n')
   })
+
+  // An earlier release cut its block at the next header and left the tools Codex had written under our name: an entry
+  // with no command and no url, with which Codex loads no file at all.
+  it('takes out a name of ours that holds nothing but tool approvals, with no table of its own', async () => {
+    const tomlPath = join(codexHome, 'config.toml')
+    const kept = ['[mcp_servers.my-tool]', 'command = "node"']
+    const stray = ['[mcp_servers.conductor.tools.vision_url]', 'approval_mode = "approve"', '', '[mcp_servers.conductor.tools.vision_click]', 'approval_mode = "approve"']
+    const mod = await importFresh()
+    for (const eol of ['\n', '\r\n']) {
+      writeFileSync(tomlPath, [...kept, '', ...stray, '', '[t]', 'x = 1', ''].join(eol), 'utf-8')
+      mod.removeConductorVisionFromCodexConfig()
+      expect(readFileSync(tomlPath, 'utf-8')).toBe([...kept, '', '[t]', 'x = 1', ''].join(eol))
+    }
+  })
+
+  it('leaves a server of another name that holds only tool approvals, and ours once it holds anything else', async () => {
+    const tomlPath = join(codexHome, 'config.toml')
+    const mod = await importFresh()
+    for (const own of [
+      '[mcp_servers.conductor-mine.tools.a]\napproval_mode = "approve"\n',
+      '[mcp_servers.conductor.tools.a]\napproval_mode = "approve"\nnote = "mine"\n',
+      '[mcp_servers.conductor.tools.a]\napproval_mode = "approve"\n\n[mcp_servers.conductor.env]\nA = "1"\n',
+      'mcp_servers.conductor.enabled = false\n\n[mcp_servers.conductor.tools.a]\napproval_mode = "approve"\n',
+    ]) {
+      writeFileSync(tomlPath, own, 'utf-8')
+      mod.removeConductorVisionFromCodexConfig()
+      expect(readFileSync(tomlPath, 'utf-8'), own).toBe(own)
+    }
+  })
 })
