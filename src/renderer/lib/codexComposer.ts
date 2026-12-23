@@ -14,6 +14,7 @@ import { CODEX_PERSISTENT_LEVEL, codexFooterModels, codexFooterReading, type Cod
 import { readSessionScreen, type ScreenLine } from '../components/terminal/screenRegistry'
 import { tabRunsOnAMachine } from '../hooks/useRunsOnAMachine'
 import type { CliBarCommand, PlanModeWhy, SubmitTextResult } from '../../shared/types'
+import { IN_THE_WAY_WORDS } from './tab-toast-words'
 
 export type { CodexFooterReading } from '../../shared/codex-screen'
 
@@ -125,6 +126,17 @@ export const CODEX_COMMAND_WORDS = Object.freeze({
   notSent: 'Not sent',
   ended: 'Session ended',
 })
+
+/** #880: the strip's pill is narrow, so its note is short: what its hover says of it. */
+export function codexCommandNoteTitle(note: string): string {
+  const longer: Record<string, string> = {
+    [CODEX_COMMAND_WORDS.question]: IN_THE_WAY_WORDS.question,
+    [CODEX_COMMAND_WORDS.textAtPrompt]: IN_THE_WAY_WORDS.textAtPrompt,
+    [CODEX_COMMAND_WORDS.starting]: IN_THE_WAY_WORDS.starting('Codex'),
+    [CODEX_COMMAND_WORDS.list]: IN_THE_WAY_WORDS.list,
+  }
+  return longer[note] ?? note
+}
 
 /** What main's answer for a command says to the user: null when it was sent;
  *  otherwise what was in the way. */

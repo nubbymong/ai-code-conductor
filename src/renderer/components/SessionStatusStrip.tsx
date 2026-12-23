@@ -28,7 +28,7 @@ import AiUsageChip from './github/AiUsageChip'
 import { allowanceCreditsOf, codexCreditsText, creditsCount } from './accounts/usage-parts'
 import { RestartControl } from './RestartControl'
 import { useTabLinkStore } from '../stores/tabLinkStore'
-import { sendCodexCommand, codexFooterShown, codexFooterAfter, type CodexFooterReading } from '../lib/codexComposer'
+import { sendCodexCommand, codexFooterShown, codexFooterAfter, codexCommandNoteTitle, type CodexFooterReading } from '../lib/codexComposer'
 import { sessionViewKey } from '../utils/tabViewKeys'
 import { typeAtClaudePrompt } from '../lib/claudePrompt'
 import type { ProviderId, RemoteUsageNotShown } from '../../shared/types'
@@ -770,7 +770,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
               moment, never typed. Cut short when long, so the whole note is
               its hover title too. */}
           {commandNote && (
-            <span role="status" className="text-xs truncate max-w-[22rem]" style={{ color: 'var(--text-muted)' }} data-testid="codex-command-note" title={commandNote}>
+            <span role="status" className="text-xs truncate max-w-[22rem]" style={{ color: 'var(--text-muted)' }} data-testid="codex-command-note" title={codexCommandNoteTitle(commandNote)}>
               {commandNote}
             </span>
           )}

@@ -76,6 +76,14 @@ export const TOAST_WORDS = {
   copyNotTaken: 'Copy not taken',
 } as const
 
+/** #880: what stopped a text, and what to do about it: a toast's words, and the hover of the strip's short note. */
+export const IN_THE_WAY_WORDS = Object.freeze({
+  list: 'A list is open: close it first',
+  textAtPrompt: 'Text at the prompt: send or clear it',
+  question: 'A question is open: answer it first',
+  starting: (name: string) => `${name} is still starting`,
+})
+
 /** The hover of "Copy not taken": when a program's copy is taken. */
 export const COPY_NOT_TAKEN_WHY = 'A program in this tab sent text for the clipboard and the app did not take it. It takes text only, at most 100,000 bytes, from the tab in front, just after a click, right click or copy key of yours that the program gets.'
 

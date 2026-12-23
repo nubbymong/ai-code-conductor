@@ -56,7 +56,7 @@ import { usePasteHintStore, type TabNoticeInput } from '../stores/pasteHintStore
 import type { PromptButtonResult, SubmitNotDeliveredReason, SubmitNotSentWhy } from '../../shared/types'
 import { claudeNotReadyWhyOf, type ClaudeNotReadyWhy } from '../../shared/claude-screen'
 import { BROADCAST_SIDES, broadcastTargets, broadcastTargetsOn, broadcastPrompt, broadcastNote, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, savedBroadcastSide, tallyBroadcast, announcementText, leftOutOf, missedCount, resendIdsOf, submitNotSentWhyOf, waitingName, newBroadcast, type Broadcast, type BroadcastSide, type BroadcastTally } from '../lib/commandBroadcast'
-import { PARTNER_NOT_TYPED, TOAST_MS, TOAST_WORDS, partnerNotTyped, sentWithout, waitingFor } from '../lib/tab-toast-words'
+import { IN_THE_WAY_WORDS, PARTNER_NOT_TYPED, TOAST_MS, TOAST_WORDS, partnerNotTyped, sentWithout, waitingFor } from '../lib/tab-toast-words'
 import { partnerFor, placeApplies, tabIsFar, PLACE_WORDS } from '../lib/command-place'
 import { SHOWS_IN_WORDS } from '../lib/shows-in-words'
 import { configListOf, showsInConfig } from '../../shared/command-shows-in'
@@ -88,7 +88,7 @@ export function openSettingsTab(tab: string): void {
  *  the app does not type); `session-gone` is any session's. */
 const PROMPT_NOT_SENT: Record<SubmitNotDeliveredReason, string> = {
   'busy-timeout': 'Not sent: session busy',
-  'prompt-on-screen': 'Not sent: question on screen',
+  'prompt-on-screen': IN_THE_WAY_WORDS.question,
   'too-tall': 'Not sent: text too tall',
   'not-drawn': 'Not sent: check the prompt',
   'refused-text': TOAST_WORDS.textRefused,
@@ -103,8 +103,8 @@ const PROMPT_NOT_SENT: Record<SubmitNotDeliveredReason, string> = {
  *  on the screen, also where none was (a session name in the prompt box's
  *  top border past 80 characters read as no prompt box). */
 const CLAUDE_PROMPT_NOT_UP: Record<ClaudeNotReadyWhy, string> = {
-  'blocking-words': 'Not sent: question on screen',
-  'blocking-row': 'Not sent: question on screen',
+  'blocking-words': IN_THE_WAY_WORDS.question,
+  'blocking-row': IN_THE_WAY_WORDS.question,
   'no-rows': 'Not sent: prompt not found',
   'no-prompt-box': 'Not sent: prompt not found',
   'footer-too-tall': 'Not sent: prompt not found',
@@ -112,7 +112,7 @@ const CLAUDE_PROMPT_NOT_UP: Record<ClaudeNotReadyWhy, string> = {
   'vim-mode': 'Not sent: vim mode',
   'scrolled-back': 'Not sent: scrolled back',
   busy: 'Not sent: session busy',
-  'text-at-prompt': 'Not sent: text at prompt',
+  'text-at-prompt': IN_THE_WAY_WORDS.textAtPrompt,
 }
 
 /** 2.1.3-beta.42 (#853): a session that takes a text into a running turn
@@ -120,9 +120,9 @@ const CLAUDE_PROMPT_NOT_UP: Record<ClaudeNotReadyWhy, string> = {
  *  "session busy". `name`: its assistant. */
 const SUBMIT_NOT_SENT: Record<SubmitNotSentWhy, (name: string) => string> = {
   working: (name) => `Not sent: ${name} is working`,
-  'text-at-prompt': () => 'Not sent: text at prompt',
-  starting: (name) => `Not sent: ${name} starting`,
-  list: () => 'Not sent: a list is open',
+  'text-at-prompt': () => IN_THE_WAY_WORDS.textAtPrompt,
+  starting: IN_THE_WAY_WORDS.starting,
+  list: () => IN_THE_WAY_WORDS.list,
   'no-prompt': () => 'Not sent: no prompt on screen',
 }
 
