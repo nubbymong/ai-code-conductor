@@ -75,6 +75,7 @@ import { readContextPercent, stripTerminalControls, terminalTextIsStatusSource }
 import { planModeNote } from '../lib/codexComposer'
 import { createGeometryResync, type GeometryResync } from './terminal/geometryResync'
 import { createTmuxWheelScroll, registerTmuxWheelScroll, type TmuxWheelScroll } from './terminal/tmuxWheelScroll'
+import { createWheelReports } from './terminal/wheelReports'
 import { useSettingsStore, DEFAULT_TERMINAL_SETTINGS, gpuRenderingEnabled } from '../stores/settingsStore'
 import { usePasteHintStore } from '../stores/pasteHintStore'
 import { tabRunStamp, sessionRunStamp } from './TabToast'
@@ -1164,13 +1165,21 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // cursor Up/Down to the PTY -- i.e. every notch typed an arrow key at
       // claude. Returning false from this handler stops xterm processing the
       // event at all; the controller has already written the tmux scroll key.
-      // Returns true (xterm's normal path, untouched) in every other session.
+      // Returns true (xterm's normal path, untouched) in every other session,
+      // but one (#874): over a program that tracks the mouse, a tab whose
+      // assistant states how far its screen moves is sent the reports the
+      // terminal's own scroll is worth (terminal/wheelReports.ts).
+      const wheelReports = createWheelReports(
+        term,
+        !shellOnly && provider ? tryGetRendererProvider(provider)?.wheelScroll : undefined,
+        () => useSessionStore.getState().sessions.find((s) => s.id === sessionId)?.launchedCliVersion,
+      )
       term.attachCustomWheelEventHandler((event) => {
         // isMouseTracking: when the remote app has asked for mouse reports (CC's
         // clickable questions, a remote TUI) the wheel is ITS input, so the
         // controller declines and xterm forwards the report as usual.
         const tracking = isMouseTracking(term as unknown as { modes?: { mouseTrackingMode?: string } })
-        if (!tmuxWheelRef.current.handleWheel(event, tracking)) return true
+        if (!tmuxWheelRef.current.handleWheel(event, tracking)) return wheelReports(event)
         event.preventDefault()
         return false
       })

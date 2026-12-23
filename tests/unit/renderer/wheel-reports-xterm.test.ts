@@ -24,6 +24,9 @@ beforeAll(() => {
   window.matchMedia ??= ((query: string) => ({ matches: false, media: query, onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false })) as typeof window.matchMedia
   Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get() { return 9 * 32 } })
   Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get() { return CELL } })
+  // As Chromium: an event a script makes has a wheelDeltaY too (its deltaY turned
+  // round), so the handler's own events must be told from the user's.
+  Object.defineProperty(WheelEvent.prototype, 'wheelDeltaY', { configurable: true, get(this: WheelEvent) { return -this.deltaY } })
 })
 
 const opened: Array<{ term: Terminal; host: HTMLElement }> = []
