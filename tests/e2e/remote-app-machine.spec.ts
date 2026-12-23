@@ -1614,7 +1614,10 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       // More open, Shows in All configs: the machine's row notes it is the session's machine; with the machine chosen, Secret is
       // off and unavailable, this computer only.
       await page.locator('[data-testid="command-more"]').click()
+      // The centred dialog grows and moves as the part opens: the press waits for it to rest, and is read as taken.
+      await atRest(page, '[data-ux-id="cb-dialog"]')
       await page.locator('[data-testid="command-scope-global"]').click()
+      await expect(page.locator('[data-testid="command-scope-global"]')).toHaveAttribute('aria-checked', 'true')
       await expect(whereRow('session').locator('[data-ux-id="cb-where-session-machine-note"]')).toHaveText('session\'s machine')
       await expect(page.locator('[data-testid="command-secret-unavailable"]')).toHaveText('this computer only')
       await expect(page.locator('[data-testid="command-secret-toggle"]')).toBeDisabled()
