@@ -15,11 +15,12 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import type { IPty } from 'node-pty'
 import { HolderConnection, HolderError } from '../../../src/main/session-helper/connection'
-import { HelperPty, SIZE_WAIT_MAX_MS, setReplayAtHolderSizeNotice, setReplayGapNotice, type HelperPtyDriver } from '../../../src/main/session-helper/helper-pty'
+import { HelperPty, setReplayAtHolderSizeNotice, setReplayGapNotice, type HelperPtyDriver } from '../../../src/main/session-helper/helper-pty'
 import { heldSessionId } from '../../../src/main/session-helper/protocol'
 import { emitSessionOutput } from '../../../src/main/session-output'
 import { beginCopy, copyGap, copyHolderSize, copyOf, releaseCopy } from '../../../src/main/session-copy'
 import { FakeHolder } from './session-helper-fake-holder'
+import type { ReplayAtHolderSize, ReplayOver } from '../../../src/shared/replay-at-holder-size'
 
 vi.mock('node-pty', () => ({ spawn: () => { throw new Error('node-pty is not used in this file') } }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
@@ -38,7 +39,7 @@ interface Rig {
   gaps: string[]
   logs: string[]
   conns: HolderConnection[]
-  told: Array<{ cols: number; rows: number; length: number }>
+  told: Array<ReplayAtHolderSize | ReplayOver>
 }
 
 const folders: string[] = []
@@ -49,7 +50,8 @@ beforeEach(() => {
   setReplayAtHolderSizeNotice((sessionId, notice) => {
     const r = rigs.find((x) => x.app === sessionId)
     r?.told.push(notice)
-    copyHolderSize(sessionId, notice)
+    // As the app: the word that the old screen is over is no size, so the copy is not told it.
+    if (!('over' in notice)) copyHolderSize(sessionId, notice)
     return true
   })
   setReplayGapNotice((sessionId) => {
@@ -173,11 +175,10 @@ describe('a take-over whose holder no longer holds the start of the output', () 
     expect(r.logs.filter((l) => l.includes('not shown either'))).toEqual([])
   }))
 
-  it('at the holder\'s size (the size wait\'s cap): the tab is told the holder\'s size and the whole length, and the copy draws it there', onFakeClock(async () => {
+  it('at another size than the holder\'s: at once, the tab is told the holder\'s size and the whole length, and the copy draws it there', onFakeClock(async () => {
     const r = rig({ cols: 93, rows: 27, before: heldFrom(5000, RING, 103, 27) })
     await settle(() => r.p.isAttached, 'the attach')
     await turns()
-    await vi.advanceTimersByTimeAsync(SIZE_WAIT_MAX_MS)
     await settle(() => r.sent.length > 0, 'the replay')
     await turns()
     expect(r.sent).toEqual([PIECE])
