@@ -159,7 +159,8 @@ warning and the line is as it was). One reader decides
   Codex takes it (a `.git` file, or a `.git` folder that holds HEAD). A
   project's file can only keep a key on, never give one, so its trust is not
   judged. It reads only where a key could be left off, and only on a local
-  drive.
+  drive. A start folder that cannot be resolved (a drive whose server is
+  gone) keeps both keys.
 - The effort is left off where the file says the tab's effort: on a new
   conversation, and on a resume that names a model.
 - The approver is left off on a choice that never asks, and on a new

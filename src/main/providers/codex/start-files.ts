@@ -4,7 +4,8 @@
 // with another value keeps it on the line. Codex counts a project's file only in a folder the user trusts; the app
 // does not judge that, so an untrusted project's file keeps a key on the line too. A file that is there and cannot be
 // read or understood keeps both. These reads run on the main thread, so a folder that is not on a local drive (a
-// network share can hold a call until it times out) is not looked at, and keeps both.
+// network share can hold a call until it times out), or cannot be resolved (a drive whose server is gone), is not
+// looked at, and keeps both. Where the account's file gives neither key, no project folder is looked at.
 import fs from 'node:fs'
 import path from 'node:path'
 import { codexFileChoices, type CodexFileChoices } from './settings'
@@ -44,13 +45,13 @@ function foldersToRoot(start: string): string[] {
 }
 
 /** The project folders of a start: by the folder's name as written and as it resolves (a link, a junction); null
- *  where it resolves to a network share, which is not looked into. */
+ *  where it cannot be resolved, or resolves to a network share: neither is looked into. */
 function projectFolders(cwd: string): string[] | null {
   const written = path.resolve(cwd)
-  let real = written
-  try { real = fs.realpathSync.native(written) } catch { /* as written */ }
+  let real: string
+  try { real = fs.realpathSync.native(written) } catch { return null }
   if (!isLocalAbsolutePath(real)) return null
-  return [...new Set([...foldersToRoot(written), ...foldersToRoot(real)])]
+  return real === written ? foldersToRoot(written) : [...new Set([...foldersToRoot(written), ...foldersToRoot(real)])]
 }
 
 /** The effort and approver a session started in `cwd` with the Codex folder `home` would take from files. */
@@ -58,7 +59,8 @@ export function codexStartFilesSay(home: string | undefined, cwd: string | undef
   if (!home || !cwd || !isLocalAbsolutePath(home) || !isLocalAbsolutePath(cwd)) return {}
   const own = textOf(path.join(home, 'config.toml'))
   const said = typeof own === 'string' ? codexFileChoices(own) : null
-  if (!said) return {}
+  // With neither key there is nothing a project's file could keep on the line.
+  if (!said || (said.effort === undefined && said.reviewer === undefined)) return {}
   const folders = projectFolders(cwd)
   if (!folders) return {}
   for (const dir of folders) {
