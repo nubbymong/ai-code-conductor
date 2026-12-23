@@ -912,6 +912,70 @@ describe('what the user did after a wake or an unlock stays', () => {
   }
 })
 
+describe('the user\'s drag is not undone by a screen event that follows it', () => {
+  const TO: Rect = { x: 2300, y: 120, width: 1500, height: 850 }
+  const otherScreen = (w: World) => w.screen.emit('display-metrics-changed', {}, PANEL, ['bounds'])
+
+  it('both screens asleep, the window\'s own wakes first and is dragged: the slower one coming later moves nothing', async () => {
+    const w = await world()
+    w.screen.goes(PANEL.id)
+    w.screen.goes(LARGE.id)
+    w.window.systemMoves({ x: 0, y: 0, width: 1024, height: 728 })
+    await w.run(3_600_000)
+    w.screen.comes(LARGE)
+    await w.run(3_500)
+    w.window.userMoves(TO)
+    await w.run(2_500)
+    w.screen.comes(PANEL)
+    await w.run(20_000)
+    expect(w.window.getBounds()).toEqual(TO)
+  })
+
+  const soon: Array<[string, boolean, number, number]> = [
+    ['1 s after an unlock, another screen\'s event 0.4 s later', true, 1_000, 400],
+    ['3 s after an unlock, another screen\'s event 4 s later', true, 3_000, 4_000],
+    ['with nothing going on, another screen\'s event a second later, before the window held it', false, 0, 1_000],
+  ]
+  for (const [name, unlock, at, then] of soon) {
+    it(`a drag ${name}: it stays, and is home`, async () => {
+      const w = await world()
+      if (unlock) w.power.emit('unlock-screen')
+      await w.run(at)
+      w.window.userMoves(TO)
+      await w.run(then)
+      otherScreen(w)
+      await w.run(60_000)
+      expect(w.window.getBounds()).toEqual(TO)
+      await screenOff(w)
+      w.screen.comes()
+      await w.run(CHANGE_CAP_MS)
+      expect(w.window.getBounds()).toEqual(TO)
+    })
+  }
+
+  it('a drag whose screen goes before it is home is dropped, even with the screen back at once: the system\'s place is not taken for it', async () => {
+    const w = await world()
+    w.window.userMoves(TO)
+    await w.run(500)
+    w.screen.goes()
+    w.window.systemMoves(ELSEWHERE)
+    await w.run(500)
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual(HOME_BOUNDS)
+  })
+
+  it('a drag that is home already counts for no later change: a system move with another screen\'s event is put back', async () => {
+    const w = await world()
+    w.window.userMoves(TO)
+    await w.run(5_000)
+    otherScreen(w)
+    w.window.systemMoves(ELSEWHERE)
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual(TO)
+  })
+})
+
 describe('what is not taken for the user\'s place, or lost', () => {
   it('a screen that goes after a drag in the same change: where the system then puts the window is not the drag\'s', async () => {
     const w = await world()
