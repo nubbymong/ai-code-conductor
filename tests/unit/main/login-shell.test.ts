@@ -40,7 +40,9 @@ import {
   LOGIN_SHELL_PATH_COMMAND, extractLoginShellPath, loginShellWithOwnPath, findOnPosixPath, findOnPosixPathAsync,
   loginShellPathReadAsync, LOGIN_SHELL_PATH_TIMEOUT_MS, loginShellFindCommand, readLoginShellFind,
   keepLoginShellPath, keptLoginShellPath, _resetKeptLoginShellPathForTest, withPathFolders, withLoginShellFolders,
+  findInLoginShell, LOGIN_SHELL_FIND_TIMEOUT_MS,
 } from '../../../src/main/login-shell'
+import * as fs from 'fs'
 
 // The three CLI probes (cli:check, the setup probe, the setup PTY) used to fall
 // back to /bin/zsh on every non-Windows platform and the local session launch
@@ -321,5 +323,158 @@ describe('fish asked for the PATH it builds', () => {
   it('any other shell is asked once, as a login shell', async () => {
     for (const shell of ['/usr/local/bin/pwsh', '/usr/bin/nu', '/usr/bin/fishy']) await loginShellPathReadAsync(shell, {})
     expect(exec.calls.map((c) => [c.how, c.args.slice(0, -1)])).toEqual(Array(3).fill(['execFile', ['-l', '-c']]))
+  })
+})
+
+// A node manager is often set up only in .bashrc past its interactive guard,
+// or in .zshrc (nvm's own usual place), which a `-l -c` question does not
+// read: the same question is then put once more to the shell as an
+// interactive login shell.
+describe('a sh-family login shell asked for a program, as an interactive one only when the plain question names none', () => {
+  const answer = (found: string, path: string): string => `${BEGIN}${found}${NEXT}${path}${END}`
+  const missed = () => Object.assign(new Error('exit 1'), { code: 1 })
+  const how = () => exec.calls.map((c) => [c.how, c.args.slice(0, -1)])
+  const question = loginShellFindCommand('claude')
+  /** The files the PATH search finds. */
+  const onDisk = (...files: string[]) => {
+    const stat = vi.spyOn(fs.promises, 'stat').mockImplementation((async (p: unknown) => {
+      if (files.includes(String(p))) return { isFile: () => true }
+      throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+    }) as never)
+    const access = vi.spyOn(fs.promises, 'access').mockImplementation(async () => {})
+    return () => { stat.mockRestore(); access.mockRestore() }
+  }
+
+  beforeEach(() => {
+    exec.calls.length = 0
+    exec.close.length = 0
+    exec.reply = null
+    _resetKeptLoginShellPathForTest()
+  })
+
+  it('the plain question names it: one shell, its input ended, and the PATH it gave is kept', async () => {
+    exec.reply = (_n, done) => done(null, answer('/usr/local/bin/claude', '/usr/local/bin:/usr/bin'))
+    expect(await findInLoginShell('/bin/zsh', {}, ['claude'])).toMatchObject({ status: 'ok', files: ['/usr/local/bin/claude'], interactive: false, askedInteractive: false })
+    expect(exec.calls).toHaveLength(1)
+    expect(exec.calls[0]).toMatchObject({ how: 'execFile', file: '/bin/zsh', args: ['-l', '-c', question], ended: true })
+    expect(exec.calls[0].opts).toMatchObject({ timeout: LOGIN_SHELL_FIND_TIMEOUT_MS, killSignal: 'SIGKILL' })
+    expect(keptLoginShellPath()).toBe('/usr/local/bin:/usr/bin')
+  })
+
+  it('a plain not found: the same question once more to an interactive login shell in a session of its own, whose answer and PATH are taken', async () => {
+    exec.reply = (n, done) => (n === 0 ? done(missed(), answer('', '/usr/bin')) : done(null, answer('/nvm/bin/claude', '/nvm/bin:/usr/bin')))
+    expect(await findInLoginShell('/bin/bash', {}, ['claude'])).toMatchObject({ status: 'ok', files: ['/nvm/bin/claude'], interactive: true, askedInteractive: true })
+    expect(how()).toEqual([['execFile', ['-l', '-c']], ['spawn', ['-l', '-i', '-c']]])
+    expect(exec.calls[1].args[3]).toBe(question)
+    expect(exec.calls[1].opts).toMatchObject({ detached: true, stdio: ['ignore', 'pipe', 'ignore'] })
+    expect(keptLoginShellPath()).toBe('/nvm/bin:/usr/bin')
+  })
+
+  it.each([
+    ['prints no answer', 'only what .bashrc printed\n'],
+    ['finds none either', answer('', '/ccc-none/nvm:/ccc-none/usr')],
+    ['names an alias of a program its PATH does not hold', answer("alias claude='/ccc-none/claude'", '/ccc-none/usr')],
+  ])('a plain not found stays one when the interactive shell %s', async (_what, second) => {
+    exec.reply = (n, done) => (n === 0 ? done(missed(), answer('', '/ccc-none/usr')) : done(null, second))
+    expect(await findInLoginShell('/bin/bash', {}, ['claude'])).toMatchObject({ status: 'miss', files: [null], interactive: false, askedInteractive: true })
+    expect(exec.calls).toHaveLength(2)
+  })
+
+  it('an alias in front of a program the interactive PATH holds is taken as that file', async () => {
+    const restore = onDisk('/nvm/bin/claude')
+    try {
+      exec.reply = (n, done) => (n === 0 ? done(missed(), answer('', '/usr/bin')) : done(null, answer("alias claude='claude --verbose'", '/nvm/bin:/usr/bin')))
+      expect(await findInLoginShell('/bin/zsh', {}, ['claude'])).toMatchObject({ files: ['/nvm/bin/claude'], interactive: true })
+    } finally {
+      restore()
+    }
+  })
+
+  it('every program asked for must be there, else the interactive question is put', async () => {
+    const restore = onDisk('/usr/bin/node', '/nvm/bin/node', '/nvm/bin/npm')
+    try {
+      exec.reply = (n, done) => (n === 0 ? done(null, answer('/usr/bin/node', '/usr/bin')) : done(null, answer('/nvm/bin/node', '/nvm/bin:/usr/bin')))
+      expect(await findInLoginShell('/bin/bash', {}, ['node', 'npm'])).toMatchObject({ files: ['/nvm/bin/node', '/nvm/bin/npm'], interactive: true })
+      expect(exec.calls[0].args[2]).toBe(loginShellFindCommand('node'))
+    } finally {
+      restore()
+    }
+  })
+
+  it('the caller may say what a plain answer names, and may ask the plain question only', async () => {
+    exec.reply = (_n, done) => done(null, answer("alias claude='x'", '/ccc-none'))
+    await findInLoginShell('/bin/bash', {}, ['claude'], { names: (a) => !!a.said?.found })
+    expect(exec.calls).toHaveLength(1)
+    exec.calls.length = 0
+    exec.reply = (_n, done) => done(missed(), answer('', '/ccc-none'))
+    expect(await findInLoginShell('/bin/bash', {}, ['claude'], { interactive: false })).toMatchObject({ status: 'miss', askedInteractive: false })
+    expect(exec.calls).toHaveLength(1)
+  })
+
+  it.each([
+    ['is stopped at its limit', Object.assign(new Error('killed'), { killed: true })],
+    ['could not start', Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' })],
+  ])('no interactive question when the plain shell %s', async (_what, err) => {
+    exec.reply = (_n, done) => done(err, '')
+    expect(await findInLoginShell('/bin/bash', {}, ['claude'])).toMatchObject({ status: 'silent', files: [null], askedInteractive: false })
+    expect(exec.calls).toHaveLength(1)
+  })
+
+  it('one bound for both questions: the second gets what the first left', async () => {
+    // The PATH search answers at once: a real stat does not end under fake timers.
+    const restore = onDisk()
+    vi.useFakeTimers()
+    try {
+      exec.reply = (n, done) => { if (n === 0) setTimeout(() => done(missed(), answer('', '/ccc-none')), 4000) }
+      const asked = findInLoginShell('/bin/bash', {}, ['claude'])
+      await vi.advanceTimersByTimeAsync(LOGIN_SHELL_FIND_TIMEOUT_MS - 1)
+      expect(exec.calls[1].killed).toEqual([])
+      await vi.advanceTimersByTimeAsync(1)
+      expect(exec.calls[1].killed).toEqual(['SIGKILL'])
+      exec.close[1]()
+      expect(await asked).toMatchObject({ status: 'miss', interactive: false })
+    } finally {
+      vi.useRealTimers()
+      restore()
+    }
+  })
+
+  it.each([[5000, 2], [5001, 1]])('a plain answer after %i ms: %i question(s), the second only with 3 s of the bound left', async (ms, questions) => {
+    const restore = onDisk()
+    vi.useFakeTimers()
+    try {
+      exec.reply = (n, done) => { if (n === 0) setTimeout(() => done(missed(), answer('', '/ccc-none')), ms); else done(null, '') }
+      const asked = findInLoginShell('/bin/bash', {}, ['claude'])
+      await vi.advanceTimersByTimeAsync(ms)
+      await asked
+      expect(exec.calls).toHaveLength(questions)
+    } finally {
+      vi.useRealTimers()
+      restore()
+    }
+  })
+})
+
+// The interactive shell reads more than the plain one: a later plain answer of
+// the same shell must not drop the folders only the interactive one gave, or
+// the programs the app starts would lose a node manager again.
+describe('the kept PATH after an interactive answer', () => {
+  beforeEach(() => _resetKeptLoginShellPathForTest())
+
+  it('keeps the interactive shell\'s folders ahead of a later plain answer\'s, and a later interactive answer replaces them', () => {
+    keepLoginShellPath('/nvm/bin:/usr/bin', true, true)
+    keepLoginShellPath('/usr/bin:/opt/x')
+    expect(keptLoginShellPath()).toBe('/nvm/bin:/usr/bin:/opt/x')
+    keepLoginShellPath('/usr/bin', true, true)
+    keepLoginShellPath('/usr/bin:/opt/x')
+    expect(keptLoginShellPath()).toBe('/usr/bin:/opt/x')
+  })
+
+  it('the user\'s own answer drops all the launcher\'s shell gave, its interactive folders too', () => {
+    keepLoginShellPath('/launcher', false, true)
+    keepLoginShellPath('/own')
+    expect(keptLoginShellPath()).toBe('/own')
+    keepLoginShellPath('/launcher/again', false, true)
+    expect(keptLoginShellPath()).toBe('/own')
   })
 })

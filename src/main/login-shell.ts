@@ -1,7 +1,7 @@
 import { execFile, spawn, type ChildProcess, type SpawnOptions } from 'child_process'
 import { accessSync, constants as fsConstants, existsSync, statSync, promises as fsPromises } from 'fs'
 import { homedir } from 'os'
-import { posix as posixPath } from 'path'
+import { isAbsolute, posix as posixPath } from 'path'
 import { systemTool } from './windows-programs'
 
 /**
@@ -18,8 +18,10 @@ import { systemTool } from './windows-programs'
  * exists -- bash because it is the common Linux default and what the launch
  * always fell back to, zsh so a zsh-only box keeps working, `/bin/sh` because
  * every install has it. What PATH that shell builds is the user's profile's
- * business (a non-interactive `bash -l` reads ~/.profile, not ~/.bashrc). A
- * Claude session's launcher is always of the sh family (shFamilyLoginShell).
+ * business (a non-interactive `bash -l` reads ~/.profile, not ~/.bashrc; a
+ * program it does not name is asked once more of the shell as an interactive
+ * one, findInLoginShell). A Claude session's launcher is always of the sh
+ * family (shFamilyLoginShell).
  * A login shell outside it is asked for the PATH it builds
  * (loginShellWithOwnPath, LOGIN_SHELL_PATH_COMMAND; written for fish and
  * PowerShell 7.3 or later): when it reports one, the launcher carries it;
@@ -161,20 +163,26 @@ export function readLoginShellFind(out: string): { found: string; path: string |
 
 /** The last PATH a login shell gave, absolute folders only, kept for the
  *  programs the app starts (keepLoginShellPath). `own`: from the user's own
- *  login shell, not from the launcher's. */
-let keptPath: { path: string; own: boolean } | null = null
+ *  login shell, not from the launcher's. `interactive`: what that shell last
+ *  gave as an interactive one, or null. */
+let keptPath: { path: string; own: boolean; interactive: string | null } | null = null
 
 /** Keep `value`, a PATH a login shell gave: a newer answer replaces the kept
  *  one, and no PATH never does. `own` false for the launcher's sh-family shell
  *  of a fish or PowerShell user: it never replaces what the user's own shell
- *  gave. */
-export function keepLoginShellPath(value: string | null, own = true): void {
+ *  gave. `interactive`: the shell ran as an interactive one, which reads more,
+ *  so a later plain answer of the same shell does not drop its folders. */
+export function keepLoginShellPath(value: string | null, own = true, interactive = false): void {
   const path = value === null ? null : absolutePosixPathEntries(value)
-  if (path && (own || !keptPath?.own)) keptPath = { path, own }
+  if (!path || (!own && keptPath?.own)) return
+  keptPath = { path, own, interactive: interactive ? path : keptPath?.own === own ? keptPath.interactive : null }
 }
 
 export function keptLoginShellPath(): string | null {
-  return keptPath?.path ?? null
+  if (!keptPath) return null
+  const { path, interactive } = keptPath
+  // The interactive shell's folders first, as a session's own shell has them.
+  return interactive === null || interactive === path ? path : [...new Set(`${interactive}:${path}`.split(':'))].join(':')
 }
 
 /** Test seam: forget the kept PATH. */
@@ -230,7 +238,22 @@ export function loginShellWithOwnPath(
  *  reads what an interactive shell reads (.bashrc past its interactive
  *  guard, .zshrc), as a Claude session's launcher does in its terminal. */
 export function loginShellRun(shell: string, command: string, env: NodeJS.ProcessEnv, interactive = false): { file: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv } {
-  return { file: shell, args: interactive ? ['-l', '-i', '-c', command] : ['-l', '-c', command], cwd: homedir(), env }
+  return { file: shell, args: interactive ? ['-l', '-i', '-c', command] : ['-l', '-c', command], cwd: loginShellCwd(), env }
+}
+
+/** The folder a question to a login shell runs in: the home folder, never the
+ *  app's working folder. A login shell in POSIX mode answers `command -v` for
+ *  a relative PATH entry (`node_modules/.bin`, `.`) with an absolute path under
+ *  the folder it runs in, so a question asked in a terminal's project folder
+ *  could name a claude in that project, and every later headless run, in any
+ *  folder, would put that folder first on PATH. `/` when there is no absolute
+ *  home folder to name. */
+function loginShellCwd(): string {
+  try {
+    const home = homedir()
+    if (home && isAbsolute(home)) return home
+  } catch { /* no home folder */ }
+  return '/'
 }
 
 /** The most output an own-session question keeps (execFile's own default
@@ -340,30 +363,67 @@ export type LoginShellPathRead = { outcome: 'path'; path: string } | { outcome: 
  *  again as a plain login shell. */
 const FISH_INTERACTIVE_TIMEOUT_MS = 5000
 
-/** One PATH question to `shell` (loginShellRun), ended with SIGKILL at its
- *  limit: a shell that ignores SIGTERM cannot hold the wait. An interactive
- *  one runs in a session of its own (execInOwnSession). Its input is ended. */
-function askLoginShellPath(shell: string, env: NodeJS.ProcessEnv, interactive: boolean, timeoutMs: number): Promise<LoginShellPathRead> {
-  const run = loginShellRun(shell, LOGIN_SHELL_PATH_COMMAND, env, interactive)
-  const opts: LoginShellExecOptions = { cwd: run.cwd, env: run.env, encoding: 'utf8', timeout: timeoutMs, killSignal: 'SIGKILL', windowsHide: true }
+/** How one run of a login shell ended: `ok` with status 0, `miss` with
+ *  another status, `silent` with no answer (stopped at the limit, killed, or
+ *  it did not start). */
+export type LoginShellStatus = 'ok' | 'miss' | 'silent'
+
+/** How long past its limit a question is waited for before the shell is
+ *  killed and the question settles (execFile answers only once the process
+ *  has exited and its output is closed). */
+const LOGIN_SHELL_GRACE_MS = 1000
+
+/** One run of a login shell (loginShellRun), off the event loop, with its
+ *  input ended: how it ended and what it printed. Always settles, by
+ *  `timeoutMs` and a grace at the latest, the shell killed with SIGKILL (one
+ *  that ignores SIGTERM cannot hold the wait). An interactive one runs in a
+ *  session of its own (execInOwnSession), which reports no status: `ok` when
+ *  it ended by itself. Never rejects. */
+function runLoginShell(shell: string, command: string, env: NodeJS.ProcessEnv, interactive: boolean, timeoutMs: number): Promise<{ status: LoginShellStatus; out: string }> {
   return new Promise((resolve) => {
+    let settled = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const settle = (status: LoginShellStatus, out: string): void => {
+      if (settled) return
+      settled = true
+      if (timer) clearTimeout(timer)
+      resolve({ status, out })
+    }
     const answered = (err: Error | null, stdout: string): void => {
-      if (err) {
-        const e = err as { code?: unknown; killed?: unknown }
-        resolve(typeof e.code === 'number' && e.killed !== true ? { outcome: 'none' } : { outcome: 'silent' })
-        return
-      }
-      const path = extractLoginShellPath(String(stdout ?? ''))
-      keepLoginShellPath(path)
-      resolve(path === null ? { outcome: 'none' } : { outcome: 'path', path })
+      const e = err as { code?: unknown; killed?: unknown; signal?: unknown } | null
+      settle(!e ? 'ok' : typeof e.code === 'number' && !e.killed && !e.signal ? 'miss' : 'silent', String(stdout ?? ''))
     }
+    let child: Pick<ChildProcess, 'kill'> | undefined
     try {
-      if (interactive) execInOwnSession(run.file, run.args, opts, answered)
-      else execFile(run.file, run.args, opts, answered)?.stdin?.end()
+      const run = loginShellRun(shell, command, env, interactive)
+      const opts: LoginShellExecOptions = { cwd: run.cwd, env: run.env, encoding: 'utf8', timeout: timeoutMs, killSignal: 'SIGKILL', windowsHide: true }
+      if (interactive) {
+        child = execInOwnSession(run.file, run.args, opts, answered)
+      } else {
+        const started = execFile(run.file, run.args, opts, answered)
+        started?.stdin?.end()
+        child = started
+      }
     } catch {
-      resolve({ outcome: 'silent' })
+      settle('silent', '')
+      return
     }
+    if (settled) return
+    timer = setTimeout(() => {
+      settle('silent', '')
+      try { child?.kill('SIGKILL') } catch { /* already gone */ }
+    }, timeoutMs + LOGIN_SHELL_GRACE_MS)
+    timer.unref?.()
   })
+}
+
+/** One PATH question to `shell`, and its PATH kept (keepLoginShellPath). */
+async function askLoginShellPath(shell: string, env: NodeJS.ProcessEnv, interactive: boolean, timeoutMs: number): Promise<LoginShellPathRead> {
+  const { status, out } = await runLoginShell(shell, LOGIN_SHELL_PATH_COMMAND, env, interactive, timeoutMs)
+  if (status !== 'ok') return { outcome: status === 'miss' ? 'none' : 'silent' }
+  const path = extractLoginShellPath(out)
+  keepLoginShellPath(path, true, interactive)
+  return path === null ? { outcome: 'none' } : { outcome: 'path', path }
 }
 
 /** The PATH `shell` (a login shell outside the sh family) builds, asked off
@@ -434,4 +494,76 @@ export async function findOnPosixPathAsync(name: string, pathValue: string, runn
     if (await runnable(file)) return file
   }
   return null
+}
+
+/** The longest findInLoginShell's two questions take together. */
+export const LOGIN_SHELL_FIND_TIMEOUT_MS = 8000
+/** The second question is not put with less than this left of that. */
+const LOGIN_SHELL_SECOND_MIN_MS = 3000
+
+/** What a sh-family login shell was found to have of some programs. */
+export interface LoginShellSearch {
+  /** How the shell whose answer is taken ended. */
+  status: LoginShellStatus
+  /** What it printed between the markers, or null. */
+  said: { found: string; path: string | null } | null
+  /** The full path of each program asked for, or null: for the first, the
+   *  file `command -v` named, else the first on the PATH it gave. */
+  files: Array<string | null>
+  /** The answer taken is the interactive shell's. */
+  interactive: boolean
+  /** The interactive question was put. */
+  askedInteractive: boolean
+}
+
+/** Where the sh-family login shell `shell` has `programs`. Asked as a login
+ *  shell first (`-l -c`). When that answer does not name them, the same
+ *  question goes once more to the shell as an interactive login shell (`-l -i
+ *  -c`, in a session of its own, execInOwnSession), which also reads .bashrc
+ *  past its interactive guard, or .zshrc, where a node manager is often set
+ *  up and a Claude session's launcher finds it. That second answer is taken
+ *  only when it has every program; else the first one stands, a plain "not
+ *  found" included. It is put only when the first answered, and within
+ *  LOGIN_SHELL_FIND_TIMEOUT_MS of the start with LOGIN_SHELL_SECOND_MIN_MS
+ *  or more left. Each answer's PATH is kept (keepLoginShellPath; `own` as
+ *  there). `timeoutMs` is the first question's limit; `names` says what counts
+ *  as an answer to the first (default: every program's file); `interactive`
+ *  false asks the first only. Never rejects. */
+export async function findInLoginShell(
+  shell: string,
+  env: NodeJS.ProcessEnv,
+  programs: readonly [string, ...string[]],
+  o: { own?: boolean; timeoutMs?: number; names?: (answer: LoginShellSearch) => boolean; interactive?: boolean } = {},
+): Promise<LoginShellSearch> {
+  const deadline = Date.now() + LOGIN_SHELL_FIND_TIMEOUT_MS
+  const command = loginShellFindCommand(programs[0])
+  const everyFile = (a: LoginShellSearch): boolean => a.files.every((file) => file !== null)
+  const ask = async (interactive: boolean, timeoutMs: number): Promise<LoginShellSearch> => {
+    const { status, out } = await runLoginShell(shell, command, env, interactive, timeoutMs)
+    // A shell that did not end by itself gave no answer, whatever it printed.
+    const said = status === 'silent' ? null : readLoginShellFind(out)
+    if (said) keepLoginShellPath(said.path, o.own, interactive)
+    const named = said?.found.split('\n')[0].trim()
+    const files = await Promise.all(programs.map(async (program, i) => {
+      if (i === 0 && named?.startsWith('/')) return named
+      return said?.path ? findOnPosixPathAsync(program, said.path) : null
+    }))
+    return { status, said, files, interactive, askedInteractive: interactive }
+  }
+  const first = await ask(false, o.timeoutMs ?? LOGIN_SHELL_FIND_TIMEOUT_MS)
+  const left = deadline - Date.now()
+  if (o.interactive === false || first.status === 'silent' || (o.names ?? everyFile)(first) || left < LOGIN_SHELL_SECOND_MIN_MS) return first
+  const second = await ask(true, left)
+  return everyFile(second) ? second : { ...first, askedInteractive: true }
+}
+
+/** The PATH the user's login shell builds, for running `programs`: a shell
+ *  outside the sh family by its PATH question (loginShellPathAsync); a
+ *  sh-family one by findInLoginShell, which reaches a PATH set up only in
+ *  .bashrc or .zshrc when the plain one lacks a program. Null when it gave
+ *  none. Never asked on Windows. */
+export async function loginShellPathFor(env: NodeJS.ProcessEnv, platform: NodeJS.Platform, programs: readonly [string, ...string[]]): Promise<string | null> {
+  const shell = defaultLoginShell(env, platform)
+  if (!isShFamilyShell(shell)) return loginShellPathAsync(shell, env)
+  return (await findInLoginShell(shell, env, programs)).said?.path ?? null
 }
