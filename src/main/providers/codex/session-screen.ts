@@ -607,13 +607,18 @@ function onRun<T>(sessionId: string, tag: string, gone: T, body: (deps: Composer
         ...pane.turn,
         keysWanted: () => pane.queued > 0,
         whileWaiting: async (over) => {
-          const place = waited.leave ? null : pane.afterTurn()
+          // One with no rule for a turn takes no place among those that wait
+          // for one (it would stand behind them until the reply ends): it
+          // counts as waiting for the keys until it has them back.
+          const place = waited.leave || turn === undefined ? null : pane.afterTurn()
           leaveKeys()
           try {
             if (place) waited.leave = await place
             while (!(await over())) await sleep(SUBMIT_READY_POLL_MS)
           } finally {
+            if (turn === undefined) pane.queued++
             leaveKeys = await pane.keys()
+            if (turn === undefined) pane.queued--
           }
         },
       }, screen)
