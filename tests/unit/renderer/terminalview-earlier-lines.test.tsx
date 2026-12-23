@@ -86,6 +86,8 @@ vi.mock('../../../src/renderer/components/terminal/terminalReader', () => ({
       calls,
       over: null as any,
       top: false,
+      /** Whether the live terminal's top has something to say. */
+      liveTop: false,
       scrolled: () => { calls.push(['scrolled']) },
       message: (raw: unknown) => { calls.push(['message', raw]) },
       output: (data: string, holder: unknown) => { calls.push(['output', data, holder]) },
@@ -94,6 +96,8 @@ vi.mock('../../../src/renderer/components/terminal/terminalReader', () => ({
       sized: (c: number, rows: number) => { calls.push(['sized', c, rows]) },
       shown: () => r.over,
       atRow: () => r.top,
+      atLiveTop: () => r.liveTop,
+      shownAgain: () => { calls.push(['shownAgain']) },
       take: null as null | (() => void),
       close: () => { calls.push(['close']); if (r.over) { r.over = null; r.top = false; r.take?.(); r.take = null; host.changed() } },
       dispose: () => { calls.push(['dispose']) },
@@ -256,7 +260,13 @@ let container: HTMLDivElement
 let root: Root
 
 type Kind = { provider: string; shellOnly?: boolean; ssh?: boolean }
+let shownAs: Record<string, unknown> = {}
+/** The view rendered again with the tab in front, or not. */
+const inFront = async (isActive: boolean): Promise<void> => {
+  await act(async () => { root.render(React.createElement(TerminalView as any, { ...shownAs, isActive })); await microtasks(); frame(); await microtasks() })
+}
 const mount = async ({ provider, shellOnly = false, ssh = false }: Kind = { provider: 'claude' }) => {
+  shownAs = { sessionId: 's-1', cwd: 'C:/proj', shellOnly, provider, ...(ssh ? { ssh: { host: 'box' } } : {}) }
   H.sessionState.sessions = [{
     id: 's-1', label: 'one', workingDirectory: 'C:/proj', color: '#89b4fa', provider, shellOnly,
     sessionType: ssh ? 'ssh' : 'local',
@@ -276,8 +286,20 @@ const host = () => live().element as HTMLElement
 const showReader = (top = false) => {
   const over = new H.MockTerminal()
   over.element = document.createElement('div')
-  act(() => { reader().over = over; reader().top = top; reader().take = reader().host.open(over); reader().host.changed() })
+  act(() => {
+    reader().over = over
+    reader().top = top
+    const place = reader().host.open(over, true)
+    place.show()
+    reader().take = place.remove
+    reader().host.changed()
+  })
   return over
+}
+/** The live terminal's element with this size, or none (a tab not on screen). */
+const sizeOfLive = (width: number, height: number): void => {
+  const at = { offsetTop: 8, offsetLeft: 18, offsetWidth: width, offsetHeight: height }
+  for (const [name, value] of Object.entries(at)) Object.defineProperty(host(), name, { configurable: true, get: () => value })
 }
 const liveButton = () => container.querySelector('button[title="Scroll to bottom"]') as HTMLButtonElement | null
 const row = () => container.querySelector('[data-testid="earlier-row"]') as HTMLButtonElement | null
@@ -320,8 +342,10 @@ describe('the view tells the reader what the tab gets, and its sizes', () => {
     await mount()
     expect(H.readers).toHaveLength(1)
     expect(reader().host.live).toBe(live())
-    reader().host.request()
-    expect(earlier).toHaveBeenCalledWith('s-1')
+    reader().host.request(false)
+    expect(earlier).toHaveBeenLastCalledWith('s-1', false)
+    reader().host.request(true)
+    expect(earlier).toHaveBeenLastCalledWith('s-1', true)
     earlierListeners.get('s-1')!({ kind: 'end', word: 'whole', alternate: false })
     expect(did('message')).toEqual([['message', { kind: 'end', word: 'whole', alternate: false }]])
   })
@@ -506,5 +530,98 @@ describe('the row at the top of the earlier lines, and the toast', () => {
     expect(H.toasts.at(-1)).toEqual({ id: 's-1', resolved: 'earlier' })
     act(() => { reader().host.failed() })
     expect(H.toasts.at(-1)).toMatchObject({ id: 's-1', notice: { text: 'Earlier lines not read' } })
+  })
+})
+
+describe('where the earlier lines are laid, and when', () => {
+  it('the box is not seen until it is shown, and says what it holds; a hidden one is laid at the live terminal\'s place at that moment', async () => {
+    await mount()
+    sizeOfLive(640, 432)
+    let place!: { show(): void; remove(): void }
+    act(() => { place = reader().host.open(new H.MockTerminal(), false) })
+    const box = host().parentElement!.querySelector('div[data-earlier]') as HTMLElement
+    expect([box.style.visibility, box.dataset.earlier, box.dataset.testid ?? null]).toEqual(['hidden', 'newest', null])
+    sizeOfLive(700, 432)
+    act(() => { place.show() })
+    expect([box.style.visibility, box.dataset.testid, box.style.width, box.style.top, box.style.left]).toEqual(['', 'earlier-reader', '700px', '8px', '18px'])
+    act(() => { place.remove() })
+  })
+
+  it('a tab shown again lays them over its terminal again, and tells the reader; a terminal with no size moves nothing', async () => {
+    await mount()
+    sizeOfLive(640, 432)
+    showReader()
+    const box = container.querySelector('[data-testid="earlier-reader"]') as HTMLElement
+    expect(box.style.width).toBe('640px')
+    await inFront(false)
+    sizeOfLive(0, 0)
+    await act(async () => { observers.forEach((cb) => cb()); await sleep(120) })
+    expect([box.style.width, box.style.height]).toEqual(['640px', '432px'])
+    const told = did('shownAgain').length
+    sizeOfLive(910, 512)
+    await inFront(true)
+    expect([box.style.width, box.style.height]).toEqual(['910px', '512px'])
+    expect(did('shownAgain').length).toBe(told + 1)
+  })
+
+  it('the reader is told whether the tab is in front', async () => {
+    await mount()
+    expect(reader().host.onScreen()).toBe(true)
+    await inFront(false)
+    expect(reader().host.onScreen()).toBe(false)
+  })
+
+  it('a frame is waited for, and given up on when none comes', async () => {
+    await mount()
+    let done = 0
+    void reader().host.frame().then(() => { done++ })
+    await microtasks()
+    expect(done).toBe(0)
+    await act(async () => { frame(); await microtasks() })
+    expect(done).toBe(1)
+    vi.useFakeTimers()
+    void reader().host.frame().then(() => { done++ })
+    await vi.advanceTimersByTimeAsync(1000)
+    vi.useRealTimers()
+    expect(done).toBe(2)
+  })
+
+  it('the row keeps the width of the earlier lines after the tab\'s terminal changes size', async () => {
+    await mount()
+    sizeOfLive(640, 432)
+    showReader()
+    const box = container.querySelector('[data-testid="earlier-reader"]') as HTMLElement
+    Object.defineProperty(box, 'offsetWidth', { configurable: true, get: () => parseFloat(box.style.width) })
+    act(() => { reader().top = true; reader().host.changed() })
+    expect(row()!.style.width).toBe('640px')
+    sizeOfLive(910, 432)
+    pane.width = 140 * 8
+    H.fit.cols = 140
+    await act(async () => { observers.forEach((cb) => cb()); await sleep(120) })
+    expect(row()!.style.width).toBe('910px')
+  })
+})
+
+describe('the live terminal\'s top says that earlier output is not held', () => {
+  const note = () => container.querySelector('[data-testid="earlier-note"]') as HTMLElement | null
+
+  it('the row for the conversation where there is one, which opens Transcripts', async () => {
+    await mount()
+    sizeOfLive(640, 432)
+    act(() => { reader().liveTop = true; reader().host.changed() })
+    expect(row()!.textContent).toBe('Earlier in this conversation')
+    expect(note()).toBeNull()
+    act(() => { row()!.click() })
+    expect(H.toggled).toEqual([['s-1', 'logs']])
+    act(() => { reader().liveTop = false; reader().host.changed() })
+    expect(row()).toBeNull()
+  })
+
+  it('else the line about earlier output', async () => {
+    await mount({ provider: 'claude', shellOnly: true })
+    sizeOfLive(640, 432)
+    act(() => { reader().liveTop = true; reader().host.changed() })
+    expect(note()!.textContent).toBe('[Earlier output of this terminal is no longer held, so it is not shown.]')
+    expect(row()).toBeNull()
   })
 })
