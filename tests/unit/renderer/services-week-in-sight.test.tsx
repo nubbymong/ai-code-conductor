@@ -31,12 +31,12 @@ import { SERVICES_CSS } from '../../../src/renderer/components/services/services
 const { default: ConductorServicesPanel } = await import('../../../src/renderer/components/ConductorServicesPanel')
 
 const BOX = 300, APP = 100, CARD = 80, GAP = 12, LINE = 30, FOOT = 10
-/** `top`: how far the box is scrolled. `extra`: a row unfolded above the line. */
-const layout = { top: 0, extra: 0 }
+/** `top`: how far the box is scrolled. `extra`: a row unfolded above the line. `below`: what stands under the line. */
+const layout = { top: 0, extra: 0, below: 0 }
 const isScroller = (el: Element) => el.getAttribute('data-testid') === 'svc-main-scroll'
 const isLine = (el: Element) => el.getAttribute('data-testid') === 'services-week'
 const lineAt = () => APP + document.querySelectorAll('[data-helper]').length * CARD + layout.extra + GAP
-const contentHeight = () => lineAt() + LINE + FOOT
+const contentHeight = () => lineAt() + LINE + FOOT + layout.below
 const clamp = (v: number) => Math.max(0, Math.min(v, contentHeight() - BOX))
 const scrollMargin = () => Number(/\.svc-panel \.svc-wk \{[^}]*scroll-margin-bottom: (\d+)px/.exec(SERVICES_CSS)?.[1] ?? 0)
 const lineInBox = () => lineAt() - layout.top >= 0 && lineAt() + LINE - layout.top <= BOX
@@ -55,6 +55,7 @@ function over(proto: object, name: string, d: PropertyDescriptor): void {
 function layItOut(): void {
   layout.top = 0
   layout.extra = 0
+  layout.below = 0
   scrolled = []
   over(Element.prototype, 'getBoundingClientRect', { writable: true, value(this: Element) { return isScroller(this) ? rect(0, BOX) : isLine(this) ? rect(lineAt() - layout.top, LINE) : rect(0, 0) } })
   over(Element.prototype, 'scrollTop', { get(this: Element) { return isScroller(this) ? layout.top : 0 }, set(this: Element, v: number) { if (isScroller(this)) layout.top = clamp(v) } })
@@ -308,6 +309,30 @@ describe('a raised cause is seen only when the week line is inside the box', () 
     await scrollTo(0)
     expect(lineInBox()).toBe(false)
     expect(drawn()).toEqual([])
+  })
+
+  it('a line cut by the lower edge of the box is not counted; whole inside it, it is', async () => {
+    await mount({ ask: false, view: 'advanced' })
+    await arrive()
+    await scrollTo(lineAt() + LINE - BOX - 10)
+    // Its top edge is in the box, its foot is under it.
+    expect(lineAt() - layout.top).toBeLessThan(BOX)
+    expect(lineInBox()).toBe(false)
+    expect(drawn()).toEqual([])
+    await scrollTo(lineAt() + LINE - BOX)
+    expect(drawn()).toEqual(CAUSES)
+  })
+
+  it('a line scrolled out above the box is not counted', async () => {
+    layout.below = 400
+    await mount({ ask: false, view: 'advanced' })
+    await arrive()
+    const w = told()
+    await scrollTo(lineAt() + LINE + 5)
+    expect(lineAt() + LINE - layout.top).toBeLessThan(0)
+    expect(drawn()).toEqual([])
+    expect(w.all()).toEqual([])
+    w.stop()
   })
 
   it('opened from Slow, the line kept in sight is counted once the cards are there', async () => {
