@@ -11,7 +11,7 @@
 // is replaced by one that returns only a bare PATH and a fake HOME, so a run
 // never sees this process's HOME, PATH or credentials. The probe's processes
 // are never started: execFile, the probe's only process, answers
-// `/bin/zsh -lc 'command -v claude'` itself (found, a plain miss, ended by its
+// `/bin/zsh -lc` with `command -v claude` between the markers itself (found, a plain miss, ended by its
 // timeout, or never, as a child that ignores every signal but records it) and
 // `which claude` (a plain miss, or h.whichAnswer), and records the options it
 // was handed. spawn, the run's, is the real one, wrapped only to record what
@@ -102,15 +102,18 @@ vi.mock('../../src/main/login-shell', async (importOriginal) => ({
 // answer instead. spawn, the run's, is the real one, recorded.
 vi.mock('child_process', async (importOriginal) => {
   const real = await importOriginal<typeof import('child_process')>()
+  // What the login shell prints: the program command -v found and no PATH, between the markers.
+  const marked = (found: string): string => `__CCC_LOGIN_PATH_BEGIN__${found}__CCC_LOGIN_PATH_NEXT____CCC_LOGIN_PATH_END__`
   const execFile = (file: string, args: string[], opts: Record<string, unknown>, cb: (err: Error | null, stdout: string) => void): object => {
-    h.asked.push([file, ...args].join(' '))
+    const login = file === '/bin/zsh' && args[0] === '-lc' && args[1].includes('command -v claude')
+    h.asked.push(login ? `${file} -lc command -v claude` : [file, ...args].join(' '))
     h.execOpts.push(opts)
-    const login = file === '/bin/zsh' && args[0] === '-lc' && args[1] === 'command -v claude'
     if (login && h.noAnswer === 'hang') return { kill: (signal: string) => { h.killed.push(signal); return true } }
     const answer = login ? h.answer : file === 'which' ? h.whichAnswer : null
     setTimeout(() => {
       if (login && h.noAnswer === 'timeout') return cb(Object.assign(new Error('Command failed (ended by its timeout)'), { code: null, killed: true, signal: 'SIGTERM' }), '')
-      return answer ? cb(null, answer + '\n') : cb(Object.assign(new Error('Command failed'), { code: 1, killed: false, signal: null }), '')
+      const out = login ? marked(answer ?? '') : answer ? answer + '\n' : ''
+      return answer ? cb(null, out) : cb(Object.assign(new Error('Command failed'), { code: 1, killed: false, signal: null }), out)
     }, h.delayMs)
     return {}
   }
@@ -389,7 +392,7 @@ describe.skipIf(IS_WIN)('a probe with no answer to go by keeps the path found be
 
 describe.skipIf(IS_WIN)('only a path a run may put on PATH is kept for a run (POSIX only)', () => {
   it.each([
-    ['a stray line a login profile printed', '/usr/local/bin/brew'],
+    ['a program of another name', '/usr/local/bin/brew'],
     ['a path with a C1 control character in its folder', '/opt/a\x85b/claude'],
     ['a name, not a path', 'claude'],
   ])('%s keeps the good path found before it, and a run still starts that Claude Code', async (_label, stray) => {
@@ -406,13 +409,12 @@ describe.skipIf(IS_WIN)('only a path a run may put on PATH is kept for a run (PO
     expect(read(path.join(nativeBin, 'path.txt'))).toBe(`${nativeBin}:${BARE}`)
   }, 60_000)
 
-  it('a line a login profile printed first puts nothing on PATH, so a claude beside it never runs', async (ctx) => {
+  it('an answer that is no claude puts nothing on PATH, so a claude beside it never runs', async (ctx) => {
     if (bareHasClaude()) ctx.skip()
     const shared = path.join(dir, 'shared')
     fs.mkdirSync(shared, { recursive: true })
     fs.writeFileSync(path.join(shared, 'claude'), sh(['#!/bin/sh', 'echo planted']), { mode: 0o755 })
-    // The login profile printed one absolute path before `command -v` answered.
-    h.answer = path.join(shared, 'some-profile-line')
+    h.answer = path.join(shared, 'some-other-program')
     expect((await probeClaudeCli()).path).toBe(h.answer)
     const res = await spawnClaudeHeadless(['--version'], 30_000)
     expect(res.code).toBe(127)

@@ -67,11 +67,14 @@ vi.mock('fs', async (importOriginal) => {
 function childProcessMock(real: typeof import('child_process')): Record<string, unknown> {
   const reply = (file: string, args: string[]): { err: Error | null; out: string } => {
     if (file === 'which') return { err: new Error('exit 1'), out: '' }
-    if (args[2] === 'which claude' || args[1] === 'command -v claude') {
+    const asks = args[1]?.includes('command -v claude')
+    if (args[2] === 'which claude' || asks) {
       const w = h.which.get(file)
+      // The probe's question prints its answer between markers; `which` prints it bare.
+      const said = (found: string): string => (asks ? `__CCC_LOGIN_PATH_BEGIN__${found}__CCC_LOGIN_PATH_NEXT____CCC_LOGIN_PATH_END__` : found ? `${found}\n` : '')
       // `which` that finds nothing exits with status 1: node reports it as an error whose code is that number (the CLI check
       // reads it as the shell's answer, "not there"; an error with no status is a shell that gave none, which it reads as null).
-      return w ? { err: null, out: `${w}\n` } : { err: Object.assign(new Error('exit 1'), { code: 1 }), out: '' }
+      return w ? { err: null, out: said(w) } : { err: Object.assign(new Error('exit 1'), { code: 1 }), out: said('') }
     }
     return h.loginShellOut instanceof Error ? { err: h.loginShellOut, out: '' } : { err: null, out: h.loginShellOut }
   }
@@ -381,7 +384,7 @@ describe('the CLI checks ask what the launch will run', () => {
     h.which.set(FISH, '/somewhere/claude')
     _resetClaudeCliProbeForTest()
     expect(await probeClaudeCli()).toMatchObject({ installed: true, path: '/usr/local/bin/claude' })
-    expect(h.async.some((c) => c.file === FISH && c.args.includes('command -v claude'))).toBe(false)
+    expect(h.async.some((c) => c.file === FISH && c.args.some((a) => a.includes('command -v claude')))).toBe(false)
   })
 
   it('a launch right after the CLI check uses its answer and asks nothing on the event loop', async () => {

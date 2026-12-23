@@ -88,8 +88,10 @@ export function shFamilyLoginShell(
   return isShFamilyShell(shell) ? shell : defaultLoginShell({ ...env, SHELL: '' }, platform, exists)
 }
 
-/** The markers around the PATH a login shell reports (LOGIN_SHELL_PATH_COMMAND). */
+/** The markers around what a login shell reports (LOGIN_SHELL_PATH_COMMAND,
+ *  loginShellFindCommand), and the one between a program and the PATH. */
 const LOGIN_PATH_BEGIN = '__CCC_LOGIN_PATH_BEGIN__'
+const LOGIN_PATH_NEXT = '__CCC_LOGIN_PATH_NEXT__'
 const LOGIN_PATH_END = '__CCC_LOGIN_PATH_END__'
 
 /** What a login shell outside the sh family runs to report the PATH it
@@ -102,25 +104,81 @@ const LOGIN_PATH_END = '__CCC_LOGIN_PATH_END__'
  *  launcher's own login profile, together. */
 export const LOGIN_SHELL_PATH_COMMAND = `/bin/sh -c 'printf "%s%s%s" ${LOGIN_PATH_BEGIN} "$PATH" ${LOGIN_PATH_END}'`
 
+/** A plain program name (no separator, not `.` or `..`). */
+function plainProgramName(name: string): boolean {
+  return typeof name === 'string' && name !== '' && name !== '.' && name !== '..' && !name.includes('/') && !name.includes('\0')
+}
+
 /** A PATH value with only its absolute entries (`/...`), or null when none is. */
 export function absolutePosixPathEntries(value: string): string | null {
   const kept = value.split(':').filter((p) => p.startsWith('/'))
   return kept.length ? kept.join(':') : null
 }
 
-/** The PATH between the markers in a login shell's output: a profile may
- *  print before or after it, so only the text between the LAST opening
- *  marker and the first closing marker after it counts, with only its
- *  absolute entries kept. Null when there is no such text. */
-export function extractLoginShellPath(out: string): string | null {
+/** The text between the markers in a login shell's output, or null: a profile
+ *  may print before or after it, so only what lies between the LAST opening
+ *  marker and the first closing marker after it is read. */
+function betweenMarkers(out: string): string | null {
   const open = out.lastIndexOf(LOGIN_PATH_BEGIN)
   if (open < 0) return null
   const start = open + LOGIN_PATH_BEGIN.length
   const end = out.indexOf(LOGIN_PATH_END, start)
-  if (end < 0) return null
-  const value = out.slice(start, end)
-  if (!value || /[\r\n\0]/.test(value)) return null
-  return absolutePosixPathEntries(value)
+  return end < 0 ? null : out.slice(start, end)
+}
+
+/** A PATH as a login shell printed it: its absolute entries, or null. */
+function printedPath(value: string): string | null {
+  return !value || /[\r\n\0]/.test(value) ? null : absolutePosixPathEntries(value)
+}
+
+/** The PATH between the markers in a login shell's output (betweenMarkers),
+ *  with only its absolute entries kept. Null when there is no such text. */
+export function extractLoginShellPath(out: string): string | null {
+  const value = betweenMarkers(out)
+  return value === null ? null : printedPath(value)
+}
+
+/** What a sh-family login shell runs to say where `program` is and which PATH
+ *  it looked in: `command -v`'s answer and then the PATH, between the
+ *  markers; it exits with `command -v`'s status, so a plain "not found" stays
+ *  one. `if` keeps a profile's `set -e` from ending the shell before it has
+ *  printed. */
+export function loginShellFindCommand(program: string): string {
+  if (!/^[A-Za-z0-9._-]+$/.test(program) || !plainProgramName(program)) throw new Error('loginShellFindCommand: not a plain program name')
+  return `if p=$(command -v ${program}); then s=0; else s=$?; fi; printf '%s%s%s%s%s' ${LOGIN_PATH_BEGIN} "$p" ${LOGIN_PATH_NEXT} "$PATH" ${LOGIN_PATH_END}; exit $s`
+}
+
+/** What loginShellFindCommand printed, read between the markers only: what
+ *  `command -v` found (empty for nothing) and the PATH's absolute entries
+ *  (null when it has none). Null when the output holds no such answer. */
+export function readLoginShellFind(out: string): { found: string; path: string | null } | null {
+  const body = betweenMarkers(out)
+  const mid = body === null ? -1 : body.lastIndexOf(LOGIN_PATH_NEXT)
+  if (body === null || mid < 0) return null
+  return { found: body.slice(0, mid), path: printedPath(body.slice(mid + LOGIN_PATH_NEXT.length)) }
+}
+
+/** The last PATH a login shell gave, absolute folders only, kept for the
+ *  programs the app starts (keepLoginShellPath). `own`: from the user's own
+ *  login shell, not from the launcher's. */
+let keptPath: { path: string; own: boolean } | null = null
+
+/** Keep `value`, a PATH a login shell gave: a newer answer replaces the kept
+ *  one, and no PATH never does. `own` false for the launcher's sh-family shell
+ *  of a fish or PowerShell user: it never replaces what the user's own shell
+ *  gave. */
+export function keepLoginShellPath(value: string | null, own = true): void {
+  const path = value === null ? null : absolutePosixPathEntries(value)
+  if (path && (own || !keptPath?.own)) keptPath = { path, own }
+}
+
+export function keptLoginShellPath(): string | null {
+  return keptPath?.path ?? null
+}
+
+/** Test seam: forget the kept PATH. */
+export function _resetKeptLoginShellPathForTest(): void {
+  keptPath = null
 }
 
 /** The login shell asked for the PATH a Claude session's launcher carries
@@ -181,6 +239,7 @@ export function loginShellPathReadAsync(shell: string, env: NodeJS.ProcessEnv, t
           return
         }
         const path = extractLoginShellPath(String(stdout ?? ''))
+        keepLoginShellPath(path)
         resolve(path === null ? { outcome: 'none' } : { outcome: 'path', path })
       })
     } catch {
@@ -195,11 +254,6 @@ export function loginShellPathReadAsync(shell: string, env: NodeJS.ProcessEnv, t
 export async function loginShellPathAsync(shell: string, env: NodeJS.ProcessEnv, timeoutMs = LOGIN_SHELL_PATH_TIMEOUT_MS): Promise<string | null> {
   const read = await loginShellPathReadAsync(shell, env, timeoutMs)
   return read.outcome === 'path' ? read.path : null
-}
-
-/** A plain program name (no separator, not `.` or `..`). */
-function plainProgramName(name: string): boolean {
-  return typeof name === 'string' && name !== '' && name !== '.' && name !== '..' && !name.includes('/') && !name.includes('\0')
 }
 
 /** A file this process's user may run: a regular file, and run access for

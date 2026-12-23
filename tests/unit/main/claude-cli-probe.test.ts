@@ -79,6 +79,12 @@ function answer(index: number, stdout: string | null): void {
   else call.done(null, stdout)
 }
 
+/** What a sh-family login shell prints for the probe's question: the program
+ *  `command -v` found and its PATH, between the markers. */
+const marked = (found: string, pathValue = ''): string => `__CCC_LOGIN_PATH_BEGIN__${found}__CCC_LOGIN_PATH_NEXT__${pathValue}__CCC_LOGIN_PATH_END__`
+/** The login shell's answer to the Nth spawn: it found `found`. */
+const shellSays = (index: number, found: string): void => answer(index, marked(found))
+
 /** Let the awaited microtasks between two sequential probes run. */
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
 
@@ -393,12 +399,12 @@ describe('probeClaudeCli on POSIX', () => {
 
   it('asks the LOGIN shell first, so a Homebrew/nvm install is seen', async () => {
     const p = probeClaudeCli()
-    answer(0, '/opt/homebrew/bin/claude\n')
+    shellSays(0, '/opt/homebrew/bin/claude')
     const result = await p
     expect(result.installed).toBe(true)
     expect(result.path).toBe('/opt/homebrew/bin/claude')
     expect(calls()[0].bin).toBe('/bin/zsh')
-    expect(calls()[0].args).toEqual(['-lc', 'command -v claude'])
+    expect(calls()[0].args).toEqual(['-lc', expect.stringContaining('command -v claude')])
   })
 
   it('falls back to `which` when the login shell probe cannot run', async () => {
@@ -449,7 +455,7 @@ describe('probeClaudeCli does not block the main process', () => {
     expect(calls()).toHaveLength(1)
     await settle()
     expect(settled).toBe(false)
-    answer(0, '/usr/local/bin/claude')
+    shellSays(0, '/usr/local/bin/claude')
     await settle()
     expect(settled).toBe(true)
   })
@@ -462,7 +468,7 @@ describe('overlapping probes coalesce onto ONE probe', () => {
   it('twenty concurrent callers spawn one process and share one answer', async () => {
     const promises = Array.from({ length: 20 }, () => probeClaudeCli())
     expect(calls()).toHaveLength(1)
-    answer(0, '/usr/local/bin/claude')
+    shellSays(0, '/usr/local/bin/claude')
     const results = await Promise.all(promises)
     expect(calls()).toHaveLength(1)
     for (const r of results) expect(r).toEqual(results[0])
@@ -470,12 +476,12 @@ describe('overlapping probes coalesce onto ONE probe', () => {
 
   it('the guard COALESCES rather than caches — the next call after it settles re-probes', async () => {
     const first = probeClaudeCli()
-    answer(0, '/usr/local/bin/claude')
+    shellSays(0, '/usr/local/bin/claude')
     expect((await first).installed).toBe(true)
 
     const second = probeClaudeCli()
     expect(calls()).toHaveLength(2)
-    answer(1, '/opt/elsewhere/claude')
+    shellSays(1, '/opt/elsewhere/claude')
     expect((await second).path).toBe('/opt/elsewhere/claude')
   })
 
@@ -491,10 +497,6 @@ describe('overlapping probes coalesce onto ONE probe', () => {
 // The one marked question (lane FLT43): the answer is read between the markers
 // only, and the PATH the shell gave is kept for the app's own starts.
 describe('a login shell whose profile prints (POSIX)', () => {
-  const BEGIN = '__CCC_LOGIN_PATH_BEGIN__'
-  const NEXT = '__CCC_LOGIN_PATH_NEXT__'
-  const END = '__CCC_LOGIN_PATH_END__'
-  const marked = (found: string, pathValue: string): string => `${BEGIN}${found}${NEXT}${pathValue}${END}`
   const miss = (stdout: string): void => calls()[calls().length - 1].done(Object.assign(new Error('exit 1'), { code: 1 }), stdout)
   beforeEach(async () => {
     platform.value = 'darwin'
@@ -521,7 +523,7 @@ describe('a login shell whose profile prints (POSIX)', () => {
     const command = calls()[0].args[1]
     expect(calls()[0].args[0]).toBe('-lc')
     expect(command).toContain('command -v claude')
-    expect(command).toContain(`"$PATH" ${END}`)
+    expect(command).toContain('"$PATH" __CCC_LOGIN_PATH_END__')
     expect(command.endsWith('exit $s')).toBe(true)
   })
 
