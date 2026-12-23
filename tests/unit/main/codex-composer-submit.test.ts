@@ -43,6 +43,7 @@ import {
   type ComposerSubmitDeps,
 } from '../../../src/main/providers/codex/composer-submit'
 import { codexComposerDraft, codexPickerShown, type ScreenLine } from '../../../src/shared/codex-screen'
+import { pasteClipboardIntoCodexComposer } from '../../../src/main/providers/codex/session-screen'
 
 const P = String.fromCharCode(0x203a)
 const DOT = String.fromCharCode(0xb7)
@@ -1596,5 +1597,67 @@ describe('#880: the Enter over a prompt that cannot be read, and a prompt with n
       expect(await submitToCodexComposer(MARKER, { ...s.deps, readScreen: () => screen }, { readyWaitMs: 1_000, explain: true }), why).toEqual({ delivered: false, reason: 'busy-timeout', why })
       expect(s.writes).toEqual([])
     }
+  })
+})
+
+// #880: Codex draws a composer before its session takes anything. The door
+// waits for that start, says so, and then types.
+describe('Codex\'s start screen', () => {
+  const HEAD = ['', '  >_ OpenAI Codex (v0.179.0)']
+  const WIDTH = 100
+  const rows = (texts: string[]): ScreenLine[] => texts.map((text) => (text === `${P} ` ? { text: `${P} Ask Codex to do anything`, typed: P } : plain(text)))
+  const loading = (): ScreenLine[] => rows([...HEAD, '     loading', '', '', `${P} `, '', '  ? for shortcuts'])
+  const bare = (): ScreenLine[] => rows([...HEAD, '     work', '', '', `${P} `, '', '  ? for shortcuts'])
+  const up = (typed: string): ScreenLine[] => rows([...HEAD, '     work', '', typed ? `${P} ${typed}` : `${P} `, '', `  GPT-5.5 medium ${DOT} C:\\work`])
+
+  /** A run whose screen is `start` until `upAt`, then the prompt. */
+  const starting = (start: () => ScreenLine[], upAt: number) => {
+    let t = 0
+    let typed = ''
+    const writes: Array<{ at: number; data: string }> = []
+    const waited: number[] = []
+    const deps: ComposerSubmitDeps = {
+      readScreen: () => (t < upAt ? start() : up(typed)),
+      write: (data) => { writes.push({ at: t, data }); typed = data === ENTER ? '' : typed + data },
+      live: () => true,
+      now: () => t,
+      sleep: async (ms) => { t += ms },
+      size: () => ({ cols: WIDTH, rows: 30 }),
+    }
+    return { deps, writes, waited, time: () => t, opts: { readyWaitMs: 5_000, explain: true, onWaiting: () => { waited.push(t) } } }
+  }
+
+  it('a loading row: waited for past the door\'s own wait, said, then typed', async () => {
+    const run = starting(loading, 8_000)
+    expect(await submitToCodexComposer('carry on', run.deps, run.opts)).toEqual({ delivered: true })
+    expect(run.writes[0]).toMatchObject({ data: 'carry on' })
+    expect(run.writes[0].at).toBeGreaterThanOrEqual(8_000)
+    expect(run.waited).toHaveLength(1)
+    expect(run.waited[0]).toBeLessThan(500)
+  })
+
+  it('a loading row that never goes: given up after the start wait, as Codex still starting', async () => {
+    const run = starting(loading, Number.POSITIVE_INFINITY)
+    expect(await submitToCodexComposer('carry on', run.deps, run.opts)).toEqual({ delivered: false, reason: 'busy-timeout', why: 'starting' })
+    expect(run.writes).toEqual([])
+    expect(run.time()).toBeGreaterThanOrEqual(120_000)
+  })
+
+  it('no loading word and no footer (a model footer turned off): typed once it has stood', async () => {
+    const run = starting(bare, Number.POSITIVE_INFINITY)
+    let typed = ''
+    run.deps.readScreen = () => (typed ? up(typed) : bare())
+    run.deps.write = (data) => { run.writes.push({ at: run.time(), data }); typed = data === ENTER ? '' : typed + data }
+    expect(await submitToCodexComposer('carry on', run.deps, run.opts)).toEqual({ delivered: true })
+    expect(run.writes[0].at).toBeGreaterThanOrEqual(15_000)
+    expect(run.writes[0].at).toBeLessThan(20_000)
+    expect(run.waited).toHaveLength(1)
+  })
+
+  it('a picture press waits for the start as a text does', async () => {
+    const run = starting(loading, 8_000)
+    await pasteClipboardIntoCodexComposer('<key>', 'look at it', run.deps, { readyWaitMs: 5_000, placeholderWaitMs: 1_000 })
+    expect(run.writes[0]).toMatchObject({ data: '<key>' })
+    expect(run.writes[0].at).toBeGreaterThanOrEqual(8_000)
   })
 })
