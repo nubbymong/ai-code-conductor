@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest'
 import { Terminal } from '@xterm/headless'
 import {
   codexCommandTyped, codexComposerDraft, codexComposerRows, codexDialogShown, codexListShown, codexTextTyped,
-  codexQuestionReading, readCodexScreen, readXtermScreen, type ScreenLine,
+  codexFootedReads, codexPromptBoxText, codexQuestionReading, readCodexScreen, readXtermScreen, type ScreenLine,
 } from '../../../src/shared/codex-screen'
 import { pasteShown } from '../../helpers/codex-paste-shown'
 
@@ -303,6 +303,27 @@ describe('#880: a draft with blank lines and no footer', () => {
     const lines = [...top, placeholder(), line(''), under, line('')]
     expect(codexComposerDraft(lines)).toBe('')
     expect(readCodexScreen(lines)).toMatchObject({ screen: 'ready', text: '' })
+  })
+})
+
+// Codex redraws in parts: a read can catch only the beginning of its dim placeholder. That is no reading of the box:
+// never the user's own text, never an empty prompt.
+describe('#880: a placeholder drawn only in part is no reading', () => {
+  const drawn = (words: string, typed = GLYPH): ScreenLine[] => screen([{ text: `${GLYPH} ${words}`, typed, width: WIDTH, end: words.length + 2 }], FOOTER)
+
+  it.each(['A', 'Ask Codex t', 'Ask Codex to do anythin', 'Ask a follow-up q'])('"%s", dim: no draft, no box text, and the typing looks again', (words) => {
+    const lines = drawn(words)
+    expect(codexComposerDraft(lines)).toBeNull()
+    expect(codexPromptBoxText(lines)).toBeNull()
+    expect(codexFootedReads()(lines)).toBeNull()
+    expect(readCodexScreen(lines).text, 'and it is not read as an empty prompt').toBe(words)
+  })
+
+  it('the same words bright are the user\'s own text', () => {
+    const lines = drawn('Ask Codex t', `${GLYPH} Ask Codex t`)
+    expect(codexComposerDraft(lines)).toBe('AskCodext')
+    expect(codexPromptBoxText(lines)).toBe('AskCodext')
+    expect(codexFootedReads()(lines)).toBe(lines)
   })
 })
 

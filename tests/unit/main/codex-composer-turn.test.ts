@@ -536,6 +536,24 @@ describe('#868: a screen Codex has only half drawn says nothing about what the b
     expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
   })
 
+  // Codex redraws in parts, and one read can catch its own dim placeholder half drawn (seen in the CI run of the real
+  // CLI). That says nothing of the box: not the user's text, and not an empty prompt.
+  const torn = (running: boolean): ScreenLine[] => [plain('  p11 reply'), ...(running ? [plain(`${BULLET} Working (2s ${BULLET} esc to interrupt)`)] : []), { text: `${P} Ask Codex t`, typed: P }, plain(`  gpt-5.5 medium ${DOT} /tmp/work`)]
+  it.each([
+    ['in a running turn', 'after the "/"', 0, true, TEXT],
+    ['in a running turn', 'after the text', 1, true, TEXT],
+    ['at an idle prompt', 'after the "/"', 0, false, TEXT],
+    ['at an idle prompt', 'after the text', 1, false, TEXT],
+    ['for a command', 'after the "/"', 0, false, '/goal pause'],
+    ['for a command', 'after the text', 1, false, '/goal pause'],
+  ] as const)('one read of a half-drawn placeholder %s, %s: the text goes, and nothing is left', async (_where, _when, write, running, text) => {
+    const s = codex({ turnEndsAt: running ? 60_000 : 0, half: { write, from: 1, to: 1, rows: torn(running) } })
+    expect(await take(s, text, text.startsWith('/') ? { command: true } : {})).toEqual({ delivered: true })
+    expect(s.writes).toEqual(['/', `${TAKE_BACK_JOIN_KEY}${paste(text)}`, SEND])
+    expect(s.sent).toEqual([{ text, inTurn: running }])
+    expect(s.composer).toBe('')
+  })
+
   // Two half screens seen on macOS: the banner box, the tip and the last message sent, its blank rows round it.
   const bar = String.fromCharCode(0x2502)
   const rule = (left: number, right: number): string => `${String.fromCharCode(left)}${String.fromCharCode(0x2500).repeat(44)}${String.fromCharCode(right)}`
