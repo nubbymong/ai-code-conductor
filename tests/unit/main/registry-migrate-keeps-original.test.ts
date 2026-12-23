@@ -8,9 +8,10 @@
 // saved, and the log names the value (never the value itself).
 //
 // reg.exe is never started: child_process is replaced by a fake that keeps
-// its keys in memory and answers query, add and delete the way reg.exe does,
-// and the platform is forced to Windows so the registry branch runs.
+// its keys in memory and answers query, export, add and delete the way reg.exe
+// does, and the platform is forced to Windows so the registry branch runs.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { answerRegExport } from '../../helpers/reg-export'
 
 const h = vi.hoisted(() => ({
   keys: new Map<string, Map<string, string>>(),
@@ -24,6 +25,7 @@ vi.mock('child_process', () => ({
     h.calls.push([...args])
     const [verb, key] = args
     const values = h.keys.get(key)
+    if (verb === 'export') return answerRegExport(args, h.keys)
     if (verb === 'query') {
       if (!values || values.size === 0) throw new Error('ERROR: The system was unable to find the specified registry key or value.')
       if (args[2] === '/v') {

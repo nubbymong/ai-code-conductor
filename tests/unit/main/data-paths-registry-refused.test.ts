@@ -25,6 +25,7 @@ const h = vi.hoisted(() => ({
 vi.mock('child_process', () => ({
   execFileSync: (_file: string, args: string[]) => {
     if (args[0] === 'add') { h.adds.push([...args]); return h.add() }
+    // No key is there: query and export both fail, as reg.exe does.
     throw new Error('not there')
   },
 }))

@@ -6,6 +6,7 @@
 // forced to Windows so every runner checks the Windows branch; no process is
 // started (child_process is mocked).
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { answerRegExport } from '../../helpers/reg-export'
 
 const h = vi.hoisted(() => ({
   execFileSync: [] as Array<{ file: string; args: string[]; opts: Record<string, unknown> }>,
@@ -14,13 +15,18 @@ const h = vi.hoisted(() => ({
   spawn: [] as Array<{ file: string; args: string[]; opts: Record<string, unknown> }>,
   execSync: [] as string[],
   regOut: '',
+  /** The keys `export` writes from. */
+  regKeys: new Map<string, Map<string, string>>(),
 }))
 
 vi.mock('child_process', async (importOriginal) => {
   const real = await importOriginal<typeof import('child_process')>()
   return {
     ...real,
-    execFileSync: (file: string, args: string[], opts: Record<string, unknown>) => { h.execFileSync.push({ file, args, opts }); return h.regOut },
+    execFileSync: (file: string, args: string[], opts: Record<string, unknown>) => {
+      h.execFileSync.push({ file, args, opts })
+      return args[0] === 'export' ? answerRegExport(args, h.regKeys) : h.regOut
+    },
     execFile: (file: string, args: string[], opts: Record<string, unknown>, cb?: () => void) => { h.execFile.push({ file, args, opts }); cb?.(); return { pid: 1 } },
     spawnSync: (file: string, args: string[], opts: Record<string, unknown>) => { h.spawnSync.push({ file, args, opts }); return { status: 0 } },
     spawn: (file: string, args: string[], opts: Record<string, unknown>) => {
@@ -64,6 +70,7 @@ beforeEach(() => {
   h.spawn.length = 0
   h.execSync.length = 0
   h.regOut = ''
+  h.regKeys.clear()
   Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
   setRoot('C:\\Windows')
 })
@@ -75,6 +82,7 @@ afterEach(() => {
 describe('helper tools start from the system folder', () => {
   it('the registry reads and writes run reg.exe by its full path, with an argument list', () => {
     h.regOut = '    DataDir    REG_SZ    D:\\data\n'
+    h.regKeys.set('HKCU\\Software\\AI Code Conductor', new Map([['DataDir', 'D:\\data']]))
     expect(readRegistry('DataDir')).toBe('D:\\data')
     expect(writeRegistry('DataDir', 'E:\\x y')).toBe(true)
     migrateRegistryKeys()

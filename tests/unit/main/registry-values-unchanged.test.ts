@@ -9,17 +9,20 @@
 // never started here: child_process is replaced outright, and the platform
 // is forced to Windows so the registry branch runs.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { answerRegExport } from '../../helpers/reg-export'
 
 const h = vi.hoisted(() => ({
   calls: [] as Array<{ file: string; args: string[]; opts: Record<string, unknown> }>,
   /** What reg.exe prints for a call, by its arguments; a throw for a key or value that is not there. */
   answer: (_args: string[]): string => { throw new Error('not there') },
+  /** The keys `export` writes from, by HKCU\... path: a key not here is not there. */
+  keys: new Map<string, Map<string, string>>(),
 }))
 
 vi.mock('child_process', () => ({
   execFileSync: (file: string, args: string[], opts: Record<string, unknown>) => {
     h.calls.push({ file, args: [...args], opts })
-    return h.answer(args)
+    return args[0] === 'export' ? answerRegExport(args, h.keys) : h.answer(args)
   },
 }))
 vi.mock('../../../src/main/windows-programs', () => ({ systemTool: (rel: string) => `C:\\Windows\\System32\\${rel}` }))
@@ -42,6 +45,7 @@ function added(): { value: string; argc: number } {
 beforeEach(() => {
   h.calls.length = 0
   h.answer = () => { throw new Error('not there') }
+  h.keys.clear()
   Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
 })
 afterEach(() => {
@@ -68,6 +72,7 @@ describe('a value reaches reg.exe as one argument, unchanged', () => {
 
   it('a value read back keeps every character', () => {
     const value = 'E:\\Work 100% %TEMP% now!'
+    h.keys.set(BRAND, new Map([['DataDirectory', value]]))
     h.answer = (args) => (args[1] === BRAND ? `\r\n${BRAND}\r\n    DataDirectory    REG_SZ    ${value}\r\n\r\n` : (() => { throw new Error('not there') })())
     expect(readRegistry('DataDirectory')).toBe(value)
     expect(h.calls[0].args).toEqual(['query', BRAND, '/v', 'DataDirectory'])
@@ -77,6 +82,7 @@ describe('a value reaches reg.exe as one argument, unchanged', () => {
   it('a value copied forward from an earlier key keeps every character', () => {
     const legacy = 'HKCU\\Software\\Claude Command Center'
     const value = 'F:\\Data 100% %APPDATA% done!'
+    h.keys.set(legacy, new Map([['DataDirectory', value]]))
     h.answer = (args) => {
       if (args[0] === 'add') return ''
       if (args[0] === 'query' && args[1] === legacy && args.length === 2) return `\r\n${legacy}\r\n    DataDirectory    REG_SZ    ${value}\r\n\r\n`
@@ -178,6 +184,7 @@ describe('a value read back is its whole line', () => {
     for (const sep of [LS, PS]) {
       const value = `D:\\src${sep}more`
       h.calls.length = 0
+      h.keys.set(BRAND, new Map([['SourcePath', value]]))
       h.answer = (args) => (args[1] === BRAND ? `\r\n${BRAND}\r\n    SourcePath    REG_SZ    ${value}\r\n\r\n` : (() => { throw new Error('not there') })())
       expect(readRegistry('SourcePath')).toBe(value)
     }
@@ -188,6 +195,7 @@ describe('a value read back is its whole line', () => {
     const legacy = 'HKCU\\Software\\Claude Command Center'
     const value = `D:\\src${LS}more`
     h.calls.length = 0
+    h.keys.set(legacy, new Map([['SourcePath', value]]))
     vi.mocked(logWarn).mockClear()
     h.answer = (args) => {
       if (args[0] === 'add') return ''
