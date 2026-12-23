@@ -564,7 +564,7 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
                   />
                   <span>
                     Select and right-click to copy, instead of the assistant taking the mouse
-                    <span className="block text-[10px] text-[var(--text-muted)]">With nothing selected, a right-click pastes on the input line only, and opens the menu anywhere else. Clicking to expand is off.</span>
+                    <span className="block text-[10px] text-[var(--text-muted)]">With nothing selected, a right-click pastes on the input line and opens the menu anywhere else.</span>
                     <TerminalReach setting="classicTerminalCopyPaste" />
                   </span>
                 </label>
