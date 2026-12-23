@@ -648,6 +648,7 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
 
               <Section title="App log" icon={<path d="M4 4l8 8M4 12l8-8" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />}>
                 <button
+                  data-testid="settings-open-logs"
                   onClick={openDebugFolder}
                   className="text-[11px] text-blue hover:text-blue/80 transition-colors"
                 >

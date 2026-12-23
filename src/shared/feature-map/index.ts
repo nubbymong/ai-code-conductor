@@ -4,6 +4,7 @@
 // judges it; docs/agent-conventions.md ("Feature map") says how to add to it;
 // ADR-065 says why it is shaped so.
 import { ACCOUNTS_FEATURES } from './accounts'
+import { APP_FEATURES } from './app'
 import { LAYERS } from './layers'
 import { MACHINES_FEATURES } from './machines'
 import { SERVICES_FEATURES } from './services'
@@ -23,6 +24,7 @@ export const FEATURE_MAP: readonly MapLayer[] = [
   { ...LAYERS[5], features: STRIP_FEATURES },
   { ...LAYERS[6], features: TERMINAL_FEATURES },
   { ...LAYERS[7], features: SERVICES_FEATURES },
+  { ...LAYERS[8], features: APP_FEATURES },
 ]
 
 /** What is not on the map yet. Every other list (menus, settings, pages,
@@ -198,7 +200,7 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/settings/CustomCommandsTab.tsx': 9,
     'src/renderer/components/settings/LogsSettings.tsx': 5,
     'src/renderer/components/settings/TokenomicsSettings.tsx': 2,
-    'src/renderer/components/SettingsPage.tsx': 43,
+    'src/renderer/components/SettingsPage.tsx': 42,
     'src/renderer/components/SettingsRange.tsx': 1,
     'src/renderer/components/SetupDialog.tsx': 3,
     'src/renderer/components/sidebar/AskConductorDock.tsx': 15,
