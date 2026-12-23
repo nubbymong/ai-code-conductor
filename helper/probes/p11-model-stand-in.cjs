@@ -26,8 +26,9 @@
 // (helper/probes/p11-tool-server.cjs); `question`, request_user_input with two
 // choices (Codex offers it in Plan mode); `plan`, update_plan, which needs no
 // approval; `goal`, create_goal (a goal of the conversation's). A request of a code-mode model lists no
-// create_goal: its goal tools are nested in `functions:exec`, and the call is then a line of JavaScript for
-// exec that calls `goals__create_goal`. A held response the CLI closes itself is told as `held-closed`.
+// create_goal: its goal tools are nested in an `exec` whose description names them, and the call is then a line of
+// JavaScript for that exec that calls `goals__create_goal`. A held response the CLI closes itself is told as
+// `held-closed`.
 // With keepUserTexts, a request's event also carries every user item's text,
 // whole (`userTexts`), so a test can count what was sent, the reasoning effort
 // it asked for (`effort`), the tools it lists (`toolNames`) and the calls
@@ -252,11 +253,12 @@ function listedTools(body) {
 const GOAL_ARGS = { objective: 'p11 keep the notes short' };
 const GOAL_CODE = `const made = await tools.goals__create_goal(${JSON.stringify(GOAL_ARGS)});\ntext(made);`;
 
-/** Code mode's exec, the free-form tool a request lists: its name and namespace, or null. */
-function execTool(body) {
+/** Code mode's exec that names the goal tool (a request can list more than one exec), the free-form tool: its name
+ *  and namespace, or null. A new conversation of Codex 0.179.0, with a Persistent model listed, names none. */
+function goalExec(body) {
   for (const t of toolsOf(body)) {
     const inner = t && t.type === 'namespace' && Array.isArray(t.tools) ? t.tools : [t];
-    if (inner.some((u) => u && u.type === 'custom' && u.name === 'exec')) return { name: 'exec', ...(t.type === 'namespace' ? { namespace: t.name } : {}) };
+    if (inner.some((u) => u && u.type === 'custom' && u.name === 'exec' && String(u.description).includes('goals__create_goal'))) return { name: 'exec', ...(t.type === 'namespace' ? { namespace: t.name } : {}) };
   }
   return null;
 }
@@ -283,7 +285,7 @@ function scriptedCall(body, kind) {
     // Codex's own goal tool: what a model calls when the user asks for a goal.
     tool = byName('create_goal');
     args = GOAL_ARGS;
-    const exec = tool ? null : execTool(body);
+    const exec = tool ? null : goalExec(body);
     if (exec) return { ...exec, input: GOAL_CODE };
   } else if (kind === 'question') {
     tool = byName('request_user_input');
