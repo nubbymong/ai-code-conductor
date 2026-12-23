@@ -43,6 +43,10 @@ export const IPC = {
   WINDOW_IS_MAXIMIZED: 'window:isMaximized',
   WINDOW_MAXIMIZED_CHANGED: 'window:maximized-changed',
   WINDOW_CLOSE_REQUESTED: 'window:closeRequested',
+  // Issue #848: the window asks whether its size has settled (the screens, the
+  // system's moves; window-home.ts). No argument; an empty answer, when it has;
+  // the app's window only.
+  WINDOW_SETTLED: 'window:settled',
 
   // Dialog
   DIALOG_OPEN_FOLDER: 'dialog:openFolder',

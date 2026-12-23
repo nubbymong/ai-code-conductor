@@ -48,6 +48,7 @@ export const changelog: ChangelogEntry[] = [
     highlights: 'The window gives back the memory a terminal took while it was wider.',
     changes: [
       { type: 'fix', description: 'A terminal that was widened and then narrowed again kept its lines at the wider width in memory until its tab closed. Now, a moment after its width changes, it keeps them at the width it has, so the window gives that memory back.' },
+      { type: 'fix', description: 'When your screens sleep or are unplugged, the window goes back to the screen it was on once that screen returns, where and as you left it. While that screen is still away the window stays where the system put it. Under Linux with Wayland the app cannot place its window, so it stays there.' },
     ],
   },
   {

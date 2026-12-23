@@ -119,7 +119,10 @@ export function clampToVisibleDisplay(state: WindowState): WindowState {
   }
 }
 
-export function saveWindowStateFor(win: import('electron').BrowserWindow): void {
+/** `home`: the window's own screen while it is away from it (window-home.ts awayHome), which is then what is saved: a
+ *  quit while the screens are off opens on them again next time. */
+export function saveWindowStateFor(win: import('electron').BrowserWindow, home?: WindowState | null): void {
+  if (home) { saveWindowState(home); return }
   const bounds = win.getBounds()
   saveWindowState({
     x: bounds.x,

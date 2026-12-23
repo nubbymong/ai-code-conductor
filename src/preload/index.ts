@@ -252,6 +252,10 @@ export interface ElectronAPI {
     allowClose: () => void
     cancelClose: () => void
     isMaximized: () => Promise<boolean>
+    /** Answers once the window's size has settled: at once after a short quiet, or when a change of screen is over.
+     *  While the window's own screen is gone after a change it answers only at a user's input after a wait of some
+     *  seconds, with the size as it is (window-home.ts). */
+    settled: () => Promise<void>
     onMaximizedChanged: (callback: (maximized: boolean) => void) => () => void
     onCloseRequested: (callback: () => void) => () => void
   }
@@ -1399,6 +1403,7 @@ const electronAPI: ElectronAPI = {
     allowClose: () => ipcRenderer.send(IPC.WINDOW_ALLOW_CLOSE),
     cancelClose: () => ipcRenderer.send(IPC.WINDOW_CANCEL_CLOSE),
     isMaximized: () => ipcRenderer.invoke(IPC.WINDOW_IS_MAXIMIZED),
+    settled: () => ipcRenderer.invoke(IPC.WINDOW_SETTLED),
     onMaximizedChanged: (callback) => onChannel(IPC.WINDOW_MAXIMIZED_CHANGED, callback),
     onCloseRequested: (callback) => {
       const handler = () => callback()
