@@ -963,19 +963,21 @@ function shouldUseShell(cmd, platform) {
 }
 
 // -- launchTarget ---------------------------------------------------
-// How the picker starts codex (WP2): never through a shell option. A .cmd or
-// .bat shim runs through cmd.exe named by absolute path (ComSpec or
-// SystemRoot, in any spelling: Windows names are case-insensitive), AutoRun
-// and delayed expansion off, in the `/s /c ""<shim>" <args>"` form, passed
-// VERBATIM (`verbatim: true` -> spawnSync's windowsVerbatimArguments):
-// libuv's per-argument quoting would escape the inner quotes. cmd.exe still
-// parses the line, so a path or an argument carrying one of its
-// metacharacters is refused rather than quoted. Null = refused. Mirrors
-// codexCmdExeTarget in src/main/providers/codex/spawn.ts. `cwd`: the folder
-// it starts in. cmd.exe cannot start in a share or a device path (two
-// leading slashes of either kind), so the shim is never started there, nor
-// where that folder is not given (launchRefusal says why).
+// How codex is started (WP2): never through a shell option. A .cmd or .bat
+// shim runs through cmd.exe by the one rule for that line, here (#876): the
+// app's own launch reads it too (spawn.ts codexCmdExeTarget). cmd.exe is named
+// by absolute path (ComSpec or SystemRoot, in any spelling: Windows names are
+// case-insensitive), with AutoRun and delayed expansion off, in the
+// `/s /c ""<shim>" <args>"` form, passed VERBATIM (`verbatim`: spawnSync's
+// windowsVerbatimArguments; node-pty takes the words joined by spaces):
+// per-argument quoting would escape the inner quotes, and `/s` strips exactly
+// the outer pair. cmd.exe still parses the line, so a path or an argument
+// carrying one of its metacharacters is refused rather than quoted.
+// cmd.exe cannot start in a share or a device path (two leading slashes of
+// either kind), so the shim is never started there, nor where the list is
+// given no folder (launchRefusal says why).
 const CMD_EXE_NETWORK_FOLDER_RE = /^[\\/]{2}/
+const inNetworkFolder = (folder) => typeof folder === 'string' && CMD_EXE_NETWORK_FOLDER_RE.test(folder)
 const NETWORK_FOLDER_REFUSAL = 'Cannot start Codex in a network folder through this codex.cmd or codex.bat: open the folder from a mapped drive letter, or install the standalone Codex.'
 const CMD_UNSAFE_PATH_RE = /["%&^]/
 const CMD_UNSAFE_ARG_RE = /["%&^|<>!()\s]/
@@ -989,18 +991,24 @@ function envValue(env, name) {
   }
   return values.size === 1 ? [...values][0] : undefined
 }
-function launchTarget(cmd, args, platform, env, cwd) {
-  if (!shouldUseShell(cmd, platform)) return { file: cmd, args, verbatim: false }
-  if (typeof cwd !== 'string' || cwd === '' || CMD_EXE_NETWORK_FOLDER_RE.test(cwd)) return null
+// The line for a batch shim, or what stops it: 'shell' (no cmd.exe can be
+// named) or 'line' (the path or an argument would not pass unchanged).
+function cmdExeTarget(cmd, args, env) {
   const usable = (p) => typeof p === 'string' && WIN_ABSOLUTE_RE.test(p) && /[\\/]cmd\.exe$/i.test(p) && !CMD_UNSAFE_PATH_RE.test(p) && !hasControl(p)
   const comSpec = envValue(env, 'ComSpec')
   const root = envValue(env, 'SystemRoot')
-  const system32 = root ? root.replace(/\\+$/, '') + '\\System32\\cmd.exe' : undefined
+  const system32 = root ? path.win32.join(root, 'System32', 'cmd.exe') : undefined
   const shell = usable(comSpec) ? comSpec : usable(system32) ? system32 : null
-  if (!shell) return null
-  if (!WIN_ABSOLUTE_RE.test(cmd) || /[. ]$/.test(cmd) || CMD_UNSAFE_PATH_RE.test(cmd) || hasControl(cmd)) return null
-  if (args.some((a) => typeof a !== 'string' || a === '' || CMD_UNSAFE_ARG_RE.test(a) || hasControl(a))) return null
+  if (!shell) return 'shell'
+  if (!WIN_ABSOLUTE_RE.test(cmd) || /[. ]$/.test(cmd) || CMD_UNSAFE_PATH_RE.test(cmd) || hasControl(cmd)) return 'line'
+  if (args.some((a) => typeof a !== 'string' || a === '' || CMD_UNSAFE_ARG_RE.test(a) || hasControl(a))) return 'line'
   return { file: shell, args: ['/d', '/v:off', '/s', '/c', `"${[`"${cmd}"`, ...args].join(' ')}"`], verbatim: true }
+}
+function launchTarget(cmd, args, platform, env, cwd) {
+  if (!shouldUseShell(cmd, platform)) return { file: cmd, args, verbatim: false }
+  if (typeof cwd !== 'string' || cwd === '' || inNetworkFolder(cwd)) return null
+  const target = cmdExeTarget(cmd, args, env)
+  return typeof target === 'string' ? null : target
 }
 // Why launchTarget refused: the network folder sentence (the app's own
 // launch says the same), that no folder to start the shim in was given, or
@@ -1008,7 +1016,7 @@ function launchTarget(cmd, args, platform, env, cwd) {
 function launchRefusal(cmd, platform, cwd) {
   if (shouldUseShell(cmd, platform)) {
     if (typeof cwd !== 'string' || cwd === '') return 'Cannot start Codex through this codex.cmd or codex.bat without a folder to start it in.'
-    if (CMD_EXE_NETWORK_FOLDER_RE.test(cwd)) return NETWORK_FOLDER_REFUSAL
+    if (inNetworkFolder(cwd)) return NETWORK_FOLDER_REFUSAL
   }
   return 'Failed to launch codex: its path or arguments cannot be passed to cmd.exe safely.'
 }
@@ -1021,7 +1029,7 @@ function isResumeId(id) {
 }
 
 module.exports = {
-  parseRollout, startedByUser, walkRolloutsAsync, realPathLookup, realPathDriveOf, buildResumeArgs, envWords, resumeWords, mayHaveFullAccess, shouldFallback, shouldUseShell, launchTarget, launchRefusal, isResumeId,
+  parseRollout, startedByUser, walkRolloutsAsync, realPathLookup, realPathDriveOf, buildResumeArgs, envWords, resumeWords, mayHaveFullAccess, shouldFallback, shouldUseShell, cmdExeTarget, inNetworkFolder, NETWORK_FOLDER_REFUSAL, launchTarget, launchRefusal, isResumeId,
   samePath, parseWorktrees, listWorktrees, worktreeLabelFor, displayText, buildPickerRows, loadWorkNames, readRolloutName, pickDecision, writePick, recordPick, folderIdOf, childEnv, isDirectory, resolveRetargetCwd, timeAgo,
   openElsewhereIds, fallbackNotice,
 }

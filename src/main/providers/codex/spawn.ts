@@ -11,7 +11,6 @@ import { getConfigDir } from '../../config-manager'
 import { readConductorToolSwitches } from '../../conductor-tools-switch'
 import { colorFgBgValue } from '../host-color-scheme'
 import { windowsFolderAsRun, windowsPathFolderIsFullyQualified } from '../windows-path-names'
-import { codexShellEnv, CMD_UNSAFE_PATH_RE } from './cli-runner'
 import { codexStartOf } from './codex-start'
 import { CODEX_CONVERSATION_ID_RE, codexFolderIdentity, resolveCodexResume } from './rollout-lookup'
 import { codexHookCommand, codexHookConfigArgs, codexPlainWrapperDir, codexLocalAppData, verifyPlainCodexHookWrapper, CODEX_HOOK_FILE_ENV, CODEX_HOOK_SCRIPT, CODEX_HOOK_STALE_MS, CODEX_HOOK_WRAPPER } from './hooks'
@@ -536,53 +535,33 @@ export const CODEX_OPEN_ELSEWHERE_MAX = 64
 
 /** A value that must reach cmd.exe exactly as written holds no control character. */
 const hasControl = (s: string): boolean => [...s].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)
-/** The shim's path is quoted on the line, but cmd.exe still expands `%` inside
- *  quotes and the npm shim re-reads its own path (`%~dp0`): the characters
- *  refused there are cli-runner's CMD_UNSAFE_PATH_RE (shared with the hook
- *  wrapper's route, P3.10 round 1). */
-/** Arguments go unquoted (none needs quoting): any character cmd.exe gives a
- *  meaning, and any whitespace, is refused. */
-const CMD_UNSAFE_ARG_RE = /["%&^|<>!()\s]/
-/** A drive or a share, never `\x`, `\\?\` or `\\.\` (as cli-runner). */
-const WIN_ABSOLUTE_RE = /^([A-Za-z]:\\|\\\\[^\\?.][^\\]*\\[^\\]+\\)/
-
-/** A .cmd/.bat shim runs through cmd.exe named by ABSOLUTE path -- ComSpec or
- *  SystemRoot as the parent spells them (Windows names are case-insensitive),
- *  never a PATH lookup -- with AutoRun and delayed expansion off, in the `/s`
- *  form: cmd.exe strips exactly the outer pair of quotes and runs
- *  `"<shim>" <args>`, whatever the shim's path holds (spaces, parentheses).
- *  The line goes to node-pty VERBATIM: its per-argument quoting would escape
- *  the inner quotes. Throws when the path or an argument cannot pass through
- *  unchanged. The same line cli-runner's `codexCommandLine` builds for
- *  discovery and sign-in; mirrored by `launchTarget` in
- *  scripts/lib/codex-resume-picker-lib.js. */
-export function codexCmdExeTarget(shim: string, args: readonly string[], env: Readonly<Record<string, string | undefined>>): { cmd: string; commandLine: string } {
-  const shell = codexShellEnv(env, 'win32')
-  const usable = (p: string | undefined): p is string =>
-    typeof p === 'string' && WIN_ABSOLUTE_RE.test(p) && /[\\/]cmd\.exe$/i.test(p) && !CMD_UNSAFE_PATH_RE.test(p) && !hasControl(p)
-  const system32 = shell.SystemRoot ? path.win32.join(shell.SystemRoot, 'System32', 'cmd.exe') : undefined
-  const cmd = usable(shell.ComSpec) ? shell.ComSpec : usable(system32) ? system32 : null
-  if (!cmd) {
-    throw new Error('Cannot start Codex: the Windows folder (SystemRoot) is not set to an absolute path.')
-  }
-  if (!WIN_ABSOLUTE_RE.test(shim) || /[. ]$/.test(shim) || CMD_UNSAFE_PATH_RE.test(shim) || hasControl(shim)
-      || args.some((a) => a === '' || CMD_UNSAFE_ARG_RE.test(a) || hasControl(a))) {
-    throw new Error('Cannot start Codex: its path or launch options contain characters cmd.exe would reinterpret.')
-  }
-  return { cmd, commandLine: `/d /v:off /s /c "${[`"${shim}"`, ...args].join(' ')}"` }
+/** The cmd.exe line of a batch launcher and its network folder rule, in the
+ *  resume list's library (the list also runs them on its own). */
+const cmdExe = require('../../../../scripts/lib/codex-resume-picker-lib.js') as {
+  cmdExeTarget(shim: string, args: readonly string[], env: Readonly<Record<string, string | undefined>>): { file: string; args: string[] } | 'shell' | 'line'
+  inNetworkFolder(folder: string | undefined): boolean
+  NETWORK_FOLDER_REFUSAL: string
 }
 
-/** A folder cmd.exe cannot start in: a share or a device path (two leading
- *  slashes of either kind). A batch launcher is never started there. */
-const CMD_EXE_NETWORK_FOLDER_RE = /^[\\/]{2}/
-/** Why a launch through a batch launcher in such a folder is refused (the
- *  resume picker says the same, scripts/lib/codex-resume-picker-lib.js). */
-export const CODEX_NETWORK_FOLDER_REFUSAL = 'Cannot start Codex in a network folder through this codex.cmd or codex.bat: open the folder from a mapped drive letter, or install the standalone Codex.'
+/** A .cmd/.bat launcher runs through cmd.exe: the line node-pty takes
+ *  VERBATIM (its per-argument quoting would escape the inner quotes). Throws
+ *  when no cmd.exe can be named, or the path or an argument cannot pass
+ *  through unchanged. */
+export function codexCmdExeTarget(shim: string, args: readonly string[], env: Readonly<Record<string, string | undefined>>): { cmd: string; commandLine: string } {
+  const target = cmdExe.cmdExeTarget(shim, args, env)
+  if (target === 'shell') throw new Error('Cannot start Codex: the Windows folder (SystemRoot) is not set to an absolute path.')
+  if (target === 'line') throw new Error('Cannot start Codex: its path or launch options contain characters cmd.exe would reinterpret.')
+  return { cmd: target.file, commandLine: target.args.join(' ') }
+}
+
+/** Why a launch through a batch launcher in a network folder is refused (the
+ *  resume list says the same). */
+export const CODEX_NETWORK_FOLDER_REFUSAL = cmdExe.NETWORK_FOLDER_REFUSAL
 
 /** Refuses, with the reason, a launch that would start a batch launcher
  *  through cmd.exe in a folder cmd.exe cannot start in. */
 function refuseCmdExeNetworkFolder(viaCmdExe: boolean, folder: string | undefined): void {
-  if (viaCmdExe && typeof folder === 'string' && CMD_EXE_NETWORK_FOLDER_RE.test(folder)) throw new Error(CODEX_NETWORK_FOLDER_REFUSAL)
+  if (viaCmdExe && cmdExe.inNetworkFolder(folder)) throw new Error(CODEX_NETWORK_FOLDER_REFUSAL)
 }
 
 /** Set a variable main owns, removing every other spelling of it first: on
