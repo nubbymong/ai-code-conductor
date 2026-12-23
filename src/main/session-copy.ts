@@ -203,6 +203,9 @@ export function copyHeldForTest(sessionId: string): boolean {
 
 function add(c: Copy, bytes: Buffer, at: { cols: number; rows: number }, asIs: boolean): void {
   const now = Date.now()
+  // A size whose first text comes after its repaint window is over begins no sized block: the window's console repaint
+  // aligner acts on text that follows a size, and the live terminal's saw none then.
+  if (!asIs && c.sizedAt !== null && now - c.sizedAt >= COPY_REPAINT_MS) c.sizedAt = null
   const newest = c.blocks[c.blocks.length - 1]
   const fresh = !c.open || newest === undefined || (c.sizedAt !== null && !asIs) || newest.asIs !== asIs
     || newest.cols !== at.cols || newest.rows !== at.rows
