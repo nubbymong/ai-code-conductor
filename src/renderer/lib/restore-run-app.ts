@@ -44,7 +44,8 @@ const firstOutput = new Set<string>()
 const listening = new Map<string, () => void>()
 /** Who is told of a tab's first output: the run, once it watches, whether the tab was listened for before it began or not. */
 const tellAtFirstOutput = new Map<string, () => void>()
-/** Tabs whose machine main says has answered (its CLI runs there), whatever they have printed; heard from with their output. */
+/** Tabs whose machine main says has answered (its CLI runs there, or its helper update passed), whatever they have printed; heard from with their
+ *  output. */
 const answered = new Set<string>()
 /** Tabs whose machine's helper main says it is updating, so their own time in a run does not count; heard with their output too. */
 const updating = new Set<string>()
@@ -73,6 +74,7 @@ function listenForFirstOutput(id: string, onHeard?: () => void): void {
     if (n.sessionId !== id) return
     if (n.state === 'updating') updating.add(id)
     else updating.delete(id)
+    if (n.state === 'updated') answered.add(id)
   })
   if (typeof off === 'function') listening.set(id, () => { off(); if (typeof offFlow === 'function') offFlow(); if (typeof offUpdate === 'function') offUpdate(); updating.delete(id) })
 }
