@@ -121,6 +121,37 @@ describe('the line of a minute', () => {
     none.stop()
   })
 
+  it('gives up a reading that never answers after five minutes, and the next one writes its line', async () => {
+    metrics = [proc(1, 'Browser', 0, undefined, 322)]
+    let answers = false
+    const minute = createLogMinute(deps({ ownPrivateKb: () => (answers ? Promise.resolve(301 * MB) : new Promise<number>(() => {})) }))
+    minute.start()
+    await pass(MINUTE)
+    answers = true
+    for (let i = 0; i < 4; i++) await pass(MINUTE)
+    expect(lines).toEqual([])
+    await pass(MINUTE)
+    expect(lines).toHaveLength(1)
+    minute.stop()
+  })
+
+  it('a process that took the id of one that ended counts from its own start: by when it was made, and by a total that went down', async () => {
+    const window = (cpu: number, made: number) => [proc(9, 'Tab', cpu, 100, 110, { creationTime: made })]
+    metrics = window(30, 1)
+    const minute = createLogMinute(deps())
+    minute.start()
+    await pass(MINUTE)
+    // Made later, and it has used more than the one before it.
+    metrics = window(36, 2)
+    await pass(MINUTE)
+    expect(lines[1]).toContain('window=100/110MB,60.0%')
+    // The same id and the same time made, and a total that went down: another process.
+    metrics = window(6, 2)
+    await pass(MINUTE)
+    expect(lines[2]).toContain('window=100/110MB,10.0%')
+    minute.stop()
+  })
+
   it('says one WARN when a reading fails, is quiet until it works again, and keeps what happened for the next line', async () => {
     let broken = true
     const minute = createLogMinute(deps({ metrics: () => { if (broken) throw new Error('no list'); return metrics } }))
@@ -228,6 +259,17 @@ describe('what it hands the week, once an hour', () => {
     expect(hours).toHaveLength(2)
     expect(hours[1].fromMs).toBe(hours[0].atMs)
     expect(hours[1].rows.every((r) => r[1] === 0)).toBe(true)
+    minute.stop()
+  })
+
+  it('the hour gives each process the memory of its last reading, not of its first', async () => {
+    const minute = createLogMinute(deps())
+    minute.start()
+    for (let i = 1; i <= 60; i++) {
+      metrics = [proc(1, 'Browser', i, 301, 300 + i)]
+      await pass(MINUTE)
+    }
+    expect(hours.map((h) => h.rows)).toEqual([[['Browser', 60, 360]]])
     minute.stop()
   })
 })

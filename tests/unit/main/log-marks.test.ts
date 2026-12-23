@@ -133,6 +133,18 @@ describe('account switch: a start on another account than the tab\'s last one', 
     expect(takeMarks()).toEqual(['account switch 3'])
   })
 
+  it('a start that waits, on another account than the last, is marked: its account is the one it was asked with', () => {
+    const WAITS = 'cdcdcdcdcdcdcdcdcdcdcdcd'
+    openSession(WAITS)
+    noteStart(WAITS, {})
+    setAccount(WAITS, { provider: 'claude', id: 'profile-one' })
+    noteTabStarted(WAITS)
+    // Nothing is written for this one yet.
+    noteStart(WAITS, { account: 'profile-two' })
+    noteTabStarted(WAITS)
+    expect(takeMarks()).toEqual(['account switch 1'])
+  })
+
   it('is asked of each start pty:spawn makes, once it has started', () => {
     const handler = read('ipc/pty-handlers.ts')
     expect(handler.indexOf('noteTabStarted(sessionId)')).toBeGreaterThan(handler.indexOf('const result = await spawnSession(sessionId, claim, options)'))
