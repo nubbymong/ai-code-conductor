@@ -618,7 +618,7 @@ export interface StatuslineData {
    *  status of a tab on another machine is from (Claude Code's `session_id`
    *  there: through the session helper, in its own UUID shape, and on the usual
    *  SSH path, from the status line shims), which carries no transcript path;
-   *  and (#881) the conversation a Codex tab's status is of, here or there.
+   *  and (#881) the conversation a Codex session's status is of, here or there.
    *  A key for one conversation only (sessionNamePickup.ts, and the level
    *  before Persistent); never a route. */
   conversationId?: string

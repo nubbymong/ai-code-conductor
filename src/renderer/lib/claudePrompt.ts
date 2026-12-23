@@ -1,9 +1,10 @@
 /**
  * Typing a slash command into Claude Code from outside its terminal: the
  * status strip's Compact (/compact), and its model and effort pills (/model,
- * /effort). A line is typed only into Claude Code's READY, EMPTY prompt, read
- * from the session's live screen (src/shared/claude-screen.ts); on any other
- * screen nothing is typed and the caller is told why, in words for the user.
+ * /effort). A line is typed only into Claude Code's EMPTY prompt, read from the
+ * session's live screen (src/shared/claude-screen.ts), at rest or while a turn
+ * runs (#880: Claude Code takes what is typed then); on any other screen
+ * nothing is typed and the caller is told why, in words for the user.
  * The line and its newline go in one write, as before.
  *
  * After a line is typed, another line for the same session within
@@ -69,7 +70,7 @@ export interface ClaudeTyping {
 /**
  * Type `line` (a slash command or a canvas marker, and its newline; a marker
  * for a tab through the session helper comes without it) into the session's Claude
- * Code prompt when, and only when, the live screen shows that prompt ready and
+ * Code prompt when, and only when, the live screen shows that prompt up and
  * empty, and no line was typed into the session in the last CLAUDE_SETTLE_MS.
  * Otherwise types nothing and says why.
  */
@@ -84,7 +85,7 @@ export function typeAtClaudePrompt(
   return { typed: true }
 }
 
-/** The write itself, once the screen was read ready and empty: the session
+/** The write itself, once the screen was read empty: the session
  *  takes no other line for CLAUDE_SETTLE_MS. */
 function writeAtClaudePrompt(sessionId: string, line: string, deps: ClaudePromptDeps): void {
   const settling = deps.settling ?? settlingSessions
@@ -95,14 +96,13 @@ function writeAtClaudePrompt(sessionId: string, line: string, deps: ClaudePrompt
 
 /** Why nothing may be typed into the session's Claude Code prompt now, in
  *  words for the user, from one reading of its live screen (`read`); null
- *  when that reading shows the prompt ready and empty and no line was typed
+ *  when that reading shows the prompt up and empty and no line was typed
  *  into the session in the last CLAUDE_SETTLE_MS. */
 function claudePromptRefusal(sessionId: string, read: ClaudeScreenReading, deps: ClaudePromptDeps): string | null {
   const settling = deps.settling ?? settlingSessions
   if (settling.has(sessionId)) return CLAUDE_SENT_JUST_NOW
-  if (read.screen === 'busy') return CLAUDE_BUSY_NOW
   if (read.screen === 'scrolled-back') return CLAUDE_SCROLLED_BACK
-  if (read.screen !== 'ready') return CLAUDE_NOT_AT_PROMPT
+  if (read.screen !== 'ready' && read.screen !== 'busy') return CLAUDE_NOT_AT_PROMPT
   if (read.text !== '') return CLAUDE_TEXT_IN_PROMPT
   return null
 }
@@ -115,7 +115,8 @@ function claudePromptRefusal(sessionId: string, read: ClaudeScreenReading, deps:
  *  (lane L7 fix round, review NIT). */
 function markerRefusal(sessionId: string, deps: ClaudePromptDeps): string | null {
   const read = readClaudeForTyping(deps.readScreen(sessionId))
-  const refusal = claudePromptRefusal(sessionId, read, deps)
+  // A canvas marker waits for the turn to end; a pick from the strip does not.
+  const refusal = read.screen === 'busy' ? CLAUDE_BUSY_NOW : claudePromptRefusal(sessionId, read, deps)
   if (refusal === null || refusal === CLAUDE_SENT_JUST_NOW) return refusal
   const why = claudeReadyEmptyWhy(read)
   return why === null ? refusal : `${refusal} ${claudeWhyTag(why, read)}`
