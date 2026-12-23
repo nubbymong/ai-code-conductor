@@ -13,7 +13,7 @@
 // or a resize, with no screen or power event in the last HOME_AFTER_CHANGE_MS:
 // a move the system makes because a display went is never taken for the
 // user's. A drag of the user's own inside that time (will-move, will-resize)
-// is taken once the time is up.
+// is taken once the time is up, and at once while the window is away.
 //
 // A CHANGE begins with a screen event, 'resume', 'unlock-screen', or a move or
 // resize while the list of displays differs from the one at the last settle.
@@ -211,7 +211,7 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
   /** The change going on. */
   let change: { restoring: boolean; puts: number; from: number } | null = null
   /** Home's display is gone: the question stays open until input says otherwise. */
-  let away: { waited: boolean; accepted: boolean } | null = null
+  let away: { waited: boolean; accepted: boolean; since: number } | null = null
   /** Home's display is back but the window was minimised. */
   let owed = false
   /** The displays at the last settle. */
@@ -308,7 +308,7 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
 
   function goAway(): void {
     end('the screens settled without the window\'s own')
-    away = { waited: false, accepted: false }
+    away = { waited: false, accepted: false, since: clock.now() }
     pointer = screen.getCursorScreenPoint()
   }
 
@@ -319,7 +319,8 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
     if (win.isDestroyed()) return done('the window went')
     const displays = screen.getAllDisplays()
     seen = listOf(displays)
-    if (!home) return done('the screens settled')
+    // No home yet (the screens changed as the window opened): look again.
+    if (!home) { done('the screens settled'); arm('hold', HOME_HOLD_MS, hold); return }
     const display = findHome(displays, home.display)
     if (!display) return goAway()
     // A screen of the same shape elsewhere takes home with it.
@@ -373,10 +374,15 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
 
   function hold(): void {
     if (change) return
+    // The system may move the window before it tells of the screen.
+    if (listOf(screen.getAllDisplays()) !== seen) { begin(); return }
     const since = clock.now() - changedAt
-    if (since >= HOME_AFTER_CHANGE_MS) takeHome()
-    // Inside that time only a drag of the user's own is theirs.
-    else if (draggedAt > changedAt) arm('hold', HOME_AFTER_CHANGE_MS - since, hold)
+    // While its screen is away a drag is the user's, however soon after. A
+    // clock set back reads as long ago.
+    if (since < 0 || since >= HOME_AFTER_CHANGE_MS || (away && draggedAt >= away.since)) takeHome()
+    // Inside that time only a drag of the user's own is theirs, and a window
+    // that has no home yet is looked at again.
+    else if (!home || draggedAt > changedAt) arm('hold', HOME_AFTER_CHANGE_MS - since, hold)
   }
 
   // ── What the system says ──────────────────────────────────────────────────
@@ -404,7 +410,8 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
   }
 
   function onRestore(): void {
-    if (!owed || change || !home) return
+    if (!home) { arm('hold', HOME_HOLD_MS, hold); return }
+    if (!owed || change) return
     owed = false
     const display = findHome(screen.getAllDisplays(), home.display)
     if (display && !win.isDestroyed() && !atHome(home, display)) put(home, display)
