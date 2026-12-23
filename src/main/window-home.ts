@@ -329,8 +329,6 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
     stop('askCap')
     stop('wait')
     stop('pointer')
-    stop('leave')
-    leaving = null
     away = null
     if (!change) {
       change = { restoring: false, puts: 0, from: clock.now(), screens: false, dragged: false }
@@ -341,7 +339,8 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
       change.restoring = false
     }
     // What the user did with the window before the screens changed is not where the system has it now.
-    if (screens) { change.screens = true; change.dragged = false }
+    // A half made move to home's screen is dropped with them.
+    if (screens) { change.screens = true; change.dragged = false; leaving = null; stop('leave') }
     arm('quiet', QUIET_MS, finish)
   }
 
