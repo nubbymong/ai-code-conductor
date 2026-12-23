@@ -2363,10 +2363,12 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     const sent = turnRequests(run).find((e) => e.toolsSent)?.toolsSent ?? []
     const flat = sent.flatMap((t) => (t.type === 'namespace' ? (t.tools ?? []).map((u) => ({ ...u, namespace: t.name })) : [{ ...t, namespace: undefined as string | undefined }]))
     const listed = flat.find((t) => t.name === 'create_goal')
-    const exec = flat.find((t) => t.name === 'exec' && t.type === 'custom')
+    // A request can list more than one exec: each is read.
+    const execs = flat.filter((t) => t.name === 'exec' && t.type === 'custom')
+    const named = execs.find((t) => t.description?.includes('goals__create_goal'))
     const where = listed ? `a tool of its own, in ${listed.namespace ?? 'no namespace'}`
-      : !exec ? 'nowhere'
-        : exec.description?.includes('create_goal') ? `nested in ${exec.namespace}:exec, named in its description` : `nested in ${exec.namespace}:exec, left out of its description`
+      : named ? `nested in ${named.namespace}:exec, named in its description`
+        : execs.length ? `named by none of the ${execs.length} exec tools` : 'nowhere'
     record({ case: `${name}: where create_goal is`, where })
     if (OUT) {
       fs.mkdirSync(OUT, { recursive: true })
@@ -2375,7 +2377,8 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
   }
   /** A goal, set as 0.179.0 sets one where it offers Persistent: bare /goal, the task as a message, and the model's own
    *  create_goal call. (`/goal` with words sets a goal itself only where the model list holds no Persistent model; here it
-   *  would be sent to the model as plain text.) */
+   *  would be sent to the model as plain text.) The conversation must be a resumed one: a new one of 0.179.0 has its
+   *  goal feature off where the model list holds a Persistent model, and no tool of it names a goal. */
   async function setGoal(tui: Tui, name: string, run: string, footer: Footer): Promise<void> {
     await line(tui, name, '/goal', () => footer(tui)?.level === 'persistent')
     await says(tui, name, `p11 probe ${run} keep the notes short`)
@@ -2396,6 +2399,8 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
   it.skipIf(!GOAL_AT)('(j) with a goal at work, paused, resumed, reopened and cleared: picks, a broadcast, a command and a picture go', async () => {
     const { model, footer } = await persistentModel()
     const run = 'hold-goal-1'
+    // 0.179.0 starts a NEW conversation with its goal feature off where the model list holds a Persistent model, and a
+    // resumed one keeps it: one plain turn, the CLI stopped, and the conversation started again with resume and its id.
     let tui = await launch(dirs.work, ['-m', model.id], F6_COLS)
     const letEnd = async () => {
       await until(() => stand!.held(run), 10_000)
@@ -2403,9 +2408,11 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
       expect(await tui.ready(60_000), 'the turn ends').toBe(true)
     }
     try {
-      // A goal is set in a conversation under way, as (k)'s is: set as the first turn, no goal mark showed (run 51261599998).
       await says(tui, '(j) before', 'p11 probe say-goal-1 go')
       expect(await tui.ready(60_000), 'the first turn ends').toBe(true)
+      const id = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/.exec(recordOf('say-goal-1')!)![1]
+      await tui.stop()
+      tui = await launch(dirs.work, ['resume', id], F6_COLS)
       await setGoal(tui, '(j) at work', run, footer)
       await saysInTurn(tui, '(j) at work', `carry on please,${LF}keep it to 2 lines`)
       await pickLevel(tui, '(j) at work', 'high', footer)
@@ -2441,7 +2448,6 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
       await letEnd()
 
       // Reopened with its goal paused, Codex asks first: a list, so nothing is typed into it.
-      const id = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/.exec(recordOf(run)!)![1]
       await tui.stop()
       tui = await launch(dirs.work, ['resume', id], F6_COLS, (t) => codexDialogShown(t.screen()))
       await sleep(1_000)
