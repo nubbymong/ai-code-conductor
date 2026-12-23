@@ -1720,7 +1720,8 @@ const TURN_QUESTIONS = {
   question: /p11 pick one/i,
 } as const
 type TurnAsk = keyof typeof TURN_QUESTIONS
-type TurnEvent = F6Event & { userTexts?: string[]; model?: string | null; effort?: string | null; toolNames?: string[]; callOutputs?: string[] }
+type TurnTool = { type?: string; name?: string; description?: string; tools?: TurnTool[] }
+type TurnEvent = F6Event & { userTexts?: string[]; model?: string | null; effort?: string | null; toolNames?: string[]; callOutputs?: string[]; toolsSent?: TurnTool[] }
 type TurnStandIn = F6StandIn & { release(run: string, call?: TurnAsk | 'plan' | 'goal'): boolean; held(run: string): boolean }
 const turnStandIn = createModelStandIn as unknown as (o: { onEvent: (e: TurnEvent) => void; keepUserTexts: boolean }) => TurnStandIn
 /** How long after the question reached Codex the app's keys are held in (g). The
@@ -1906,7 +1907,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
       'approval_policy = "on-request"', 'approvals_reviewer = "user"', 'sandbox_mode = "read-only"', '',
       '[model_providers.p11probe]', 'name = "p11 probe"', `base_url = "http://127.0.0.1:${port}/v1"`, 'env_key = "P11_PROBE_KEY"',
       'wire_api = "responses"', 'request_max_retries = 0', 'stream_max_retries = 0', '',
-      // Codex keeps its goal tools behind a tool search by default; listed, the stand-in's create_goal call finds them.
+      // Codex keeps its goal tools behind a tool search by default; a model whose tools are listed then lists them.
       ...(codexVersionAtLeast(VERSION, '0.179.0') ? ['[features]', 'defer_goal_tools = false', ''] : []),
       ...[dirs.work, dirs.short, dirs.long].flatMap((d) => [`[projects.'${d}']`, 'trust_level = "trusted"', '']),
       '[mcp_servers.p11tool]', `command = '${process.execPath}'`, `args = ['${server}']`,
@@ -2345,11 +2346,30 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
   }
   /** What to read when a step did not happen: the rows drawn and what the stand-in saw last. */
   const sawLast = (tui: Tui) => ({ rows: lastRows(tui), events: events.slice(-6).map((e) => ({ ev: e.ev, kind: e.kind, run: e.run, tools: e.toolNames })) })
-  /** A goal, set as 0.179.0 sets one where it offers Persistent: bare /goal, the task as a message, and the model's own create_goal call. */
+  /** Keeps the tools the held goal turn was sent, whole, in the run's artifacts, and says where create_goal is among them:
+   *  a tool of its own, or only nested in the free-form exec tool of a code-mode model. */
+  function keepGoalTools(name: string, run: string): void {
+    const sent = turnRequests(run).find((e) => e.toolsSent)?.toolsSent ?? []
+    const flat = sent.flatMap((t) => (t.type === 'namespace' ? (t.tools ?? []).map((u) => ({ ...u, namespace: t.name })) : [{ ...t, namespace: undefined as string | undefined }]))
+    const listed = flat.find((t) => t.name === 'create_goal')
+    const exec = flat.find((t) => t.name === 'exec' && t.type === 'custom')
+    const where = listed ? `a tool of its own, in ${listed.namespace ?? 'no namespace'}`
+      : !exec ? 'nowhere'
+        : exec.description?.includes('create_goal') ? `nested in ${exec.namespace}:exec, named in its description` : `nested in ${exec.namespace}:exec, left out of its description`
+    record({ case: `${name}: where create_goal is`, where })
+    if (OUT) {
+      fs.mkdirSync(OUT, { recursive: true })
+      fs.writeFileSync(path.join(OUT, `goal-tools-${run}.json`), JSON.stringify({ version: VERSION, os: OS_TAG, run, where, tools: sent }, null, 2))
+    }
+  }
+  /** A goal, set as 0.179.0 sets one where it offers Persistent: bare /goal, the task as a message, and the model's own
+   *  create_goal call. (`/goal` with words sets a goal itself only where the model list holds no Persistent model; here it
+   *  would be sent to the model as plain text.) */
   async function setGoal(tui: Tui, name: string, run: string, footer: Footer): Promise<void> {
     await line(tui, name, '/goal', () => footer(tui)?.level === 'persistent')
     await says(tui, name, `p11 probe ${run} keep the notes short`)
     const task = await until(() => stand!.held(run), 30_000)
+    if (task) keepGoalTools(name, run)
     const called = task && stand!.release(run, 'goal')
     const going = called && await until(() => stand!.held(run), 30_000)
     if (!going) record({ case: `${name}: no goal turn`, task, called, ...sawLast(tui) })
