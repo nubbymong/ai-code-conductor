@@ -7,14 +7,16 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, constants 
 import { tmpdir } from 'os'
 import { join } from 'path'
 
-// The backup copies the REAL ~/.claude.json and ~/.claude/.credentials.json into
-// a staging dir. Plain copyFileSync opens the destination through whatever is
-// there and writes the token into it, so both call sites pass COPYFILE_EXCL to
-// fail closed instead. Nothing asserted that flag: removing it left the suite
-// green, which is how a guard gets quietly deleted later.
+// The backup writes the REAL ~/.claude.json (without its token fields) and copies
+// the files directly inside ~/.claude, never the sign-in file, into a staging dir.
+// A plain write or copy opens the destination through whatever is there, so the
+// write passes 'wx' and the copy COPYFILE_EXCL to fail closed instead. Nothing
+// asserted the flags: removing one left the suite green, which is how a guard
+// gets quietly deleted later.
 
 const h = vi.hoisted(() => ({
-  copies: [] as Array<{ src: string; dest: string; flags: unknown }>
+  copies: [] as Array<{ src: string; dest: string; flags: unknown }>,
+  writes: [] as Array<{ dest: string; options: unknown }>
 }))
 
 vi.mock('node:fs', async (importOriginal) => {
@@ -25,6 +27,10 @@ vi.mock('node:fs', async (importOriginal) => {
     copyFileSync: (src: any, dest: any, flags?: any) => {
       h.copies.push({ src: String(src), dest: String(dest), flags })
       return real.copyFileSync(src, dest, flags)
+    },
+    writeFileSync: (dest: any, data: any, options?: any) => {
+      h.writes.push({ dest: String(dest), options })
+      return real.writeFileSync(dest, data, options)
     }
   }
   return { ...patched, default: patched }
@@ -50,6 +56,7 @@ beforeEach(() => {
   writeFileSync(join(claudeDir, 'settings.json'), JSON.stringify({ effortLevel: 'high' }))
 
   h.copies = []
+  h.writes = []
 })
 
 afterEach(() => {
@@ -57,25 +64,26 @@ afterEach(() => {
 })
 
 describe('backupRealClaudeOnce copies fail closed on an occupied destination', () => {
+  // The fixtures above write through 'fs', which is not mocked: h.writes holds the app's writes alone.
   it('passes COPYFILE_EXCL on every copy it makes', () => {
     const dest = backupRealClaudeOnce({ homeDir, resourcesDir })
     expect(dest).toBeTruthy()
 
-    // Both call sites: the identity file at the staging root, and each top-level
-    // file in ~/.claude. Asserting "every copy" rather than a count keeps this
-    // honest if another file is added later.
-    expect(h.copies.length).toBeGreaterThanOrEqual(2)
+    // Each top-level file in ~/.claude. Asserting "every copy" rather than a
+    // count keeps this honest if another file is added later.
+    expect(h.copies.length).toBeGreaterThanOrEqual(1)
     for (const c of h.copies) {
       expect(c.flags, `copy of ${c.dest} was not exclusive`).toBe(constants.COPYFILE_EXCL)
     }
   })
 
-  it('covers the credential file specifically, not just the cheap ones', () => {
+  it('writes the identity file exclusively, and never copies or writes the sign-in file', () => {
     backupRealClaudeOnce({ homeDir, resourcesDir })
 
-    const cred = h.copies.find((c) => c.dest.endsWith('.credentials.json'))
-    expect(cred, 'the credential file was never copied').toBeTruthy()
-    expect(cred!.flags).toBe(constants.COPYFILE_EXCL)
+    const identity = h.writes.find((w) => w.dest.endsWith('.claude.json'))
+    expect(identity, 'the identity file was never written').toBeTruthy()
+    expect(identity!.options).toMatchObject({ flag: 'wx' })
+    expect([...h.copies, ...h.writes].filter((c) => c.dest.endsWith('.credentials.json'))).toEqual([])
   })
 
   // Why the flag matters, asserted on the primitive so the reason survives even

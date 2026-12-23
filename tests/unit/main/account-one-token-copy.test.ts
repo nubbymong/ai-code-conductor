@@ -31,6 +31,7 @@ import * as profiles from '../../../src/main/account-profiles'
 import * as identity from '../../../src/main/claude-account-identity'
 import { runFirstRunCapture } from '../../../src/main/first-run-accounts'
 import type { SaveRequest } from '../../../src/main/offthread-save'
+import { backupRealClaudeOnce, removeSnapshotSignIns } from '../../../src/main/claude-backup'
 
 let base = ''
 let realHome = ''
@@ -407,5 +408,98 @@ describe('the start writes an older identity file again without its token fields
     expect(await profiles.removeStoredSignInCopies({ ...here, prove })).toEqual({ removed: 0, rewritten: 0, left: 0 })
     expect(prove).not.toHaveBeenCalled()
     expect(fs.readFileSync(identityFile(id), 'utf8')).toBe(planted)
+  })
+})
+
+describe('the one-time snapshot of this computer\'s settings holds no sign-in', () => {
+  const resources = (): string => path.join(base, 'resources')
+  const snapshotDir = (name = 'initial'): string => path.join(resources(), 'claude-config-backups', name)
+  /** This computer's own Claude Code, signed in, with a settings file; answers its sign-in file. */
+  function ownSignIn(): string {
+    fs.writeFileSync(path.join(realHome, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'me@example.test' }, primaryApiKey: 'tok-key' }))
+    fs.writeFileSync(path.join(sharedRoot, '.credentials.json'), credJson('tok-own'))
+    fs.writeFileSync(path.join(sharedRoot, 'settings.json'), '{"model":"x"}')
+    return path.join(sharedRoot, '.credentials.json')
+  }
+  /** A snapshot as an earlier version made it: the sign-in file beside the settings. */
+  function earlierSnapshot(name: string): void {
+    fs.mkdirSync(path.join(snapshotDir(name), '.claude'), { recursive: true })
+    fs.writeFileSync(path.join(snapshotDir(name), '.claude.json'), '{"oauthAccount":{"emailAddress":"me@example.test"}}')
+    fs.writeFileSync(path.join(snapshotDir(name), '.claude', '.credentials.json'), credJson('tok-old'))
+    fs.writeFileSync(path.join(snapshotDir(name), '.claude', 'settings.json'), '{}')
+  }
+  const signInOf = (name: string): string => path.join(snapshotDir(name), '.claude', '.credentials.json')
+  const startRemoval = (): ReturnType<typeof profiles.removeStoredSignInCopies> =>
+    profiles.removeStoredSignInCopies({ alsoRemove: () => removeSnapshotSignIns(resources()) })
+
+  it('a new snapshot leaves the sign-in file out and holds the identity file without token fields', () => {
+    const own = ownSignIn()
+    const dest = backupRealClaudeOnce({ homeDir: realHome, resourcesDir: resources() })!
+    expect(dest).toBe(snapshotDir())
+    expect(fs.existsSync(signInOf('initial'))).toBe(false)
+    expect(fs.readFileSync(path.join(dest, '.claude', 'settings.json'), 'utf8')).toBe('{"model":"x"}')
+    expect([...filesUnder(dest).values()].filter((text) => text.includes('tok-'))).toEqual([])
+    expect(JSON.parse(fs.readFileSync(path.join(dest, '.claude.json'), 'utf8')).oauthAccount.emailAddress).toBe('me@example.test')
+    expect(JSON.parse(fs.readFileSync(path.join(dest, '.backup-complete.json'), 'utf8')).present.sort()).toEqual(['.claude.json', '.claude/settings.json'])
+    expect(fs.readFileSync(own, 'utf8')).toBe(credJson('tok-own'))
+  })
+
+  it('the start removes the sign-in file from an earlier snapshot and from a left-over one, and nothing else', async () => {
+    ownSignIn()
+    earlierSnapshot('initial')
+    earlierSnapshot('initial.tmp')
+    const before = filesUnder(base)
+    expect(await startRemoval()).toEqual({ removed: 2, rewritten: 0, left: 0 })
+    const after = filesUnder(base)
+    expect([...before.keys()].filter((k) => !after.has(k)).sort())
+      .toEqual(['initial', 'initial.tmp'].map((name) => `resources/claude-config-backups/${name}/.claude/.credentials.json`))
+    for (const [k, v] of after) expect(v, k).toBe(before.get(k))
+    expect(await startRemoval()).toEqual({ removed: 0, rewritten: 0, left: 0 })
+  })
+
+  it('this computer\'s own sign-in file is never opened for writing, moved or removed', async () => {
+    const own = ownSignIn()
+    earlierSnapshot('initial.tmp')
+    const stamp = fs.statSync(own).mtimeMs
+    const touched: string[] = []
+    const watch = <T extends object>(on: T, name: keyof T, at: number[]): void => {
+      const real = (on[name] as (...a: unknown[]) => unknown).bind(on)
+      vi.spyOn(on as Record<string, (...a: unknown[]) => unknown>, name as string).mockImplementation((...a: unknown[]) => {
+        if (at.some((i) => path.resolve(String(a[i])) === path.resolve(own))) touched.push(String(name))
+        return real(...a)
+      })
+    }
+    for (const name of ['writeFileSync', 'openSync', 'rmSync', 'unlinkSync', 'truncateSync', 'chmodSync'] as const) watch(fs, name, [0])
+    watch(fs, 'renameSync', [0, 1])
+    watch(fs, 'copyFileSync', [1])
+    for (const name of ['writeFile', 'open', 'rm', 'unlink', 'truncate', 'chmod'] as const) watch(fs.promises, name, [0])
+    watch(fs.promises, 'rename', [0, 1])
+
+    backupRealClaudeOnce({ homeDir: realHome, resourcesDir: resources() })
+    await startRemoval()
+
+    vi.restoreAllMocks()
+    expect(touched).toEqual([])
+    expect(fs.readFileSync(own, 'utf8')).toBe(credJson('tok-own'))
+    expect(fs.statSync(own).mtimeMs).toBe(stamp)
+  })
+
+  it('a sign-in file of the snapshot that cannot be removed is left for the next start, and counted', async () => {
+    earlierSnapshot('initial')
+    vi.spyOn(fs.promises, 'unlink').mockRejectedValue(Object.assign(new Error('held'), { code: 'EPERM' }))
+    expect(await startRemoval()).toEqual({ removed: 0, rewritten: 0, left: 1 })
+    expect(fs.existsSync(signInOf('initial'))).toBe(true)
+  })
+
+  it.each(['claude-config-backups', 'initial', '.claude'])('never through a link: the %s folder reading as one keeps the file where it is', async (which) => {
+    earlierSnapshot('initial')
+    const linked = which === 'claude-config-backups' ? path.join(resources(), which) : which === 'initial' ? snapshotDir() : path.join(snapshotDir(), which)
+    const real = fs.promises.lstat.bind(fs.promises)
+    // Simulated by what lstat reports (a real one: claude-backup.test.ts).
+    vi.spyOn(fs.promises, 'lstat').mockImplementation((async (p: fs.PathLike) => String(p) === linked
+      ? { isDirectory: () => false, isFile: () => false, isSymbolicLink: () => true } as fs.Stats
+      : real(p)) as typeof fs.promises.lstat)
+    expect(await removeSnapshotSignIns(resources())).toEqual({ removed: 0, left: 0 })
+    expect(fs.existsSync(signInOf('initial'))).toBe(true)
   })
 })

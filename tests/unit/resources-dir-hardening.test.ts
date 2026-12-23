@@ -74,8 +74,8 @@ describe('the one-time Claude config snapshot', () => {
     expect(dest).toBe(join(resourcesDir, 'claude-config-backups', 'initial'))
 
     const root = join(resourcesDir, 'claude-config-backups')
-    // the root, the staging dir, the dir that RECEIVES .credentials.json, and the
-    // published name after the rename
+    // the root, the staging dir, the dir that receives the Claude Code settings
+    // files, and the published name after the rename
     expect(h.hardened).toContain(root)
     expect(h.hardened).toContain(join(root, 'initial.tmp'))
     expect(h.hardened).toContain(join(root, 'initial.tmp', '.claude'))
