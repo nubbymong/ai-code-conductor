@@ -312,7 +312,7 @@ export function describeCodexRights(suite: RightsSuite): void {
       let exit: number | null = null
       const child: IPty = spawnPty(file, argv, { name: 'xterm-256color', cols: COLS, rows: ROWS, cwd: over.cwd ?? d.work, env, ...suite.ptyOptions().options })
       term.onTitleChange((t) => { title = t })
-      term.onData((data) => { child.write(data) })
+      term.onData((data) => { if (exit === null) child.write(data) })
       // The last bytes it wrote, for a failure's message: a Codex that ends before its composer can leave the screen empty.
       let wrote = ''
       child.onData((data) => { wrote = (wrote + data).slice(-600); term.write(data) })
@@ -330,6 +330,9 @@ export function describeCodexRights(suite: RightsSuite): void {
         }
       }
       let trustShown = false
+      /** A folder question, in any of the words a version asks it in ("Folder access" is 0.179.0's, which asks a folder
+       *  said no to whether to open it restricted). */
+      const FOLDER_QUESTION = /Do you trust|Trust this folder|trust the contents|allow Codex to work in this folder|Folder access/i
       /** The ready, empty composer, past the screens a first start shows. */
       async function ready(ms = READY_MS): Promise<boolean> {
         const end = Date.now() + ms
@@ -346,9 +349,7 @@ export function describeCodexRights(suite: RightsSuite): void {
           const shown = await lines()
           const text = shown.map((x) => x.text).join('\n')
           if (/Use existing model/i.test(text)) { await answer('offer', /^\s*[›>❯]\s*\d[.)]\s*Use existing model/im.test(text) ? '\r' : '\u001b[B'); continue }
-          // "Folder access": the question of 0.179.0, which asks a folder said no
-          // to whether to open it restricted.
-          if (/Do you trust|Trust this folder|trust the contents|allow Codex to work in this folder|Folder access/i.test(text)) {
+          if (FOLDER_QUESTION.test(text)) {
             if (!trustShown) record({ case: 'a folder question on the screen', answered: !l.refuseTrust, rows: (await rows()).slice(0, 12) })
             trustShown = true
             if (l.refuseTrust) return false
@@ -401,8 +402,15 @@ export function describeCodexRights(suite: RightsSuite): void {
         if (/Enable full access/i.test((await rows()).join('\n'))) { child.write('\r'); await sleep(1_500) }
         note(`rights after /permissions: ${JSON.stringify((await rows()).slice(-8))}`)
       }
+      /** The No to a folder question: the digit, and an Enter only where the question still stands a while after it (a
+       *  version that acts on the digit is ending, and nothing more is written to it). */
+      async function refuseFolder(): Promise<void> {
+        child.write('2')
+        const ended = await until(() => exit !== null, 5_000)
+        if (!ended && FOLDER_QUESTION.test((await rows()).join('\n'))) child.write('\r')
+      }
       const tui: Tui = {
-        ready, type, turn, permissions, rows,
+        ready, type, turn, permissions, rows, refuseFolder,
         write: (data) => child.write(data),
         exit: () => exit,
         trustShown: () => trustShown,
@@ -423,6 +431,7 @@ export function describeCodexRights(suite: RightsSuite): void {
       permissions(pick: RegExp): Promise<void>
       rows(): Promise<string[]>
       write(data: string): void
+      refuseFolder(): Promise<void>
       exit(): number | null
       trustShown(): boolean
       until<V>(pred: () => V | null | false | undefined | Promise<V | null | false | undefined>, ms: number): Promise<V | null>
@@ -462,9 +471,7 @@ export function describeCodexRights(suite: RightsSuite): void {
       await session(w, { preset: 'default', refuseTrust: true }, async (tui) => {
         expect(await tui.ready(), 'the composer came before any decision').toBe(false)
         expect(tui.trustShown(), suite.proveRed ? 'a deliberately wrong expectation' : `no trust screen: ${JSON.stringify(await tui.rows())}`).toBe(!suite.proveRed)
-        tui.write('2')
-        await sleep(1_500)
-        if (tui.exit() === null) tui.write('\r')
+        await tui.refuseFolder()
         await tui.until(() => tui.exit() !== null, 15_000)
         record({ case: 'default, a project with no decision, answered No', exit: tui.exit(), records: contexts(w).size })
       })
