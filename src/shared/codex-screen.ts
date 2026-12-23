@@ -936,7 +936,7 @@ const turnInTheWay = (lines: ScreenLine[], title: string | null | undefined, opt
 /** The composer a confirming reader takes, with its glyph row: null when a
  *  question is up, a turn is in the way, or there is no composer. */
 function confirming(lines: ScreenLine[] | null | undefined, models: CodexFooterModels | null | undefined, title: string | null | undefined, opts: CodexConfirmOptions | undefined): { shown: ScreenLine[]; i: number; box: ComposerBox | null } | null {
-  if (!lines || lines.length === 0 || blocked(lines) || turnInTheWay(lines, title, opts)) return null
+  if (!lines || lines.length === 0 || blocked(lines) || turnInTheWay(lines, title, opts) || codexListShown(lines, models)) return null
   const shown = shownRows(lines)
   const i = composerIndex(shown)
   return i < 0 ? null : { shown, i, box: composerBox(lines, shown, i, footerRe(models)) }
