@@ -1,0 +1,215 @@
+// The app reads folder names from the registry as reg.exe writes them into a
+// file (`export`, UTF-16), never as it prints them (FLT43). Printed, they come
+// in the console's OEM code page and are read as UTF-8: an accented letter
+// comes back broken, a letter of another script as `?`, and some are swapped
+// for a plain look-alike, so the app looked in a folder that is not there.
+//
+// RECORDED below are the bytes of one run on GitHub's windows-2025 machine
+// (OEM code page 437, tests/live/registry-names.live.ts, CI run 51356223074):
+// what reg.exe exported for a key holding these names, and what it printed.
+//
+// reg.exe is never started: child_process is a fake, and the platform is
+// forced to Windows so the registry branch runs.
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
+import { regExportBytes } from '../../helpers/reg-export'
+
+const h = vi.hoisted(() => ({
+  calls: [] as string[][],
+  /** The bytes `export` writes, by key; a key not here makes it fail. */
+  exports: new Map<string, Buffer>(),
+  /** The bytes `query` prints, by key, or by "key /v name"; absent: it fails. */
+  prints: new Map<string, Buffer>(),
+  /** `export` is stopped at its time limit, with its file part written. */
+  exportStalls: false,
+  /** Every file `export` was told to write. */
+  files: [] as string[],
+}))
+
+vi.mock('child_process', async () => {
+  const { writeFileSync } = await import('fs')
+  return {
+    execFileSync: (file: string, args: string[]) => {
+      h.calls.push([...args])
+      const [verb, key] = args
+      const none = () => new Error('ERROR: The system was unable to find the specified registry key or value.')
+      if (verb === 'export') {
+        h.files.push(args[2])
+        if (h.exportStalls) {
+          writeFileSync(args[2], Buffer.from([0xff, 0xfe, 0x57, 0x00]))
+          throw Object.assign(new Error(`spawnSync ${file} ETIMEDOUT`), { code: 'ETIMEDOUT' })
+        }
+        const bytes = h.exports.get(key)
+        if (!bytes) throw none()
+        writeFileSync(args[2], bytes)
+        return 'The operation completed successfully.\r\n'
+      }
+      if (verb === 'query') {
+        const bytes = h.prints.get(args[2] === '/v' ? `${key} /v ${args[3]}` : key)
+        if (!bytes) throw none()
+        // As execFileSync answers with encoding utf-8.
+        return bytes.toString('utf-8')
+      }
+      return 'The operation completed successfully.\r\n'
+    },
+  }
+})
+vi.mock('../../../src/main/windows-programs', () => ({ systemTool: (rel: string) => `C:\\Windows\\System32\\${rel}` }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
+vi.unmock('../../../src/main/data-paths')
+
+const RECORDED_KEY = 'Software\\AICC-CI-RegistryNames-9972'
+const RECORDED_EXPORT =
+  '//5XAGkAbgBkAG8AdwBzACAAUgBlAGcAaQBzAHQAcgB5ACAARQBkAGkAdABvAHIAIABWAGUAcgBzAGkAbwBuACAANQAuADAAMAAN' +
+  'AAoADQAKAFsASABLAEUAWQBfAEMAVQBSAFIARQBOAFQAXwBVAFMARQBSAFwAUwBvAGYAdAB3AGEAcgBlAFwAQQBJAEMAQwAtAEMA' +
+  'SQAtAFIAZQBnAGkAcwB0AHIAeQBOAGEAbQBlAHMALQA5ADkANwAyAF0ADQAKACIAUABsAGEAaQBuACIAPQAiAEMAOgBcAFwAYQBp' +
+  'AGMAYwAtAHIAZQBnAGkAcwB0AHIAeQAtAHIAZQBhAGQAaQBuAGcAXABcAFAAbABhAGkAbgAgAG4AYQBtAGUAIgANAAoAIgBBAGMA' +
+  'dQB0AGUAIgA9ACIAQwA6AFwAXABhAGkAYwBjAC0AcgBlAGcAaQBzAHQAcgB5AC0AcgBlAGEAZABpAG4AZwBcAFwASgBvAHMA6QAi' +
+  'AA0ACgAiAEEAYwBjAGUAbgB0AHMAIgA9ACIAQwA6AFwAXABhAGkAYwBjAC0AcgBlAGcAaQBzAHQAcgB5AC0AcgBlAGEAZABpAG4A' +
+  'ZwBcAFwAQgBqAPYAcgBuACAARgByAGEAbgDnAG8AaQBzACIADQAKACIAUwB0AHIAbwBrAGUAIgA9ACIAQwA6AFwAXABhAGkAYwBj' +
+  'AC0AcgBlAGcAaQBzAHQAcgB5AC0AcgBlAGEAZABpAG4AZwBcAFwAQQHzAGQAegEiAA0ACgAiAEMAdQByAGwAeQAiAD0AIgBDADoA' +
+  'XABcAGEAaQBjAGMALQByAGUAZwBpAHMAdAByAHkALQByAGUAYQBkAGkAbgBnAFwAXABPABkgQgByAGkAZQBuACIADQAKACIASgBh' +
+  'AHAAYQBuAGUAcwBlACIAPQAiAEMAOgBcAFwAYQBpAGMAYwAtAHIAZQBnAGkAcwB0AHIAeQAtAHIAZQBhAGQAaQBuAGcAXABcAOVl' +
+  'LGeeiiIADQAKACIAQwBoAGkAbgBlAHMAZQAiAD0AIgBDADoAXABcAGEAaQBjAGMALQByAGUAZwBpAHMAdAByAHkALQByAGUAYQBk' +
+  'AGkAbgBnAFwAXAAtTodlh2X2TiIADQAKACIAQwB5AHIAaQBsAGwAaQBjACIAPQAiAEMAOgBcAFwAYQBpAGMAYwAtAHIAZQBnAGkA' +
+  'cwB0AHIAeQAtAHIAZQBhAGQAaQBuAGcAXABcAB8EQAQ4BDIENQRCBCIADQAKACIARQBtAG8AagBpACIAPQAiAEMAOgBcAFwAYQBp' +
+  'AGMAYwAtAHIAZQBnAGkAcwB0AHIAeQAtAHIAZQBhAGQAaQBuAGcAXABcAEYAdQBuACAAPdgA3iIADQAKACIATQBhAHIAawBzACIA' +
+  'PQAiAEMAOgBcAFwAYQBpAGMAYwAtAHIAZQBnAGkAcwB0AHIAeQAtAHIAZQBhAGQAaQBuAGcAXABcADEAMAAwACUAIAAoACUAVABF' +
+  'AE0AUAAlACkAIABhACEAYgAgACYAIABjACIADQAKACIARAByAGkAdgBlACIAPQAiAEQAOgBcAFwAIgANAAoADQAKAA=='
+const RECORDED_PRINTED: Readonly<Record<string, string>> = {
+  Plain: 'DQpIS0VZX0NVUlJFTlRfVVNFUlxTb2Z0d2FyZVxBSUNDLUNJLVJlZ2lzdHJ5TmFtZXMtOTk3Mg0KICAgIFBsYWluICAgIFJFR19TWiAgICBDOlxhaWNjLXJlZ2lzdHJ5LXJlYWRpbmdcUGxhaW4gbmFtZQ0KDQo=',
+  Acute: 'DQpIS0VZX0NVUlJFTlRfVVNFUlxTb2Z0d2FyZVxBSUNDLUNJLVJlZ2lzdHJ5TmFtZXMtOTk3Mg0KICAgIEFjdXRlICAgIFJFR19TWiAgICBDOlxhaWNjLXJlZ2lzdHJ5LXJlYWRpbmdcSm9zgg0KDQo=',
+  Accents: 'DQpIS0VZX0NVUlJFTlRfVVNFUlxTb2Z0d2FyZVxBSUNDLUNJLVJlZ2lzdHJ5TmFtZXMtOTk3Mg0KICAgIEFjY2VudHMgICAgUkVHX1NaICAgIEM6XGFpY2MtcmVnaXN0cnktcmVhZGluZ1xCapRybiBGcmFuh29pcw0KDQo=',
+  Stroke: 'DQpIS0VZX0NVUlJFTlRfVVNFUlxTb2Z0d2FyZVxBSUNDLUNJLVJlZ2lzdHJ5TmFtZXMtOTk3Mg0KICAgIFN0cm9rZSAgICBSRUdfU1ogICAgQzpcYWljYy1yZWdpc3RyeS1yZWFkaW5nXEyiZHoNCg0K',
+  Curly: 'DQpIS0VZX0NVUlJFTlRfVVNFUlxTb2Z0d2FyZVxBSUNDLUNJLVJlZ2lzdHJ5TmFtZXMtOTk3Mg0KICAgIEN1cmx5ICAgIFJFR19TWiAgICBDOlxhaWNjLXJlZ2lzdHJ5LXJlYWRpbmdcTydCcmllbg0KDQo=',
+  Japanese: 'DQpIS0VZX0NVUlJFTlRfVVNFUlxTb2Z0d2FyZVxBSUNDLUNJLVJlZ2lzdHJ5TmFtZXMtOTk3Mg0KICAgIEphcGFuZXNlICAgIFJFR19TWiAgICBDOlxhaWNjLXJlZ2lzdHJ5LXJlYWRpbmdcPz8/DQoNCg==',
+  Chinese: 'DQpIS0VZX0NVUlJFTlRfVVNFUlxTb2Z0d2FyZVxBSUNDLUNJLVJlZ2lzdHJ5TmFtZXMtOTk3Mg0KICAgIENoaW5lc2UgICAgUkVHX1NaICAgIEM6XGFpY2MtcmVnaXN0cnktcmVhZGluZ1w/Pz8/DQoNCg==',
+  Cyrillic: 'DQpIS0VZX0NVUlJFTlRfVVNFUlxTb2Z0d2FyZVxBSUNDLUNJLVJlZ2lzdHJ5TmFtZXMtOTk3Mg0KICAgIEN5cmlsbGljICAgIFJFR19TWiAgICBDOlxhaWNjLXJlZ2lzdHJ5LXJlYWRpbmdcPz8/Pz8/DQoNCg==',
+  Emoji: 'DQpIS0VZX0NVUlJFTlRfVVNFUlxTb2Z0d2FyZVxBSUNDLUNJLVJlZ2lzdHJ5TmFtZXMtOTk3Mg0KICAgIEVtb2ppICAgIFJFR19TWiAgICBDOlxhaWNjLXJlZ2lzdHJ5LXJlYWRpbmdcRnVuID8/DQoNCg==',
+  Marks: 'DQpIS0VZX0NVUlJFTlRfVVNFUlxTb2Z0d2FyZVxBSUNDLUNJLVJlZ2lzdHJ5TmFtZXMtOTk3Mg0KICAgIE1hcmtzICAgIFJFR19TWiAgICBDOlxhaWNjLXJlZ2lzdHJ5LXJlYWRpbmdcMTAwJSAoJVRFTVAlKSBhIWIgJiBjDQoNCg==',
+  Drive: 'DQpIS0VZX0NVUlJFTlRfVVNFUlxTb2Z0d2FyZVxBSUNDLUNJLVJlZ2lzdHJ5TmFtZXMtOTk3Mg0KICAgIERyaXZlICAgIFJFR19TWiAgICBEOlwNCg0K',
+}
+const FOLDER = 'C:\\aicc-registry-reading\\'
+/** What the check wrote, by value name, in the key's order. */
+const WRITTEN: ReadonlyArray<readonly [string, string]> = [
+  ['Plain', `${FOLDER}Plain name`],
+  ['Acute', `${FOLDER}Jos\u00e9`],
+  ['Accents', `${FOLDER}Bj\u00f6rn Fran\u00e7ois`],
+  ['Stroke', `${FOLDER}\u0141\u00f3d\u017a`],
+  ['Curly', `${FOLDER}O\u2019Brien`],
+  ['Japanese', `${FOLDER}\u65e5\u672c\u8a9e`],
+  ['Chinese', `${FOLDER}\u4e2d\u6587\u6587\u4ef6`],
+  ['Cyrillic', `${FOLDER}\u041f\u0440\u0438\u0432\u0435\u0442`],
+  ['Emoji', `${FOLDER}Fun \ud83d\ude00`],
+  ['Marks', `${FOLDER}100% (%TEMP%) a!b & c`],
+  ['Drive', 'D:\\'],
+]
+
+const BRAND = 'HKCU\\Software\\AI Code Conductor'
+const hostPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!
+
+async function load() {
+  vi.resetModules()
+  return import('../../../src/main/registry')
+}
+
+beforeEach(() => {
+  h.calls.length = 0
+  h.files.length = 0
+  h.exports.clear()
+  h.prints.clear()
+  h.exportStalls = false
+  Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
+})
+afterEach(() => {
+  Object.defineProperty(process, 'platform', hostPlatform)
+})
+
+/** The recorded key, exported and printed as that run recorded it. */
+function recorded(): void {
+  h.exports.set(`HKCU\\${RECORDED_KEY}`, Buffer.from(RECORDED_EXPORT, 'base64'))
+  for (const [name, bytes] of Object.entries(RECORDED_PRINTED)) h.prints.set(`HKCU\\${RECORDED_KEY} /v ${name}`, Buffer.from(bytes, 'base64'))
+}
+
+describe('a folder name reads back as it was written', () => {
+  it('every recorded name: accented, swapped by the code page, another script, an emoji, a drive root', async () => {
+    recorded()
+    const { _registryKeyForTest: app } = await load()
+    expect(WRITTEN.map(([name]) => [name, app.read(RECORDED_KEY, name)])).toEqual(WRITTEN.map(([name, value]) => [name, value]))
+  })
+
+  it('the stand-ins\' export is the file reg.exe writes, byte for byte', () => {
+    expect(regExportBytes({ key: `HKCU\\${RECORDED_KEY}`, values: WRITTEN }).toString('base64')).toBe(RECORDED_EXPORT)
+  })
+
+  // The folder the misread name points at is there, with a CONFIG of its own
+  // (an earlier start made it): the folder written is chosen, and that one is
+  // left as it is.
+  it('the data folder is the one written, not the misread one beside it, which is left as it is', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aicc-names-'))
+    const saved = { e2e: process.env.CCC_E2E_DATA_DIR, dev: process.env.CCC_DEV_DATA_DIR }
+    try {
+      const written = path.join(root, 'Jos\u00e9')
+      const misread = path.join(root, 'Jos\ufffd')
+      fs.mkdirSync(written)
+      fs.mkdirSync(path.join(misread, 'CONFIG'), { recursive: true })
+      fs.writeFileSync(path.join(misread, 'CONFIG', 'settings.json'), '{"made":"meanwhile"}')
+      h.exports.set(BRAND, regExportBytes({ key: BRAND, values: [['DataDirectory', written]] }))
+      h.prints.set(`${BRAND} /v DataDirectory`, Buffer.from(`\r\n${BRAND}\r\n    DataDirectory    REG_SZ    ${misread}\r\n\r\n`, 'utf-8'))
+      delete process.env.CCC_E2E_DATA_DIR
+      delete process.env.CCC_DEV_DATA_DIR
+      vi.resetModules()
+      const paths = await import('../../../src/main/data-paths')
+
+      expect(paths.getDataDirectory()).toBe(written)
+
+      expect(fs.readdirSync(misread)).toEqual(['CONFIG'])
+      expect(fs.readFileSync(path.join(misread, 'CONFIG', 'settings.json'), 'utf8')).toBe('{"made":"meanwhile"}')
+    } finally {
+      if (saved.e2e !== undefined) process.env.CCC_E2E_DATA_DIR = saved.e2e
+      if (saved.dev !== undefined) process.env.CCC_DEV_DATA_DIR = saved.dev
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('a subkey\'s value is not taken for the key\'s own', async () => {
+    h.exports.set(BRAND, regExportBytes(
+      { key: BRAND, values: [['InstallPath', 'C:\\app']] },
+      [{ key: `${BRAND}\\Sub`, values: [['DataDirectory', 'C:\\from-a-subkey']] }],
+    ))
+    const { readRegistry } = await load()
+    expect(readRegistry('InstallPath')).toBe('C:\\app')
+    expect(readRegistry('DataDirectory')).toBeNull()
+    expect(h.calls.some((c) => c[0] === 'export')).toBe(true)
+  })
+})
+
+describe('the exported file is removed', () => {
+  const exportsOf = () => h.calls.filter((c) => c[0] === 'export')
+  const gone = () => h.files.filter((f) => fs.existsSync(f))
+
+  it('after a read, in the temp folder, one file for each', async () => {
+    h.exports.set(BRAND, regExportBytes({ key: BRAND, values: [['DataDirectory', 'D:\\data']] }))
+    const { readRegistry } = await load()
+    expect(readRegistry('DataDirectory')).toBe('D:\\data')
+    expect(exportsOf()).toHaveLength(1)
+    expect(exportsOf()[0]).toEqual(['export', BRAND, h.files[0], '/y'])
+    expect(path.dirname(h.files[0])).toBe(path.resolve(os.tmpdir()))
+    expect(gone()).toEqual([])
+  })
+
+  it('after an export that fails, one that is stopped at its limit, and one whose file does not parse', async () => {
+    const { readRegistry } = await load()
+    expect(readRegistry('DataDirectory')).toBeNull()
+    h.exportStalls = true
+    expect(() => readRegistry('DataDirectory')).toThrow(/did not answer/)
+    h.exportStalls = false
+    h.exports.set(BRAND, Buffer.from('not a registry file'))
+    h.prints.set(`${BRAND}`, Buffer.from(`\r\n${BRAND}\r\n    DataDirectory    REG_SZ    D:\\printed\r\n\r\n`))
+    expect(readRegistry('DataDirectory')).toBe('D:\\printed')
+    expect(h.files.length).toBeGreaterThanOrEqual(3)
+    expect(gone()).toEqual([])
+  })
+})
