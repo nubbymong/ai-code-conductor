@@ -165,6 +165,7 @@ export function createTerminalSize(opts: { idle?: (step: () => void) => () => vo
     const r = pane.getBoundingClientRect()
     return r.width > 0 && r.height > 0
   }
+  const onScreen = (e: Entry): boolean => e.m.shown() && hasSize(e.m.pane)
   const panelOf = (id: string): number => {
     const tab = parentOfPartnerPtyId(id) ?? id
     return githubPanelWidth(useGitHubStore.getState(), useSessionStore.getState().sessions?.find((s) => s.id === tab))
@@ -242,13 +243,31 @@ export function createTerminalSize(opts: { idle?: (step: () => void) => () => vo
     try { e.m.fitAddon.fit() } catch { /* a terminal gone meanwhile */ }
   }
 
-  /** The terminal takes a size and main is told it, once xterm has parsed all it was given. */
-  function take(e: Entry, step: () => void): void {
+  /** The rows the pane takes, or the terminal's own where the pane cannot say (the FitAddon answers no number for a pane with no size). */
+  const rowsOf = (e: Entry): number => {
+    const rows = e.m.fitAddon.proposeDimensions?.()?.rows
+    return rows !== undefined && rows > 0 ? rows : e.m.term.rows
+  }
+  /** A terminal off screen takes the rule's columns and keeps its rows. False where the rule cannot say them: it stays owed. */
+  function takeColumns(e: Entry): boolean {
+    const cols = measureFits(e) ? ruleCols(e.m.id) : null
+    if (cols === null) return false
+    if (cols !== e.m.term.cols) resizeTerm(e, cols, e.m.term.rows)
+    return e.m.term.cols === cols
+  }
+
+  /** The terminal takes a size and main is told it, once xterm has parsed all it was given. The tab can be left during that wait, so what it
+   *  takes is decided after it: `onScreenStep` where it is still on screen, else the rule's columns, as any tab off screen. */
+  function take(e: Entry, onScreenStep: () => void): void {
     const go = (): void => {
       if (entries.get(e.m.id) !== e) return
-      step()
-      measureFrom(e)
-      e.key = keyOf(e)
+      if (onScreen(e)) {
+        onScreenStep()
+        measureFrom(e)
+        e.key = keyOf(e)
+      } else if (e.key !== keyOf(e) && takeColumns(e)) {
+        e.key = keyOf(e)
+      }
       sendTerm(e)
       armFollow()
       told()
@@ -263,7 +282,7 @@ export function createTerminalSize(opts: { idle?: (step: () => void) => () => vo
     if (!e.wasShown && row && measureFits(e)) {
       const keep = e.key === keyOf(e)
       // Worked out when it is taken, not now: the wait for the parse may be long.
-      const size = () => ({ cols: keep ? term.cols : ruleCols(id) ?? term.cols, rows: fitAddon.proposeDimensions?.()?.rows ?? term.rows })
+      const size = () => ({ cols: keep ? term.cols : ruleCols(id) ?? term.cols, rows: rowsOf(e) })
       const now = size()
       if (now.cols === term.cols && now.rows === term.rows && sameAsSent(id, now.cols, now.rows)) { e.key = keyOf(e); return }
       take(e, () => { const at = size(); resizeTerm(e, at.cols, at.rows) })
@@ -280,7 +299,7 @@ export function createTerminalSize(opts: { idle?: (step: () => void) => () => vo
   }
 
   const stale = (e: Entry): boolean =>
-    e.fitted && !e.replay && lastSent.has(e.m.id) && !(e.m.shown() && hasSize(e.m.pane)) && keyOf(e) !== e.key
+    e.fitted && !e.replay && lastSent.has(e.m.id) && !onScreen(e) && keyOf(e) !== e.key
 
   function followOne(e: Entry): void {
     // A measure of another font or scale gives no width: this one waits until a terminal on screen is measured again.
@@ -327,7 +346,7 @@ export function createTerminalSize(opts: { idle?: (step: () => void) => () => vo
     // The sessions view off screen: its row has no size, and nothing moves.
     if (row && !(widthOf(row) > 0)) return
     for (const e of [...entries.values()]) {
-      const on = e.m.shown() && hasSize(e.m.pane)
+      const on = onScreen(e)
       if (on && e.fitted && !e.replay) shownStep(e)
       e.wasShown = on
     }
@@ -448,7 +467,7 @@ export function createTerminalSize(opts: { idle?: (step: () => void) => () => vo
     refit(id) {
       const e = entries.get(id)
       if (!e || !e.fitted || e.replay || asking) return
-      if (e.m.shown() && hasSize(e.m.pane)) {
+      if (onScreen(e)) {
         take(e, () => fitTerm(e))
         e.wasShown = true
       } else schedule()
@@ -466,7 +485,7 @@ export function createTerminalSize(opts: { idle?: (step: () => void) => () => vo
           finished = true
           e.replay = false
           if (entries.get(id) !== e) return
-          const cols = (e.m.shown() && hasSize(e.m.pane)) || !measureFits(e) ? null : ruleCols(id)
+          const cols = onScreen(e) || !measureFits(e) ? null : ruleCols(id)
           if (cols !== null) resizeTerm(e, cols, before.rows)
           else {
             fitTerm(e)
@@ -474,7 +493,8 @@ export function createTerminalSize(opts: { idle?: (step: () => void) => () => vo
             if (!hasSize(e.m.pane)) resizeTerm(e, before.cols, before.rows)
           }
           measureFrom(e)
-          e.key = keyOf(e)
+          // Off screen with no width from the rule: it stays owed.
+          e.key = cols !== null || onScreen(e) ? keyOf(e) : null
           // Main sends the holder nothing until it hears the tab's size, even the size last sent.
           sendTerm(e, true)
           armFollow()
