@@ -1290,6 +1290,8 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       return back.cleared ? notDelivered('session-gone') : { delivered: false, reason: 'session-gone', typed: true }
     }
     const blocked = stateOf(screen) === 'blocked'
+    // A question over the held text: the keys pressed until it is back are the question's own.
+    if (blocked && parked) questioned = true
     const box = holds && !blocked ? codexPromptBoxText(screen.lines, models) : null
     // The keys pressed while a question was up were its own: with the whole
     // text, and only it, back at the prompt, they changed nothing of it.
@@ -1332,7 +1334,6 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       }
       shownSince = null
       waiting = true
-      questioned = true
       continue
     }
     tallest = Math.max(tallest, codexComposerRows(screen.lines, models) ?? 0)
