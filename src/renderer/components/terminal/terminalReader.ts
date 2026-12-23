@@ -6,7 +6,7 @@
  *
  * THE NEWEST PART FIRST. The first question is answered with the newest 2 MiB, so the lines come quickly. Reaching the
  * top of that reader while the copy has more draws the whole copy in a second reader, hidden until it can take the
- * first one's place with the line being looked at where it was. When the newest part holds nothing older than the live
+ * first one's place with the line being looked at where it was; one that holds less than the first is let go of. When the newest part holds nothing older than the live
  * terminal does (a working row drawn again and again fills it), the whole copy is read at once; when that holds
  * nothing older either and has dropped text, the live terminal's own top says so (`atLiveTop`).
  *
@@ -518,6 +518,19 @@ export function createEarlierReader(host: EarlierHost): EarlierReader {
         return
       }
       if (wentBack()) { dropJob(); return }
+    } else {
+      // A copy that holds less than the reader on view (what came since has pushed its start out): that reader stays,
+      // its line on view with it, and asks for no more.
+      await old.running
+      await old.d.write('')
+      if (gone()) return
+      if (d.term.buffer.normal.length - added < old.d.term.buffer.normal.length) {
+        old.partial = false
+        old.word = end.word
+        dropJob()
+        host.changed()
+        return
+      }
     }
     // The box is laid in a task of its own: xterm builds its screen there and the browser styles it, which is long on
     // a page that draws without the GPU.
