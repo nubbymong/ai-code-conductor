@@ -45,7 +45,6 @@
 // an argument, an environment value or a file's content. driveOf is the
 // drive rule, plain string work (no file call, no regular expression).
 import { logInfo } from './debug-logger'
-import { noteProgramStart } from './sync-call-counts'
 
 /** A start that held the main thread longer than this is logged. */
 export const SLOW_START_MS = 500
@@ -445,8 +444,6 @@ export function timedStart<T>(program: string, start: () => T, how: 'start' | 'r
     startDepth--
     const ms = clock() - t0
     end()
-    // Counted for the hour's line (betas; a no-op otherwise): which programs, how often, how long.
-    noteProgramStart(name, ms)
     if (ms > SLOW_START_MS) {
       const line = how === 'run'
         ? `[spawn] ${name} ran ${Math.round(ms)} ms on the main thread`

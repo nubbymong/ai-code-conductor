@@ -31,15 +31,12 @@
 // drive, still names its file and drive; the slow-call label reads the same
 // names. A program start or run hands timedStart the drive of the program's
 // own path when it is a full path, else of its working folder, else of its
-// first full-path argument: a drive, never a folder. On a beta each outermost
-// call is also counted (sync-call-counts.ts) from the two clock reads the
-// timing already makes. Electron's dialog.showErrorBox is wrapped by the same
+// first full-path argument: a drive, never a folder. Electron's dialog.showErrorBox is wrapped by the same
 // rule (installUserWaitFlag): while it waits on the user the hang label says
 // so, and that wait is no hang and no freeze.
 import { promisify } from 'node:util'
 import { logInfo } from './debug-logger'
 import { baseNameOf, clearHangCall, driveOf, isFullPath, mainThreadClock, noteFinishedOp, noteMainThreadOp, programBaseName, setHangCall, setUserWaitFlag, SLOW_START_MS, timedStart } from './main-thread-ops'
-import { noteSyncCall, syncCountsOn } from './sync-call-counts'
 
 /** A sync file call that held the thread this long is an operation. */
 export const FS_SLOW_MS = 50
@@ -245,10 +242,7 @@ function runTimedFs(index: number, call: string, original: AnyFn, self: unknown,
   } finally {
     fsDepth--
     const t1 = mainThreadClock()
-    if (outer) {
-      clearHangCall()
-      if (syncCountsOn()) noteSyncCall(call, file, drive, t1 - t0)
-    }
+    if (outer) clearHangCall()
     if (isOpen && typeof answer === 'number') rememberFd(answer, file, drive)
     else if (index === CLOSE_AT && typeof args[0] === 'number') fdNames.delete(args[0])
     if (t1 - t0 >= FS_SLOW_MS) noteSlow('fs', fsLabel(call, args[0]), t0, t1, FS_SLOW_MS)

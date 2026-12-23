@@ -205,6 +205,11 @@ describe('locked, unlocked, and the window out of sight and back', () => {
     expect(said()).toEqual(['[main] the computer was locked', '[main] the computer was unlocked'])
   })
 
+  it('the window\'s state is read from its own three answers', () => {
+    const win = (visible: boolean, minimized: boolean, focused: boolean) => ({ isVisible: () => visible, isMinimized: () => minimized, isFocused: () => focused })
+    expect([win(true, false, true), win(true, false, false), win(true, true, false), win(false, false, false)].map(windowStateOf)).toEqual(['front', 'behind', 'hidden', 'hidden'])
+  })
+
   it('index.ts hands them the doors: the lock beside the sleep hooks, the window\'s own events, the displays and the accounts', () => {
     const index = read('index.ts')
     for (const call of ['watchLock(powerMonitor)', 'noteWindowState(windowStateOf(win))', 'watchDisplays(', 'onDisplayEvent: noteDisplayEvent', 'watchHookMarks(onHookEvent)', 'watchSignIns(']) expect(index).toContain(call)
