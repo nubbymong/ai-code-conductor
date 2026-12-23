@@ -624,9 +624,10 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   const models = deps.models ?? null
   const log = (msg: string): void => { try { deps.log?.(msg) } catch { /* a log line never breaks the rule */ } }
   const userKeys = (): number => { try { return deps.userKeys?.() ?? 0 } catch { return 0 } }
-  const askingOver = (shot: Shot): boolean => {
-    try { return deps.asking?.() === true && codexComposerWithoutFooter(shot.lines, models) } catch { return false }
+  const asking = (): boolean => {
+    try { return deps.asking?.() === true } catch { return false }
   }
+  const askingOver = (shot: Shot): boolean => asking() && codexComposerWithoutFooter(shot.lines, models)
   const stood = startOverClock(deps.now, models)
   const stateOf = (shot: Shot, turns = false): Ready => askingOver(shot) ? 'blocked' : readyState(shot, models, turns, stood(shot.lines))
   /** #880: no prompt box to read after the text, with no question and no list
@@ -1251,6 +1252,8 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     if (shown && deps.now() - (shownSince ?? deps.now()) >= SUBMIT_ENTER_AFTER_SHOWN_MS) { sent = shown; break }
     if (!shown && deps.now() >= confirmUntil) {
       if (!startupRow && unread(screen, keys)) {
+        // Words the screen cannot name, and Codex's own report that it is asking: no Enter.
+        if (asking()) { log('no prompt to read after the text, and Codex says it is asking; no Enter'); return promptAfterWrite() }
         log('no prompt to read after the text, and no question or list came up; its Enter goes all the same')
         sent = { delivered: true }
       }
