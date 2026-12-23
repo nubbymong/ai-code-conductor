@@ -335,8 +335,10 @@ describe('a take-over after a gap', () => {
   it('once that line has left the copy, a terminal with no conversation has it as the reader\'s first line, once', async () => {
     const t = tab({ cols: 420, conversation: false })
     copyGap(t.id)
-    t.print(gapText(numbered(1, 100, 400)))
-    for (let at = 101; at < 22_000; at += 100) t.print(numbered(at, at + 99, 400))
+    // Lines of many colour changes: much text, few rows, so the copy drops its oldest before the reader is full.
+    const coloured = (from: number, to: number): string => numbered(from, to).replace(/\r\n/g, ` ${'\x1b[38;5;174m\x1b[39m'.repeat(70)}\r\n`)
+    t.print(gapText(coloured(1, 100)))
+    for (let at = 101; at < 9_000; at += 100) t.print(coloured(at, at + 99))
     expect(copyOf(t.id)!.word).toBe('dropped')
     const shown = await t.open()
     expect(lines(shown)[0]).toBe(` ${EARLIER_NOT_HELD}`)

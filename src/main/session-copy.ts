@@ -1,27 +1,33 @@
 /**
  * The copy of what the window was sent, for the earlier lines a terminal no longer keeps (#848). The window keeps
- * 1,000 lines a terminal; this holds the newest 2 MiB of the text each terminal was sent, so that scrolling to the top
+ * 1,000 lines a terminal; this holds the newest 8 MiB of the text each terminal was sent, so that scrolling to the top
  * can draw them again (src/renderer/components/terminal/terminalReader.ts).
  *
  * WHAT IT IS. A list of blocks of the text as sent (UTF-8), each with the size the window's terminal had when it drew
  * it. A block ends at each size sent to the program, at 64 KiB, and at the end of the repaint window (2 s after a
- * size), so the reader can tell the Windows console repaint aligner what the live terminal told it.
+ * size), so the reader can tell the Windows console repaint aligner what the live terminal told it. A block that is
+ * full or closed is packed (deflate) off the main thread, one at a time; until the packed form is there the plain text
+ * stays, and a read in between gets it. The block being filled stays plain. Terminal output packs 13 to 21 times
+ * smaller (measured on a real session's recording), so most of a long session's 8 MiB costs a few hundred KiB.
  *
- * ITS BOUNDS, none of which the text can talk its way past: 2 MiB for one terminal and 64 MiB for all of them (the
- * oldest block goes whole, the largest copy's first), a fixed cost counted for each block so that a flood of size
- * changes makes no unbounded list, and at most 8 widths (the reader reflows once for each change of width).
+ * ITS BOUNDS, none of which the text can talk its way past: 8 MiB of text for one terminal; 64 MiB of memory for all
+ * of them, counted as what is really held (packed, plain, and the 64 KiB buffer the block being filled is written to),
+ * the oldest block of the largest going first; a fixed cost counted for each block so that a flood of size changes
+ * makes no unbounded list; and at most 8 widths (the reader reflows once for each change of width). The bound for all
+ * does not count the one block being packed, and never drops a copy's last block.
  *
  * WHERE IT LIVES. In memory only, on the tab's record (sessions/session-directory.ts). It begins at a spawn
  * (ipc/pty-handlers.ts), outlives the program's exit, is emptied by the next spawn of the same tab, and goes at the
  * tab's close (release table row earlierOutput). Its text is the user's: it is never written to a file, a log, a
  * report or a crash record, and only this module reads it. This module imports no file system and no Electron.
  */
+import { deflateRaw, inflateRawSync } from 'node:zlib'
 import type { EarlierEnd, EarlierPart } from '../shared/earlier-output'
 import { hold } from './sessions/release-table'
 import { dropEarlier, earlierAll, earlierOf, setEarlier } from './sessions/session-directory'
 import { setSessionOutputCopy } from './session-output'
 
-export const COPY_TAB_BYTES = 2 * 1024 * 1024
+export const COPY_TAB_BYTES = 8 * 1024 * 1024
 export const COPY_ALL_BYTES = 64 * 1024 * 1024
 export const COPY_BLOCK_BYTES = 64 * 1024
 export const COPY_WIDTHS = 8
@@ -29,13 +35,21 @@ export const COPY_WIDTHS = 8
 export const COPY_REPAINT_MS = 2000
 /** What a block costs of the bound beyond its text, so a flood of tiny blocks stays bounded. */
 const BLOCK_COST = 256
-/** Text of the dropped blocks kept to read a switch cut in two by a block's end. */
+/** Text of the closed blocks kept to read a switch cut in two by a block's end. */
 const TAIL_CHARS = 32
 
 interface Block {
-  /** The text (the open block's is the copy's scratch buffer). */
-  buf: Buffer
+  /** The text (the open block's is the copy's scratch buffer), until its packed form is there; null then, and once the
+   *  block is let go of. */
+  buf: Buffer | null
+  /** The text packed, in a buffer of exactly its length. */
+  packed: Buffer | null
+  /** The bytes of text. */
   used: number
+  /** The alternate screen after this block's text, once it is closed. */
+  altAfter: boolean
+  /** Its text ends at a line's end, once it is closed. */
+  endsLine: boolean
   cols: number
   rows: number
   at: number
@@ -51,6 +65,8 @@ interface Copy {
   scratch: Buffer | null
   /** Every block's text and cost. */
   bytes: number
+  /** What is really held: each block's buffer or its packed form and its cost, and the scratch buffer. */
+  held: number
   /** Changes of width in the list, plus one (0 when empty). */
   runs: number
   /** The size of the window's terminal. */
@@ -63,8 +79,12 @@ interface Copy {
   /** The next chunk, if it is this long, is a replay drawn at its holder's size. */
   holder: { cols: number; rows: number; length: number } | null
   word: EarlierEnd['word']
+  /** The alternate screen where the copy starts, and whether it starts part-way through a line. */
   alternate: boolean
-  dropTail: string
+  midLine: boolean
+  /** The alternate screen after the closed blocks, and the last of their text. */
+  scanAlt: boolean
+  scanTail: string
   /** A high surrogate that ended a chunk, kept for the next one. */
   carry: string
 }
@@ -73,15 +93,19 @@ const copyFor = (sessionId: string): Copy | null => earlierOf(sessionId) as Copy
 
 /** A spawn starts the tab's terminal, so its copy starts empty, at the size it is spawned with. */
 export function beginCopy(sessionId: string, cols: number, rows: number): void {
+  const before = copyFor(sessionId)
+  if (before) discard(before)
   setEarlier(sessionId, {
-    blocks: [], open: false, scratch: null, bytes: 0, runs: 0, cols, rows, sizedAt: null, windowEnd: 0,
-    holder: null, word: 'whole', alternate: false, dropTail: '', carry: '',
+    blocks: [], open: false, scratch: null, bytes: 0, held: 0, runs: 0, cols, rows, sizedAt: null, windowEnd: 0,
+    holder: null, word: 'whole', alternate: false, midLine: false, scanAlt: false, scanTail: '', carry: '',
   } satisfies Copy)
   hold(sessionId, 'earlierOutput', releaseCopy)
 }
 
 /** The tab is closed: nothing of its output is kept. */
 export function releaseCopy(sessionId: string): void {
+  const c = copyFor(sessionId)
+  if (c) discard(c)
   dropEarlier(sessionId)
 }
 
@@ -131,8 +155,36 @@ export function copyOutput(sessionId: string, data: string): void {
 export function copyOf(sessionId: string): ({ parts: EarlierPart[] } & EarlierEnd) | null {
   const c = copyFor(sessionId)
   if (!c) return null
-  const parts = c.blocks.map((b): EarlierPart => ({ text: b.buf.toString('utf8', 0, b.used), cols: b.cols, rows: b.rows, at: b.at, sized: b.sized, asIs: b.asIs, more: b.more }))
-  return { parts, word: c.word, alternate: c.alternate }
+  const parts = c.blocks.map((b): EarlierPart => ({ text: textOf(b), cols: b.cols, rows: b.rows, at: b.at, sized: b.sized, asIs: b.asIs, more: b.more }))
+  return { parts, word: c.word, alternate: c.midLine && parts.length > 0 ? fromLineStart(parts[0], c.alternate) : c.alternate }
+}
+
+/** Text that starts part-way through a line can start inside a sequence: it starts at the next line, where there is one.
+ *  The alternate screen after what was cut off the front is answered. */
+function fromLineStart(first: EarlierPart, alternate: boolean): boolean {
+  const end = first.text.indexOf('\n')
+  if (end < 0) return alternate
+  const head = first.text.slice(0, end + 1)
+  first.text = first.text.slice(end + 1)
+  return altAfter(alternate, head)
+}
+
+/** A block's text. Packed blocks are unpacked here, in the one turn the copy is sent in (main's reading of an 8 MiB
+ *  copy takes some tens of milliseconds). */
+function textOf(b: Block): string {
+  if (b.buf) return b.buf.toString('utf8', 0, b.used)
+  return b.packed ? inflateRawSync(b.packed).toString('utf8') : ''
+}
+
+/** A test's reader of what a tab's copy holds: its text with the cost of each block, and the memory really held. */
+export function copyBytesForTest(sessionId: string): { text: number; held: number } | null {
+  const c = copyFor(sessionId)
+  return c ? { text: c.bytes, held: c.held } : null
+}
+
+/** Resolves once no block waits to be packed (a test's). */
+export function copyPackedForTest(): Promise<void> {
+  return !packing && toPack.length === 0 ? Promise.resolve() : new Promise((done) => idle.push(done))
 }
 
 /** A test's reader of whether a tab has a copy. */
@@ -174,22 +226,71 @@ function add(c: Copy, bytes: Buffer, at: { cols: number; rows: number }, asIs: b
 }
 
 function start(c: Copy, cols: number, rows: number, at: number, sized: boolean, asIs: boolean): void {
-  c.scratch ??= Buffer.allocUnsafeSlow(COPY_BLOCK_BYTES)
+  if (!c.scratch) {
+    c.scratch = Buffer.allocUnsafeSlow(COPY_BLOCK_BYTES)
+    c.held += COPY_BLOCK_BYTES
+  }
   const before = c.blocks[c.blocks.length - 1]
   if (!before || before.cols !== cols) c.runs++
-  c.blocks.push({ buf: c.scratch, used: 0, cols, rows, at, sized, asIs, more: false })
+  c.blocks.push({ buf: c.scratch, packed: null, used: 0, altAfter: false, endsLine: false, cols, rows, at, sized, asIs, more: false })
   c.open = true
   c.bytes += BLOCK_COST
+  c.held += BLOCK_COST
 }
 
-/** The block being filled becomes its own buffer, exactly as long as its text. */
+/** The block being filled becomes its own buffer, exactly as long as its text, and waits to be packed. */
 function close(c: Copy): void {
   if (!c.open) return
   const block = c.blocks[c.blocks.length - 1]
   const own = Buffer.allocUnsafeSlow(block.used)
-  block.buf.copy(own, 0, 0, block.used)
+  ;(block.buf as Buffer).copy(own, 0, 0, block.used)
   block.buf = own
+  c.held += own.length
   c.open = false
+  block.altAfter = switches(c, own.toString('latin1'))
+  block.endsLine = own[own.length - 1] === 0x0a
+  toPack.push({ copy: c, block })
+  packNext()
+}
+
+/** One block at a time is packed, so a flood costs one stream's working memory and leaves the thread pool to others. */
+const toPack: Array<{ copy: Copy; block: Block }> = []
+let packing = false
+const idle: Array<() => void> = []
+
+function packNext(): void {
+  if (packing) return
+  let next = toPack.shift()
+  // Let go of meanwhile.
+  while (next && !next.block.buf) next = toPack.shift()
+  if (!next) {
+    for (const done of idle.splice(0)) done()
+    return
+  }
+  const { copy, block } = next
+  const text = block.buf as Buffer
+  packing = true
+  deflateRaw(text, (err, out) => {
+    packing = false
+    // Still held, and smaller: the packed form takes the text's place, in a buffer of exactly its length.
+    if (!err && block.buf === text && out.length < text.length) {
+      const own = Buffer.allocUnsafeSlow(out.length)
+      out.copy(own)
+      block.packed = own
+      block.buf = null
+      copy.held -= text.length - own.length
+    }
+    packNext()
+  })
+}
+
+/** Lets go of all a copy holds. */
+function discard(c: Copy): void {
+  for (const b of c.blocks) { b.buf = null; b.packed = null }
+  c.blocks = []
+  c.scratch = null
+  c.open = false
+  c.bytes = c.held = c.runs = 0
 }
 
 /** The two neighbouring widths with the least text between them become one, the later one's. */
@@ -210,38 +311,53 @@ function joinNarrowest(c: Copy): void {
   c.runs = count
 }
 
+/** The oldest block goes, whole. It is always a closed one (a copy keeps at least its last block). */
 function dropOldest(c: Copy): void {
   const gone = c.blocks.shift() as Block
   c.bytes -= gone.used + BLOCK_COST
+  c.held -= (gone.packed ?? gone.buf)!.length + BLOCK_COST
+  gone.buf = null
+  gone.packed = null
   const next = c.blocks[0]
   if (!next) c.runs = 0
   else if (next.cols !== gone.cols) c.runs--
   c.word = 'dropped'
-  switches(c, gone.buf.toString('utf8', 0, gone.used))
+  c.alternate = gone.altAfter
+  c.midLine = !gone.endsLine
 }
 
-/** What the text that left switched: the alternate screen, as its last 1049, 1047 or 47 sequence (or a full reset) left it. */
-function switches(c: Copy, text: string): void {
-  const read = c.dropTail + text
+/** The alternate screen after `text` (ASCII sequences, read as bytes), as its last 1049, 1047 or 47 sequence (or a full
+ *  reset) left it: the state after the blocks closed so far. A sequence cut by a block's end is read with the last of
+ *  the text before it. */
+function switches(c: Copy, text: string): boolean {
+  const read = c.scanTail + text
+  c.scanAlt = altAfter(c.scanAlt, read)
+  c.scanTail = read.slice(-TAIL_CHARS)
+  return c.scanAlt
+}
+
+/** The alternate screen after `text`, from `before`. */
+function altAfter(before: boolean, text: string): boolean {
+  let on = before
   const found = /\x1b\[\?([0-9;]*)([hl])|\x1bc/g
-  for (let m = found.exec(read); m; m = found.exec(read)) {
-    if (m[1] === undefined) c.alternate = false
-    else if (m[1].split(';').some((p) => p === '1049' || p === '1047' || p === '47')) c.alternate = m[2] === 'h'
+  for (let m = found.exec(text); m; m = found.exec(text)) {
+    if (m[1] === undefined) on = false
+    else if (m[1].split(';').some((p) => p === '1049' || p === '1047' || p === '47')) on = m[2] === 'h'
   }
-  c.dropTail = read.slice(-TAIL_CHARS)
+  return on
 }
 
-/** All copies together stay within their bound: the oldest block of the largest goes first. */
+/** All copies together stay within their bound on memory really held: the oldest block of the largest goes first. */
 function trimAll(): void {
   const copies = earlierAll() as Copy[]
-  let total = copies.reduce((sum, c) => sum + c.bytes, 0)
+  let total = copies.reduce((sum, c) => sum + c.held, 0)
   while (total > COPY_ALL_BYTES) {
     let largest: Copy | null = null
-    for (const c of copies) if (c.blocks.length > 1 && (!largest || c.bytes > largest.bytes)) largest = c
+    for (const c of copies) if (c.blocks.length > 1 && (!largest || c.held > largest.held)) largest = c
     if (!largest) return
-    const before = largest.bytes
+    const before = largest.held
     dropOldest(largest)
-    total -= before - largest.bytes
+    total -= before - largest.held
   }
 }
 

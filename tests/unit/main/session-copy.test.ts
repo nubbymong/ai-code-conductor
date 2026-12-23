@@ -236,6 +236,21 @@ describe('the alternate screen switch that left with the oldest block', () => {
     })
   }
 
+  it('a copy whose oldest text left part-way through a line starts at the next line, with what the cut-off part switched', () => {
+    const id = tab()
+    const half = 'h'.repeat(COPY_BLOCK_BYTES - 100)
+    copyOutput(id, half)
+    // One line far longer than what is left of the block, split over two: its switch is in the part cut off.
+    copyOutput(id, `${'x'.repeat(COPY_BLOCK_BYTES)}\x1b[?1049h tail of the line\r\nnext line\r\n`)
+    for (let i = 0; i < PAST_ONE_TAB; i++) {
+      copyOutput(id, 'p'.repeat(COPY_BLOCK_BYTES))
+      if (copyOf(id)!.word === 'dropped') break
+    }
+    while (parts(id)[0].text.startsWith('h') || parts(id)[0].text.startsWith('x')) copyOutput(id, 'p'.repeat(COPY_BLOCK_BYTES))
+    expect(parts(id)[0].text.startsWith('next line')).toBe(true)
+    expect(copyOf(id)!.alternate).toBe(true)
+  })
+
   it('a switch cut in two by a block\'s end is read whole', () => {
     const id = tab()
     copyOutput(id, `${'p'.repeat(COPY_BLOCK_BYTES - 5)}\x1b[?10`)
@@ -261,8 +276,8 @@ describe('its bounds', () => {
   it('a flood of text that packs well: each terminal keeps its 8 MiB, and all of them together hold far less than 64 MiB', async () => {
     const ids = Array.from({ length: 12 }, () => tab())
     const chunk = 'z'.repeat(COPY_BLOCK_BYTES)
-    for (let i = 0; i < PAST_ONE_TAB; i++) for (const id of ids) copyOutput(id, chunk)
-    await copyPackedForTest()
+    // As in the app, where output comes a task at a time and packing runs in between.
+    for (let i = 0; i < PAST_ONE_TAB; i++) { for (const id of ids) copyOutput(id, chunk); await copyPackedForTest() }
     for (const id of ids) {
       expect(kept(id)).toBeLessThanOrEqual(COPY_TAB_BYTES)
       expect(all(id).length).toBeGreaterThan(COPY_TAB_BYTES - 2 * COPY_BLOCK_BYTES)
@@ -274,8 +289,7 @@ describe('its bounds', () => {
   it(`a flood of text that hardly packs: one terminal keeps its 8 MiB and holds most of it; all together hold no more than ${COPY_ALL_BYTES / 1024 / 1024} MiB, the oldest text of the largest going first`, async () => {
     const one = tab()
     const chunks = [1, 2, 3, 4].map(noise)
-    for (let i = 0; i < PAST_ONE_TAB; i++) copyOutput(one, chunks[i % 4])
-    await copyPackedForTest()
+    for (let i = 0; i < PAST_ONE_TAB; i++) { copyOutput(one, chunks[i % 4]); await copyPackedForTest() }
     expect(kept(one)).toBeLessThanOrEqual(COPY_TAB_BYTES)
     expect(kept(one)).toBeGreaterThan(COPY_TAB_BYTES - 2 * COPY_BLOCK_BYTES)
     // Random printable characters pack to about four fifths, so the terminal holds nearly all of its text.
@@ -283,8 +297,7 @@ describe('its bounds', () => {
     releaseCopy(one)
 
     const ids = Array.from({ length: 12 }, () => tab())
-    for (let i = 0; i < PAST_ONE_TAB; i++) for (const id of ids) copyOutput(id, chunks[i % 4])
-    await copyPackedForTest()
+    for (let i = 0; i < PAST_ONE_TAB; i++) { for (const id of ids) copyOutput(id, chunks[i % 4]); await copyPackedForTest() }
     const total = ids.reduce((sum, id) => sum + held(id), 0)
     expect(total).toBeLessThanOrEqual(COPY_ALL_BYTES)
     expect(total).toBeGreaterThan(COPY_ALL_BYTES - 12 * 2 * COPY_BLOCK_BYTES)
