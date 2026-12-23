@@ -71,11 +71,12 @@ function firstLine(out: string | Buffer): string | null {
   return line || null
 }
 
-/** One probe candidate's answer: what it printed when it ran to its end
- *  (`out`, else empty); `ok` when it exited zero; `miss` true only for a plain
- *  "not found" (it ran to its end and exited non-zero, the `command -v`/
- *  `which` miss), false when there is no answer to go by. */
-interface ProbeStep { out: string; ok: boolean; miss: boolean }
+/** One probe candidate's answer: its first output line when it exited zero,
+ *  else null; `out`, what it printed when it ran to its end (else empty);
+ *  `miss` true only for a plain "not found" (it ran to its end and exited
+ *  non-zero, the `command -v`/`which` miss), false when there is no answer to
+ *  go by. */
+interface ProbeStep { line: string | null; out: string; miss: boolean }
 
 /** An execFile error that is a plain miss: the process ended on its own with
  *  a non-zero exit code. Not one ended by the timeout or a signal (`killed`,
@@ -129,7 +130,7 @@ function probeOnce(bin: string, args: string[], cwd?: string): Promise<ProbeStep
   return new Promise((resolve) => {
     let settled = false
     let timer: ReturnType<typeof setTimeout> | undefined
-    const none: ProbeStep = { out: '', ok: false, miss: false }
+    const none: ProbeStep = { line: null, out: '', miss: false }
     const settle = (step: ProbeStep): void => {
       if (settled) return
       settled = true
@@ -143,9 +144,10 @@ function probeOnce(bin: string, args: string[], cwd?: string): Promise<ProbeStep
         args,
         { encoding: 'utf-8', timeout: probeStepTimeoutMs, windowsHide: true, ...(cwd ? { cwd } : {}) },
         (err, stdout) => {
-          if (!err) return settle({ out: String(stdout ?? ''), ok: true, miss: false })
+          const out = String(stdout ?? '')
+          if (!err) return settle({ line: firstLine(out), out, miss: false })
           // A plain miss ran to its end, so what it printed still counts.
-          settle(isPlainMiss(err) ? { out: String(stdout ?? ''), ok: false, miss: true } : none)
+          settle(isPlainMiss(err) ? { line: null, out, miss: true } : none)
         },
       )
     } catch {
@@ -659,20 +661,20 @@ async function runProbe(): Promise<ClaudeCliProbe> {
   // launcher's shell of a fish or PowerShell user is not their own.
   const said = readLoginShellFind(viaLoginShell.out)
   if (said) keepLoginShellPath(said.path, !loginShellWithOwnPath(process.env, os.platform()))
-  const named = viaLoginShell.ok && said ? firstLine(said.found) : null
-  if (named) {
-    logInfo(`[setup] Claude CLI found: ${named} (${shell} -lc "command -v claude")`)
-    return withLoginShellAnswer({ installed: true, path: named, probe: `${shell} -lc 'command -v claude'` }, { found: named })
+  // Found: it exited zero, and named a program between the markers.
+  const line = viaLoginShell.line && said ? firstLine(said.found) : null
+  if (line) {
+    logInfo(`[setup] Claude CLI found: ${line} (${shell} -lc "command -v claude")`)
+    return withLoginShellAnswer({ installed: true, path: line, probe: `${shell} -lc 'command -v claude'` }, { found: line })
   }
   // The login shell named none: its plain "not found", or no answer to go by.
   // `which` below never changes that for a headless run (loginShellAnswers).
   const loginShell: LoginShellAnswer = viaLoginShell.miss ? 'miss' : 'none'
 
   const viaWhich = await probeOnce('which', ['claude'])
-  const which = viaWhich.ok ? firstLine(viaWhich.out) : null
-  if (which) {
-    logInfo(`[setup] Claude CLI found: ${which} (which claude)`)
-    return withLoginShellAnswer({ installed: true, path: which, probe: 'which claude' }, loginShell)
+  if (viaWhich.line) {
+    logInfo(`[setup] Claude CLI found: ${viaWhich.line} (which claude)`)
+    return withLoginShellAnswer({ installed: true, path: viaWhich.line, probe: 'which claude' }, loginShell)
   }
 
   logInfo('[setup] Claude CLI NOT found (login shell and `which` both missed)')
