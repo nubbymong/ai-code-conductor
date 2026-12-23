@@ -1727,7 +1727,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             exitHold.begin()
             noteStartIssued(sessionId, spawnToken)
             // #848: the size the terminal has now (the window may have moved
-            // while an account was asked about); the rule keeps what was sent.
+            // while an account was asked about, and the tab been left: the rule
+            // gives it its width first); the rule keeps what was sent.
+            terminalSize.beforeStart(sessionId)
             const { cols, rows } = fitted
             terminalSize.spawned(sessionId, cols, rows)
             window.electronAPI.pty

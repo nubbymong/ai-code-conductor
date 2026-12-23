@@ -90,6 +90,8 @@ export interface TerminalSizes {
   add(member: SizeMember): () => void
   /** A view's first fit, its pane laid out: before its PTY is started, or as it takes over a running one. */
   firstFit(id: string, opts: { adopted: boolean }): void
+  /** A PTY is about to be started: a tab left while it waited (an account to choose) takes the width of now. */
+  beforeStart(id: string): void
   /** The size a PTY was started with. */
   spawned(id: string, cols: number, rows: number): void
   /** The terminal's font changed: the one on screen fits now. */
@@ -455,6 +457,11 @@ export function createTerminalSize(opts: { idle?: (step: () => void) => () => vo
       }
       armFollow()
       told()
+    },
+    beforeStart(id) {
+      const e = entries.get(id)
+      // On screen it has its width already; off screen nothing follows it while it has no PTY.
+      if (e && e.fitted && !onScreen(e) && takeColumns(e)) e.key = keyOf(e)
     },
     spawned(id, cols, rows) {
       lastSent.set(id, { cols, rows })
