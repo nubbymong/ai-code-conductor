@@ -67,6 +67,11 @@ const GLYPH = String.fromCharCode(0x203a)
 const DOT = String.fromCharCode(0xb7)
 const CTRL_U = String.fromCharCode(0x15)
 const CTRL_V = String.fromCharCode(0x16)
+const BACKSPACE = String.fromCharCode(0x7f)
+const PASTE_MARKS = new RegExp(`${String.fromCharCode(27)}\\[20[01]~`, 'g')
+const TURN_ENTER = `${String.fromCharCode(27)}[3~\r`
+/** The keys a picture press and its sentence write: the one way into a turn types the "/", Backspace with the sentence as one paste, then Delete with Enter. */
+const PASTE_KEYS = [CTRL_V, '/', `${BACKSPACE}${String.fromCharCode(27)}[200~ ${PASTE_SENTENCE}${String.fromCharCode(27)}[201~`, TURN_ENTER]
 /** A picture on this computer's clipboard: its PNG bytes (the route sends them as they are). */
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4])
 const picture = (bytes: Buffer): RoutePicture => ({ isEmpty: () => false, toPNG: () => bytes, toJPEG: () => Buffer.from('jpeg') }) as unknown as RoutePicture
@@ -135,7 +140,8 @@ function drawCodex(holder: FakeHolder, model = 'gpt-5.5'): { submitted: string[]
   let images = 0
   holder.onTyped = (bytes) => {
     const s = bytes.toString('utf8')
-    if (s === '\r') { if (composer) codex.submitted.push(composer); composer = '' }
+    if (s === '\r' || s === TURN_ENTER) { if (composer) codex.submitted.push(composer); composer = '' }
+    else if (s.startsWith(BACKSPACE)) composer = composer.slice(0, -1) + s.slice(1).replace(PASTE_MARKS, '')
     else if (s === CTRL_U) composer = ''
     else if (s === CTRL_V) { if (!codex.socketHeld && holder.pictures.length > 0) composer += `[Image #${++images}]` }
     else composer += s
@@ -216,8 +222,8 @@ describe('a Codex tab on a Linux machine reads its pictures from the session\'s 
     const answer = await route(PNG).paste(id, { press: { ...press.press, sessionId: id } })
     expect(answer).toEqual({ outcome: 'sent' })
     expect(holder.pictures.map((p) => p.bytes)).toEqual([PNG])
-    await until('the Enter', () => holder.input.length >= 3)
-    expect(holder.input.map((b) => b.toString('utf8'))).toEqual([CTRL_V, ` ${PASTE_SENTENCE}`, '\r'])
+    await until('the Enter', () => holder.input.length >= PASTE_KEYS.length)
+    expect(holder.input.map((b) => b.toString('utf8'))).toEqual(PASTE_KEYS)
     await until('the turn', () => codex.submitted.length > 0)
     expect(codex.submitted[0].startsWith('[Image #1]')).toBe(true)
     pty.kill()
@@ -354,8 +360,8 @@ describe('a Codex tab whose run took the offer of a newer model (#506)', () => {
     const answer = await route(PNG, 3_000).paste(id, { press: { ...press.press, sessionId: id } })
     expect(answer).not.toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: HELPER_CODEX_NO_PLACEHOLDER_NOTE })
     expect(answer).toEqual({ outcome: 'sent' })
-    await until('the Enter', () => holder.input.length >= 3)
-    expect(holder.input.map((b) => b.toString('utf8'))).toEqual([CTRL_V, ` ${PASTE_SENTENCE}`, '\r'])
+    await until('the Enter', () => holder.input.length >= PASTE_KEYS.length)
+    expect(holder.input.map((b) => b.toString('utf8'))).toEqual(PASTE_KEYS)
     await until('the turn', () => codex.submitted.length > 0)
     expect(codex.submitted[0].startsWith('[Image #1]')).toBe(true)
     pty.kill()
@@ -407,8 +413,8 @@ describe('an attach to a session kept for a Codex tab reads nothing: the holder\
     holder.input.length = 0
     const answer = await route(PNG).paste('codex-paste-kept', { press: { ...press.press, sessionId: 'codex-paste-kept' } })
     expect(answer).toEqual({ outcome: 'sent' })
-    await until('the Enter', () => holder.input.length >= 3)
-    expect(holder.input.map((b) => b.toString('utf8'))).toEqual([CTRL_V, ` ${PASTE_SENTENCE}`, '\r'])
+    await until('the Enter', () => holder.input.length >= PASTE_KEYS.length)
+    expect(holder.input.map((b) => b.toString('utf8'))).toEqual(PASTE_KEYS)
     second.kill()
     await until('let go again', () => holder.attached === null)
   })

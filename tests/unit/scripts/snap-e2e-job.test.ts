@@ -242,8 +242,8 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     // 2.1.3-beta.43 (#860): the second test waits for a quiet tab's working chip to go, so its bound is 270 s, where it was 180.
     expect(motion.ms / MIN).toBe(12.5)
     const toast = slots('tests/e2e/tab-toast.spec.ts')
-    expect({ hooks: toast.hooks, tests: toast.tests, own: toast.own }, 'the toast spec: its start hook, then its six tests, three of them with a bound of their own; its close hook takes the config\'s').toEqual({ hooks: 2, tests: 6, own: [150_000, 60_000, 60_000, 60_000] })
-    expect(toast.ms / MIN).toBe(7.5)
+    expect({ hooks: toast.hooks, tests: toast.tests, own: toast.own }, 'the toast spec: its start hook, then its seven tests, four of them with a bound of their own; its close hook takes the config\'s').toEqual({ hooks: 2, tests: 7, own: [150_000, 60_000, 60_000, 60_000, 60_000] })
+    expect(toast.ms / MIN).toBe(8.5)
     const sidebar = slots('tests/e2e/sidebar-refresh.spec.ts')
     // 2.1.3-beta.33 lane SB: three more shots of the sidebar v8 (Saved, the
     // search and the compact view), each at the config timeout.
@@ -391,11 +391,11 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect(rightPress.ms / MIN).toBe(6.5)
 
     const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + logs.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms + statuses.ms + agentTools.ms + strip.ms + splash.ms + sessionRestore.ms + firstLaunch.ms + upgradeQuestion.ms + stampedAhead.ms + rightPress.ms
-    expect(checks / MIN).toBe(210)
+    expect(checks / MIN).toBe(211)
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([255, 288, 302])
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([256, 289, 303])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })

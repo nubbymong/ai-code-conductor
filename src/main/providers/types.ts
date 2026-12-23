@@ -817,7 +817,7 @@ export interface LifecycleCore {
   accountOf(sessionId: string): { readonly provider: ProviderId; readonly id: string | null } | null
   codexRunWriters(codexRun: IPty): { write: (data: string) => void; writeColourAnswer: (bytes: string) => void }
   bindCodexLease(sessionId: string, lease: AccountLease): void
-  bindCodexPane(binding: { sessionId: string; codexRun: IPty; runScreen: SessionRunScreen | undefined; cols: number; rows: number; write: (data: string) => void; writeColourAnswer: (bytes: string) => void }): { filter(data: string): string }
+  bindCodexPane(binding: { sessionId: string; codexRun: IPty; runScreen: SessionRunScreen | undefined; cols: number; rows: number; write: (data: string) => void; writeColourAnswer: (bytes: string) => void; version?: string | null }): { filter(data: string): string }
   /** B1e: a gateway token the kill before a take-over
    *  kept for a session served while its tab was not shown is settled:
    *  `replaced` when the take-over wrote its own over it. */
@@ -953,6 +953,8 @@ export interface ProviderLocalLaunch {
 export interface KeptRunStart {
   readonly since: number
   readonly full?: true
+  /** The Codex version the run was started with. */
+  readonly version?: string
 }
 
 /** A kept session as the session helper's record gives it to a take-over
@@ -1535,9 +1537,11 @@ export interface SessionRunScreen {
    *  a pane, by the stricter check for a screen a remote machine drew (the
    *  footer naming one of `models`, where known); `sandbox` (2.1.3-beta.35,
    *  CXSB), where the run's sandbox states go (the tab's window): absent,
-   *  nowhere. A package that reads no screen of its own does nothing with
-   *  it. */
-  open(sessionId: string, opts: { cols: number; rows: number; write: (data: string) => void; current: () => boolean; clamp: (data: string, state: { residual: string }) => string; held?: () => (() => Promise<HeldScreenRows>) | undefined; remote?: { read: () => Promise<HeldScreenRows>; models: () => RunFooterModels | null; system?: 'windows' | 'posix'; sandbox?: (state: SessionSandboxState | null) => void } }): void
+   *  nowhere. `startedVersion`: the CLI version the run was started with, where
+   *  known; for a run launched on another machine it is the version that
+   *  machine's last Check read, and none for one only attached to. A package
+   *  that reads no screen of its own does nothing with it. */
+  open(sessionId: string, opts: { cols: number; rows: number; write: (data: string) => void; current: () => boolean; clamp: (data: string, state: { residual: string }) => string; held?: () => (() => Promise<HeldScreenRows>) | undefined; remote?: { read: () => Promise<HeldScreenRows>; models: () => RunFooterModels | null; system?: 'windows' | 'posix'; sandbox?: (state: SessionSandboxState | null) => void }; startedVersion?: () => string | null | undefined }): void
   /** The run's output, as its terminal receives it. */
   feed(sessionId: string, data: string): void
   /** Keep the pane at the real pane's size (a holder keeps its own). */
@@ -1577,10 +1581,6 @@ export interface SessionRunScreen {
    *  'idle' only at the ready prompt; null for any other text, which is not
    *  typed. Absent: the package has none of its own to type this way. */
   controlLine?(command: string): 'take' | 'idle' | null
-  /** 2.1.3-beta.42 (#847): what the run's own record says it may do, told as it is read (main's reading of the record here,
-   *  or the helper's on another machine): the rule that types text reads the turn's Plan mode from it where the screen does
-   *  not say it. Absent: the package needs no such word. */
-  noteRights?(sessionId: string, rights: RunRightsReport): void
   /** ADR-032 (plan 2.1.3-beta.21 phase 2): the CLI's own clipboard image
    *  paste on the package's own screen reading, after anything already in
    *  flight for the run (the door member `clipboard` says what it does).
@@ -1612,7 +1612,7 @@ export interface SessionRunScreen {
    *  caller named one. A rule that reads the screen answers whether it was
    *  delivered, waiting up to `readyWaitMs`; a rule that holds the line for
    *  later answers nothing and tells the canvas itself. */
-  marker?(sessionId: string, line: string, opts: { readyWaitMs: number; canvasId?: string }, typing: RunScreenTyping): void | Promise<SubmitTextResult>
+  marker?(sessionId: string, line: string, opts: { readyWaitMs: number; canvasId?: string; onWaiting?: () => void }, typing: RunScreenTyping): void | Promise<SubmitTextResult>
   /** Ask Conductor's question (askQuestion, handOffAskQuestion), for a
    *  session that launched as Ask, waiting up to `readyWaitMs` for the
    *  ready, empty composer; `removed` is told how many characters were taken

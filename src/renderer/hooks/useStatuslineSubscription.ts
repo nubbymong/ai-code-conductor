@@ -45,6 +45,16 @@ export function useStatuslineSubscription(sessionId: string) {
       if (data.rights !== undefined) updates.rights = data.rights.turn || data.rights.conv || data.rights.unknown ? data.rights : undefined
       if (data.model) updates.modelName = data.model
       if (data.reasoningEffort) updates.reasoningEffort = data.reasoningEffort
+      // #881: the level Persistent goes back to is one conversation's. On another (/resume), what the last one held goes,
+      // and a level of the conversation's own takes the place of the footer's, whichever report brings it.
+      if (data.conversationId) {
+        updates.levelConversation = data.conversationId
+        const other = !!prior?.levelConversation && prior.levelConversation !== data.conversationId
+        if (other) updates.reasoningEffortBefore = undefined
+        const own = !!data.reasoningEffortBefore && data.reasoningEffortBefore !== prior?.codexFooter?.before
+        if (prior?.codexFooter && (other || own)) updates.codexFooter = { ...prior.codexFooter, before: undefined }
+      }
+      if (data.reasoningEffortBefore) updates.reasoningEffortBefore = data.reasoningEffortBefore
       // Claude live effort (statusline effort.level) -- updates on mid-session /effort.
       // Mark effortLive so the sidebar card can show the pill ONLY now that a real
       // statusline tick has confirmed the level (no spawn/persisted guess shown first).

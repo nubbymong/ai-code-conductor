@@ -11,23 +11,6 @@
 // link that changed before the key), "Image too large", "Image not pasted" and "Image paste not
 // available here" (a `no-reader` answer, an old holder).
 
-/** 2.1.3-beta.31 (lane L7f; the owner's report of 2026-12-08):
- *  the word a clipboard paste's door answers with its `no-placeholder` when no
- *  new placeholder was seen but the session's prompt may have been sent after
- *  the key, so the picture may have gone with it: the prompt's pictures fell
- *  below the count it started from (a prompt sent reads empty), the
- *  session's UserPromptSubmit hook sent a prompt after the key (its text is
- *  not known to carry the placeholder), or the count it started from, read
- *  only after the key, already held a picture that may be the new one, or
- *  the prompt could not be read for part of the wait after the key (a turn's
- *  output under it, a failed read, never a question up) and was read again
- *  before the wait ended with no new picture, so a send inside that blind
- *  run was not seen. A plain word, as the door's `why` is (providers/types.ts
- *  RunScreenClipboardResult); not one of the screen's why words. Here, where
- *  every assistant's package may import it (shared/clipboard-paste.ts gives it
- *  to the hint). */
-export const PASTE_MAY_BE_SENT_WHY = 'may-be-sent'
-
 /** One row: its state, the action beside it, and the hover's sentence. */
 export interface PictureRow {
   readonly text: string

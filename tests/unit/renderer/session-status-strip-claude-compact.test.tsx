@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /**
  * The status strip's Compact, model and effort controls on a Claude session
- * type into Claude Code only at its ready, empty prompt: the terminal's live
- * screen, read by src/shared/claude-screen.ts. On any other screen (a turn
- * running, a question or picker up, text already typed, a view of the
+ * type into Claude Code's empty prompt, at rest or while a turn runs (#880):
+ * the terminal's live screen, read by src/shared/claude-screen.ts. On any
+ * other screen (a question or picker up, text already typed, a view of the
  * history, no terminal) they type nothing and the strip says why for a
  * moment. Each press types its line once.
  */
@@ -157,9 +157,21 @@ describe("Compact on a Claude session types only at Claude Code's ready prompt",
     expect(shown?.getAttribute('title')).toBe(shown?.textContent)
   })
 
-  it('compact types nothing during a turn, over typed text, over a view of the history, or with no terminal', () => {
+  // #880: a running turn is no reason: Claude Code takes a command typed then.
+  it('compact is typed while a turn runs, at the empty prompt', () => {
+    for (const rows of [S.BUSY, S.BUSY_NARROW]) {
+      write.mockClear()
+      showing('s1', rows)
+      render()
+      compact()
+      expect(writes()).toEqual([['s1', '/compact\n']])
+      expect(note()).toBeNull()
+      act(() => { vi.advanceTimersByTime(5_000) })
+    }
+  })
+
+  it('compact types nothing over typed text, over a view of the history, or with no terminal', () => {
     for (const [rows, said] of [
-      [S.BUSY, /busy/], [S.BUSY_NARROW, /busy/],
       [S.TYPED, /already typed/], [S.TYPED_FROM_SECOND_ROW, /already typed/], [S.TYPED_ONE_BEFORE_GHOST, /already typed/],
       [S.SCROLLED_BACK, /scrolled back/], [S.SCROLLED_BACK_UNDER_STATUS_BAR, /scrolled back/], [null, /not at its prompt/],
     ] as const) {

@@ -33,7 +33,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import {
   broadcastTargets, isBroadcastTarget, broadcastBlocker, isBroadcastButton,
-  tallyBroadcast, broadcastNote, broadcastPrompt, broadcastChoices, liveBroadcastPick, chooserStartPick, leftOutOf, announcementText,
+  tallyBroadcast, broadcastNote, loneMissName, broadcastPrompt, broadcastChoices, liveBroadcastPick, chooserStartPick, leftOutOf, announcementText,
   missCauseOf, missedCount, resendIdsOf, waitingName,
   sessionSide, broadcastTargetsOn, broadcastCounts, savedBroadcastSide, choicesOnSide, BROADCAST_SIDES,
   type BroadcastSession, type BroadcastChoiceSession, type BroadcastTally,
@@ -114,7 +114,7 @@ describe('each session\'s own path decides, and one note counts it (#399 Q3)', (
       { sessionId: 'b', text: 'review the diff' },
     ])
     expect(order).toEqual(['before a', 'send a', 'before b', 'send b'])
-    expect(t).toEqual({ total: 2, sent: 2, typed: 0, repeats: 0, leftOut: 0, leftOutChars: 0, missed: { busy: 0, working: 0, ended: 0, question: 0, 'not-found': 0, starting: 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, 'too-tall': 0, 'not-drawn': 0, refused: 0 }, misses: [], waits: [] })
+    expect(t).toEqual({ total: 2, sent: 2, typed: 0, repeats: 0, leftOut: 0, leftOutChars: 0, missed: { busy: 0, working: 0, ended: 0, question: 0, list: 0, 'not-found': 0, starting: 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, 'too-tall': 0, 'not-drawn': 0, refused: 0 }, misses: [], waits: [] })
   })
 
   it('a bridge that rejects or throws for one session counts that session as gone and still reaches the rest', async () => {
@@ -144,7 +144,7 @@ describe('each session\'s own path decides, and one note counts it (#399 Q3)', (
     ])
     expect(t).toEqual({
       total: 10, sent: 1, typed: 2, repeats: 1, leftOut: 0, leftOutChars: 0,
-      missed: { busy: 1, working: 0, ended: 2, question: 1, 'not-found': 0, starting: 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, 'too-tall': 1, 'not-drawn': 0, refused: 1 },
+      missed: { busy: 1, working: 0, ended: 2, question: 1, list: 0, 'not-found': 0, starting: 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, 'too-tall': 1, 'not-drawn': 0, refused: 1 },
       misses: [], waits: [],
     })
   })
@@ -223,7 +223,7 @@ describe('each session\'s own path decides, and one note counts it (#399 Q3)', (
       { outcome: 'sent', leftOut: 1 } as PromptButtonResult,
       { outcome: 'not-sent', reason: 'busy-timeout' },
     ])
-    expect(t).toEqual({ total: 4, sent: 3, typed: 0, repeats: 0, leftOut: 2, leftOutChars: 2, missed: { ...{ busy: 0, working: 0, ended: 0, question: 0, 'not-found': 0, starting: 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, 'too-tall': 0, 'not-drawn': 0, refused: 0 }, busy: 1 }, misses: [], waits: [] })
+    expect(t).toEqual({ total: 4, sent: 3, typed: 0, repeats: 0, leftOut: 2, leftOutChars: 2, missed: { ...{ busy: 0, working: 0, ended: 0, question: 0, list: 0, 'not-found': 0, starting: 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, 'too-tall': 0, 'not-drawn': 0, refused: 0 }, busy: 1 }, misses: [], waits: [] })
   })
 
   it('plan D24: leftOutOf reads only a whole positive count on a sent answer', () => {
@@ -236,7 +236,7 @@ describe('each session\'s own path decides, and one note counts it (#399 Q3)', (
 
   const tally = (over: Partial<BroadcastTally> & { miss?: Partial<BroadcastTally['missed']> }): BroadcastTally => {
     const { miss, ...rest } = over
-    return { total: 0, sent: 0, typed: 0, repeats: 0, leftOut: 0, leftOutChars: 0, missed: { ...{ busy: 0, working: 0, ended: 0, question: 0, 'not-found': 0, starting: 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, 'too-tall': 0, 'not-drawn': 0, refused: 0 }, ...miss }, misses: [], waits: [], ...rest }
+    return { total: 0, sent: 0, typed: 0, repeats: 0, leftOut: 0, leftOutChars: 0, missed: { ...{ busy: 0, working: 0, ended: 0, question: 0, list: 0, 'not-found': 0, starting: 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, 'too-tall': 0, 'not-drawn': 0, refused: 0 }, ...miss }, misses: [], waits: [], ...rest }
   }
   // The words the approved mockup's NOTES table draws.
   it.each([
@@ -261,7 +261,7 @@ describe('each session\'s own path decides, and one note counts it (#399 Q3)', (
   })
 
   it('the note is a state: no line ends in a full stop, nothing is over 60 characters, and a miss is a count, never a number after a label', () => {
-    const many = tally({ total: 99, sent: 1, leftOut: 1, leftOutChars: 12, miss: { busy: 10, ended: 10, question: 10, 'not-found': 10, 'vim-mode': 10, 'scrolled-back': 10, 'text-at-prompt': 10, 'too-tall': 10, 'not-drawn': 10, refused: 7 } })
+    const many = tally({ total: 99, sent: 1, leftOut: 1, leftOutChars: 12, miss: { busy: 10, ended: 10, question: 10, list: 0, 'not-found': 10, 'vim-mode': 10, 'scrolled-back': 10, 'text-at-prompt': 10, 'too-tall': 10, 'not-drawn': 10, refused: 7 } })
     for (const t of [tally({ total: 8, sent: 8 }), tally({}), tally({ total: 2, sent: 1, miss: { ended: 1 } }), many]) {
       const n = broadcastNote(t)!
       expect(n.text.endsWith('.')).toBe(false)
@@ -269,6 +269,27 @@ describe('each session\'s own path decides, and one note counts it (#399 Q3)', (
       expect(n.text).not.toMatch(/\S+ \d+ not delivered/)
     }
     expect(broadcastNote(many)!.text).toBe('Not delivered to 97 sessions')
+  })
+
+  // #888: one miss is named, by the name its tab shows, so nobody takes it for the tab they are reading.
+  it('exactly one session missed is named by its caller; two or more keep the count', () => {
+    const busy: PromptButtonResult = { outcome: 'not-sent', reason: 'busy-timeout' }
+    const one = tallyBroadcast([{ outcome: 'sent' }, busy], ['a', 'b'])
+    expect(broadcastNote(one, 'agents', 'api work')).toEqual({ text: 'Not delivered to api work', hint: '1 busy', tone: 'needs' })
+    expect(broadcastNote(one)).toEqual({ text: 'Not delivered to 1 session', hint: '1 busy', tone: 'needs' })
+    const two = tallyBroadcast([busy, busy], ['a', 'b'])
+    expect(broadcastNote(two, 'agents', 'api work')!.text).toBe('Not delivered to 2 sessions')
+  })
+
+  it('the lone miss is the name on its tab: the given name, else the label; none for two, or a session gone from the list', () => {
+    const sessions = [{ id: 'a', label: 'api', customName: '  api work ' }, { id: 'b', label: 'web', customName: '  ' }] as never
+    const miss = (ids: string[]) => ({ misses: ids.map((id) => ({ id, cause: 'busy' as const })) })
+    expect(loneMissName(sessions, miss(['a']))).toBe('api work')
+    expect(loneMissName(sessions, miss(['b']))).toBe('web')
+    expect(loneMissName(sessions, miss(['a', 'b']))).toBeUndefined()
+    expect(loneMissName(sessions, miss(['c']))).toBeUndefined()
+    // One that may already have it is not one it was not delivered to.
+    expect(loneMissName(sessions, { misses: [{ id: 'a', cause: 'maybe-sent' }, { id: 'b', cause: 'question' }] })).toBe('web')
   })
 
   it('a press every session dropped as a repeat says nothing, as a single press does', () => {
@@ -512,7 +533,8 @@ describe('a text that waits for a turn to end', () => {
     ['working', 'working'],
     ['text-at-prompt', 'text-at-prompt'],
     ['starting', 'starting'],
-    ['unreadable', 'not-found'],
+    ['no-prompt', 'not-found'],
+    ['list', 'list'],
     ['a word this window does not know', 'busy'],
     [undefined, 'busy'],
   ])('a busy answer that says %s is counted as %s', (why, cause) => {

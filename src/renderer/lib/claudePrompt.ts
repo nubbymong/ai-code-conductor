@@ -1,9 +1,10 @@
 /**
  * Typing a slash command into Claude Code from outside its terminal: the
  * status strip's Compact (/compact), and its model and effort pills (/model,
- * /effort). A line is typed only into Claude Code's READY, EMPTY prompt, read
- * from the session's live screen (src/shared/claude-screen.ts); on any other
- * screen nothing is typed and the caller is told why, in words for the user.
+ * /effort). A line is typed only into Claude Code's EMPTY prompt, read from the
+ * session's live screen (src/shared/claude-screen.ts), at rest or while a turn
+ * runs (#880: Claude Code takes what is typed then); on any other screen
+ * nothing is typed and the caller is told why, in words for the user.
  * The line and its newline go in one write, as before.
  *
  * After a line is typed, another line for the same session within
@@ -22,12 +23,12 @@
  * session helper on its machine (the request's `enterApart`, 2.1.3-beta.19
  * section 6.1): there this types the line alone and main types its Enter.
  */
-import { claudeImagePlaceholders, claudeReadyEmptyWhy, claudeWhyTag, readClaudeScreenWhy, type ClaudeScreenReading } from '../../shared/claude-screen'
+import { claudeImagePlaceholders, claudeReadyEmptyWhy, claudeWhyTag, readClaudeForTyping, readClaudeScreenWhy, type ClaudeScreenReading } from '../../shared/claude-screen'
 import { CLAUDE_MARKER_REFUSED, canvasMarkerLineOk } from '../../shared/canvas-marker-line'
 import type { ClaudeMarkerAnswer } from '../../shared/types'
 import { readSessionScreen, type ScreenLine } from '../components/terminal/screenRegistry'
 import { writeSessionInput } from '../components/terminal/tmuxWheelScroll'
-import { claudeRunAnywayBox } from '../../shared/claude-screen'
+import { claudeRunAnywayBox, CLAUDE_QUESTION_OVER_PROMPT } from '../../shared/claude-screen'
 
 export const CLAUDE_NOT_AT_PROMPT = 'Claude Code is not at its prompt, so nothing was sent.'
 export const CLAUDE_BUSY_NOW = 'Claude Code is busy with a turn, so nothing was sent.'
@@ -70,7 +71,7 @@ export interface ClaudeTyping {
 /**
  * Type `line` (a slash command or a canvas marker, and its newline; a marker
  * for a tab through the session helper comes without it) into the session's Claude
- * Code prompt when, and only when, the live screen shows that prompt ready and
+ * Code prompt when, and only when, the live screen shows that prompt up and
  * empty, and no line was typed into the session in the last CLAUDE_SETTLE_MS.
  * Otherwise types nothing and says why.
  */
@@ -79,13 +80,13 @@ export function typeAtClaudePrompt(
   line: string,
   deps: ClaudePromptDeps = defaultClaudePromptDeps,
 ): ClaudeTyping {
-  const refusal = claudePromptRefusal(sessionId, readClaudeScreenWhy(deps.readScreen(sessionId)), deps)
+  const refusal = claudePromptRefusal(sessionId, readClaudeForTyping(deps.readScreen(sessionId)), deps)
   if (refusal) return { typed: false, reason: refusal }
   writeAtClaudePrompt(sessionId, line, deps)
   return { typed: true }
 }
 
-/** The write itself, once the screen was read ready and empty: the session
+/** The write itself, once the screen was read empty: the session
  *  takes no other line for CLAUDE_SETTLE_MS. */
 function writeAtClaudePrompt(sessionId: string, line: string, deps: ClaudePromptDeps): void {
   const settling = deps.settling ?? settlingSessions
@@ -96,14 +97,13 @@ function writeAtClaudePrompt(sessionId: string, line: string, deps: ClaudePrompt
 
 /** Why nothing may be typed into the session's Claude Code prompt now, in
  *  words for the user, from one reading of its live screen (`read`); null
- *  when that reading shows the prompt ready and empty and no line was typed
+ *  when that reading shows the prompt up and empty and no line was typed
  *  into the session in the last CLAUDE_SETTLE_MS. */
 function claudePromptRefusal(sessionId: string, read: ClaudeScreenReading, deps: ClaudePromptDeps): string | null {
   const settling = deps.settling ?? settlingSessions
   if (settling.has(sessionId)) return CLAUDE_SENT_JUST_NOW
-  if (read.screen === 'busy') return CLAUDE_BUSY_NOW
   if (read.screen === 'scrolled-back') return CLAUDE_SCROLLED_BACK
-  if (read.screen !== 'ready') return CLAUDE_NOT_AT_PROMPT
+  if (read.screen !== 'ready' && read.screen !== 'busy') return CLAUDE_NOT_AT_PROMPT
   if (read.text !== '') return CLAUDE_TEXT_IN_PROMPT
   return null
 }
@@ -115,8 +115,11 @@ function claudePromptRefusal(sessionId: string, read: ClaudeScreenReading, deps:
  *  screen (a line just typed) has no tag. One read of the screen gives both
  *  (lane L7 fix round, review NIT). */
 function markerRefusal(sessionId: string, deps: ClaudePromptDeps): string | null {
-  const read = readClaudeScreenWhy(deps.readScreen(sessionId))
-  const refusal = claudePromptRefusal(sessionId, read, deps)
+  const lines = deps.readScreen(sessionId)
+  const read = readClaudeForTyping(lines)
+  // A canvas marker waits for the turn to end; a pick from the strip does not. It waits too while auto mode's "Run
+  // anyway?" box stands (#882): a question, which the marker's Enter would end.
+  const refusal = read.screen === 'busy' ? CLAUDE_BUSY_NOW : claudePromptRefusal(sessionId, read, deps) ?? (claudeRunAnywayBox(lines) ? CLAUDE_QUESTION_OVER_PROMPT : null)
   if (refusal === null || refusal === CLAUDE_SENT_JUST_NOW) return refusal
   const why = claudeReadyEmptyWhy(read)
   return why === null ? refusal : `${refusal} ${claudeWhyTag(why, read)}`
@@ -176,9 +179,16 @@ export function answerClaudeMarkerAsk(raw: unknown, deps: ClaudePromptDeps = def
   // box not found answers why, after its words (claudeWhyTag), for main's
   // log and the paste hint (S28).
   if (ask.mode === 'read' && idOk(ask.sessionId) && idOk(ask.markerId)) {
-    const read = readClaudeScreenWhy(deps.readScreen(ask.sessionId))
-    if (read.screen !== 'ready' && read.screen !== 'busy') return { requestId, ok: false, reason: `${CLAUDE_NOT_AT_PROMPT} ${claudeWhyTag(read.why ?? 'no-rows', read)}` }
-    return { requestId, ok: true, images: claudeImagePlaceholders(read.text) }
+    // `ok` and the why are the screen's reading (Needs you reads them); #880:
+    // whether the app may type there, and what stands at the prompt, are said
+    // beside them.
+    const lines = deps.readScreen(ask.sessionId)
+    const read = readClaudeScreenWhy(lines)
+    const typing = readClaudeForTyping(lines)
+    const up = typing.screen === 'ready' || typing.screen === 'busy'
+    const prompt = up ? { images: claudeImagePlaceholders(typing.text), ...(typing.text !== '' ? { draft: true } : {}) } : {}
+    if (read.screen !== 'ready' && read.screen !== 'busy') return { requestId, ok: false, reason: `${CLAUDE_NOT_AT_PROMPT} ${claudeWhyTag(read.why ?? 'no-rows', read)}`, ...(up ? { takes: true } : {}), ...prompt }
+    return { requestId, ok: true, ...prompt }
   }
   if (!idOk(ask.sessionId) || !idOk(ask.markerId) || (ask.mode !== 'probe' && ask.mode !== 'type') || !canvasMarkerLineOk(ask.line)
     || (ask.enterApart !== undefined && typeof ask.enterApart !== 'boolean')) {
@@ -189,7 +199,7 @@ export function answerClaudeMarkerAsk(raw: unknown, deps: ClaudePromptDeps = def
   if (typedMarkers.has(key)) return { requestId, ok: true }
   if (ask.mode === 'probe') {
     const refusal = markerRefusal(ask.sessionId, deps)
-    return refusal ? { requestId, ok: false, reason: refusal } : { requestId, ok: true }
+    return refusal ? { requestId, ok: false, reason: refusal, ...(refusal.startsWith(CLAUDE_BUSY_NOW) ? { turn: true } : {}) } : { requestId, ok: true }
   }
   // One read of the screen decides it (the refusal and its why), and the
   // line is written on it at once: nothing runs between the read and the

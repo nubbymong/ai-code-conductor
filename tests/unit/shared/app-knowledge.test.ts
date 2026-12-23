@@ -26,7 +26,6 @@ import { escapeRegExp } from '../../helpers/escape-regexp'
 import { claudeExtraArgsProblem, CLAUDE_ALLOWED } from '../../../src/shared/extra-args'
 import { claudeExtraArgsMarks, claudeTabArgMarks, BYPASS_IN_CYCLE_WARNING } from '../../../src/shared/extra-args-marks'
 import { readClaudeScreenWhy } from '../../../src/shared/claude-screen'
-import { PASTE_MAY_BE_SENT_NOTE } from '../../../src/shared/clipboard-paste'
 import { PROGRAM_COPY_GESTURE_MS, PROGRAM_COPY_MAX_BYTES } from '../../../src/shared/program-clipboard'
 import { HELPER_CODEX_NO_PLACEHOLDER_NOTE, HELPER_NO_PLACEHOLDER_NOTE } from '../../../src/main/paste/helper-route'
 import { PARTNER_NOT_TYPED } from '../../../src/renderer/lib/tab-toast-words'
@@ -2937,7 +2936,7 @@ describe('the 2.1.3-beta.10 sweep', () => {
     // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
     // 2.1.3-beta.42 (#853): a prompt goes into a working Codex too, so the sentence that said it waited for the empty prompt is gone.
     expect(s).toContain("On Codex the prompt goes in at Codex's empty prompt, and from 2.1.3-beta.42 while Codex works too, into the running turn")
-    expect(s).toContain('On Windows a prompt that holds a digit, a tab or a line break waits for the turn to end and is sent then: the toast says Waiting for Codex, then Prompt sent.')
+    expect(s).toContain('On Windows, where the session was started with a Codex older than 0.174.0 or one the app does not know, a prompt that holds a digit, a tab or a line break waits for the turn to end and is sent then: the toast says Waiting for Codex, then Prompt sent.')
     expect(s).toContain('if Codex shows a question of its own, or text is already in the box, a toast out of the tab\'s status line says so in a few words and nothing is typed')
     expect(s).not.toContain('On Codex the prompt goes in only once Codex waits at its empty prompt')
     // 2.1.3-beta.31 (lane L11): a line break or an emoji
@@ -3125,9 +3124,9 @@ describe('the 2.1.3-beta.12 known issues', () => {
   // second row, so the entry names that and keeps only the shapes it still refuses.
   // 2.1.3-beta.35 (lane CXSB review round 4): the reader also takes the folder
   // cut after a slash or at a hyphen, or moved whole onto the second row, at an empty composer too.
-  const twoRows = 'With Codex 0.170.0 or later, the app can type nothing into a Codex session while the line under Codex\'s prompt wraps in a way the app does not read.'
+  const twoRows = 'With Codex 0.170.0 or later, the app can type nothing into a Codex session while the line under'
   const warningCount = 'While Codex shows a warning count on the line under its prompt'
-  const movedKey = 'With Codex 0.157.1 or 0.170.0, when your Codex config moves the shortcuts key to a key other than F6, the app types nothing into a Codex session'
+  const movedKey = 'With Codex 0.157.1 or 0.170.0, when your Codex config moves the shortcuts key'
 
   it('a held terminal shown again from the middle of its output quotes the notice the app writes, then the last of the output the tab keeps, with its workaround', () => {
     const p = para(held)!
@@ -3153,28 +3152,13 @@ describe('the 2.1.3-beta.12 known issues', () => {
     expect(para(held)).toContain('The same line shows in any terminal or session the helper holds, under either setting, when the app falls so far behind its output that the helper no longer holds what it missed.')
   })
 
-  it('the three Codex screens the reader still refuses each say what is not typed and give a workaround', () => {
-    expect(para(twoRows)).toContain('Workaround: widen the pane, or use a shorter working folder.')
-    // 2.1.3-beta.42 (#845): three rows and more are read, each row running on from the one above.
-    expect(para(twoRows)).toContain('From 2.1.3-beta.42 the app reads it over two rows or more, where each row runs on from the one above: the title runs on, or the folder does, cut after a slash or at a hyphen, after the drive letter of a folder outside your user folder on Windows (such as F:), or between the two backslashes that start a network folder, or the whole folder moves onto the second row (on Windows, a folder under your user folder with no hyphen or space), with the title after it once there is one.')
-    expect(para(twoRows)).toContain('It does not read the line when a part of the folder is longer than a row, when the pane is too narrow for the model, the level and the dot after them on one row, when it wraps at a space inside the folder or between the dot and the title, when the folder holds characters other than letters (accented ones too), digits and ordinary punctuation (such as Chinese or Japanese characters, or a long dash) and is cut beside one, or when it holds two spaces in a row')
-    expect(para(twoRows)).not.toContain('three rows or more (')
-    expect(para(twoRows)).not.toContain('after its first prompt')
-    expect(para(twoRows)).not.toContain('when the folder or the whole title runs onto the second row')
+  it('the Codex screens the reader used to refuse are no known issue: a row it does not know stops nothing (#880)', () => {
+    expect(para(twoRows)).toBeUndefined()
+    expect(para(movedKey)).toBeUndefined()
+    expect(para(warningCount)).toBeUndefined()
     // Narrowed to macOS in 2.1.3-beta.13: the title spinner is the busy sign on Windows and Linux.
     expect(para('On macOS, text the app types into a Codex session while Codex writes a reply')).toContain('Workaround: send it again once the reply ends.')
     expect(para('Text the app types into a Codex session while Codex writes a reply')).toBeUndefined()
-    // 2.1.3-beta.17 C7: the reader takes the warning count, so
-    // its entry is gone (Compact with the count measured sent on the VM).
-    expect(para(warningCount)).toBeUndefined()
-    expect(para(movedKey)).toContain('Workaround: move the shortcuts key back to ? or to F6, or type the note into the Codex session yourself.')
-  })
-
-  it('a command bar prompt button that sends its prompt is named where the reader types nothing, as the release line names it', () => {
-    for (const start of [twoRows, movedKey]) {
-      // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
-      expect(para(start), start).toContain('A command bar prompt button that sends its prompt types nothing either, and a toast out of the tab\'s status line says the prompt was not sent.')
-    }
   })
 
   it('the Resources folder skills folder that nothing reads is a known issue with its workaround (2.1.3-beta.13, S41)', () => {
@@ -3375,16 +3359,16 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(k).toContain('Twice on a Windows arm64 machine and once on a Windows x64 machine in those tests, Codex sat idle at its empty prompt for three minutes without the app reading it as ready; on the x64 machine its window title was recorded, and held one spinner frame set after the turn had ended.')
     // Fix round 2: said as what main's door does and no more (the beta.41 release went out without this lane, so it is 2.1.3-beta.42), the renderer's own readings named as unchanged, and that no run has met the stale title since.
     // Fix round 3: the clock holds the moment the title was SET (the app saw it set). A session kept while the app was away is timed from when the app took it back (its run's opening, or its replay when that carries titles): the first read stamps nothing, so the 15 seconds are not counted from it.
-    // #859: a single frame after the title at rest is held for 2 seconds (CODEX_TITLE_LONE_MS), any other for 15.
-    expect(k).toContain('From 2.1.3-beta.42, when the app types into a Codex session, for a paste, a Snap, a message or a command, it takes a spinner title as a turn running only while the session keeps setting its title: a single spinner title after the title at rest, which is how the end of a turn was seen to leave it, for 2 seconds, and any other until 15 seconds have passed since the last one was set; for a session kept while the app was away, the 15 seconds count from when the app took it back.')
+    // #859: the frames straight after a title at rest are held for 2 seconds (CODEX_TITLE_LONE_MS), any other for 15.
+    expect(k).toContain('From 2.1.3-beta.42, when the app types into a Codex session, for a paste, a Snap, a message or a command, it takes a spinner title as a turn running only while the session keeps setting its title: spinner titles set straight after the title at rest and then no more, which is how the end of a turn was seen to leave it, for 2 seconds, and any other until 15 seconds have passed since the last one was set; for a session kept while the app was away, the 15 seconds count from when the app took it back.')
     // 2.1.3-beta.42 (#853): Compact and Plan mode at launch are main's to type on this computer too, so only the warnings still read the title as before.
     expect(k).toContain('The close and Restart warnings still read the title as before, so they may call such a session working.')
     // The merge's own CI run (the Windows arm64 leg) met a stale title: the third wait at the Codex prompt set it aside (6.7 s), and the Codex paste next was sent whole.
     expect(k).toContain('One run has met a stale title since this change, on a Windows arm64 machine, where the app set it aside and the paste into the Codex session went through; apart from that run, it rests on a replay of the titles that were recorded.')
     expect(k).not.toContain('No run has met a stale title')
-    expect(k).toContain('If it happens again in a form the app cannot tell from a turn that runs, such as more than one spinner title after the title at rest, a paste with its sentence into that Codex session says Not pasted: session busy and types nothing until 15 seconds have passed counted that way; the hint under that, to press the paste key, was not tried there.')
+    expect(k).toContain('If it happens again in a form the app cannot tell from a turn that runs, such as spinner titles that go on after the title at rest, a paste with its sentence into that Codex session says Not pasted: session busy and types nothing until 15 seconds have passed counted that way; the hint under that, to press the paste key, was not tried there.')
     expect(k).not.toContain('have passed since the title was set;')
-    expect(k).toContain('A turn that runs for more than 15 seconds without setting its title, or one that sets a single spinner title and then none for 2 seconds while it shows no busy row, was not seen; the app would read it as idle, and a message typed then is queued by Codex.')
+    expect(k).toContain('A turn that runs for more than 15 seconds without setting its title, or one that sets spinner titles only straight after the title at rest and then none for 2 seconds while it shows no busy row, was not seen; the app would read it as idle, and a message typed then is queued by Codex.')
     expect(k).not.toContain('is still giving output')
     expect(k).not.toContain('15 seconds of silence')
     expect(k).not.toContain('From 2.1.3-beta.41 the app takes a spinner title')
@@ -4595,55 +4579,17 @@ describe('image paste and the Accounts entry after the lanes merged after L11', 
     expect(k).not.toContain('a whole paste from the app over SSH to a Windows machine has not been tried yet')
   })
 
-  it('the hint for a picture that may already be at the prompt or sent, its two narrow cases, and its workaround', () => {
+  it('a paste the app cannot tell of shows nothing, the one hint it keeps, and its workaround', () => {
     const k = issue('Image paste: in a Claude Code session, when the app cannot tell whether a picture you pasted reached the prompt')
-    expect(k).toContain('the hint says the picture may already be at the prompt or sent with it, and to check the prompt or the conversation for [Image #N].')
-    expect(PASTE_MAY_BE_SENT_NOTE).toContain('it may already be at the session\'s prompt or sent with it: check the prompt or the conversation for [Image #N]. If it is not there, press Alt+V in the session to paste it.')
-    expect(k).toContain('While the HTTP Hooks Gateway switch in Settings, Hooks is on, the hint goes away as soon as you send the prompt.')
-    expect(k).toContain('In two narrow cases a paste that did fail shows no hint at all, because the app takes the picture of an earlier prompt for the new one: you sent a prompt that held an earlier picture just before you pressed the key, or the session\'s screen could not be read around the key and you sent a prompt that held an older picture.')
-    expect(k).not.toContain('that hint shows for a paste that did fail')
+    expect(k).toContain('it shows nothing, also for a paste that did fail.')
+    expect(k).toContain('It says the session did not show the picture only when it read the prompt and found no new picture, or a question on screen took the key.')
+    expect(k).toContain('While the HTTP Hooks Gateway switch in Settings, Hooks is on, that hint goes away as soon as you send the prompt.')
+    expect(k).not.toContain('may already be at the prompt')
     expect(k).toContain('Workaround: after a paste, whatever the hint says, and also when none shows, look for [Image #N] at the prompt, or in the conversation if you sent it, and press Alt+V in the session only if it is not there.')
     const windows = issue('Image paste: on Windows, Claude Code reads the clipboard by starting Windows PowerShell')
-    expect(windows).toContain('that the picture may already be at the prompt or sent with it.')
+    expect(windows).toContain('it cannot tell, and shows no hint.')
     expect(windows).toContain('Workaround: check the session\'s prompt, or the conversation if you sent it, for [Image #1];')
     for (const text of [k, windows]) expect(text).not.toMatch(/\u2014|\bCodex tab\b/)
-  })
-
-  // The watch's own answer decides what the entry may say about the two
-  // narrow cases (lane L7f's windows): the hook of an earlier prompt, carrying
-  // more picture placeholders than the prompt held at the start, answers
-  // 'placeholder' at once, and that answer shows no hint. A hook that carries
-  // none leaves the wait to end on the may-be-sent line.
-  it('the two narrow cases: the watch answers a placeholder for a paste that did fail, so no hint shows; a prompt with no picture ends on the may-be-sent line', async () => {
-    vi.resetModules()
-    vi.doMock('../../../src/main/debug-logger', () => ({ logInfo: () => {} }))
-    vi.doMock('../../../src/main/canvas/claude-marker-typing', () => ({ queueClaudeMarkerLine: () => {}, askClaudePrompt: async () => null }))
-    vi.doMock('../../../src/main/canvas/decision-inbox', () => ({ readsHookReplyBy: () => false }))
-    const { pasteClaudeClipboard } = await import('../../../src/main/providers/claude/run-screen')
-    const { PASTE_MAY_BE_SENT_WHY } = await import('../../../src/shared/clipboard-paste')
-    const typing = { leave: '', wholeWrites: false, live: () => true, write: () => {}, settled: async () => {} } as never
-    const run = (reads: () => number | null, sent: { prompts: number; images: number }) => {
-      let t = 0
-      return pasteClaudeClipboard('\x16', null, { placeholderWaitMs: 10000, enterDelayMs: 0 }, typing, {
-        placeholders: async () => reads(),
-        sleep: async (ms: number) => { t += ms },
-        now: () => t,
-        sentSince: () => sent,
-      })
-    }
-    // (a) an earlier prompt with a picture was sent before the key, its hook
-    // came after it; the prompt reads empty, and the new paste failed.
-    expect(await run(() => 0, { prompts: 1, images: 1 })).toEqual({ outcome: 'placeholder' })
-    // (b) the screen could not be read before or after the key, and a prompt
-    // that held an older picture was sent meanwhile.
-    expect(await run(() => null, { prompts: 1, images: 1 })).toEqual({ outcome: 'placeholder' })
-    // A prompt that held no picture is not taken for one: the wait ends on the
-    // may-be-sent line, which the entry says to check against [Image #N].
-    expect(await run(() => 0, { prompts: 1, images: 0 })).toEqual({ outcome: 'no-placeholder', why: PASTE_MAY_BE_SENT_WHY })
-    vi.doUnmock('../../../src/main/debug-logger')
-    vi.doUnmock('../../../src/main/canvas/claude-marker-typing')
-    vi.doUnmock('../../../src/main/canvas/decision-inbox')
-    vi.resetModules()
   })
 
   it('the Accounts entry: the email is the account, and settings are shared less what picks the account', () => {

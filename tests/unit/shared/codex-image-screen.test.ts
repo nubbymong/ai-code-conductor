@@ -58,7 +58,7 @@ import { resolve } from 'node:path'
 import {
   codexImagePlaceholderShown, codexScreenPastPlaceholder,
 } from '../../../src/shared/codex-image-screen'
-import { readCodexScreen, codexTextTyped, codexComposerDraft, codexScreenLessCountAlone, codexFooterModels, type ScreenLine } from '../../../src/shared/codex-screen'
+import { readCodexScreen, codexTextTyped, codexComposerDraft, codexFooterModels, type ScreenLine } from '../../../src/shared/codex-screen'
 
 const FIX = resolve(__dirname, '..', '..', '..', 'helper', 'fixtures', 'screens')
 const lastScreen = (name: string): ScreenLine[] => {
@@ -89,10 +89,10 @@ describe('codexImagePlaceholderShown', () => {
     expect(codexImagePlaceholderShown(withComposer(`${P} [Image #12]`))).toBe('[Image #12]')
   })
 
-  it('not with words after it, an empty composer, a turn running, a prompt up, or nothing to read', () => {
+  // #880: a turn at work is no reason; the placeholder in its composer is still the placeholder.
+  it('not with words after it, an empty composer, a prompt up, or nothing to read', () => {
     expect(codexImagePlaceholderShown(WITH_SENTENCE)).toBeNull()
     expect(codexImagePlaceholderShown(READY)).toBeNull()
-    expect(codexImagePlaceholderShown(PLACEHOLDER, null, SPINNER)).toBeNull()
     expect(codexImagePlaceholderShown([row('  Do you trust the contents of this directory?'), ...PLACEHOLDER])).toBeNull()
     expect(codexImagePlaceholderShown(null)).toBeNull()
   })
@@ -182,8 +182,8 @@ describe('C9: with Codex\'s warning count showing', () => {
     const past = codexScreenPastPlaceholder(PLACEHOLDER_COUNT, '[Image #1]')
     expect(readCodexScreen(past, null, { title: 'work' })).toEqual({ screen: 'ready', text: '' })
     expect(codexComposerDraft(past)).toBe('')
-    // The rows above the composer are left as they are; only the count alone goes.
-    expect(past!.filter((l) => l.text.trim() !== '').length).toBe(PLACEHOLDER_COUNT.filter((l) => l.text.trim() !== '').length - 1)
+    // The rows above the composer and under the footer are left as they are (#880).
+    expect(past!.filter((l) => l.text.trim() !== '').length).toBe(PLACEHOLDER_COUNT.filter((l) => l.text.trim() !== '').length)
   })
 
   it('the sentence after it, over the count alone: confirmed as the whole text', () => {
@@ -200,7 +200,7 @@ describe('C9: with Codex\'s warning count showing', () => {
     expect(readCodexScreen(codexScreenPastPlaceholder(hinted, '[Image #1]'))).toEqual({ screen: 'ready', text: '' })
   })
 
-  it('a row under the placeholder that is not Codex\'s count stays, so past it no ready screen', () => {
+  it('#880: any row under the footer under the placeholder is no reason: past it ready', () => {
     const count = DRAFT_COUNT[COUNT_AT]
     for (const [what, last] of Object.entries({
       'another key': { ...count, text: count.text.replace('f2 to view', 'f3 to view'), typed: count.typed.replace('f2 to view', 'f3 to view') },
@@ -208,7 +208,7 @@ describe('C9: with Codex\'s warning count showing', () => {
       'words about a warning': row(`  ${String.fromCharCode(0x26a0)} 2 warnings in the build log`),
     })) {
       const past = codexScreenPastPlaceholder(placeholderOver(last), '[Image #1]')
-      expect(readCodexScreen(past).screen, what).not.toBe('ready')
+      expect(readCodexScreen(past).screen, what).toBe('ready')
     }
   })
 
@@ -216,17 +216,6 @@ describe('C9: with Codex\'s warning count showing', () => {
     expect(codexScreenPastPlaceholder(countComposer(`${P} Ask Codex to do anything`, 1), '[Image #1]')).toBeNull()
   })
 
-  it('codexScreenLessCountAlone: the count alone under a composer that holds something goes, as C7\'s readers take it; under an empty one (not recorded) it stays', () => {
-    const less = codexScreenLessCountAlone(DRAFT_COUNT)
-    expect(less).not.toBe(DRAFT_COUNT)
-    expect(less[COUNT_AT]).toMatchObject({ text: '', typed: '' })
-    expect(less.filter((_, i) => i !== COUNT_AT)).toEqual(DRAFT_COUNT.filter((_, i) => i !== COUNT_AT))
-    const empty = countComposer(`${P} Ask Codex to do anything`, 1)
-    expect(codexScreenLessCountAlone(empty)).toBe(empty)
-    expect(readCodexScreen(codexScreenLessCountAlone(empty)).screen).toBe('unrecognised')
-    // The hint row with the count is no count alone: it stays.
-    expect(codexScreenLessCountAlone(WARNING)).toBe(WARNING)
-  })
 })
 
 // C6's reading on P11's stand-in (Codex 0.157.1, GPT-5.5, the Windows test

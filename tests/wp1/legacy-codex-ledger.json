@@ -5650,6 +5650,16 @@
       "note": "the rest of the Restart is unchanged"
     },
     {
+      "path": "src/renderer/hooks/useStatuslineSubscription.ts",
+      "predicates": [
+        "P11"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "replace",
+      "evidence": "2.1.3-beta.43 lane GOAL43 (#881): the level before Persistent is one conversation's, so a new conversation's report clears the Codex footer's level before too; tests/unit/renderer/use-statusline-subscription.test.tsx (WP1.68)",
+      "note": ""
+    },
+    {
       "path": "src/renderer/hooks/useSwitchAccount.ts",
       "predicates": [
         "P05",
@@ -7993,6 +8003,16 @@
       "note": ""
     },
     {
+      "path": "tests/fixtures/codex/goal-request-tools-0.179.0.json",
+      "predicates": [
+        "P01"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 lane GOAL43 test data: the tool list of a request Codex 0.179.0 sent for a held turn, as recorded by the conformance job, for the stand-in model's unit test (#880; WP1.68); tests/unit/scripts/p11-model-stand-in-hold.test.ts",
+      "note": "created by lane GOAL43"
+    },
+    {
       "path": "tests/fixtures/codex/memories-pb6.ts",
       "predicates": [
         "P01",
@@ -8133,6 +8153,17 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.42 lane SURV42 (#871, what a session kept through the update says afterwards): a status payload of helper 0.4.0 with the two limit windows only; no legacy Codex code path (WP1.68); tests/unit/main/update-from-beta41.test.ts",
       "note": "its limit id is the Codex one"
+    },
+    {
+      "path": "tests/helpers/codex-paste-shown.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 lane GOAL43 test helper: whether a composer shows a folded paste of a given length, for the composer tests that asked the reader src/shared/codex-screen.ts no longer exports (#885; WP1.68); tests/unit/shared/codex-screen-turn.test.ts",
+      "note": "created by lane GOAL43"
     },
     {
       "path": "tests/helpers/home-guard-core.mjs",
@@ -12873,6 +12904,7 @@
       "path": "tests/unit/remote-helper/remote-codex-screen-reads.test.ts",
       "predicates": [
         "P01",
+        "P04",
         "P07",
         "P08",
         "P10",
@@ -13423,6 +13455,16 @@
       "note": "newly names Codex in WP2 PR 4 P4.1 re-review"
     },
     {
+      "path": "tests/unit/renderer/canvas-plan-review-gate.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "replace",
+      "evidence": "existing test, cases added in 2.1.3-beta.43 lane GOAL43 (#880): a canvas note held until a turn ends says Waiting for Codex in its tab at once (the case's session is a Codex one); the existing cases are kept (WP1.33); tests/unit/renderer/canvas-plan-review-gate.test.tsx",
+      "note": ""
+    },
+    {
       "path": "tests/unit/renderer/claude-off-launch.test.tsx",
       "predicates": [
         "P05",
@@ -13613,6 +13655,18 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): a new Codex config starts on Default, and a saved one keeps what it says (WP1.33); tests/unit/renderer/codex-new-session-permissions.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/codex-persistent-mode.test.ts",
+      "predicates": [
+        "P01",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 lane GOAL43 test (tests/unit/renderer/codex-persistent-mode.test.ts): Codex's Persistent mode as the Effort menu's last row, on and off back to the level before (#881; WP1.68)",
+      "note": "created by lane GOAL43"
     },
     {
       "path": "tests/unit/renderer/codex-reconfirm-gate.test.ts",
@@ -15502,6 +15556,16 @@
       "note": "adapted in place"
     },
     {
+      "path": "tests/unit/renderer/use-statusline-subscription.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "replace",
+      "evidence": "existing test, cases added in 2.1.3-beta.43 lane GOAL43 (#881): a new conversation clears the level before Persistent, the Codex footer's too; the existing cases are kept (WP1.33); tests/unit/renderer/use-statusline-subscription.test.tsx",
+      "note": ""
+    },
+    {
       "path": "tests/unit/renderer/use-switch-account.test.ts",
       "predicates": [
         "P13"
@@ -16031,6 +16095,17 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.17 section C6 test: the placeholder, draft, warning-count and past-placeholder readers on P19's recorded screens and on the screens C6's reading recorded from Codex 0.157.1 (WP1.68); tests/unit/shared/codex-image-screen.test.ts; 2.1.3-beta.22 (ADR-032): the draft reader's cases deleted with codexDraftIsImagePlaceholder; the placeholder, warning-count and past-placeholder cases unchanged (WP1.68); tests/unit/shared/codex-image-screen.test.ts; 2.1.3-beta.23: the cases that passed codexScreenPastPlaceholder's removed `typed` flag pass nothing in its place; the two that pinned the take-back reading now pin no reading with the session's models given third, and a new case pins no reading on the screen not recorded with the placeholder gone and the whole sentence on a row under an empty composer row (WP1.68); tests/unit/shared/codex-image-screen.test.ts",
       "note": "created by 2.1.3-beta.17 section C6; reads helper/fixtures/screens read only"
+    },
+    {
+      "path": "tests/unit/shared/codex-prompt-rule.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 lane GOAL43 test (tests/unit/shared/codex-prompt-rule.test.ts): the app types into Codex unless a question or a list is open or the user's own text is unsent; rows it does not know are no reason (#880; WP1.68)",
+      "note": "created by lane GOAL43"
     },
     {
       "path": "tests/unit/shared/codex-screen-footer-model.test.ts",

@@ -2089,7 +2089,9 @@ function keepingConversation(signals: RemoteSignalDeps, via: ProviderRemoteLaunc
       let id: string | null = null
       try { id = via.conversationOfStatus?.(line) ?? null } catch { id = null }
       if (id && lastPath.has(appPtyId) && conversations.get(appPtyId)?.empty !== id) keep(appPtyId, id)
-      signals.status(appPtyId, line)
+      // #881: a package whose status line names none: each status is of the conversation the tab's events named.
+      const on = via.conversationOfStatus ? undefined : conversations.get(appPtyId)?.id
+      signals.status(appPtyId, on ? { ...line, conversationId: on } : line)
     },
     event: (appPtyId, e) => {
       let id: string | null = null
@@ -2196,6 +2198,7 @@ function openRemoteRunScreen(provider: SessionProvider, sessionId: string, pty: 
       current: () => transportOf(sessionId)?.started === pty,
       // Required of every open; never used here: no pane is opened for a remote run.
       clamp: (data) => data,
+      startedVersion: () => pty.startedVersion,
       remote: {
         read: () => {
           const read = pty.screenRead

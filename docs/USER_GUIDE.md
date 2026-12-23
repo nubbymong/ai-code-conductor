@@ -778,9 +778,11 @@ field; other options, such as `--verbose`, `--add-dir=docs` or
   and the hooks of your user, project and local settings files, so neither
   would keep out what it names.
 - A prompt button, **Type it only** and **Announce** go into a Claude Code
-  session only while its prompt box is on the screen. While Claude Code asks
+  session only while its prompt is on the screen. While Claude Code asks
   a question of its own, such as that warning, nothing is typed, and the
-  tab's toast says why.
+  tab's toast says why. A button that sends its prompt, and **Announce**,
+  also type nothing while the prompt holds text you have not sent; **Type it
+  only** adds beside it.
 
 The Feature Guide's known issues say which of these were started with the
 real Claude Code, and on which machines.
@@ -1133,8 +1135,12 @@ confirm it (see *Sign-in recovery* below).
   session on another machine, either opens Codex's own model and effort
   picker. **Compact** types only while Codex waits at an empty prompt; a
   **Model** or **Effort** pick is typed while Codex works too, and one made
-  during a turn counts from the next turn (on Windows a line that holds a digit
-  waits for the turn to end; in Plan mode, Codex takes a message when its turn ends). Each says why when it cannot. On a session that is
+  during a turn counts from the next turn (on Windows with a Codex older than
+  0.174.0 a line that holds a digit waits for the turn to end; in Plan mode, Codex takes a message when its turn ends). Each says why when it cannot. Where Codex lists its
+  Persistent mode for the model, **Effort** ends with **Persistent** under a
+  line: press it to turn the mode on, and press it again to turn it off and go
+  back to the level before it (to Codex's own choice where the app knows none).
+  On a session that is
   not running, both list *Default* first,
   and a pick is saved for the session's next start.
 - **Switch account.** With two or more Codex accounts, the account pill at the

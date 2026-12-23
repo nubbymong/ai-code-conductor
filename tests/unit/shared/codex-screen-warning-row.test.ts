@@ -16,7 +16,7 @@
 //    or busy while a turn runs, as the hint row alone reads;
 //  - the count alone under a draft: the draft is read, and the readers that
 //    confirm a typed text (codexTextTyped, codexCommandTyped,
-//    codexPastedContentShown) confirm it, so composer-submit presses Enter,
+//    codexComposerDraft) confirm it, so composer-submit presses Enter,
 //    or takes its text back when it is not confirmed.
 //
 // The screens: the corpus's own (helper/fixtures/screens/<name>.rows.json, the
@@ -41,8 +41,9 @@ import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import {
   readCodexScreen, codexComposerDraft, codexComposerRows, codexTextTyped, codexCommandTyped,
-  codexPastedContentShown, codexFooterModels, codexFooterReading, type ScreenLine,
+  codexFooterModels, codexFooterReading, type ScreenLine,
 } from '../../../src/shared/codex-screen'
+import { pasteShown } from '../../helpers/codex-paste-shown'
 import { codexComposerState } from '../renderer/codex-screen-readings'
 import { submitToCodexComposer, TAKE_BACK_KEY, type ComposerSubmitDeps } from '../../../src/main/providers/codex/composer-submit'
 
@@ -146,13 +147,13 @@ describe("Codex's warning count, read (C7, #371)", () => {
     expect(codexComposerRows(WRAPPED)).toBe(2)
     expect(codexTextTyped(WRAPPED, WRAPPED_TEXT)).toBe(true)
     expect(codexTextTyped(WRAPPED, `${WRAPPED_TEXT} more`)).toBe(false)
-    // As without the count: a composer of two rows is no ready screen.
-    expect(readCodexScreen(WRAPPED).screen).toBe('unrecognised')
+    // A composer of two rows is no empty prompt.
+    expect(readCodexScreen(WRAPPED).text).not.toBe('')
   })
 
   it("Codex's paste placeholder over the count alone: confirmed for exactly its count", () => {
-    expect(codexPastedContentShown(PASTED, 1200)).toBe(true)
-    expect(codexPastedContentShown(PASTED, 1199)).toBe(false)
+    expect(pasteShown(PASTED, 1200)).toBe(true)
+    expect(pasteShown(PASTED, 1199)).toBe(false)
     expect(codexComposerDraft(PASTED)).toBe('[PastedContent1200chars]')
   })
 
@@ -168,7 +169,7 @@ describe('what the count check still refuses (C7)', () => {
   const at = (text: string, end: number): ScreenLine => row(text, text, end)
   const hintAndCount = (hint: string, c: string): string => `  ${hint}${c.slice(2 + hint.length)}`
 
-  it('the hint with the count reads ready; a count that is not Codex\'s, or not at the right edge, reads unrecognised', () => {
+  it('#880: the hint with the count reads ready, and so does a count the app does not know', () => {
     expect(readCodexScreen(idle(plain(hintAndCount('? for shortcuts', count(1))))).screen).toBe('ready')
     expect(readCodexScreen(idle(plain(hintAndCount(`${ARROW} for agents ${DOT} ? for shortcuts`, count(3))))).screen).toBe('ready')
     for (const [what, text] of Object.entries({
@@ -181,48 +182,50 @@ describe('what the count check still refuses (C7)', () => {
       'junk between': `  ? for shortcuts${' '.repeat(36)}junk${' '.repeat(38)}${WARN} 1 warning ${DOT} f2 to view`,
       'a hint not recorded': hintAndCount('f7 for shortcuts', count(1)),
     })) {
-      expect(readCodexScreen(idle(plain(text))).screen, what).toBe('unrecognised')
+      expect(readCodexScreen(idle(plain(text))).screen, what).toBe('ready')
     }
     // 2.1.3-beta.42: beside a hint a turn draws, the row reads busy, as the hint says.
     expect(readCodexScreen(idle(plain(hintAndCount('tab to queue message', count(1))))).screen).toBe('busy')
     expect(readCodexScreen(idle(plain(hintAndCount(`${ARROW} for agents ${DOT} esc to interrupt`, count(1))))).screen).toBe('busy')
     // No space between the hint and the count (at the right edge all the same).
-    expect(readCodexScreen(idle(at(`  ? for shortcuts${WARN} 1 warning ${DOT} f2 to view`, W - 1))).screen).toBe('unrecognised')
+    expect(readCodexScreen(idle(at(`  ? for shortcuts${WARN} 1 warning ${DOT} f2 to view`, W - 1))).screen).toBe('ready')
     // Not at the right edge, where the reader knows the row's width.
     const c = `${WARN} 1 warning ${DOT} f2 to view`
-    expect(readCodexScreen(idle(at(`  ? for shortcuts${' '.repeat(60)}${c}`, 101))).screen).toBe('unrecognised')
-    expect(readCodexScreen(idle(at(`  ? for shortcuts${' '.repeat(79)}${c}`, 120))).screen).toBe('unrecognised')
+    expect(readCodexScreen(idle(at(`  ? for shortcuts${' '.repeat(60)}${c}`, 101))).screen).toBe('ready')
+    expect(readCodexScreen(idle(at(`  ? for shortcuts${' '.repeat(79)}${c}`, 120))).screen).toBe('ready')
     // Where it does not know the width, the text alone is read.
     expect(readCodexScreen(idle({ text: `  ? for shortcuts${' '.repeat(60)}${c}`, typed: `  ? for shortcuts${' '.repeat(60)}${c}` })).screen).toBe('ready')
   })
 
-  it('the count alone under an empty composer is not recorded: unrecognised, and no draft read', () => {
-    expect(readCodexScreen(idle(plain(count(1)))).screen).toBe('unrecognised')
-    expect(codexComposerDraft(idle(plain(count(1))))).toBeNull()
+  it('#880: the count alone under an empty composer reads ready and empty', () => {
+    expect(readCodexScreen(idle(plain(count(1)))).screen).toBe('ready')
+    expect(codexComposerDraft(idle(plain(count(1))))).toBe('')
   })
 
-  it('the count alone under a draft: refused when it is not Codex\'s, not at the right edge, twice, or above the footer', () => {
+  it('#880: the count, or any row, under a draft\'s footer is no reason', () => {
     expect(codexTextTyped(draft(plain(count(1))), DRAFT)).toBe(true)
     for (const [what, screen] of Object.entries({
       'another key': draft(plain(count(1).replace('f2 to view', 'f3 to view'))),
       'not at the edge': draft(at(count(1, 100), 100)),
       'at the edge itself': draft(at(` ${count(1)}`, 120)),
       'twice': [...draft(plain(count(1))), plain(count(1))],
-      'above the footer': [blank(), plain(`${P} ${DRAFT}`), blank(), plain(count(1)), FOOTER],
       'with the hint at its left': draft(plain(hintAndCount('? for shortcuts', count(1)))),
     })) {
-      expect(codexTextTyped(screen, DRAFT), what).toBe(false)
-      expect(codexCommandTyped(screen, DRAFT), what).toBe(false)
+      expect(codexTextTyped(screen, DRAFT), what).toBe(true)
+      expect(codexCommandTyped(screen, DRAFT), what).toBe(true)
     }
+    // Above the footer it is part of the draft, so the text is not the composer's alone.
+    const above = [blank(), plain(`${P} ${DRAFT}`), blank(), plain(count(1)), FOOTER]
+    expect(codexTextTyped(above, DRAFT)).toBe(false)
+    expect(codexCommandTyped(above, DRAFT)).toBe(false)
     const folded = (last: ScreenLine): ScreenLine[] => [blank(), plain(`${P} [Pasted Content 1200 chars]`), blank(), FOOTER, last]
-    expect(codexPastedContentShown(folded(plain(count(1))), 1200)).toBe(true)
-    expect(codexPastedContentShown(folded(plain(count(1).replace('f2', 'f3'))), 1200)).toBe(false)
-    expect(codexPastedContentShown([...folded(plain(count(1))), plain(count(1))], 1200)).toBe(false)
+    expect(pasteShown(folded(plain(count(1))), 1200)).toBe(true)
+    expect(pasteShown(folded(plain(count(1).replace('f2', 'f3'))), 1200)).toBe(true)
+    expect(pasteShown([...folded(plain(count(1))), plain(count(1))], 1200)).toBe(true)
   })
 
-  it('a command\'s popup with the count under it is not recorded: not confirmed', () => {
+  it('a command\'s popup with the count under it is not confirmed (no footer under the popup)', () => {
     const popup = [blank(), plain(`${P} /compact`), blank(), plain('  /compact  summarize the conversation'), plain(count(1))]
-    expect(codexCommandTyped(popup, '/compact')).toBe(false)
     expect(codexCommandTyped(popup.slice(0, -1), '/compact')).toBe(true)
   })
 })
@@ -286,7 +289,7 @@ describe('a pane under 58 columns (2.1.3-beta.42, #845)', () => {
     }
   })
 
-  it('still refused: the short count with another key, off the edge, without a key, or alone under an empty prompt', () => {
+  it('#880: the short count in any form under the footer is no reason', () => {
     const draftOver = (last: ScreenLine): ScreenLine[] => [blank(), sized(`${P} hello there`, 39), blank(), footer(39), last]
     for (const [what, last] of Object.entries({
       'another key': under(39, AGENTS_ALONE, short(1).replace('f2', 'f3')),
@@ -296,12 +299,12 @@ describe('a pane under 58 columns (2.1.3-beta.42, #845)', () => {
       'a count of 0': under(39, AGENTS_ALONE, short(0)),
       'the agents label off the footer\'s indent': sized(`    ${AGENTS_ALONE}`, 39),
     })) {
-      expect(readCodexScreen(idle(39, last), models).screen, what).toBe('unrecognised')
+      expect(readCodexScreen(idle(39, last), models).screen, what).toBe('ready')
     }
-    expect(codexTextTyped(draftOver(under(39, '', short(1).replace('f2', 'f3'))), 'hello there', models)).toBe(false)
-    expect(codexTextTyped(draftOver(under(39, '', short(1), 3)), 'hello there', models)).toBe(false)
-    expect(readCodexScreen(idle(39, under(39, '', short(1))), models).screen).toBe('unrecognised')
-    expect(codexComposerDraft(idle(39, under(39, '', short(1))), models)).toBeNull()
+    expect(codexTextTyped(draftOver(under(39, '', short(1).replace('f2', 'f3'))), 'hello there', models)).toBe(true)
+    expect(codexTextTyped(draftOver(under(39, '', short(1), 3)), 'hello there', models)).toBe(true)
+    expect(readCodexScreen(idle(39, under(39, '', short(1))), models).screen).toBe('ready')
+    expect(codexComposerDraft(idle(39, under(39, '', short(1))), models)).toBe('')
   })
 
   it('the panel F2 opens has no prompt: not ready, no draft, and nothing confirmed as typed', () => {

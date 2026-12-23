@@ -9,7 +9,8 @@
   says whether the box stands. The card then reads Needs you until a look shows
   no box, the user sends a prompt, or the session ends; a sub-agent or a workflow
   that runs on under the prompt and ends does not take it down. No typing gate
-  reads it, so buttons and broadcasts type as before.
+  of a button or a broadcast reads it, so they type as before; a canvas note
+  waits while it stands, as its Enter would end the question (#880).
 - The box is one run of rows with no blank row in it, right above the prompt box:
   the question at the start of its first row (after an indent or a frame's mark),
   the reason's words with their colon, and the row of keys last, a row under the
@@ -25,8 +26,8 @@
 - Known limit: a whole quote of the box with no mark of the conversation on its
   rows, right above the prompt box, reads as the box until the user's next
   prompt; so does a reply's paragraph that opens with the question, has the
-  reason's words and puts a key at the start of a later row, among its last
-  three. Missed rather than raised: a key rebound from ctrl+x; a frame drawn
+  reason's words, puts a key at the start of a later row and names one in its
+  last three rows (two separate things, not one row). Missed rather than raised: a key rebound from ctrl+x; a frame drawn
   with one of the conversation's own marks; no blank row between the reply and
   the box; a box taller than the screen or than 24 rows; more than two rows
   under the row that holds a key.

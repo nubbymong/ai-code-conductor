@@ -20,8 +20,9 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
-  readCodexScreen, codexComposerDraft, codexComposerRows, codexCommandTyped, codexTextTyped, codexPastedContentShown, codexPlanModeUnderComposer, codexFooterReading, type ScreenLine,
+  readCodexScreen, codexComposerDraft, codexComposerRows, codexCommandTyped, codexTextTyped, codexFooterReading, type ScreenLine,
 } from '../../../src/shared/codex-screen'
+import { pasteShown } from '../../helpers/codex-paste-shown'
 import { codexPlanModeOnScreen } from '../renderer/codex-screen-readings'
 
 const P = String.fromCharCode(0x203a)
@@ -54,9 +55,9 @@ describe('a footer wrapped between the folder and the title', () => {
     expect(codexCommandTyped(typed(plain(`${P} /model`)), '/model')).toBe(true)
   })
 
-  it('refuses a second row where the first had room for the dot', () => {
+  it('#880: a second row under a footer is no reason, whatever room the first had', () => {
     const short = plain(`  GPT-5.5 high ${DOT} /tmp/work`)
-    expect(readCodexScreen(recorded(EMPTY, short), null, { title: 'work' }).screen).toBe('unrecognised')
+    expect(readCodexScreen(recorded(EMPTY, short), null, { title: 'work' }).screen).toBe('ready')
   })
 })
 
@@ -90,8 +91,8 @@ describe.each([
     expect(codexCommandTyped(command, '/compact', null, title)).toBe(false)
     expect(codexCommandTyped(command, '/compact', null, title, { working: true })).toBe(true)
     const pasted = holding(lines, '[Pasted Content 1200 chars]')
-    expect(codexPastedContentShown(pasted, 1200, null, title)).toBe(false)
-    expect(codexPastedContentShown(pasted, 1200, null, title, { working: true })).toBe(true)
+    expect(pasteShown(pasted, 1200, null, title)).toBe(false)
+    expect(pasteShown(pasted, 1200, null, title, { working: true })).toBe(true)
   })
 
   it('confirms nothing while a question is up', () => {
@@ -107,7 +108,7 @@ describe('a busy screen, when asked whether the composer stands on the footer', 
     expect(readCodexScreen(lines, null, { title, working: true })).toEqual({ screen: 'busy', text: DRAFT, composer: true })
     const at = lines.findIndex((l) => l.text === `${P} ${DRAFT}`)
     const wrapped = [...lines.slice(0, at + 1), plain('  and a second row of the draft'), ...lines.slice(at + 1)]
-    expect(readCodexScreen(wrapped, null, { title, working: true })).toEqual({ screen: 'busy', text: DRAFT, composer: false })
+    expect(readCodexScreen(wrapped, null, { title, working: true })).toEqual({ screen: 'busy', text: DRAFT + ' and a second row of the draft', composer: false })
   })
 })
 
@@ -148,7 +149,7 @@ describe.each([['', 'as it is'], [PLAN, 'in Plan mode']])('a draft typed in a tu
     expect(codexTextTyped(screen(text), `${text} more`, null, null, { working: true })).toBe(false)
     expect(codexTextTyped(screen(text), text)).toBe(false)
     expect(codexCommandTyped(screen('/model --reasoning=high'), '/model --reasoning=high', null, null, { working: true })).toBe(true)
-    expect(codexPastedContentShown(screen('[Pasted Content 1200 chars]'), 1200, null, null, { working: true })).toBe(true)
+    expect(pasteShown(screen('[Pasted Content 1200 chars]'), 1200, null, null, { working: true })).toBe(true)
   })
 
   it('is a row of a turn: busy with no status row read, and only as recorded', () => {
@@ -197,7 +198,6 @@ describe.each([
 
   it('the composer reads ready, and every reader of Plan mode sees it', () => {
     expect(readCodexScreen(screen, null, { title: 'work' })).toEqual({ screen: 'ready', text: '' })
-    expect(codexPlanModeUnderComposer(screen)).toBe(true)
     // A footer Codex wraps gives no footer reading at all, as before.
     if (footer.length === 1) {
       expect(codexPlanModeOnScreen(screen)).toBe(true)
@@ -217,31 +217,27 @@ describe('Plan mode, the other rows that name it', () => {
     expect(codexTextTyped(screen, 'p11 probe hold-question-first-1 go')).toBe(true)
     expect(codexComposerDraft(screen)).toBe('p11probehold-question-first-1go')
     expect(readCodexScreen(screen, null, { title: 'work' })).toEqual({ screen: 'ready', text: 'p11 probe hold-question-first-1 go' })
-    expect(codexPlanModeUnderComposer(screen)).toBe(true)
     expect(codexPlanModeOnScreen(screen)).toBe(true)
   })
 
-  it('at the right of the footer, and in the queue hint that stands in its place', () => {
+  it('at the right of the footer', () => {
     const plainFooter = plain(`  GPT-5.5 medium ${DOT} /tmp/work`)
-    expect(codexPlanModeUnderComposer([STATUS, EMPTY, right(plainFooter.text)])).toBe(true)
     expect(codexPlanModeOnScreen([STATUS, EMPTY, right(plainFooter.text)])).toBe(true)
-    expect(codexPlanModeUnderComposer([STATUS, plain(`${P} carry on`), queueRow(PLAN)])).toBe(true)
   })
 
   it('not where no row says it, or not at the right edge', () => {
     const plainFooter = plain(`  GPT-5.5 medium ${DOT} /tmp/work`)
-    expect(codexPlanModeUnderComposer([STATUS, EMPTY, plainFooter])).toBe(false)
-    expect(codexPlanModeUnderComposer([STATUS, plain(`${P} carry on`), queueRow()])).toBe(false)
-    expect(codexPlanModeUnderComposer([plain(`  ${label}`), plainFooter])).toBe(false)
+    expect(codexPlanModeOnScreen([STATUS, EMPTY, plainFooter])).toBe(false)
+    expect(codexPlanModeOnScreen([plain(`  ${label}`), plainFooter])).not.toBe(true)
     // A hint row ends one cell from the edge, the footer two: neither takes the other's.
-    expect(codexPlanModeUnderComposer([STATUS, EMPTY, plainFooter, plain(`${SHORTCUTS}${' '.repeat(60)}${MODE}`)])).toBe(false)
-    expect(codexPlanModeUnderComposer([STATUS, EMPTY, plain(`${plainFooter.text}${' '.repeat(119 - plainFooter.text.length - MODE.length)}${MODE}`)])).toBe(false)
+    expect(codexPlanModeOnScreen([STATUS, EMPTY, plainFooter, plain(`${SHORTCUTS}${' '.repeat(60)}${MODE}`)])).toBe(false)
+    expect(codexPlanModeOnScreen([STATUS, EMPTY, plain(`${plainFooter.text}${' '.repeat(119 - plainFooter.text.length - MODE.length)}${MODE}`)])).toBe(false)
   })
 
-  it('a row with anything else stays unrecognised', () => {
+  it('#880: a row under the footer with anything else is no reason', () => {
     for (const other of [atEdge(SHORTCUTS, `${MODE} now`), atEdge(`${SHORTCUTS} and more`, MODE), atEdge(SHORTCUTS, `${MODE_KEYS} ${WARNING}`), atEdge(SHORTCUTS, `${WARNING} ${DOT} ${MODE}`)]) {
       const screen = [plain(RULE), EMPTY, plain(RULE), footer, other]
-      expect(readCodexScreen(screen, null, { title: 'work' }).screen, other.text).not.toBe('ready')
+      expect(readCodexScreen(screen, null, { title: 'work' }).screen, other.text).toBe('ready')
     }
   })
 })
@@ -273,7 +269,7 @@ describe('a draft typed on Codex 0.179.0, the rows under its footer', () => {
     expect(codexTextTyped(screen, 'carry on please')).toBe(true)
     expect(codexComposerDraft(screen)).toBe('carryonplease')
     expect(readCodexScreen(screen, null, { title: 'work' })).toEqual({ screen: 'ready', text: 'carry on please' })
-    expect(codexPlanModeUnderComposer(screen)).toBe(true)
+    expect(codexPlanModeOnScreen(screen)).toBe(true)
   })
 })
 
@@ -324,7 +320,6 @@ describe.each(CUT_FOOTERS)('Plan mode after a folder Codex cut, as recorded on %
 
   it('is read by every reader of Plan mode', () => {
     expect(footer).toHaveLength(118)
-    expect(codexPlanModeUnderComposer(screen)).toBe(true)
     expect(codexPlanModeOnScreen(screen)).toBe(true)
     expect(codexFooterReading(screen)?.planMode).toBe(true)
   })
@@ -335,7 +330,6 @@ describe('a folder whose own name ends in the words', () => {
     const head = `  gpt-5.5 medium ${DOT} /tmp/`
     const tail = `/the ${MODE}`
     const screen = [plain(RULE), EMPTY, plain(RULE), plain(`${head}${'x'.repeat(118 - head.length - tail.length)}${tail}`)]
-    expect(codexPlanModeUnderComposer(screen)).toBe(false)
     expect(codexPlanModeOnScreen(screen)).toBe(false)
     expect(codexFooterReading(screen)?.planMode).toBe(false)
   })

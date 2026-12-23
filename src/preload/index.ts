@@ -712,6 +712,8 @@ export interface ElectronAPI {
      *  or a Claude Code marker main dropped untyped, for the review it belongs
      *  to. */
     onAgentMarkerUndelivered: (cb: (e: CanvasMarkerUndelivered) => void) => () => void
+    /** #880: the session's canvas note waits for its running turn; `over`, it no longer does. */
+    onAgentMarkerWaiting: (cb: (word: { sessionId: string; line: string; canvasId?: string; over: boolean }) => void) => () => void
     /** 2.1.3-beta.31 (RC2): the session's canvas decisions that
      *  have not reached its agent; Send again; Dismiss after Copy; and the
      *  push after a change of that session's decisions. */
@@ -1636,6 +1638,7 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.invoke(IPC.CANVAS_VERSION_VERDICT, args),
     agentMarker: (args: { sessionId: string; canvasId: string; line: string; ref?: { reviewId: string } | { versionId: string; verdict: 'approved' } }) => ipcRenderer.invoke(IPC.CANVAS_AGENT_MARKER, args),
     onAgentMarkerUndelivered: (cb: (e: CanvasMarkerUndelivered) => void) => onChannel(IPC.CANVAS_AGENT_MARKER_UNDELIVERED, cb),
+    onAgentMarkerWaiting: (cb: (word: { sessionId: string; line: string; canvasId?: string; over: boolean }) => void) => onChannel(IPC.CANVAS_AGENT_MARKER_WAITING, cb),
     decisionNotices: (args: { sessionId: string }) => ipcRenderer.invoke(IPC.CANVAS_DECISION_NOTICES, args),
     decisionSendAgain: (args: { sessionId: string; key: string }) => ipcRenderer.invoke(IPC.CANVAS_DECISION_SEND_AGAIN, args),
     decisionDismiss: (args: { sessionId: string; key: string }) => ipcRenderer.invoke(IPC.CANVAS_DECISION_DISMISS, args),

@@ -31,9 +31,6 @@ export type ToastHintPart = string | { code: string } | { kbd: string }
 export const TOAST_WORDS = {
   pasteNotAvailable: 'Image paste not available here',
   mayBeSent: 'May already be sent',
-  lookFor: 'Look for ',
-  imageMark: '[Image #N]',
-  orElse: ', else ',
   disconnected: 'Disconnected',
   reconnect: 'Reconnect',
   /** 2.1.3-beta.42 (REACH41 PR 3): a kept tab whose session is over on its machine, or whose launch was never made (the approved "Machine setup and Left running" words). */
@@ -78,6 +75,14 @@ export const TOAST_WORDS = {
    *  is COPY_NOT_TAKEN_WHY. */
   copyNotTaken: 'Copy not taken',
 } as const
+
+/** #880: what stopped a text, and what to do about it: a toast's words, and the hover of the strip's short note. */
+export const IN_THE_WAY_WORDS = Object.freeze({
+  list: 'A list is open: close it first',
+  textAtPrompt: 'Text at the prompt: send or clear it',
+  question: 'A question is open: answer it first',
+  starting: (name: string) => `${name} is still starting`,
+})
 
 /** The hover of "Copy not taken": when a program's copy is taken. */
 export const COPY_NOT_TAKEN_WHY = 'A program in this tab sent text for the clipboard and the app did not take it. It takes text only, at most 100,000 bytes, from the tab in front, just after a click, right click or copy key of yours that the program gets.'
@@ -148,10 +153,13 @@ export const sentAndTyped = (sent: number, typed: number): string => `Sent to ${
  *  mockup's "Review 1" is a canvas review's own number
  *  (canvasDecisionWords). */
 export const notDeliveredTo = (n: number): string => `Not delivered to ${sessionsWord(n)}`
+/** #888: the same, where it was exactly one: by the name on its tab, so nobody takes it for the tab they are reading.
+ *  A long one is cut where the toast cuts its words. */
+export const notDeliveredToName = (name: string): string => `Not delivered to ${name}`
 
 /** Why a session got nothing, one cause for each answer (lib/commandBroadcast
  *  missCauseOf). */
-export type MissCause = 'busy' | 'working' | 'ended' | 'question' | 'not-found' | 'starting' | 'vim-mode' | 'scrolled-back' | 'text-at-prompt' | 'too-tall' | 'not-drawn' | 'refused' | 'maybe-sent'
+export type MissCause = 'busy' | 'working' | 'ended' | 'question' | 'list' | 'not-found' | 'starting' | 'vim-mode' | 'scrolled-back' | 'text-at-prompt' | 'too-tall' | 'not-drawn' | 'refused' | 'maybe-sent'
 
 /** Each cause in a hint, after its count: "1 question on screen". In the
  *  order a hint names them. */
@@ -159,6 +167,7 @@ export const MISS_WORDS: Readonly<Record<MissCause, string>> = {
   busy: 'busy',
   working: 'working',
   question: 'question on screen',
+  list: 'list open',
   'not-found': 'prompt not found',
   starting: 'starting',
   'vim-mode': 'vim mode',
@@ -179,7 +188,7 @@ export const MISS_WORDS: Readonly<Record<MissCause, string>> = {
  *  prompt the app could not read back (`not-drawn`: the text may still be in
  *  it, so sending again could type it twice). A single press keeps the same
  *  rule (CommandBar NOT_SENT_AGAIN). */
-export const RESENDABLE_CAUSES: ReadonlySet<MissCause> = new Set<MissCause>(['busy', 'working', 'question', 'not-found', 'starting', 'vim-mode', 'scrolled-back', 'text-at-prompt'])
+export const RESENDABLE_CAUSES: ReadonlySet<MissCause> = new Set<MissCause>(['busy', 'working', 'question', 'list', 'not-found', 'starting', 'vim-mode', 'scrolled-back', 'text-at-prompt'])
 
 /** A count of each cause, as one hint: "1 busy, 2 question on screen". */
 export function missHint(missed: Readonly<Partial<Record<MissCause, number>>>): string {
@@ -205,12 +214,6 @@ export interface ToastWords {
   title?: string
 }
 
-/** The words every route's "may already be sent" note carries: this
- *  computer's (PASTE_MAY_BE_SENT_NOTE) and the session helper's, which
- *  names the session's machine instead of this clipboard
- *  (src/main/paste/helper-route.ts HELPER_MAY_BE_SENT_NOTE). */
-export const MAY_BE_SENT_MARK = 'it may already be at the session\'s prompt or sent with it'
-
 /** The image paste key a note names: Option+V on a Mac's notes, Alt+V on
  *  every other (shared/clipboard-paste.ts noteForPlatform). */
 function pasteKeyIn(note: string): 'Option+V' | 'Alt+V' {
@@ -234,9 +237,6 @@ const pressKey = (note: string): ToastHintPart[] => ['press ', { kbd: pasteKeyIn
  * their words.
  */
 const NOTE_RULES: ReadonlyArray<{ test: (note: string) => boolean; words: (note: string) => Omit<ToastWords, 'title'> }> = [
-  // "May already be sent" first: its sentence also says the picture is not
-  // at the prompt, which the rules after it read.
-  { test: (n) => n.includes(MAY_BE_SENT_MARK), words: (n) => ({ text: TOAST_WORDS.mayBeSent, hint: [TOAST_WORDS.lookFor, { code: TOAST_WORDS.imageMark }, TOAST_WORDS.orElse, { kbd: pasteKeyIn(n) }] }) },
   { test: (n) => n === PASTE_NOTES['not-available'], words: () => ({ text: TOAST_WORDS.pasteNotAvailable }) },
   {
     test: (n) => n.startsWith(NOT_AVAILABLE_IN_TAB),
@@ -300,7 +300,7 @@ export function wordsOfNote(note: string): ToastWords {
 
 /** How long a note given as a sentence stays, when its giver set no time. */
 export function noteMs(note: string): number {
-  return note.includes(MAY_BE_SENT_MARK) ? TOAST_MS.mayBeSent : TOAST_MS.paste
+  return TOAST_MS.paste
 }
 
 /** The plain text of a hint, for its title and the line Copy takes. */

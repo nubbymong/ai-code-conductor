@@ -55,6 +55,16 @@ const NOT_READY: Array<[string, S.Row[] | null]> = [
   ['no terminal', null],
 ]
 
+describe('a probe says when a turn is what holds the marker', () => {
+  it('a running turn is named as one; text at the prompt is not', () => {
+    screen = S.BUSY
+    expect(ask('probe')).toMatchObject({ ok: false, turn: true })
+    screen = S.TYPED
+    expect(ask('probe')!.ok).toBe(false)
+    expect(ask('probe')!.turn).toBeUndefined()
+  })
+})
+
 describe('a probe reads the prompt and types nothing', () => {
   it('reads the ready, empty prompt as ready', () => {
     expect(ask('probe')).toEqual({ requestId: 'r1', ok: true })

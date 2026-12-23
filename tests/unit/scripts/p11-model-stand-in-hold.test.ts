@@ -7,13 +7,14 @@
 // Red before the hold existed (no release, and every run was answered at once).
 import { describe, it, expect, afterEach } from 'vitest'
 import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
 
 const require_ = createRequire(__filename)
 type Call = { name: string; namespace?: string; arguments: string }
 type Stand = {
   listen: () => Promise<number>
   close: () => Promise<void>
-  release: (run: string, call?: 'command' | 'tool' | 'question' | 'plan') => boolean
+  release: (run: string, call?: 'command' | 'tool' | 'question' | 'plan' | 'goal') => boolean
   held: (run: string) => boolean
 }
 const { createModelStandIn, scriptedCall } = require_('../../../helper/probes/p11-model-stand-in.cjs') as {
@@ -143,6 +144,17 @@ describe('the model stand-in holds a turn', () => {
     expect(got.text()).toContain('"name":"exec_command"')
   })
 
+  // 0.179.0 lists a tool search and not the question tool; its question is called in its namespace (run 51254143500).
+  it('a question the request keeps behind a tool search is called in its namespace', async () => {
+    const { stand, url } = await start()
+    const got = collect(await ask(url, 'hold-ask-3', [{ type: 'function', name: 'exec_command' }, { type: 'tool_search' }]))
+    await until(() => got.text().includes('response.created'))
+    expect(stand.release('hold-ask-3', 'question')).toBe(true)
+    await got.finished
+    expect(got.text()).toContain('"name":"request_user_input"')
+    expect(got.text()).toContain('"namespace":"message_user"')
+  })
+
   it('a call the request did not offer releases nothing', async () => {
     const { stand, url } = await start()
     const got = collect(await ask(url, 'hold-ask-2', [{ type: 'function', name: 'exec_command' }]))
@@ -200,5 +212,84 @@ describe('what a request says of its tools and of the calls it answers', () => {
     expect(first.callOutputs).toEqual(['call_p11_7'])
     expect(second.callOutputs).toEqual([])
     expect(second.toolNames).toEqual(['tool_search'])
+  })
+})
+
+// #880: gpt-6 models send their tools in an `additional_tools` input item (Codex's "responses lite"), with none at the top.
+describe('a request that carries its tools in its input', () => {
+  const lite = (url: string, run: string) => fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'p11', input: [
+      { type: 'additional_tools', role: 'developer', tools: [...TOOLS, { type: 'function', name: 'create_goal' }] },
+      { role: 'user', content: [{ type: 'input_text', text: `p11 probe ${run} go` }] },
+    ] }),
+  })
+
+  it('is a turn: listed by name, held, and released with a call of one of them (create_goal included)', async () => {
+    const { stand, url, events } = await start(true)
+    const turn = collect(await lite(url, 'hold-lite-1'))
+    await until(() => turn.text().includes('response.created'))
+    expect(stand.held('hold-lite-1')).toBe(true)
+    const request = events.find((e) => e.ev === 'request')!
+    expect(request.kind).toBe('turn')
+    expect(request.toolNames).toEqual(['exec_command', 'request_user_input', 'update_plan', 'mcp__p11tool:p11_touch', 'create_goal'])
+    expect(stand.release('hold-lite-1', 'goal')).toBe(true)
+    await turn.finished
+    const done = turn.text().split('\n').filter((l) => l.startsWith('data: ')).map((l) => JSON.parse(l.slice(6)) as { type: string; item?: { type: string; name?: string; arguments?: string } })
+      .find((d) => d.type === 'response.output_item.done' && d.item?.type === 'function_call')
+    expect(done?.item?.name).toBe('create_goal')
+    expect(JSON.parse(done!.item!.arguments!)).toEqual({ objective: 'p11 keep the notes short' })
+  })
+})
+
+// #880: a code-mode model of Codex 0.179.0 (gpt-6.3-astra) lists no create_goal: its tools are nested in
+// functions:exec under their namespace, so the call is JavaScript that exec runs.
+describe('a goal in a request that lists code mode\'s exec and no create_goal', () => {
+  /** The tools Codex 0.179.0 sent with a held turn of a resumed conversation, which keeps the goal tools (run
+   *  51269280640): two `functions` namespaces, the second's exec naming them. */
+  const RECORDED = JSON.parse(readFileSync(require_.resolve('../../fixtures/codex/goal-request-tools-0.179.0.json'), 'utf8')) as unknown[]
+  const codeMode = (url: string, run: string, tools: unknown[] = RECORDED) => fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'p11', input: [{ type: 'additional_tools', role: 'developer', tools }, { role: 'user', content: [{ type: 'input_text', text: `p11 probe ${run} go` }] }] }),
+  })
+  const item = (text: string) => text.split('\n').filter((l) => l.startsWith('data: '))
+    .map((l) => JSON.parse(l.slice(6)) as { type: string; item?: { type: string; name?: string; namespace?: string; input?: string; call_id?: string } })
+    .find((d) => d.type === 'response.output_item.done')?.item
+
+  it('is released with a call of exec that sets a goal through the goals tools', async () => {
+    const { stand, url, events } = await start(true)
+    const turn = collect(await codeMode(url, 'hold-goal-9'))
+    await until(() => turn.text().includes('response.created'))
+    expect((events.find((e) => e.ev === 'request')!.toolNames as string[]).filter((n) => n.endsWith('create_goal')), 'the recorded request lists no create_goal').toEqual([])
+    expect(events.find((e) => e.ev === 'request')!.toolsSent, 'a goal run keeps the tools it was sent').toEqual(RECORDED)
+    expect(stand.release('hold-goal-9', 'goal')).toBe(true)
+    await turn.finished
+    expect(item(turn.text())).toMatchObject({ type: 'custom_tool_call', name: 'exec', namespace: 'functions' })
+    expect(item(turn.text())!.input).toContain('await tools.goals__create_goal({"objective":"p11 keep the notes short"})')
+  })
+
+  // A new conversation of 0.179.0 with a Persistent model listed has the goal feature off: its exec names no goal tool.
+  it('is not released with a goal where no exec names the goal tool', async () => {
+    const without = RECORDED.filter((t) => !JSON.stringify(t).includes('goals__create_goal'))
+    expect(JSON.stringify(without)).toContain('"exec"')
+    const { stand, url, events } = await start(true)
+    const turn = collect(await codeMode(url, 'hold-goal-8', without))
+    await until(() => turn.text().includes('response.created'))
+    expect(events.length).toBeGreaterThan(0)
+    expect(stand.release('hold-goal-8', 'goal')).toBe(false)
+    expect(stand.release('hold-goal-8')).toBe(true)
+    await turn.finished
+  })
+
+  it('keeps no tools for another run, and is not released where no tool can set a goal', async () => {
+    const { stand, url, events } = await start(true)
+    const turn = collect(await codeMode(url, 'hold-plain-9', [{ type: 'function', name: 'exec_command' }]))
+    await until(() => turn.text().includes('response.created'))
+    expect(events.find((e) => e.ev === 'request')!.toolsSent).toBeUndefined()
+    expect(stand.release('hold-plain-9', 'goal')).toBe(false)
+    expect(stand.release('hold-plain-9')).toBe(true)
+    await turn.finished
   })
 })

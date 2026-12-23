@@ -132,6 +132,11 @@ export interface CanvasMarkerWiring {
    *  markers were cleared: it is told at the clear and may still be typed
    *  (see the header). */
   onUndelivered?: (u: CanvasMarkerUndelivered) => void
+  /** #880: a marker to be written again at the session's next Stop, so its tab says it waits. */
+  onWaiting?: (sessionId: string, line: string, canvasId: string) => void
+  /** #880: a marker that will not be written and that no canvas is told of (the agent pulled it, or its session ended
+   *  while it waited for a Stop): its tab takes the waiting word away. */
+  onOver?: (sessionId: string, line: string, canvasId: string) => void
   /**
    * 2.1.3-beta.37 (recheck round 4): whether the app holds a run for the
    * session now (its PTY). Optional. Given, a main-agent hook event counts as
@@ -144,6 +149,14 @@ export interface CanvasMarkerWiring {
 }
 
 let queue: CanvasMarkerQueue | null = null
+
+/** The wiring's onOver, for a marker's end that neither the queue nor the typing chain says. */
+let overHeard: CanvasMarkerWiring['onOver']
+
+function sayOver(sessionId: string, line: string, canvasId: string | undefined): void {
+  if (!canvasId) return
+  try { overHeard?.(sessionId, line, canvasId) } catch { /* the window is gone */ }
+}
 
 /** 2.1.3-beta.31 (plan D9): per session, the markers whose write answered
  *  not delivered while the session lived (the other provider's composer
@@ -283,6 +296,8 @@ function writeThrough(wiring: CanvasMarkerWiring, sessionId: string, line: strin
     const may = door.claimHere(sessionId, key)
     if (may !== 'go') {
       logInfo(`[canvas-marker] ${sessionId}: a marker is not written again: ${may === 'done' ? 'it was delivered' : 'a write of it is on its way, or it waits for the user (its session ended)'}`)
+      // #880: one delivered already waits no longer. A write on its way says its own end.
+      if (may === 'done') sayOver(sessionId, line, canvasId)
       return
     }
   }
@@ -354,6 +369,7 @@ function writeThrough(wiring: CanvasMarkerWiring, sessionId: string, line: strin
         // yourself", and a hand-typed copy plus the Stop's write reached the
         // agent twice.
         logInfo(`[canvas-marker] a marker for ${sessionId} waits for the session's next Stop (${reason}); no canvas is told it was not sent`)
+        try { wiring.onWaiting?.(sessionId, line, canvasId) } catch { /* the window is gone */ }
         return
       }
       logInfo(`[canvas-marker] a marker for ${sessionId} was not delivered (${reason}${reason !== result.reason ? `, answered ${result.reason} after it was typed` : ''})`)
@@ -389,6 +405,7 @@ function runHeld(wiring: CanvasMarkerWiring, sessionId: string): boolean {
 /** Wire the queue to the PTY and the hook stream. Called once, at boot. */
 export function startCanvasMarkerQueue(wiring: CanvasMarkerWiring): void {
   if (queue) return
+  overHeard = wiring.onOver
   queue = new CanvasMarkerQueue({
     write: (sessionId, line, canvasId) => writeThrough(wiring, sessionId, line, canvasId),
     forgotten: (sessionId, line, canvasId) => tellForgotten(wiring, sessionId, line, canvasId),
@@ -435,7 +452,10 @@ export function startCanvasMarkerQueue(wiring: CanvasMarkerWiring): void {
         const list = again.get(sessionId)
         again.delete(sessionId)
         for (const m of list ?? []) {
-          if (noLongerOwed(sessionId, m.line, m.canvasId)) continue
+          if (noLongerOwed(sessionId, m.line, m.canvasId)) {
+            sayOver(sessionId, m.line, m.canvasId)
+            continue
+          }
           queue?.deliver(sessionId, m.line, m.canvasId)
         }
       }
@@ -509,6 +529,8 @@ export function forgetCanvasMarkers(sessionId: string): void {
   forgetClaudeMarkers(sessionId)
   queue?.forget(sessionId)
   awaiting.delete(sessionId)
+  // #880: one that waited for a Stop is in neither the queue nor the chain, so nothing else says it waits no longer.
+  for (const m of again.get(sessionId) ?? []) sayOver(sessionId, m.line, m.canvasId)
   again.delete(sessionId)
   // 2.1.3-beta.37: the next run is heard once it sends a hook event itself.
   heard.delete(sessionId)
@@ -521,6 +543,7 @@ export function forgetCanvasMarkers(sessionId: string): void {
 /** Test seam. */
 export function _resetCanvasMarkerQueueForTest(): void {
   queue = null
+  overHeard = undefined
   stopResumed?.()
   stopResumed = null
   awaiting.clear()

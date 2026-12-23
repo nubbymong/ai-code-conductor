@@ -18,6 +18,7 @@ import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
+import { usePasteHintStore } from '../../../src/renderer/stores/pasteHintStore'
 import CodexCanvasNotices from '../../../src/renderer/components/CodexCanvasNotices'
 import { useCodexMarkerNoticeStore, setupCodexMarkerNoticeListener, parseMarkerUndelivered, _resetCodexMarkerNoticesForTest, MARKER_NOTICES_PER_CANVAS, MARKER_NOTICE_CANVASES } from '../../../src/renderer/stores/codexMarkerNoticeStore'
 import type { CanvasMarkerUndelivered, CanvasSessionGuidance } from '../../../src/shared/types'
@@ -269,5 +270,55 @@ describe('the undelivered-marker store (review A-1)', () => {
     expect(ids).toHaveLength(MARKER_NOTICE_CANVASES)
     expect(ids).not.toContain('c')
     expect(ids).toContain(`k${MARKER_NOTICE_CANVASES + 1}`)
+  })
+})
+
+// #880: main tells that a tab's canvas note waits for its turn to end, though it answered the filing "sent": the tab
+// sends no turn events, and the door that types the note found the turn on screen.
+describe('a canvas note main holds for a turn says so in its tab', () => {
+  it.each([['codex', 'Waiting for Codex'], ['claude', 'Waiting for Claude Code']] as const)('[host] a %s tab', async (provider, words) => {
+    const waits: Array<(sessionId: unknown) => void> = []
+    ;(window as any).electronAPI.canvas.onAgentMarkerWaiting = (cb: (sessionId: unknown) => void) => { waits.push(cb); return () => {} }
+    useSessionStore.setState({ sessions: [{ id: SID, label: 'a', provider, sessionType: 'local', createdAt: 1 } as never] } as never)
+    usePasteHintStore.setState({ hints: {}, notices: {}, held: {}, queued: {} })
+    setupCodexMarkerNoticeListener()
+    await act(async () => { waits.forEach((cb) => { cb({ sessionId: 7 }); cb({ sessionId: 'no-such-session' }); cb({ sessionId: SID, over: false }) }) })
+    expect(Object.keys(usePasteHintStore.getState().notices)).toEqual([SID])
+    expect(usePasteHintStore.getState().notices[SID]).toMatchObject({ text: words, tone: 'info', untilSeen: true })
+  })
+
+  it('[host] the notice goes once the note is typed, or is dropped', async () => {
+    const waits: Array<(w: unknown) => void> = []
+    ;(window as any).electronAPI.canvas.onAgentMarkerWaiting = (cb: (w: unknown) => void) => { waits.push(cb); return () => {} }
+    useSessionStore.setState({ sessions: [{ id: SID, label: 'a', provider: 'codex', sessionType: 'local', createdAt: 1 } as never] } as never)
+    usePasteHintStore.setState({ hints: {}, notices: {}, held: {}, queued: {} })
+    setupCodexMarkerNoticeListener()
+    const tell = (over: boolean) => act(async () => { waits.forEach((cb) => cb({ sessionId: SID, line: 'a line', canvasId: 'c', over })) })
+    await tell(false)
+    expect(usePasteHintStore.getState().notices[SID]).toBeDefined()
+    await tell(true)
+    expect(usePasteHintStore.getState().notices[SID]).toBeUndefined()
+    await tell(false)
+    expect(usePasteHintStore.getState().notices[SID]).toBeDefined()
+    await push({ sessionId: SID, canvasId: 'c', line: 'a line', reason: 'session-gone' })
+    expect(usePasteHintStore.getState().notices[SID]).toBeUndefined()
+  })
+
+  it('[host] two notes that wait: the end of one leaves the word for the other', async () => {
+    const waits: Array<(w: unknown) => void> = []
+    ;(window as any).electronAPI.canvas.onAgentMarkerWaiting = (cb: (w: unknown) => void) => { waits.push(cb); return () => {} }
+    useSessionStore.setState({ sessions: [{ id: SID, label: 'a', provider: 'codex', sessionType: 'local', createdAt: 1 } as never] } as never)
+    usePasteHintStore.setState({ hints: {}, notices: {}, held: {}, queued: {} })
+    setupCodexMarkerNoticeListener()
+    const tell = (line: string, over: boolean) => act(async () => { waits.forEach((cb) => cb({ sessionId: SID, line, canvasId: 'c', over })) })
+    await tell('one', false)
+    await tell('two', false)
+    await tell('two', true)
+    expect(usePasteHintStore.getState().notices[SID]).toBeDefined()
+    // A note that ends and never said it waits takes no other's word.
+    await push({ sessionId: SID, canvasId: 'c', line: 'three', reason: 'too-tall' })
+    expect(usePasteHintStore.getState().notices[SID]).toBeDefined()
+    await tell('one', true)
+    expect(usePasteHintStore.getState().notices[SID]).toBeUndefined()
   })
 })

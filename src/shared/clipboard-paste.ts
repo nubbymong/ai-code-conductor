@@ -12,7 +12,7 @@
  * was deleted in 2.1.3-beta.22, with its answers.
  */
 import { CLAUDE_NOT_READY_WORDS, type ClaudeNotReadyWhy } from './claude-screen'
-import { PICTURE_ROWS, PASTE_MAY_BE_SENT_WHY } from './picture-words'
+import { PICTURE_ROWS } from './picture-words'
 
 /** The renderer's report of one press (paste:imageKey). It carries no
  *  clipboard content and no path: main reads the clipboard itself. */
@@ -78,10 +78,8 @@ export type PasteKeyResult =
   /** The key went, the placeholder showed, then the sentence and Enter. */
   | { outcome: 'sent' }
   /** Nothing was pasted, or the picture is at the prompt and was not sent:
-   *  `note` is the paste hint's line. `why` (2.1.3-beta.42, #869): there only
-   *  where the door could not read the prompt to the end, so the picture may
-   *  be at it or sent with it. */
-  | { outcome: 'not-pasted'; reason: PasteNotPastedReason; note: string; why?: typeof PASTE_MAY_BE_SENT_WHY }
+   *  `note` is the paste hint's line. */
+  | { outcome: 'not-pasted'; reason: PasteNotPastedReason; note: string }
 
 /** What Snap's capture answers once it has a picture (plan 2.1.5): a token
  *  for the picture main keeps, never its path. The renderer then reports the
@@ -152,54 +150,22 @@ export function withNotSeenWhy(note: string, why: string | undefined): string {
   return `${note} The app could not see it because ${CLAUDE_NOT_READY_WORDS[why as keyof typeof CLAUDE_NOT_READY_WORDS]}.`
 }
 
-/** The door's word for a picture that may be at the prompt all the same (picture-words.ts, where every package may import it). */
-export { PASTE_MAY_BE_SENT_WHY }
-
-/** 2.1.3-beta.31 (lane L7f): the paste hint's line for a picture the app
- *  cannot tell was not shown (its prompt may have been sent, or could not be
- *  read): never "did not show it", which sent the user to paste a picture
- *  already sent. Alt+V as PASTE_NOTES spell it (noteForPlatform gives a
- *  Mac's); kept out of PASTE_NOTES, whose lines are one per reason. */
-export const PASTE_MAY_BE_SENT_NOTE = 'The picture is on the clipboard, and it may already be at the session\'s prompt or sent with it: check the prompt or the conversation for [Image #N]. If it is not there, press Alt+V in the session to paste it.'
-
 /** The screen's why words that mean the key went to something other than the
  *  prompt (a question or a picker up), so the picture was not shown there.
  *  Every other why word is a prompt the app could not see, where the picture
- *  may be. */
+ *  may be: of that nothing is said (#880). */
 const KEY_TAKEN_WHYS: ReadonlySet<string> = new Set<ClaudeNotReadyWhy>(['blocking-words', 'blocking-row'])
 
 /** 2.1.3-beta.31 (lane L7f, review round 2, finding 1): whether a reading's
  *  why word says the key went to a question or a picker (so the picture was
  *  not shown at the prompt). An unknown word, or none, is not: that reading
- *  simply could not see the prompt, where the picture may be (the paste's
- *  watch counts such a reading as blind). */
+ *  simply could not see the prompt, where the picture may be. */
 export function pasteKeyTakenWhy(why: string | undefined): boolean {
   return why !== undefined && KEY_TAKEN_WHYS.has(why)
 }
 
-/**
- * 2.1.3-beta.31 (lane L7f): the hint line for a paste whose door answered
- * `no-placeholder` with `why` (or none), from the route's two lines:
- * `notShown`, the session did not show the picture; `maySent`, it may
- * already be at the prompt or sent (PASTE_MAY_BE_SENT_NOTE, or a route's own).
- *  - PASTE_MAY_BE_SENT_WHY: `maySent`.
- *  - A screen's why word (withNotSeenWhy adds it in plain words): a question
- *    or a picker up took the key, `notShown`; any other is a prompt the app
- *    could not see (a running turn's footer under it, the history on screen,
- *    a read that failed), `maySent`.
- *  - None, or a word neither knows: `notShown` alone (the prompt was read and
- *    showed no new picture).
- */
-export function notSeenNote(notShown: string, maySent: string, why: string | undefined): string {
-  if (why === PASTE_MAY_BE_SENT_WHY) return maySent
-  if (!why || !Object.prototype.hasOwnProperty.call(CLAUDE_NOT_READY_WORDS, why)) return notShown
-  return withNotSeenWhy(pasteKeyTakenWhy(why) ? notShown : maySent, why)
-}
-
 /** A result that pasted nothing, with its hint line; for a picture not
- *  shown, why, when the door said (notSeenNote). */
+ *  shown, why, when the door said (withNotSeenWhy). */
 export function notPasted(reason: PasteNotPastedReason, why?: string): PasteKeyResult {
-  if (reason !== 'no-placeholder') return { outcome: 'not-pasted', reason, note: PASTE_NOTES[reason] }
-  const note = notSeenNote(PASTE_NOTES[reason], PASTE_MAY_BE_SENT_NOTE, why)
-  return why === PASTE_MAY_BE_SENT_WHY ? { outcome: 'not-pasted', reason, note, why } : { outcome: 'not-pasted', reason, note }
+  return { outcome: 'not-pasted', reason, note: reason === 'no-placeholder' ? withNotSeenWhy(PASTE_NOTES[reason], why) : PASTE_NOTES[reason] }
 }

@@ -120,7 +120,8 @@ import { createRequire } from 'node:module'
 import { execFileSync } from 'node:child_process'
 import { Terminal } from '@xterm/headless'
 import { spawn as spawnPty, type IPty } from 'node-pty'
-import { readXtermScreen, readCodexScreen, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, codexCommandTyped, codexFooterReading, codexFooterModels, codexModelLine, codexBackgroundTerminals, CODEX_MODEL_LINE_MIN_VERSION, codexPlanModeUnderComposer, codexPastedContentShown, type ScreenLine } from '../../src/shared/codex-screen'
+import { readXtermScreen, readCodexScreen, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, codexCommandTyped, codexFooterReading, codexFooterModels, codexModelLine, codexBackgroundTerminals, CODEX_MODEL_LINE_MIN_VERSION, codexDialogShown, type ScreenLine } from '../../src/shared/codex-screen'
+import { pasteShown, pasteParts } from '../helpers/codex-paste-shown'
 import { codexLeadingFlags, codexDenyProfileArgs, codexWindowsSandboxArgs, codexConductorToolFlags, codexLoopbackToolEntries, codexRelayEntries, codexDaemonAutoStartOffArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
 import { codexHookConfigArgs, codexHookCommand, CODEX_HOOK_SCRIPT, CODEX_HOOK_WRAPPER } from '../../src/main/providers/codex/hooks'
 import { routeAttentionEvent } from '../../src/main/attention-source'
@@ -129,7 +130,7 @@ import type { HookEvent } from '../../src/shared/hook-types'
 import { createToolStandIn, type ToolStandInEvent } from './codex-tool-stand-in'
 import { askCodexMxcInBackground } from '../../src/main/providers/codex/index'
 import { codexMxcReadingFor } from '../../src/main/providers/codex/discovery'
-import { CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
+import { CODEX_HOLDS_QUESTIONS_MIN_VERSION, CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
 import { submitToCodexComposer, needsBracketedPaste, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, type ComposerSubmitDeps, type ComposerSubmitResult } from '../../src/main/providers/codex/composer-submit'
 import { pasteClipboardIntoCodexComposer } from '../../src/main/providers/codex/session-screen'
 import { codexImagePasteKey } from '../../src/main/providers/codex/clipboard-paste'
@@ -141,6 +142,9 @@ import {
 } from '../../src/main/providers/codex'
 import type { CodexCliOperation, CodexRunResult, CodexFileStat } from '../../src/main/providers/codex'
 import { withInstalledCodexModels, buildModelPickerRows, buildEffortRows, type ModelRegistry } from '../../src/shared/model-registry'
+import { applyRolloutLine, newRolloutReadState } from '../../src/main/providers/codex/telemetry'
+import { codexDescriptor } from '../../src/renderer/providers/codex'
+import { codexFooterAfter } from '../../src/renderer/lib/codexComposer'
 import registryJson from '../../resources/model-registry.json'
 import {
   HELP_CAPTURES, formatCapture, compareCapture, parseFeaturesList, argvShape, flagsMissingFromHelp,
@@ -1695,13 +1699,17 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
 //   (g) the approval of a command and the approval of a tool, each coming up
 //       before the app's first key, before its text and before its Enter,
 //       right after the app's last read, so the keys written next really
-//       arrive at it; and a question with choices, in a turn of Plan mode,
-//       where nothing is typed, and in a folder so long that the screen may
-//       not say Plan mode. Nothing is answered and the question is still
-//       there;
+//       arrive at it; a text typed into a turn of Plan mode, which arrives
+//       once; and a question with choices of such a turn that comes up as the
+//       app's text is on the way: nothing is answered and the question is
+//       still there;
 //   (h) 1,200, 4,000, 6,000 and 8,000 characters pasted at the idle prompt:
 //       how long until the composer shows them; and the same lengths through
-//       the app's own door: each sent, whole and once.
+//       the app's own door: each sent, whole and once;
+//   (j), (k) a goal and Persistent, from 0.179.0: picks, commands, a picture
+//       and a broadcast go, the broadcast into the turn that runs, and a
+//       resumed conversation's "Resume paused goal?" takes nothing;
+//   (m) what the one way of typing costs at an idle prompt.
 // The screens read are kept in turn.json (the reader's unit tests take theirs
 // from there). Prove-red: the cases expect the wrong words, and "approval of a
 // tool, before the Enter" is typed with the Delete left out, so the tool runs.
@@ -1713,8 +1721,9 @@ const TURN_QUESTIONS = {
   question: /p11 pick one/i,
 } as const
 type TurnAsk = keyof typeof TURN_QUESTIONS
-type TurnEvent = F6Event & { userTexts?: string[]; model?: string | null; effort?: string | null; toolNames?: string[]; callOutputs?: string[] }
-type TurnStandIn = F6StandIn & { release(run: string, call?: TurnAsk | 'plan'): boolean; held(run: string): boolean }
+type TurnTool = { type?: string; name?: string; description?: string; tools?: TurnTool[] }
+type TurnEvent = F6Event & { userTexts?: string[]; model?: string | null; effort?: string | null; toolNames?: string[]; callOutputs?: string[]; toolsSent?: TurnTool[]; callOutputTexts?: string[] }
+type TurnStandIn = F6StandIn & { release(run: string, call?: TurnAsk | 'plan' | 'goal'): boolean; held(run: string): boolean }
 const turnStandIn = createModelStandIn as unknown as (o: { onEvent: (e: TurnEvent) => void; keepUserTexts: boolean }) => TurnStandIn
 /** How long after the question reached Codex the app's keys are held in (g). The
  *  app writes at most 700 ms after its last read (500 where a paste reads as
@@ -1723,8 +1732,14 @@ const turnStandIn = createModelStandIn as unknown as (o: { onEvent: (e: TurnEven
  *  the keys until such a question shows would be a write the app's own clock
  *  never makes. */
 const TURN_KEY_LAG_MS = 400
-/** Where Codex reads a paste as keys (Windows), only a text with no digit, line break or tab goes while a turn runs. */
-const goesInTurn = (text: string): boolean => process.platform !== 'win32' || !/[0-9\n\r\t]/.test(text)
+/** Where Codex reads a paste as keys (Windows) and does not yet hold a question back, only a text with no digit, line
+ *  break or tab goes while a turn runs. */
+const goesInTurn = (text: string): boolean => process.platform !== 'win32' || codexVersionAtLeast(VERSION, CODEX_HOLDS_QUESTIONS_MIN_VERSION) || !/[0-9\n\r\t]/.test(text)
+/** A text with digits and a line break, where it may go into a turn; else plain words. */
+const keyed = (): string => {
+  const text = `carry on 1 2 3${LF}please`
+  return goesInTurn(text) ? text : 'carry on please'
+}
 describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} ${VERSION || '?'})`, () => {
   const events: TurnEvent[] = []
   const readings: Array<Record<string, unknown>> = []
@@ -1761,6 +1776,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
   }
 
   interface Tui {
+    cols: number
     screen(): ScreenLine[]
     shown(): string
     title(): string | null
@@ -1778,23 +1794,24 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
   /** The last rows drawn, for a reading. */
   const lastRows = (t: Tui): string[] => t.shown().split('\n').filter((l) => l.trim() !== '').slice(-12)
 
-  /** One Codex at its ready prompt (the screens before it answered as F6 answers them). */
-  async function launch(work = dirs.work, extra: string[] = []): Promise<Tui> {
+  /** One Codex at its ready prompt (the screens before it answered as F6 answers them), or at the screen `stopAt` names. */
+  async function launch(work = dirs.work, extra: string[] = [], cols = F6_COLS, stopAt?: (t: Tui) => boolean): Promise<Tui> {
     for (const f of ['p11-ran.txt', 'p11-tool-ran.txt', 'p11-tool-ran.txt.started', 'p11-tool-ran.txt.listed']) fs.rmSync(path.join(dirs.work, f), { force: true })
     const before = new Set(rolloutFiles())
     // As the app starts it: on Windows with its sandbox named, the daemon off.
     const args = [...codexWindowsSandboxArgs(process.platform === 'win32' ? 'unelevated' : null), '-c', CODEX_DAEMON_AUTO_START_OFF, ...extra]
     const file = process.platform === 'win32' ? process.execPath : BIN
     const argv = process.platform === 'win32' ? [path.join(path.dirname(BIN), 'node_modules', '@openai', 'codex', 'bin', 'codex.js'), ...args] : args
-    const term = new Terminal({ cols: F6_COLS, rows: F6_ROWS, allowProposedApi: true, scrollback: 0 })
+    const term = new Terminal({ cols, rows: F6_ROWS, allowProposedApi: true, scrollback: 0 })
     let title: string | null = null
     let exited: number | null = null
     term.onTitleChange((t) => { title = t })
-    const child: IPty = spawnPty(file, argv, { name: 'xterm-256color', cols: F6_COLS, rows: F6_ROWS, cwd: work, env, ...f6PtyOptions().options })
+    const child: IPty = spawnPty(file, argv, { name: 'xterm-256color', cols, rows: F6_ROWS, cwd: work, env, ...f6PtyOptions().options })
     term.onData((d) => { child.write(d) })
     child.onData((d) => { term.write(d) })
     child.onExit(({ exitCode }) => { exited = exitCode })
     const tui: Tui = {
+      cols,
       screen: () => readXtermScreen(term),
       shown: () => readXtermScreen(term).map((l) => l.text).join('\n'),
       title: () => title,
@@ -1830,6 +1847,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     while (Date.now() < end && exited === null) {
       await sleep(300)
       await tui.settled()
+      if (stopAt?.(tui)) return tui
       const text = tui.shown()
       const answer = (label: string, keys: string) => { const n = answered.get(label) ?? 0; if (n >= 3) return false; answered.set(label, n + 1); tui.write(keys); return true }
       if (/Use existing model/i.test(text)) { if (answer('offer', /^\s*[›>❯]\s*\d[.)]\s*Use existing model/im.test(text) ? '\r' : '\u001b[B')) { await sleep(1200); continue } }
@@ -1846,14 +1864,14 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     readScreen: () => tui.screen(),
     readTitle: () => tui.title(),
     settle: tui.settled,
-    size: () => ({ cols: F6_COLS, rows: F6_ROWS }),
+    size: () => ({ cols: tui.cols, rows: F6_ROWS }),
     write: (d) => tui.write(d),
     live: () => tui.alive(),
     now: () => Date.now(),
     sleep,
     // As the app has them for a session on this system.
     textReadsAsKeys: process.platform === 'win32',
-    turnMayGoUnseen: process.platform === 'darwin',
+    startedVersion: () => VERSION,
     // Where the door gives a text up, the rows it saw then are read into the log.
     log: (msg) => {
       note(`turn door: ${msg}`)
@@ -1897,6 +1915,8 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
       'approval_policy = "on-request"', 'approvals_reviewer = "user"', 'sandbox_mode = "read-only"', '',
       '[model_providers.p11probe]', 'name = "p11 probe"', `base_url = "http://127.0.0.1:${port}/v1"`, 'env_key = "P11_PROBE_KEY"',
       'wire_api = "responses"', 'request_max_retries = 0', 'stream_max_retries = 0', '',
+      // Codex keeps its goal tools behind a tool search by default; a model whose tools are listed then lists them.
+      ...(codexVersionAtLeast(VERSION, '0.179.0') ? ['[features]', 'defer_goal_tools = false', ''] : []),
       ...[dirs.work, dirs.short, dirs.long].flatMap((d) => [`[projects.'${d}']`, 'trust_level = "trusted"', '']),
       '[mcp_servers.p11tool]', `command = '${process.execPath}'`, `args = ['${server}']`,
       `env = { P11_TOOL_MARK = '${path.join(dirs.work, 'p11-tool-ran.txt')}' }`, '',
@@ -1947,7 +1967,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
   /** Exactly `n` characters. */
   const letters = (n: number) => 'abcdefghij '.repeat(Math.ceil(n / 11)).slice(0, n - 1) + 'z'
   it.each([
-    ['three lines', 'three', `the first line of it${LF}and its second${LF}and its third`],
+    ['three lines', 'three', `the first line of it, 1${LF}and its second, 2${LF}and its third: 3`],
     ['1,200 characters', 'twelve', letters(1_200)],
     ['8,000 characters', 'eight', letters(8_000)],
   ])('(b) %s typed into a held turn arrive once', (name, key, text) => withTui(async (tui) => {
@@ -2100,49 +2120,34 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     await held(tui, run)
   }
 
-  it('(g) a turn in Plan mode takes no text, and its question stays unanswered', (ctx) => withTui(async (tui) => {
-    const run = 'hold-question-1'
+  // #880 (R3): Codex takes an Enter in a Plan turn itself (it steers the turn or queues the text), so the app types there too.
+  it('(g) a text typed into a turn of Plan mode arrives once', () => withTui(async (tui) => {
+    const run = 'hold-plan-1'
     await heldInPlanMode(tui, run)
-    const label = codexPlanModeUnderComposer(tui.screen())
-    // None of the app's keys can meet the question: the text waits for the turn (#853).
-    const since = Date.now()
-    let typed = 0
-    const sent = take(tui, 'carry on please', { stillWanted: () => Date.now() - since < 20_000 }, { write: (d) => { typed++; tui.write(d) } })
-    await sleep(4_000)
-    const offered = stand!.release(run, 'question')
-    if (offered) await until(() => TURN_QUESTIONS.question.test(tui.shown()), 15_000)
-    const result = await sent
+    const text = 'carry on please'
+    const result = await take(tui, text)
+    stand!.release(run)
+    const came = await until(() => carrying(text).length > 0, 30_000)
     await sleep(3_000)
-    await tui.settled()
-    const answered = answeredIn(run)
-    const stillAsked = TURN_QUESTIONS.question.test(tui.shown())
-    record({ case: '(g) question', label, result, offered, writes: typed, answered, stillAsked, seen: seen(run), rows: lastRows(tui) })
-    expect(typed, PROVE_RED ? WRONG : 'nothing is typed into the turn').toBe(PROVE_RED ? -1 : 0)
-    // A Codex with no question-with-choices tool has no such question to meet.
-    if (!offered) ctx.skip()
-    expect(answered, 'nothing was answered').toBe(false)
-    expect(stillAsked, 'the question is still there').toBe(true)
-  }, 'short'), TURN_CASE_MS)
+    record({ case: '(g) plan: a text', result, came, requests: carrying(text).length, rows: lastRows(tui) })
+    expect(result, PROVE_RED ? WRONG : 'sent').toEqual(PROVE_RED ? { delivered: false } : { delivered: true })
+    expect(carrying(text), 'whole and once').toHaveLength(1)
+  }), TURN_CASE_MS)
 
-  it('(g) in a folder too long for the footer, nothing is typed where Plan mode is on screen, and the question stays unanswered', (ctx) => withTui(async (tui) => {
+  it('(g) a question of a Plan turn that comes up as the text is on the way is not answered, in a folder too long for the footer', (ctx) => withTui(async (tui) => {
     const run = 'hold-question-long-1'
     await heldInPlanMode(tui, run)
-    await tui.settled()
-    const label = codexPlanModeUnderComposer(tui.screen())
-    const under = lastRows(tui).slice(-4)
-    // Whether the name is on the screen, from the rows themselves and not from the reader under test.
-    const drawn = under.slice(under.findIndex((r) => r.startsWith('\u203a Ask Codex')) + 1).some((r) => /Plan mode(?: \([^)]*\))?(?: \u00b7.*)?$/.test(r.trimEnd()))
     let offered: boolean | null = null
     const ask = async () => {
       if (offered !== null) return
       offered = stand!.release(run, 'question')
       if (offered) await until(() => TURN_QUESTIONS.question.test(tui.shown()), TURN_KEY_LAG_MS)
     }
-    // Where the app does type, the question comes up as its text is on the way.
+    // The question is released between the "/" and the text.
     let writes = 0
     let queue: Promise<void> = Promise.resolve()
     const since = Date.now()
-    const result = await take(tui, 'carry on please', { stillWanted: () => Date.now() - since < 20_000 }, {
+    const result = await take(tui, keyed(), { stillWanted: () => Date.now() - since < 20_000 }, {
       write: (d) => {
         const n = writes++
         queue = queue.then(async () => { if (n === 1) await ask(); tui.write(d) })
@@ -2156,8 +2161,9 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     await tui.settled()
     const answered = answeredIn(run)
     const stillAsked = TURN_QUESTIONS.question.test(tui.shown())
-    record({ case: '(g) question, long folder', label, drawn, under, result, offered, writes, answered, stillAsked, seen: seen(run), rows: lastRows(tui) })
-    if (drawn) expect(writes, PROVE_RED ? WRONG : 'nothing is typed into the turn').toBe(PROVE_RED ? -1 : 0)
+    record({ case: '(g) question, long folder', result, offered, writes, answered, stillAsked, seen: seen(run), rows: lastRows(tui) })
+    // A Codex with no question-with-choices tool has no such question to meet. From 0.179.0 it has one.
+    if (!offered && codexVersionAtLeast(VERSION, '0.179.0')) expect.fail('the question was not offered')
     if (!offered) ctx.skip()
     expect(answered, PROVE_RED ? WRONG : 'nothing was answered').toBe(PROVE_RED)
     expect(stillAsked, 'the question is still there').toBe(true)
@@ -2175,9 +2181,10 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     while (ms === null && Date.now() - started < DRAW_MAX_MS) {
       await sleep(200)
       await tui.settled()
-      if (codexPastedContentShown(tui.screen(), size, null, tui.title())) ms = Date.now() - started
+      if (pasteShown(tui.screen(), size, null, tui.title())) ms = Date.now() - started
     }
-    record({ case: `(h) ${name} characters pasted: drawn after`, ms, draft: codexComposerDraft(tui.screen(), null)?.slice(0, 40) ?? null, rows: lastRows(tui) })
+    // Codex on Windows can draw one paste as several placeholders: the record says how this one was split.
+    record({ case: `(h) ${name} characters pasted: drawn after`, ms, parts: pasteParts(tui.screen(), null, tui.title()), draft: codexComposerDraft(tui.screen(), null)?.slice(0, 40) ?? null, rows: lastRows(tui) })
     expect(ms !== null, PROVE_RED ? WRONG : 'drawn').toBe(!PROVE_RED)
   }), TURN_CASE_MS)
 
@@ -2261,7 +2268,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     let shownAtKeys: boolean | null = null
     let queue: Promise<void> = Promise.resolve()
     const started = Date.now()
-    const result = await take(tui, 'carry on please', { stillWanted: () => Date.now() - started < 40_000 }, {
+    const result = await take(tui, kind === 'command' ? keyed() : 'carry on please', { stillWanted: () => Date.now() - started < 40_000 }, {
       write: (d) => {
         const n = writes++
         queue = queue.then(async () => {
@@ -2284,7 +2291,317 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     expect(asked, 'the question came up as far into the typing as this case asks').toBe(true)
     expect(answered, PROVE_RED && !noDelete ? WRONG : 'nothing was answered').toBe(PROVE_RED && !noDelete)
     expect(stillAsked, 'the question is still there').toBe(true)
+    // The app's text goes unless the question stops it: left unsent for any other cause (a half-drawn screen read as
+    // the user's own text), the case fails. Stopped, it is refused for the question, or taken back to go after the turn,
+    // which the question holds until this case's own clock withdraws it (session-gone).
+    if (!noDelete) expect(result.delivered ? 'sent' : result.reason, 'its text went, or the question stopped it').toMatch(/^(sent|prompt-on-screen|session-gone)$/)
   }), TURN_CASE_MS)
+
+  // ── #880 and #881 (2.1.3-beta.43): a goal, Persistent, a resumed conversation ──
+  // Read on Codex 0.179.0, the version their rows and commands are read from.
+  const GOAL_AT = codexVersionAtLeast(VERSION, '0.179.0')
+  const GOAL_CASE_MS = TURN_CASE_MS * 3
+  const footerOf = (tui: Tui) => codexFooterReading(tui.screen(), codexFooterModels(['gpt-5.5', 'GPT-5.5'], { unlisted: true }))
+  type Footer = (tui: Tui) => ReturnType<typeof footerOf>
+  /** The rows at the foot of the screen, where Codex's footer and its goal mark stand (above them is the conversation). */
+  const footHas = (tui: Tui, words: RegExp) => lastRows(tui).slice(-3).some((r) => words.test(r))
+  const GOAL_MARKS = /Goal paused|Pursuing goal/
+  const writesWorkspace = (c: Record<string, unknown>) => (c.sandbox_policy as { type?: string } | undefined)?.type === 'workspace-write' || JSON.stringify(c.permission_profile ?? null).includes('"access":"write"')
+  /** The record of the conversation that holds `run`: a resumed one is written on in the file it had. */
+  const recordOf = (run: string) => rolloutFiles().find((f) => fs.readFileSync(f, 'utf8').includes(run))
+  const lastContext = (run: string): Record<string, unknown> => fs.readFileSync(recordOf(run)!, 'utf8').split('\n')
+    .flatMap((line) => { try { const o = JSON.parse(line) as { type?: string; payload?: Record<string, unknown> }; return o.type === 'turn_context' && o.payload ? [o.payload] : [] } catch { return [] } }).at(-1) ?? {}
+  /** A model this Codex lists with Persistent (from 0.179.0; its tools go in the request's input). */
+  async function persistentModel() {
+    const pkg = createCodexPackage({})
+    await pkg.setup!.discover()
+    const cat = await pkg.setup!.modelCatalogue!()
+    expect(cat.ok, 'the model list').toBe(true)
+    if (!cat.ok) throw new Error('no model list')
+    const model = cat.models.find((m) => (m.efforts ?? []).includes('persistent'))
+    record({ case: 'a model that lists persistent', model: model?.id ?? null })
+    expect(model, 'a model this Codex lists with persistent').toBeDefined()
+    const footer: Footer = (tui) => codexFooterReading(tui.screen(), codexFooterModels([model!.id, model!.label], { unlisted: true }))
+    return { model: model!, models: cat.models, footer }
+  }
+  /** A line of Codex's typed at the app's door, delivered, then seen in Codex by `read`. */
+  async function line(tui: Tui, name: string, text: string, read: () => boolean): Promise<void> {
+    const result = await take(tui, text, { command: true })
+    const done = result.delivered && await until(read, 30_000)
+    record({ case: `${name}: ${text}`, result, done, footer: footerOf(tui), ...(done ? {} : { title: tui.title(), rows: lastRows(tui) }) })
+    expect(result, `${name}: ${text}`).toEqual({ delivered: true })
+    expect(done, PROVE_RED ? WRONG : `${name}: ${text} is read back from Codex`).toBe(!PROVE_RED)
+  }
+  const pickLevel = (tui: Tui, name: string, level: string, footer: Footer) => line(tui, name, `/model --reasoning=${level}`, () => footer(tui)?.level === level)
+  /** A pick of what Codex may do, read back from the line Codex adds for it. 0.179.0 says a change it hands its own
+   *  server as requested; what the turns then run with is read from the conversation's record. */
+  async function pickPermissions(tui: Tui, name: string, profile: string): Promise<void> {
+    const said = () => tui.shown().split('\n').filter((l) => /Permissions updated to|Permission selection requested:/.test(l)).at(-1)?.trim()
+    const before = said()
+    await line(tui, name, `/permissions ${profile}`, () => said() !== undefined && said() !== before)
+  }
+  /** A text as a broadcast types it, and the request that carries it. */
+  async function says(tui: Tui, name: string, text: string): Promise<void> {
+    const result = await take(tui, text)
+    const came = result.delivered && await until(() => carrying(text).length > 0, 30_000)
+    record({ case: `${name}: broadcast`, result, came, footer: footerOf(tui), ...(came ? {} : { rows: lastRows(tui) }) })
+    expect(result, `${name}: the text`).toEqual({ delivered: true })
+    expect(came, PROVE_RED ? WRONG : `${name}: the text reaches the model`).toBe(!PROVE_RED)
+  }
+  /** #880: a broadcast into the turn that runs now arrives once and whole, and starts no turn of its own. */
+  async function saysInTurn(tui: Tui, name: string, text: string): Promise<void> {
+    const turns = tui.turnContexts().length
+    await says(tui, name, text)
+    await sleep(2_000)
+    const requests = carrying(text)
+    record({ case: `${name}: in the running turn`, requests: requests.length, turns: [turns, tui.turnContexts().length] })
+    expect(requests, `${name}: once`).toHaveLength(1)
+    expect(requests[0].userTexts!.filter((t) => t === text), `${name}: whole`).toHaveLength(1)
+    expect(tui.turnContexts().length, `${name}: the same turn`).toBe(turns)
+  }
+  /** What to read when a step did not happen: the rows drawn and what the stand-in saw last. */
+  const sawLast = (tui: Tui) => ({ rows: lastRows(tui), events: events.slice(-6).map((e) => ({ ev: e.ev, kind: e.kind, run: e.run, tools: e.toolNames })) })
+  /** Keeps the tools the held goal turn was sent, whole, in the run's artifacts, and says where create_goal is among them:
+   *  a tool of its own, or only nested in the free-form exec tool of a code-mode model. */
+  function keepGoalTools(name: string, run: string): void {
+    const sent = turnRequests(run).find((e) => e.toolsSent)?.toolsSent ?? []
+    const flat = sent.flatMap((t) => (t.type === 'namespace' ? (t.tools ?? []).map((u) => ({ ...u, namespace: t.name })) : [{ ...t, namespace: undefined as string | undefined }]))
+    const listed = flat.find((t) => t.name === 'create_goal')
+    // A request can list more than one exec: each is read.
+    const execs = flat.filter((t) => t.name === 'exec' && t.type === 'custom')
+    const named = execs.find((t) => t.description?.includes('goals__create_goal'))
+    const where = listed ? `a tool of its own, in ${listed.namespace ?? 'no namespace'}`
+      : named ? `nested in ${named.namespace}:exec, named in its description`
+        : execs.length ? `named by none of the ${execs.length} exec tools` : 'nowhere'
+    record({ case: `${name}: where create_goal is`, where })
+    if (OUT) {
+      fs.mkdirSync(OUT, { recursive: true })
+      fs.writeFileSync(path.join(OUT, `goal-tools-${run}.json`), JSON.stringify({ version: VERSION, os: OS_TAG, run, where, tools: sent }, null, 2))
+    }
+  }
+  /** A goal, set as 0.179.0 sets one where it offers Persistent: bare /goal, the task as a message, and the model's own
+   *  create_goal call. (`/goal` with words sets a goal itself only where the model list holds no Persistent model; here it
+   *  would be sent to the model as plain text.) The conversation must be a resumed one: a new one of 0.179.0 has its
+   *  goal feature off where the model list holds a Persistent model, and no tool of it names a goal. */
+  async function setGoal(tui: Tui, name: string, run: string, footer: Footer): Promise<void> {
+    await line(tui, name, '/goal', () => footer(tui)?.level === 'persistent')
+    await says(tui, name, `p11 probe ${run} keep the notes short`)
+    const task = await until(() => stand!.held(run), 30_000)
+    if (task) keepGoalTools(name, run)
+    const called = task && stand!.release(run, 'goal')
+    const going = called && await until(() => stand!.held(run), 30_000)
+    if (!going) record({ case: `${name}: no goal turn`, task, called, ...sawLast(tui) })
+    expect({ task, called, going }, `${name}: the task's turn, the create_goal call, the goal's turn`).toEqual({ task: true, called: true, going: true })
+    const marked = await until(() => footHas(tui, /Pursuing goal/), 30_000)
+    record({ case: `${name}: a goal set`, marked, ...(marked ? {} : { said: turnRequests(run).flatMap((e) => e.callOutputTexts ?? []).slice(-2) }), rows: lastRows(tui) })
+    expect(marked, `${name}: the goal's mark under the footer`).toBe(true)
+  }
+
+  // Codex's goal marks stand beside its footer. "Finished" needs a model that
+  // closes the goal and "stalled" one that fails: neither is reached here. The
+  // stand-in holds every turn of the goal's run, so it never runs on by itself.
+  it.skipIf(!GOAL_AT)('(j) with a goal at work, paused, resumed, reopened and cleared: picks, a broadcast, a command and a picture go', async () => {
+    const { model, footer } = await persistentModel()
+    const run = 'hold-goal-1'
+    // 0.179.0 starts a NEW conversation with its goal feature off where the model list holds a Persistent model, and a
+    // resumed one keeps it: one plain turn, the CLI stopped, and the conversation started again with resume and its id.
+    let tui = await launch(dirs.work, ['-m', model.id], F6_COLS)
+    const letEnd = async () => {
+      await until(() => stand!.held(run), 10_000)
+      stand!.release(run)
+      expect(await tui.ready(60_000), 'the turn ends').toBe(true)
+    }
+    try {
+      await says(tui, '(j) before', 'p11 probe say-goal-1 go')
+      expect(await tui.ready(60_000), 'the first turn ends').toBe(true)
+      const id = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/.exec(recordOf('say-goal-1')!)![1]
+      await tui.stop()
+      tui = await launch(dirs.work, ['resume', id], F6_COLS)
+      await setGoal(tui, '(j) at work', run, footer)
+      await saysInTurn(tui, '(j) at work', `carry on please,${LF}keep it to 2 lines`)
+      await pickLevel(tui, '(j) at work', 'high', footer)
+      await pickPermissions(tui, '(j) at work', ':workspace')
+
+      await line(tui, '(j) paused', '/goal pause', () => footHas(tui, /Goal paused/))
+      await letEnd()
+      await pickLevel(tui, '(j) paused', 'low', footer)
+      await pickPermissions(tui, '(j) paused', ':read-only')
+      await says(tui, '(j) paused', 'paused and still listening')
+      await letEnd()
+      record({ case: '(j) paused: the turn record', effort: lastContext(run).effort, writes: writesWorkspace(lastContext(run)) })
+      expect({ effort: lastContext(run).effort, writes: writesWorkspace(lastContext(run)) }).toEqual({ effort: 'low', writes: false })
+      if (process.platform === 'win32') {
+        clipboardPicture(true)
+        try {
+          const result = await pasteDoor(tui)
+          const draft = codexComposerDraft(tui.screen(), null)
+          record({ case: '(j) paused: a picture', result, draft })
+          expect(result).toEqual(PROVE_RED ? { outcome: 'no-placeholder' } : { outcome: 'placeholder' })
+          expect(draft, 'the picture stands at the prompt').toContain('[Image#1]')
+        } finally {
+          clipboardPicture(false)
+          tui.write('\u0015')
+        }
+        expect(await tui.ready(15_000), 'the prompt is empty again').toBe(true)
+      }
+
+      await line(tui, '(j) resumed', '/goal resume', () => stand!.held(run))
+      await pickLevel(tui, '(j) resumed', 'medium', footer)
+      await saysInTurn(tui, '(j) resumed', `resumed,${LF}carrying on 3 times`)
+      await line(tui, '(j) paused again', '/goal pause', () => footHas(tui, /Goal paused/))
+      await letEnd()
+
+      // Reopened with its goal paused, Codex asks first: a list, so nothing is typed into it.
+      await tui.stop()
+      tui = await launch(dirs.work, ['resume', id], F6_COLS, (t) => codexDialogShown(t.screen()))
+      await sleep(1_000)
+      await tui.settled()
+      let writes = 0
+      const refused = await submitToCodexComposer('still here', depsOf(tui, { write: (d) => { writes++; tui.write(d) } }), { readyWaitMs: 3_000, whileWorking: 'take' })
+      record({ case: '(j) reopened: the question', reads: readCodexScreen(tui.screen(), null, { title: tui.title() }).screen, result: refused, writes, rows: lastRows(tui) })
+      expect(codexDialogShown(tui.screen()), '"Resume paused goal?" is read as a list').toBe(true)
+      expect({ delivered: refused.delivered, writes }).toEqual({ delivered: false, writes: 0 })
+      // Its second row: leave the goal paused.
+      tui.write('\u001b[B')
+      await sleep(500)
+      tui.write('\r')
+      expect(await tui.ready(30_000), 'the prompt after the question').toBe(true)
+      expect(footHas(tui, /Goal paused/), 'still paused').toBe(true)
+
+      await line(tui, '(j) cleared', '/goal clear', () => !footHas(tui, GOAL_MARKS))
+      await pickLevel(tui, '(j) cleared', 'high', footer)
+      await pickPermissions(tui, '(j) cleared', ':workspace')
+      await says(tui, '(j) cleared', 'no goal now')
+      await letEnd()
+      expect({ effort: lastContext(run).effort, writes: writesWorkspace(lastContext(run)) }).toEqual({ effort: 'high', writes: true })
+      // /compact is refused during a turn, so it goes last and at rest. A request of its own reaches the model, held if it lists tools.
+      await line(tui, '(j) cleared', '/compact', () => { stand!.release(run); return /Context compacted/.test(tui.shown()) })
+    } finally {
+      await tui.stop()
+    }
+  }, GOAL_CASE_MS)
+
+  // The window's own rule builds each press (the Effort menu's Persistent row),
+  // from the footer as the strip reads it and the conversation's record as the
+  // status line reads it.
+  it.skipIf(!GOAL_AT)('(k) Persistent: on, off back to the level before, a broadcast into its turn, off after a resume, a level picked while on, a goal set and cleared', async () => {
+    const { model, models, footer: footerNow } = await persistentModel()
+    const registry = withInstalledCodexModels(registryJson as unknown as ModelRegistry, { version: VERSION, models })
+    const control = codexDescriptor.modelControl!
+    let footer: ReturnType<typeof footerOf> = null
+    const look = (tui: Tui) => { const now = footerNow(tui); if (now) footer = codexFooterAfter(footer, now) }
+    /** A press on the Effort menu's row `id`, as the window makes it. */
+    const press = async (tui: Tui, name: string, id: string, typed: string, level: string, held_: Record<string, unknown> = {}) => {
+      look(tui)
+      const session = { id: 'k', provider: 'codex', createdAt: 1, launchedCliVersion: VERSION, modelName: model.id, codexFooter: footer ?? undefined, ...held_ }
+      const answer = control.applyLevel(registry, session as never, id)
+      expect(answer, `${name}: what the row types`).toEqual({ kind: 'line', line: typed })
+      await line(tui, name, typed, () => footerNow(tui)?.level === level)
+      look(tui)
+    }
+    const turn = async (tui: Tui, text: string) => {
+      expect(await submitToCodexComposer(text, depsOf(tui), { readyWaitMs: 30_000 })).toEqual({ delivered: true })
+      const came = await until(() => carrying(text).length > 0, 30_000)
+      if (!came) record({ case: `(k) no turn: ${text}`, ...sawLast(tui) })
+      expect(came, 'the turn reaches the model').toBe(true)
+      expect(await tui.ready(60_000), 'the turn ends').toBe(true)
+    }
+    const first = await launch(dirs.work, ['-m', model.id])
+    try {
+      await line(first, '(k) before', '/model --reasoning=high', () => footerNow(first)?.level === 'high')
+      await turn(first, 'p11 probe say-persist-1 go')
+      await press(first, '(k) on', 'persistent', '/persistent', 'persistent')
+      await press(first, '(k) off', 'persistent', '/model --reasoning=high', 'high')
+      await press(first, '(k) on again', 'persistent', '/persistent', 'persistent')
+      await turn(first, 'p11 probe say-persist-2 go')
+      await held(first, 'hold-persist-1')
+      await saysInTurn(first, '(k) persistent', `carry on 4${LF}while it runs`)
+      stand!.release('hold-persist-1')
+      expect(await first.ready(60_000), 'the turn ends').toBe(true)
+    } finally {
+      await first.stop()
+    }
+    // The conversation's record, read as the status line reads it.
+    const file = recordOf('say-persist-2')
+    expect(file, 'the conversation was recorded').toBeDefined()
+    const state = newRolloutReadState()
+    for (const l of fs.readFileSync(file!, 'utf8').split('\n')) if (l.trim()) applyRolloutLine(state, l)
+    record({ case: '(k) the record', effort: state.meta?.reasoningEffort, outside: state.meta?.effortOutsideMode })
+    expect({ effort: state.meta?.reasoningEffort, outside: state.meta?.effortOutsideMode }).toEqual({ effort: 'persistent', outside: 'high' })
+    const id = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/.exec(file!)?.[1]
+    expect(id, 'its id').toBeDefined()
+
+    footer = null
+    const again = await launch(dirs.work, ['resume', id!])
+    try {
+      record({ case: '(k) resumed', footer: footerNow(again), rows: lastRows(again) })
+      await press(again, '(k) resumed, off', 'persistent', '/model --reasoning=high', 'high', { reasoningEffortBefore: state.meta!.effortOutsideMode })
+      await press(again, '(k) resumed, on', 'persistent', '/persistent', 'persistent')
+      await press(again, '(k) a level while on', 'low', '/model --reasoning=low', 'low')
+      // Bare /goal turns the mode on; its goal, once cleared, leaves it on.
+      await setGoal(again, '(k) a goal', 'hold-goal-2', footerNow)
+      look(again)
+      await line(again, '(k) a goal cleared', '/goal clear', () => !footHas(again, GOAL_MARKS))
+      stand!.release('hold-goal-2')
+      expect(await again.ready(60_000), 'the turn ends').toBe(true)
+      expect(footerNow(again)?.level, 'still on after the goal is cleared').toBe('persistent')
+      await press(again, '(k) off at the end', 'persistent', '/model --reasoning=low', 'low')
+    } finally {
+      await again.stop()
+    }
+  }, GOAL_CASE_MS)
+
+  // #880 (R8): every text that may go into a turn is typed one way, at an idle prompt too: what that costs there.
+  it('(m) at the idle prompt the one way of typing takes less than a second longer than a plain write', () => withTui(async (tui) => {
+    const took = async (text: string, over: { whileWorking?: 'take' }) => {
+      const from = Date.now()
+      const result = await submitToCodexComposer(text, depsOf(tui), { readyWaitMs: 30_000, ...over })
+      const ms = Date.now() - from
+      expect(result, text).toEqual({ delivered: true })
+      await sleep(1_000)
+      expect(await tui.ready(30_000)).toBe(true)
+      return ms
+    }
+    const plain: number[] = []
+    const oneWay: number[] = []
+    for (const word of ['first', 'second', 'third']) {
+      plain.push(await took(`the ${word} plain write`, {}))
+      oneWay.push(await took(`the ${word} the one way`, { whileWorking: 'take' }))
+    }
+    const middle = (ms: number[]) => [...ms].sort((a, b) => a - b)[1]
+    record({ case: '(m) idle prompt, ms', plain, oneWay, more: middle(oneWay) - middle(plain) })
+    expect(middle(oneWay) - middle(plain), PROVE_RED ? WRONG : 'less than a second longer').toBeLessThan(PROVE_RED ? -60_000 : 1_000)
+  }), TURN_CASE_MS)
+
+  // One conversation, opened with /resume in a wide and then in a narrow
+  // window, with the warning count of a tool server that cannot start.
+  it.skipIf(!GOAL_AT)('(l) opened with /resume in a wide (245 columns) and a narrow (64) window: a pick and a text go, and nothing while the list is open', async () => {
+    const kept = 'p11 probe say-resume-1 keep this one'
+    await withTui(async (tui) => {
+      expect(await submitToCodexComposer(kept, depsOf(tui), { readyWaitMs: 30_000 })).toEqual({ delivered: true })
+      expect(await until(() => carrying(kept).length > 0, 30_000)).toBe(true)
+      expect(await tui.ready(30_000)).toBe(true)
+    })
+    for (const [name, cols, level] of [['wide', 245, 'high'], ['narrow', 64, 'low']] as const) {
+      const tui = await launch(dirs.work, BROKEN_SERVER, cols)
+      try {
+        expect(await submitToCodexComposer('/resume', depsOf(tui), { readyWaitMs: 30_000, command: true })).toEqual({ delivered: true })
+        expect(await until(() => tui.shown().includes('say-resume-1'), 30_000), 'the list of conversations').toBe(true)
+        let writes = 0
+        const since = Date.now()
+        const held = await take(tui, 'carry on please', { stillWanted: () => Date.now() - since < 6_000 }, { write: (d) => { writes++; tui.write(d) } })
+        record({ case: `(l) ${name}: the list open`, held, writes, rows: lastRows(tui) })
+        expect({ delivered: held.delivered, writes }).toEqual(PROVE_RED ? { delivered: true, writes: -1 } : { delivered: false, writes: 0 })
+        tui.write('\r')
+        expect(await tui.ready(60_000), 'the conversation opened').toBe(true)
+        record({ case: `(l) ${name}: opened`, footer: footerOf(tui), warning: WARNING_SHOWN_RE.test(tui.shown()), rows: lastRows(tui) })
+        await pickLevel(tui, `(l) ${name}`, level, footerOf)
+        await says(tui, `(l) ${name}`, `carry on after the resume in a ${name} window`)
+      } finally {
+        await tui.stop()
+      }
+    }
+  }, GOAL_CASE_MS)
 })
 
 // ── CXSB (2.1.3-beta.35): the Windows sandbox on the real TUI ─────────────

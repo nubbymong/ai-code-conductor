@@ -10,10 +10,11 @@
 import { useSessionStore, type Session } from '../stores/sessionStore'
 import { useRegistryStore } from '../stores/registryStore'
 import { codexModelNames, codexEffortRuns, type CodexModelSources, type ModelRegistry } from '../../shared/model-registry'
-import { codexFooterModels, codexFooterReading, type CodexFooterModels, type CodexFooterReading } from '../../shared/codex-screen'
+import { CODEX_PERSISTENT_LEVEL, codexFooterModels, codexFooterReading, type CodexFooterModels, type CodexFooterReading } from '../../shared/codex-screen'
 import { readSessionScreen, type ScreenLine } from '../components/terminal/screenRegistry'
 import { tabRunsOnAMachine } from '../hooks/useRunsOnAMachine'
 import type { CliBarCommand, PlanModeWhy, SubmitTextResult } from '../../shared/types'
+import { IN_THE_WAY_WORDS } from './tab-toast-words'
 
 export type { CodexFooterReading } from '../../shared/codex-screen'
 
@@ -87,6 +88,15 @@ export function codexFooterShown(sessionId: string, deps: CodexFooterDeps = defa
   return codexFooterReading(deps.readScreen(sessionId), deps.footerModels?.(sessionId) ?? null)
 }
 
+/** #881: `now`, with the level the footer showed before Persistent took its
+ *  place, carried from the last reading. Codex remembers it too, but only
+ *  while it runs. */
+export function codexFooterAfter(prior: CodexFooterReading | null | undefined, now: CodexFooterReading): CodexFooterReading {
+  if (now.level !== CODEX_PERSISTENT_LEVEL) return now
+  const before = prior?.level === CODEX_PERSISTENT_LEVEL ? prior.before : (prior?.level ?? undefined)
+  return before === undefined ? now : { ...now, before }
+}
+
 /** The note a Plan mode launch shows when main could not type /plan, here or
  *  on another machine (pty:planModeNote): the real reason, that the session
  *  started read-only, and how to go on. */
@@ -94,7 +104,7 @@ export function planModeNote(why: PlanModeWhy): string {
   const cause = why === 'timeout' ? 'Codex did not reach its prompt in time'
     : why === 'interrupted' ? 'something was typed at the prompt, or a turn started, before /plan could be sent'
       : why === 'blocked' ? 'Codex asked a question before /plan could be sent'
-        : why === 'unreadable' ? "Codex's prompt could not be read (a narrow window can wrap its status line)"
+        : why === 'unreadable' ? "/plan did not show at Codex's prompt"
           : why === 'starting' ? 'Codex was still starting (its MCP servers) each time /plan was tried'
             : '/plan could not be sent'
   return `Plan mode is not on: ${cause}. The session started read-only: type /plan to plan first, or /permissions to change what Codex may do.`
@@ -110,11 +120,23 @@ export const CODEX_COMMAND_WORDS = Object.freeze({
   question: 'Question on screen',
   textAtPrompt: 'Text at the prompt',
   starting: 'Starting',
-  unreadable: 'Prompt not readable',
+  list: 'A list is open',
+  noPrompt: 'No prompt on screen',
   notShown: 'Not shown',
   notSent: 'Not sent',
   ended: 'Session ended',
 })
+
+/** #880: the strip's pill is narrow, so its note is short: what its hover says of it. */
+export function codexCommandNoteTitle(note: string): string {
+  const longer: Record<string, string> = {
+    [CODEX_COMMAND_WORDS.question]: IN_THE_WAY_WORDS.question,
+    [CODEX_COMMAND_WORDS.textAtPrompt]: IN_THE_WAY_WORDS.textAtPrompt,
+    [CODEX_COMMAND_WORDS.starting]: IN_THE_WAY_WORDS.starting('Codex'),
+    [CODEX_COMMAND_WORDS.list]: IN_THE_WAY_WORDS.list,
+  }
+  return longer[note] ?? note
+}
 
 /** What main's answer for a command says to the user: null when it was sent;
  *  otherwise what was in the way. */
@@ -130,7 +152,8 @@ export function codexCommandNote(result: SubmitTextResult): string | null {
       switch (result.why) {
         case 'text-at-prompt': return CODEX_COMMAND_WORDS.textAtPrompt
         case 'starting': return CODEX_COMMAND_WORDS.starting
-        case 'unreadable': return CODEX_COMMAND_WORDS.unreadable
+        case 'list': return CODEX_COMMAND_WORDS.list
+        case 'no-prompt': return CODEX_COMMAND_WORDS.noPrompt
         default: return CODEX_COMMAND_WORDS.working
       }
   }

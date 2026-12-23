@@ -737,6 +737,7 @@ export interface ElectronAPI {
      *  or a Claude Code marker main dropped untyped, for the review it belongs
      *  to. */
     onAgentMarkerUndelivered: (cb: (e: CanvasMarkerUndelivered) => void) => () => void
+    onAgentMarkerWaiting: (cb: (word: { sessionId: string; line: string; canvasId?: string; over: boolean }) => void) => () => void
     /** 2.1.3-beta.31 (RC2): the session's canvas decisions that
      *  have not reached its agent (checked by parseDecisionNotices before use);
      *  Send again; Dismiss after Copy; and the push after a change. */

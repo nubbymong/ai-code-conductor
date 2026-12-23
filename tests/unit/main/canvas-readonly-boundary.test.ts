@@ -510,6 +510,8 @@ describe('the enumeration cannot rot', () => {
     IPC.CANVAS_SNAPSHOT_REQUEST,
     IPC.CANVAS_FRAME_NAVIGATED,
     IPC.CANVAS_AGENT_MARKER_UNDELIVERED,
+    // #880: main tells a session's tab that its note waits for the running turn (its id alone); no renderer can invoke it.
+    IPC.CANVAS_AGENT_MARKER_WAITING,
     IPC.CANVAS_CLAUDE_MARKER_ASK,
     // renderer -> main REPLY to a main-initiated request, correlated by an
     // id main minted. It names no canvas and mutates nothing.

@@ -89,7 +89,7 @@ describe("Codex 0.157.1's shortcuts hint under the footer (C5, #349)", () => {
   // "<left arrow> for agents . ? for shortcuts" were in this list until probe
   // P19's second run recorded them; they are read now, and pinned with the
   // other recorded rows in codex-screen-hint-rows.test.ts.
-  it('any other row under the footer still reads unrecognised', () => {
+  it('#880: any other row under the footer is no reason', () => {
     for (const text of [
       '  ? for shortcuts                                                                                   100% context left',
       '  ? for shortcuts.',
@@ -99,36 +99,37 @@ describe("Codex 0.157.1's shortcuts hint under the footer (C5, #349)", () => {
       '    ? for shortcuts',
       '  Tip: Use /init to create an AGENTS.md with project-specific guidance.',
     ]) {
-      expect(readCodexScreen(withUnder(plain(text))).screen, text).toBe('unrecognised')
+      expect(readCodexScreen(withUnder(plain(text))).screen, text).toBe('ready')
     }
   })
 
-  it('two hint rows under the footer read unrecognised', () => {
-    expect(readCodexScreen(withUnder(HINT, HINT)).screen).toBe('unrecognised')
-    expect(readCodexScreen(withUnder(HINT, blank(), HINT)).screen).toBe('unrecognised')
+  it('#880: two hint rows under the footer are no reason', () => {
+    expect(readCodexScreen(withUnder(HINT, HINT)).screen).toBe('ready')
+    expect(readCodexScreen(withUnder(HINT, blank(), HINT)).screen).toBe('ready')
   })
 
   // The footer is read at any indent from 0 to 8 (footerRe), so the hint is
   // matched at the footer row's own indent, not at a fixed two spaces.
-  it("the hint row is matched at the footer row's own indent", () => {
+  it("#880: the hint row at any indent under the footer is no reason", () => {
     const footer4 = plain(`    p19-probe default ${DOT} /tmp/p19-TFBZJN/codex-pty-turn-1/work`)
     const base = LINUX.slice(0, -2)
     expect(readCodexScreen([...base, footer4, plain('    ? for shortcuts')]).screen).toBe('ready')
-    expect(readCodexScreen([...base, footer4, HINT]).screen).toBe('unrecognised')
+    expect(readCodexScreen([...base, footer4, HINT]).screen).toBe('ready')
   })
 
-  it('a footer wrapped inside its folder reads unrecognised, with or without the hint row under it', () => {
+  it('#880: a footer wrapped inside its folder reads ready, with or without the hint row under it', () => {
     const wrapped = [plain(`  p19-probe default ${DOT} C:\\Users\\alex\\projects\\a-very-long`), plain('-folder-name')]
     const base = LINUX.slice(0, -2)
-    expect(readCodexScreen([...base, ...wrapped]).screen).toBe('unrecognised')
-    expect(readCodexScreen([...base, ...wrapped, HINT]).screen).toBe('unrecognised')
+    expect(readCodexScreen([...base, ...wrapped]).screen).toBe('ready')
+    expect(readCodexScreen([...base, ...wrapped, HINT]).screen).toBe('ready')
   })
 
-  it('the hint row is never a footer of its own: above the footer it is a row under the composer, and alone it is no prompt', () => {
+  it('the hint row is never a footer of its own: above the footer it is part of the draft', () => {
     const composer = LINUX.slice(0, -2)
     const footer = LINUX[LINUX.length - 2]
-    expect(readCodexScreen([...composer, HINT, footer]).screen).toBe('unrecognised')
-    expect(readCodexScreen([...composer, HINT]).screen).toBe('no-prompt')
+    expect(readCodexScreen([...composer, HINT, footer]).text).not.toBe('')
+    // With no footer at all the composer between its blank rows is read (#880).
+    expect(readCodexScreen([...composer, HINT]).screen).toBe('ready')
   })
 
   // The status row keeps Plan mode right-aligned, two cells from the edge

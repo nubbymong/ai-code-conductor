@@ -31,6 +31,7 @@ import { applyCodexRunRights, codexRightsEvent, codexRightsReport, newCodexRunRi
 import type { CodexRightsEvent, CodexRunRights } from './rights'
 import { conversationRunningTime, noteConversationRunningTime } from '../../conversation-running-time'
 import type { StatuslineData } from '../../../shared/types'
+import { CODEX_PERSISTENT_LEVEL } from '../../../shared/codex-screen'
 import type { AllowanceReading } from '../../../shared/usage-types'
 // The status line's allowance fields (rate-limits.ts, which this file and the machine's mapping share).
 export { withAllowance }
@@ -50,6 +51,8 @@ export interface RolloutMeta {
    * before the first turn_context may not carry it.
    */
   reasoningEffort?: string
+  /** #881: the effort of the latest turn that did not run in Persistent mode. */
+  effortOutsideMode?: string
   cli_version: string
   timestamp: string
 }
@@ -266,7 +269,10 @@ export function applyRolloutLine(state: RolloutReadState, line: string, onTokenC
   // reasoning effort (e.g. "xhigh"). The effort is on payload.effort directly.
   if (evt.type === 'turn_context' && state.meta) {
     if (typeof payload.model === 'string' && payload.model) state.meta.model = payload.model
-    if (typeof payload.effort === 'string' && payload.effort) state.meta.reasoningEffort = payload.effort
+    if (typeof payload.effort === 'string' && payload.effort) {
+      state.meta.reasoningEffort = payload.effort
+      if (payload.effort !== CODEX_PERSISTENT_LEVEL) state.meta.effortOutsideMode = payload.effort
+    }
     return
   }
 
@@ -580,8 +586,10 @@ export function mapTokenCountToStatusline(
 
   const sl: StatuslineData = {
     sessionId,
+    ...(meta.id ? { conversationId: meta.id } : {}),
     model: meta.model,
     reasoningEffort: meta.reasoningEffort,
+    ...(meta.reasoningEffort === CODEX_PERSISTENT_LEVEL && meta.effortOutsideMode ? { reasoningEffortBefore: meta.effortOutsideMode } : {}),
     inputTokens: inWindow,
     outputTokens: u.output_tokens,
     costUsd: cost ?? undefined,

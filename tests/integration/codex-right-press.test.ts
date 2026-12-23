@@ -224,6 +224,7 @@ async function dragOverWord(tui: Tui, col: number, row: number): Promise<void> {
   await sleep(100)
   tui.write(mouse(0, col + WORD.length, row, true))
   const lit = await until(async () => ((await tui.screen())[row]?.inverse?.includes(WORD.slice(0, 8)) ? true : null), 10_000)
+  if (!lit) note(`the selection did not show at row ${row}, column ${col}; the rows: ${JSON.stringify((await tui.screen()).map((l, i) => `${i}: ${l.text}`).filter((l) => !/^\d+: *$/.test(l)))}`)
   expect(lit, 'the selection did not show in reverse video').toBe(true)
   // Codex copies on release by default here: let that finish first.
   await settled(tui)
@@ -239,8 +240,12 @@ async function typeAndSelect(tui: Tui): Promise<{ col: number; row: number }> {
     return row < 0 ? null : { row, col: rows[row].text.indexOf(WORD) }
   }, 10_000)
   expect(at, 'the word did not show in the composer').not.toBeNull()
-  const { row, col } = at!
   await settled(tui, 500)
+  // Rows can still move as the screen settles (a late startup row): the word's place is read again for the drag.
+  const rows = await tui.screen()
+  const row = rows.findIndex((l) => l.text.includes(WORD))
+  expect(row, 'the word is still on screen once it has settled').toBeGreaterThanOrEqual(0)
+  const col = rows[row].text.indexOf(WORD)
   await dragOverWord(tui, col, row)
   return { col, row }
 }

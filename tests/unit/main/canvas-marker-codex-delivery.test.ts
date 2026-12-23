@@ -20,16 +20,19 @@ const LINE = `Review #3 ${String.fromCharCode(0x2014)} 5 notes ${String.fromChar
 const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
 
 let undelivered: CanvasMarkerUndelivered[]
+let waiting: string[][]
 let emit: (sessionId: string, event: string, from?: { agentId?: string }) => void
 let answer: (sessionId: string, line: string) => void | Promise<SubmitTextResult>
 
 beforeEach(() => {
   undelivered = []
+  waiting = []
   marker._resetCanvasMarkerQueueForTest()
   marker.startCanvasMarkerQueue({
     write: (sessionId, line) => answer(sessionId, line),
     subscribe: (cb) => { emit = cb },
     onUndelivered: (u) => { undelivered.push(u) },
+    onWaiting: (...note) => { waiting.push(note) },
   })
 })
 
@@ -126,6 +129,8 @@ describe('a marker the composer door did not deliver: written again at the next 
       await flush()
       expect(undelivered).toEqual([])
       expect(written).toEqual([LINE])
+      // #880: and its tab is told it waits, by its line and canvas.
+      expect(waiting).toEqual([[SID, LINE, CID]])
       result = { delivered: true }
       emit(SID, 'Stop')
       await flush()

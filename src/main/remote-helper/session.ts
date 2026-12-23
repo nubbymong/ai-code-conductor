@@ -2309,6 +2309,8 @@ export class RemoteDriver implements HelperPtyDriver {
    *  for a start that made no host read (an attach its account's read
    *  stopped from launching), never Ctrl+V unread. */
   imagePasteKey: PasteKey | undefined
+  /** The CLI version the session this driver launched was started with; one it only attached to says none. */
+  startedVersion: string | null | undefined
   /** Lane MACP41 (stage 2, issue 813): true exactly when this tab's launch names how its CLI reads a picture
    *  (`pictures`) and the holder its tab's own connection reached offers `picture`: `file.stored` then means the
    *  picture is where the CLI reads it, whatever the system. Read at each such connection, launch or attach. Stage 4:
@@ -2733,7 +2735,9 @@ export class RemoteDriver implements HelperPtyDriver {
     // Launch or attach, now that the holder answered: which account the
     // tab's usage is filed under (session-signals/helper-status.ts noteHelperStart).
     this.signals?.started(held.attach ? 'attach' : 'launch')
-    this.signals?.runFacts(plan?.via.runFacts?.(this.o.machine, held.attach ? 'attach' : 'launch'))
+    const facts = plan?.via.runFacts?.(this.o.machine, held.attach ? 'attach' : 'launch')
+    if (facts?.cliVersion !== undefined) this.startedVersion = facts.cliVersion
+    this.signals?.runFacts(facts)
     if (launch) {
       this.signals?.launched(launch)
       // 2.1.3-beta.21: the key this start read for the CLI's image paste.
@@ -4113,6 +4117,7 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
    *  start's launch gave, from the host's own keybindings file; undefined
    *  before the start read it, and for a launch that takes no image paste. */
   get imagePasteKey(): PasteKey | undefined { return this.driver.imagePasteKey }
+  get startedVersion(): string | null | undefined { return this.driver.startedVersion }
   /** 2.1.3-beta.21 (ADR-032): the holder's screen read, on the tab's own
    *  connection now, for the paste's placeholder: only while it is attached
    *  through a connection that acked `screen` and `title` (a CLI that reads

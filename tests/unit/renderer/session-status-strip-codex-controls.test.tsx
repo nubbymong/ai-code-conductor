@@ -140,15 +140,19 @@ describe.each(PLACES)("Compact on a Codex tab %s runs Codex's own /compact throu
   })
 
   it('says why when main did not send it, for a moment: in a turn, that Codex is working', async () => {
-    for (const [result, said] of [
-      [{ delivered: false, reason: 'busy-timeout', why: 'working' }, 'Codex is working'],
-      [{ delivered: false, reason: 'busy-timeout', why: 'text-at-prompt' }, 'Text at the prompt'],
-      [{ delivered: false, reason: 'prompt-on-screen' }, 'Question on screen'],
+    // The pill is narrow: a short state, the longer words on hover.
+    for (const [result, said, more] of [
+      [{ delivered: false, reason: 'busy-timeout', why: 'working' }, 'Codex is working', 'Codex is working'],
+      [{ delivered: false, reason: 'busy-timeout', why: 'text-at-prompt' }, 'Text at the prompt', 'Text at the prompt: send or clear it'],
+      [{ delivered: false, reason: 'busy-timeout', why: 'list' }, 'A list is open', 'A list is open: close it first'],
+      [{ delivered: false, reason: 'busy-timeout', why: 'starting' }, 'Starting', 'Codex is still starting'],
+      [{ delivered: false, reason: 'prompt-on-screen' }, 'Question on screen', 'A question is open: answer it first'],
     ] as const) {
       render()
       press()
       await settle(result)
       expect(note()).toBe(said)
+      expect(container.querySelector('[data-testid="codex-command-note"]')!.getAttribute('title')).toBe(more)
       act(() => { vi.advanceTimersByTime(CODEX_NOTE_MS) })
       expect(note()).toBeNull()
     }

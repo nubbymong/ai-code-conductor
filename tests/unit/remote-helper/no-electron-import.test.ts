@@ -142,6 +142,8 @@ describe('the modules the remote helper device check imports', () => {
       '../../src/main/providers/claude/run-screen',
       // 2.1.3-beta.25 plan phase 5: the Codex case's hook events (the count
       // on Codex's review of them), launch, run screen and screen reader.
+      // beta.43: the turn rule's keys, which the Codex case knows a typed paste by.
+      '../../src/main/providers/codex/composer-submit',
       '../../src/main/providers/codex/hooks',
       '../../src/main/providers/codex/remote-launch',
       '../../src/main/providers/codex/session-screen',

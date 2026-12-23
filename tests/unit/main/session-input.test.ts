@@ -81,7 +81,7 @@ import * as os from 'os'
 import * as path from 'path'
 
 type PtyRecord = { writes: string[]; proc?: unknown }
-type Queued = { sessionId: string; line: string; runLive: () => boolean; canvasId?: string }
+type Queued = { sessionId: string; line: string; runLive: () => boolean; canvasId?: string; waiting?: () => void }
 const h = vi.hoisted(() => {
   /** A stand-in for the session helper's terminal (session-helper/helper-pty.ts):
    *  what it is handed to write becomes a raw input frame to the holder
@@ -171,7 +171,7 @@ await (await import('../../helpers/provider-package-parts')).loadProviderPackage
 vi.mock('../../../src/main/canvas/codex-canvas-launch', () => ({ prepareCodexCanvasLaunch: () => ({ designatedWorktree: null, guidance: null }) }))
 vi.mock('../../../src/main/canvas/claude-marker-typing', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/canvas/claude-marker-typing')>()),
-  queueClaudeMarkerLine: (sessionId: string, line: string, runLive: () => boolean, canvasId?: string) => { h.queued.push({ sessionId, line, runLive, canvasId }) },
+  queueClaudeMarkerLine: (sessionId: string, line: string, runLive: () => boolean, canvasId?: string, _enter?: unknown, _reader?: unknown, waiting?: () => void) => { h.queued.push({ sessionId, line, runLive, canvasId, waiting }) },
 }))
 vi.mock('../../../src/main/providers/claude/spawn', () => ({ resolveClaudeBinary: () => ({ cmd: 'claude', source: 'system' }), resolveHostColorScheme: () => 'dark' }))
 vi.mock('../../../src/main/vision-manager', () => ({ isGlobalVisionRunning: () => false, getGlobalVisionConfig: () => null, teardownVisionSession: () => {} }))
@@ -436,6 +436,17 @@ describe('submitMarker: an Agent Canvas marker', () => {
     expect(h.submits).toEqual([{ sessionId: SID, text: MARKER, readyWaitMs: MARKER_FALLBACK_FLUSH_MS }])
     expect(term.writes).toEqual([])
     expect(h.queued).toEqual([])
+  })
+
+  // #880: a note the door must hold for a turn says so, one way for both assistants.
+  it('hands the waiting notice to the marker door of either assistant', async () => {
+    const waiting = (): void => {}
+    await codexSession()
+    await submitMarker(SID, MARKER, CANVAS, waiting)
+    expect(h.submitOpts.at(-1)).toMatchObject({ whileWorking: 'after', onWaiting: waiting })
+    await claudeSession()
+    submitMarker(SID, MARKER, CANVAS, waiting)
+    expect(h.queued.at(-1)!.waiting).toBe(waiting)
   })
 
   it('a Codex session with no run screen registered: session gone, nothing typed', async () => {
