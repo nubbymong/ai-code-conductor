@@ -258,9 +258,10 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     // of Freezes today), each with a bound of its own: 8 min, where it was 6; then a third, the lost-session
     // part's shots in each state (dark and light, at 1600 and 1280) with a bound of 90 s: 9.5 min; then (third review round) a
     // ninth, the same part on a folded bar, bound 90 s too: 11 min; then (QUITTIME40, 2.1.3-beta.40) a tenth, the user's Close all in a second
-    // app with the first closed by the e2e quit, bound 120 s: 13 min.
-    expect({ hooks: services.hooks, tests: services.tests, own: services.own }, 'the Services usage spec: its start hook, then its ten tests, six with a bound of their own; its close hook takes the config\'s').toEqual({ hooks: 2, tests: 10, own: [150_000, 60_000, 60_000, 60_000, 90_000, 90_000, 120_000] })
-    expect(services.ms / MIN).toBe(13)
+    // app with the first closed by the e2e quit, bound 120 s: 13 min. 2.1.3-beta.43 (#850) adds two, Slow with two added
+    // machines and a note with a reason, each bound 60 s: 15 min.
+    expect({ hooks: services.hooks, tests: services.tests, own: services.own }, 'the Services usage spec: its start hook, then its twelve tests, eight with a bound of their own; its close hook takes the config\'s').toEqual({ hooks: 2, tests: 12, own: [150_000, 60_000, 60_000, 60_000, 60_000, 60_000, 90_000, 90_000, 120_000] })
+    expect(services.ms / MIN).toBe(15)
     // 2.1.3-beta.36 lane SVS: the Sentinel shots, its start hook bound and
     // five tests at the config timeout.
     const sentinel = slots('tests/e2e/sentinel-v4.spec.ts')
@@ -391,11 +392,11 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect(rightPress.ms / MIN).toBe(6.5)
 
     const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + logs.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms + statuses.ms + agentTools.ms + strip.ms + splash.ms + sessionRestore.ms + firstLaunch.ms + upgradeQuestion.ms + stampedAhead.ms + rightPress.ms
-    expect(checks / MIN).toBe(211)
+    expect(checks / MIN).toBe(213)
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([256, 289, 303])
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([258, 291, 305])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
