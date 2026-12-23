@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "aa56a3ca32f3d2aa746fffb6112b2af6a1c81746881bb43c1cdef99ddf0c40a3",
-  "manifestHead": "f17d2158509c7f2010f220302532fd7fabd792d9",
+  "manifestPathDigest": "73a207c6d04d929789921808c956588f2c3a92eee3f832a4b3d421b80661eed9",
+  "manifestHead": "26f1d93914aea2a3f1cbfdaeb52eadc059a21740",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -15227,11 +15227,12 @@
     {
       "path": "tests/unit/renderer/settings-terminal-reach.test.tsx",
       "predicates": [
+        "P05",
         "P13"
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new 2.1.3-beta.43 lane WHEL43 (#875, which assistants each terminal setting reaches): the line under each of the four switches, from the packages' answers, and the stored keys, order and defaults unchanged; no legacy Codex code path (WP1.68); tests/unit/renderer/settings-terminal-reach.test.tsx",
+      "evidence": "new 2.1.3-beta.43 lane WHEL43 (#875, which assistants each terminal setting reaches): the line under each of the four switches, from the packages' answers, shown only where an assistant in use is not reached, and the stored keys, order and defaults unchanged; the P05 hits are settings seeds for the in-use cases (WP1.60); no legacy Codex code path (WP1.68); tests/unit/renderer/settings-terminal-reach.test.tsx",
       "note": ""
     },
     {

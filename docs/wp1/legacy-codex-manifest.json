@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-23T18:49:49.676Z",
-  "head": "f17d2158509c7f2010f220302532fd7fabd792d9",
-  "tree": "01a3a3024c41a4174216390282117d5a2b63ade0",
+  "generatedAt": "2026-12-23T19:37:23.685Z",
+  "head": "26f1d93914aea2a3f1cbfdaeb52eadc059a21740",
+  "tree": "d99da5c6c15a9bd13d1815fd91dad8ca53000747",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -141,7 +141,7 @@
   "unscopedMentions": [],
   "unreadable": [],
   "matchedPathCount": 1406,
-  "pathDigest": "aa56a3ca32f3d2aa746fffb6112b2af6a1c81746881bb43c1cdef99ddf0c40a3",
+  "pathDigest": "73a207c6d04d929789921808c956588f2c3a92eee3f832a4b3d421b80661eed9",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -10271,9 +10271,10 @@
     {
       "path": "tests/unit/renderer/settings-terminal-reach.test.tsx",
       "predicates": [
+        "P05",
         "P13"
       ],
-      "lineCount": 8
+      "lineCount": 14
     },
     {
       "path": "tests/unit/renderer/setup-cli-install.test.tsx",
