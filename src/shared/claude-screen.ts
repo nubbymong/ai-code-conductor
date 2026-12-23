@@ -342,9 +342,10 @@ export function readClaudeScreenWhy(lines: readonly ScreenRow[] | null | undefin
   if (lines.slice(0, 2).some((l) => COPY_MODE_POSITION_RE.test(l.text))) return not('scrolled-back', 'scrolled-back')
   const box = promptBox(lines)
   if (!box) return hasBlockingWords(lines) ? not('blocked', 'blocking-words') : not('no-prompt', 'no-prompt-box')
-  if (hasBlockingWords(lines.slice(box.top))) return not('blocked', 'blocking-words')
   const below = lines.slice(box.bottom + 1).filter(nonBlank)
   const footerRows = below.length
+  // The count says a prompt box is drawn over these rows: with no box it is 0.
+  if (hasBlockingWords(lines.slice(box.top))) return not('blocked', 'blocking-words', footerRows)
   if (below.some((l) => BLOCKING_ROW_RE.some((re) => re.test(l.text)))) return not('blocked', 'blocking-row', footerRows)
   if (below.length > MAX_FOOTER_ROWS) return not('no-prompt', 'footer-too-tall', footerRows)
   if (!onlyFooterBelow(lines, box.bottom)) return not('no-prompt', 'not-footer-row', footerRows)
