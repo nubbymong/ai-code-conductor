@@ -28,7 +28,8 @@
  *
  * The second test counts the sizes main is given, a start's and each resize, for
  * four restored tabs, one with its GitHub panel open: each tab gets one width,
- * showing one sends nothing, and at a page zoom of 1.25 each gets one more.
+ * showing one sends nothing, and at a page zoom of 1.25 each gets one more, after
+ * which showing one sends no new width (only its own height, which the zoom changed).
  * That nothing more is sent is read as no new size for a few seconds: the tabs
  * off screen follow a second after a width has held.
  *
@@ -335,13 +336,17 @@ const setZoom = async (factor: number): Promise<void> => {
   await win.evaluate((w, f) => w.webContents.setZoomFactor(f), factor)
 }
 
-/** Each tab shown once, the first last: no size may follow. */
-async function showEach(tag: string): Promise<void> {
-  const before = (await given()).length
+/** Each tab shown once, the first last: no new width may follow. `silent`: no size at all, where no height changed either. */
+async function showEach(tag: string, silent: boolean): Promise<void> {
   for (const id of [...FOUR.slice(1), FOUR[0]]) {
+    const before = await given()
     await show(id)
     await noMoreSizes()
-    expect((await given()).slice(before), `${tag}: showing ${id} sends no size`).toEqual([])
+    const after = (await given()).slice(before.length)
+    record(`${tag}: sizes given at showing ${id}`, after)
+    if (silent) expect(after, `${tag}: showing ${id} sends no size`).toEqual([])
+    else expect(widthsOf([...before, ...after], id), `${tag}: showing ${id} sends no new width`).toEqual(widthsOf(before, id))
+    expect(after.filter((s) => s.id !== id), `${tag}: showing ${id} sends nothing for another tab`).toEqual([])
   }
 }
 
@@ -369,7 +374,7 @@ test('four restored tabs get one width each, one with a panel open, and showing 
   for (const id of FOUR) expect(widthsOf(restored, id), `${id}: one width from its start on`).toHaveLength(1)
   const cols = (all: Given[], id: string): number => widthsOf(all, id).at(-1)!
   expect(cols(restored, PANEL_TAB), 'premise: the tab with a panel has fewer columns').toBeLessThan(cols(restored, FOUR[0]))
-  await showEach('zoom 1')
+  await showEach('zoom 1', true)
 
   const scale = await page.evaluate(() => window.devicePixelRatio)
   await setZoom(1.25)
@@ -382,6 +387,7 @@ test('four restored tabs get one width each, one with a panel open, and showing 
   const zoomed = (await given()).slice(restored.length)
   record('zoom 1.25: sizes given', zoomed)
   for (const id of FOUR) expect(widthsOf(zoomed, id), `${id}: one new width at the zoom`).toHaveLength(1)
-  await showEach('zoom 1.25')
+  // The zoom changed the height too: a tab off screen takes its own rows when it is shown, and no new width.
+  await showEach('zoom 1.25', false)
   await setZoom(1)
 })
