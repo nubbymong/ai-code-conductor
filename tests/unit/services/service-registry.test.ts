@@ -423,6 +423,15 @@ describe('service registry: the week', () => {
     expect(thrown.services.length).toBe(createServiceRegistry(sources()).snapshot().services.length)
   })
 
+  it('the week\'s total rides beside the rows, with none of them too; null when it could not be read, absent while it is read', () => {
+    const quiet = createServiceRegistry(sources({ week: () => ({ week: [], raise: [], total: { times: 0, ms: 0 } }) })).snapshot()
+    expect(quiet.weekTotal).toEqual({ times: 0, ms: 0 })
+    expect('week' in quiet).toBe(false)
+    expect(createServiceRegistry(sources({ week: () => ({ week: [row('a')], raise: [], total: null }) })).snapshot().weekTotal).toBeNull()
+    expect('weekTotal' in createServiceRegistry(sources({ week: () => ({ week: [row('a')], raise: [] }) })).snapshot()).toBe(false)
+    expect('weekTotal' in createServiceRegistry(sources({ week: () => null })).snapshot()).toBe(false)
+  })
+
   it('no more than 8 rows and 8 raised causes leave, whatever the source sends', () => {
     const many = Array.from({ length: 12 }, (_, i) => row(`c${i}`))
     const snap = createServiceRegistry(sources({ week: () => ({ week: many, raise: many.map((r) => r.cause) }) })).snapshot()

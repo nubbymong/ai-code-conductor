@@ -10,7 +10,7 @@ import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import type { DiagnosticsSnapshot, WeekRow } from '../../../src/shared/service-health'
-import { AdvancedColumn } from '../../../src/renderer/components/services/ServicesParts'
+import { AdvancedColumn, WeekLine } from '../../../src/renderer/components/services/ServicesParts'
 import { weekLengthText, weekCopyText } from '../../../src/renderer/components/services/servicesModel'
 import { sentencesIn } from './no-sentence-harness'
 
@@ -170,6 +170,68 @@ describe('This week', () => {
     const raisedAttrs = new Set<string>()
     for (const el of host!.querySelector('[data-testid="services-week"]')!.querySelectorAll('*')) for (const a of el.getAttributeNames()) if (a.startsWith('data-')) raisedAttrs.add(a)
     expect([...raisedAttrs].sort()).toEqual(['data-cell', 'data-hot', 'data-new', 'data-new-mark', 'data-raised', 'data-raised-mark', 'data-reason'])
+  })
+})
+
+// Services v2 (#850): the week is one line, the week's own total (Times, Length) and one Copy that carries the week's
+// rows and then each of today's freezes with its report, the two texts the two tables had.
+describe('the week in one line', () => {
+  function line(snap: DiagnosticsSnapshot | null, onCopyText?: (t: string) => void): HTMLElement {
+    act(() => root?.unmount())
+    host?.remove()
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    root = createRoot(host)
+    act(() => root!.render(<WeekLine snap={snap} onCopyText={onCopyText} />))
+    return host.querySelector('[data-testid="services-week"]') as HTMLElement
+  }
+  const cells = (el: HTMLElement) => [...el.querySelectorAll('.svc-kv-i')].map((x) => {
+    const v = x.querySelector('.svc-v')!
+    return [x.querySelector('.svc-k')!.textContent, v.textContent, v.hasAttribute('data-hot')]
+  })
+  const copy = (el: HTMLElement) => el.querySelector('button') as HTMLButtonElement
+  const TOTAL = { times: 16, ms: 202_000 }
+  const TODAY = [FROZE, { ...FROZE, at: T - 30_000, report: 'r3' }]
+
+  it('This week, then the total main counted, never the rows\'; the length amber when there was one', () => {
+    const el = line({ ...base, week: WEEK, weekTotal: TOTAL })
+    expect(el.querySelector('.svc-use-l')!.textContent).toBe('This week')
+    expect(cells(el)).toEqual([['Times', '16', false], ['Length', '3m 22s', true]])
+    expect(sentencesIn(el)).toEqual([])
+  })
+
+  it('nothing: 0 and 0s, not amber, and Copy is off', () => {
+    const el = line({ ...base, weekTotal: { times: 0, ms: 0 } }, vi.fn())
+    expect(cells(el)).toEqual([['Times', '0', false], ['Length', '0s', false]])
+    expect(copy(el).disabled).toBe(true)
+  })
+
+  it('empty places while it is read, a dash when it could not be read', () => {
+    expect(cells(line(null))).toEqual([['Times', '', false], ['Length', '', false]])
+    expect(cells(line(base))).toEqual([['Times', '', false], ['Length', '', false]])
+    expect(cells(line({ ...base, weekTotal: null }))).toEqual([['Times', '-', false], ['Length', '-', false]])
+  })
+
+  it('Copy gives the causes, then each of today\'s freezes with its report, newest first', () => {
+    const press = (snap: DiagnosticsSnapshot) => {
+      const onCopy = vi.fn()
+      act(() => { copy(line(snap, onCopy)).click() })
+      return onCopy.mock.calls.map((c) => c[0])
+    }
+    expect(press({ ...base, week: WEEK, freezes: TODAY, weekTotal: TOTAL })).toEqual([`${weekCopyText(WEEK)}\n\nr3\n\nr2`])
+    expect(press({ ...base, week: WEEK, weekTotal: TOTAL })).toEqual([weekCopyText(WEEK)])
+    expect(press({ ...base, freezes: TODAY })).toEqual(['r3\n\nr2'])
+  })
+
+  it('named for a screen reader, can be given focus, and Copy is a real button', () => {
+    const el = line({ ...base, week: WEEK, weekTotal: TOTAL }, vi.fn())
+    expect(el.getAttribute('role')).toBe('group')
+    expect(el.getAttribute('aria-label')).toBe('This week')
+    expect(el.getAttribute('tabindex')).toBe('-1')
+    expect(copy(el).getAttribute('type')).toBe('button')
+    expect(copy(el).getAttribute('aria-label')).toBe('Copy this week')
+    expect(copy(el).textContent).toBe('Copy')
+    expect(line({ ...base, week: WEEK }).querySelector('button')).toBeNull()
   })
 })
 

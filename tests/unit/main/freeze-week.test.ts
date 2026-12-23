@@ -289,6 +289,57 @@ describe('the week', () => {
   })
 })
 
+// Services v2 (#850): the page says the week in one line, Times and Length. They are the week's freezes and never the rows':
+// every freeze of the seven days counts before the rows are cut to eight, and an hour of a hot process is no freeze.
+describe('the week in one total', () => {
+  const CALLERS = ['readAlpha', 'readBravo', 'readCharlie', 'readDelta', 'readEcho', 'readFoxtrot', 'readGolf', 'readHotel', 'readIndia', 'readJuliet', 'readKilo', 'readLima']
+
+  it('is every freeze of the seven days, whatever the rows are cut to, and no hour of a hot process', () => {
+    const freezes = CALLERS.map((name, i) => fsOp('existsSync', 'settings.json', 1_000 * (i + 1), [`${name} (index.js:1)`]))
+    const old = fsOp('existsSync', 'settings.json', 50_000, ['readAlpha (index.js:1)'], 10 * DAY)
+    const hot: W.HourlyProcs[] = Array.from({ length: 7 }, (_, k) => {
+      const atMs = NOW - H - (6 - k) * H
+      return { atMs, fromMs: atMs - H, rows: [['Utility tokenomics', 200, 150]], app: RUNNING }
+    })
+    const w = weekOf(light([...freezes, old]), hot, NOW)
+    expect(w.total).toEqual({ times: 12, ms: 78_000 })
+    expect(w.rows).toHaveLength(8)
+    expect(w.rows.some((r) => r.cause === 'Utility tokenomics CPU')).toBe(true)
+    expect(weekOf([], hot, NOW).total).toEqual({ times: 0, ms: 0 })
+  })
+
+  it('is not sent while the files are read, and is null when the freeze files could not be read', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    const done = W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, raise: true, wallNow: () => NOW, readTail: async () => { await gate; return null } })
+    expect(W.freezeWeekNow()!.total).toBeUndefined()
+    release()
+    await done
+    expect(W.freezeWeekNow()!.total).toEqual({ times: 0, ms: 0 })
+    await W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, raise: true, wallNow: () => NOW, readTail: async () => { throw new Error('EBUSY') } })
+    expect(W.freezeWeekNow()!.total).toBeNull()
+    // The hourly counts file alone does not decide it: the total is the freezes'.
+    const f = files({ 'freezes.jsonl': lines([fsOp('readFileSync', 'configs.json', 5_000, undefined)]) })
+    await W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, raise: true, wallNow: () => NOW, readTail: async (file, max) => { if (file.includes('counts')) throw new Error('EBUSY'); return f.readTail(file, max) } })
+    expect(W.freezeWeekNow()!.total).toEqual({ times: 1, ms: 5_000 })
+  })
+
+  // The line is on every build, so every build reads the files; only a beta raises a cause (Slow stays a beta's).
+  it('a stable build reads the week and raises no cause', async () => {
+    const f = files({ 'freezes.jsonl': lines(N(3, () => fsOp('readFileSync', 'configs.json', 30_000, undefined))) })
+    await W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, raise: false, wallNow: () => NOW, readTail: f.readTail })
+    expect(f.asked.map((a) => a.file)).toContain('freezes.jsonl')
+    const week = W.freezeWeekNow()!
+    expect(week.week.map((r) => [r.cause, r.times])).toEqual([['readFileSync of configs.json, no stack', 3]])
+    expect(week.raise).toEqual([])
+    expect(week.read).toBe(false)
+    expect(week.total).toEqual({ times: 3, ms: 90_000 })
+    // A freeze that comes in now joins it.
+    W.noteFreezeForWeek(rec({ ms: 6_000, agoMs: 0 }))
+    expect(W.freezeWeekNow()!.total).toEqual({ times: 4, ms: 96_000 })
+  })
+})
+
 // #827: the mark said Slow for freezes an update had already fixed. Each record carries the build that wrote it (app); the
 // row counts every build's freezes, and only the running build's can raise.
 describe('only a freeze of the running build raises; the row lists them all', () => {
