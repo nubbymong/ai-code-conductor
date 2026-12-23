@@ -13,6 +13,7 @@ import { atlasCoordinator } from './terminal/atlasCoordinator'
 import { createHiddenOutputQueue, type HiddenOutputQueue } from './terminal/hiddenOutputQueue'
 import { consoleRepaintApplies, createConsoleRepaintAligner, type ConsoleRepaintAligner } from './terminal/consoleRepaint'
 import { keepLineSelection } from './terminal/lineSelectionKeep'
+import { keepLinesAtWidth } from './terminal/lineStorage'
 import {
   createStaleGlyphRepainter,
   shouldRepaintOnOutput,
@@ -1090,6 +1091,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // gives it to the program: xterm's onKey, which hears no chord the app
       // claims for itself and none it sends nothing for.
       term.onKey?.(({ domEvent }) => { if (isProgramCopyKey(domEvent, copyKeys)) noteGesture() })
+      // #848: after a change of width the lines are held at that width, every
+      // kind of tab's alike (terminal/lineStorage.ts).
+      keepLinesAtWidth(term)
       // A local Codex session runs on the console host the
       // app ships (main's bundled-conpty.ts), not the one built into Windows.
       consoleRepaint = consoleRepaintApplies({ platform: window.electronPlatform, shipsOwnConsole: provider === 'codex' && !shellOnly })
