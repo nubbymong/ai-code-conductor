@@ -744,9 +744,11 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
   }
   const stood = startOverClock(deps.now, models)
   const state = ({ lines, title }: ImageShot): 'ready' | 'blocked' | 'waiting' => {
-    const shown = readCodexScreen(lines, models, { title, startOver: stood(lines) })
+    const shown = readCodexScreen(lines, models, { title, startOver: stood(lines), working: true })
     if (shown.screen === 'blocked' || shown.screen === 'sandbox-setup') return 'blocked'
-    return shown.screen === 'ready' && shown.text === '' ? 'ready' : 'waiting'
+    // #880: a turn at work is no reason: its empty composer takes the key and the sentence.
+    const empty = shown.screen === 'ready' || (shown.screen === 'busy' && shown.composer === true)
+    return empty && shown.text === '' ? 'ready' : 'waiting'
   }
 
   // 1. With a sentence: the ready, empty composer, on two reads.
@@ -805,7 +807,7 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
     const shot = await read()
     if (state(shot) === 'blocked') return { outcome: 'prompt-on-screen' }
     if (sentence !== null) {
-      placeholder = codexImagePlaceholderShown(shot.lines, models, shot.title)
+      placeholder = codexImagePlaceholderShown(shot.lines, models)
       if (placeholder) break
     } else {
       let draft: string | null = null
@@ -836,7 +838,7 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
     readScreenAfterEnter: () => deps.readScreen(),
     log: (msg) => { try { deps.log?.(`the sentence: ${msg}`) } catch { /* a log line never breaks the rule */ } },
   }
-  const result = await submitToCodexComposer(` ${sentence}`, past, { readyWaitMs: IMAGE_SENTENCE_READY_WAIT_MS, takeBack: false })
+  const result = await submitToCodexComposer(` ${sentence}`, past, { readyWaitMs: IMAGE_SENTENCE_READY_WAIT_MS, takeBack: false, whileWorking: 'take' })
   if (result.delivered) return { outcome: 'sent' }
   if (result.reason === 'session-gone') return { outcome: 'session-gone' }
   if (result.reason === 'prompt-on-screen') return { outcome: 'prompt-on-screen' }

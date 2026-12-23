@@ -89,10 +89,10 @@ describe('codexImagePlaceholderShown', () => {
     expect(codexImagePlaceholderShown(withComposer(`${P} [Image #12]`))).toBe('[Image #12]')
   })
 
-  it('not with words after it, an empty composer, a turn running, a prompt up, or nothing to read', () => {
+  // #880: a turn at work is no reason; the placeholder in its composer is still the placeholder.
+  it('not with words after it, an empty composer, a prompt up, or nothing to read', () => {
     expect(codexImagePlaceholderShown(WITH_SENTENCE)).toBeNull()
     expect(codexImagePlaceholderShown(READY)).toBeNull()
-    expect(codexImagePlaceholderShown(PLACEHOLDER, null, SPINNER)).toBeNull()
     expect(codexImagePlaceholderShown([row('  Do you trust the contents of this directory?'), ...PLACEHOLDER])).toBeNull()
     expect(codexImagePlaceholderShown(null)).toBeNull()
   })

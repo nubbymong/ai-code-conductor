@@ -41,7 +41,7 @@ import { describe, it, expect, vi } from 'vitest'
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
 const { pasteClipboardIntoCodexComposer } = await import('../../../src/main/providers/codex/session-screen')
-const { TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, PASTE_START, PASTE_END, TURN_ENTER } = await import('../../../src/main/providers/codex/composer-submit')
+const { TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, PASTE_START, PASTE_END, TURN_ENTER, waitHeldBy } = await import('../../../src/main/providers/codex/composer-submit')
 type Deps = Parameters<typeof pasteClipboardIntoCodexComposer>[2]
 type Line = { text: string; typed: string }
 
@@ -62,6 +62,10 @@ interface SimOptions {
   busyUntil?: number
   /** Text in the composer before the press (the user is writing). */
   typed?: string
+  /** The user's text stands in the composer until then. */
+  typedUntil?: number
+  /** In a turn, the queue hint in the footer's place once the box holds text (0.153.4, 0.155.1). */
+  queueHint?: boolean
   /** A trust prompt comes up this long after the key. */
   promptAfterKeyMs?: number
   /** How long typed text (not the key) takes to draw; default drawMs. */
@@ -106,8 +110,8 @@ function sim(opts: SimOptions = {}) {
     const head = [plain('  Tip: New Build faster with Codex.')]
     if (t >= promptFrom) return [...head, plain('  Do you trust the contents of this directory?'), plain(`${P} 1. Yes, continue`), plain('  Press enter to continue')]
     const busy = (opts.busyUntil ?? 0) > t
-    const shown = text.replace(/\s+$/, '')
-    const footer = plain(`  gpt-5.5 medium ${DOT} C:\\dev\\demo`)
+    const shown = (opts.typedUntil ?? 0) > t ? 'half a thought' : text.replace(/\s+$/, '')
+    const footer = plain(opts.queueHint && busy && shown !== '' ? `  tab to queue message${' '.repeat(60)}97% context left` : `  gpt-5.5 medium ${DOT} C:\\dev\\demo`)
     if (textUnder && shown !== '') return [...head, plain(`${P} `), plain(`  ${shown}`), footer]
     const row = shown === '' ? { text: `${P} Ask Codex to do anything`, typed: P } : plain(`${P} ${shown}`)
     return [...head, ...(busy ? [plain('\u2022 Working (2s \u2022 esc to interrupt)')] : []), row, footer]
@@ -150,8 +154,8 @@ const OPTS = { readyWaitMs: 5_000, placeholderWaitMs: 5_000 }
 
 // #880: a running turn is no reason to hold the sentence back: the picture and the sentence go into it.
 describe('a press from outside the terminal, and Snap, while a turn runs', () => {
-  it('the key, the placeholder, then the sentence typed into the turn: sent', async () => {
-    const s = sim({ busyUntil: 600_000 })
+  it.each([['the footer under the box', false], ['the queue hint in the footer\'s place', true]] as const)('%s: the key, the placeholder, then the sentence typed into the turn', async (_what, queueHint) => {
+    const s = sim({ busyUntil: 600_000, queueHint })
     expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, s.deps, OPTS)).toEqual({ outcome: 'sent' })
     expect(datas(s.writes)).toEqual([ESC_V, ...intoTurn(` ${SENTENCE}`)])
     expect(s.turns).toEqual([{ text: `[Image #1]  ${SENTENCE}`, images: [PICTURE] }])
@@ -162,7 +166,7 @@ describe('a press from outside the terminal, and Snap', () => {
   it('the key alone, then the sentence once the placeholder shows, then Enter once; the turn carries the picture', async () => {
     const s = sim()
     expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, s.deps, OPTS)).toEqual({ outcome: 'sent' })
-    expect(datas(s.writes)).toEqual([ESC_V, ` ${SENTENCE}`, ENTER])
+    expect(datas(s.writes)).toEqual([ESC_V, ...intoTurn(` ${SENTENCE}`)])
     expect(s.turns).toEqual([{ text: `[Image #1]  ${SENTENCE}`, images: [PICTURE] }])
     expect(s.writes[1].at - s.writes[0].at).toBeGreaterThanOrEqual(200)
   })
@@ -173,11 +177,11 @@ describe('a press from outside the terminal, and Snap', () => {
     expect(datas(s.writes)[0]).toBe(CTRL_V)
   })
 
-  it('busy through the wait: nothing written; busy for part of it: it waits, then pastes', async () => {
-    const busy = sim({ busyUntil: 60_000 })
-    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, busy.deps, OPTS)).toEqual({ outcome: 'busy' })
-    expect(busy.writes).toEqual([])
-    const part = sim({ busyUntil: 2_000 })
+  it('the user\'s text at the prompt through the wait: nothing written; there for part of it: it waits, then pastes', async () => {
+    const held = sim({ typedUntil: 60_000 })
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, held.deps, OPTS)).toEqual({ outcome: 'busy' })
+    expect(held.writes).toEqual([])
+    const part = sim({ typedUntil: 2_000 })
     expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, part.deps, OPTS)).toEqual({ outcome: 'sent' })
     expect(part.writes[0].at).toBeGreaterThanOrEqual(2_000)
   })
@@ -199,7 +203,7 @@ describe('a press from outside the terminal, and Snap', () => {
   it('the sentence typed but not drawn within the confirm bound: sentence-not-sent, no Ctrl+U, the picture still in the composer', async () => {
     const s = sim({ textDrawMs: 8_000 })
     expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, s.deps, OPTS)).toEqual({ outcome: 'sentence-not-sent' })
-    expect(datas(s.writes)).toEqual([ESC_V, ` ${SENTENCE}`])
+    expect(datas(s.writes)).toEqual([ESC_V, ...intoTurn(` ${SENTENCE}`).slice(0, 2)])
     expect(s.images).toEqual([PICTURE])
     expect(s.turns).toEqual([])
   })
@@ -208,13 +212,13 @@ describe('a press from outside the terminal, and Snap', () => {
     const s = sim({ pictureGoneTextUnder: true })
     const result = await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, s.deps, OPTS)
     // One comparison, so a failure shows the answer, the keys and the turn together.
-    expect({ result, writes: datas(s.writes), turns: s.turns }).toEqual({ result: { outcome: 'sentence-not-sent' }, writes: [ESC_V, ` ${SENTENCE}`], turns: [] })
+    expect({ result, writes: datas(s.writes), turns: s.turns }).toEqual({ result: { outcome: 'sentence-not-sent' }, writes: [ESC_V, ...intoTurn(` ${SENTENCE}`).slice(0, 2)], turns: [] })
   })
 
   it('a prompt after the sentence is typed: prompt-on-screen (its hint asks for no Enter), nothing more written', async () => {
     const s = sim({ promptAfterTextMs: 50 })
     expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, s.deps, OPTS)).toEqual({ outcome: 'prompt-on-screen' })
-    expect(datas(s.writes)).toEqual([ESC_V, ` ${SENTENCE}`])
+    expect(datas(s.writes)).toEqual([ESC_V, ...intoTurn(` ${SENTENCE}`).slice(0, 2)])
     expect(s.images).toEqual([PICTURE])
     expect(s.turns).toEqual([])
   })
@@ -240,9 +244,9 @@ describe('CODEX177 round 4: the sentence after a picture, checked after its Ente
     const s = sim()
     const logs: string[] = []
     expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, { ...s.deps, log: (m) => logs.push(m) }, OPTS)).toEqual({ outcome: 'sent' })
-    expect(datas(s.writes)).toEqual([ESC_V, ` ${SENTENCE}`, ENTER])
+    expect(datas(s.writes)).toEqual([ESC_V, ...intoTurn(` ${SENTENCE}`)])
     expect(s.turns).toEqual([{ text: `[Image #1]  ${SENTENCE}`, images: [PICTURE] }])
-    const enterAt = s.writes[2].at
+    const enterAt = s.writes[3].at
     expect(s.now - enterAt).toBeLessThan(500)
     expect(logs.filter((m) => /could not be read|no composer on screen/.test(m))).toEqual([])
   })
@@ -250,7 +254,7 @@ describe('CODEX177 round 4: the sentence after a picture, checked after its Ente
   it('an Enter taken as a line break leaves the picture and the sentence in the composer: sentence-not-sent, nothing taken back, no second Enter', async () => {
     const s = sim({ enterBreaksLine: true })
     expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, s.deps, OPTS)).toEqual({ outcome: 'sentence-not-sent' })
-    expect(datas(s.writes)).toEqual([ESC_V, ` ${SENTENCE}`, ENTER])
+    expect(datas(s.writes)).toEqual([ESC_V, ...intoTurn(` ${SENTENCE}`)])
     expect(s.images).toEqual([PICTURE])
     expect(s.turns).toEqual([])
   })
@@ -292,8 +296,9 @@ describe('what the rule never writes', () => {
         for (const d of datas(s.writes)) {
           expect(d).not.toBe(CTRL_C)
           expect(d).not.toBe(TAKE_BACK_KEY)
-          expect(d).not.toContain('\u001b[200~')
-          expect(d).not.toMatch(/[\\/]/)
+          // The "/" and the one paste are the turn rule's own keys; a picture goes by the key alone.
+          if (d !== '/' && !d.startsWith(TAKE_BACK_JOIN_KEY)) expect(d).not.toContain('\u001b[200~')
+          if (d !== '/') expect(d).not.toMatch(/[\\/]/)
         }
       }
     }
@@ -313,7 +318,7 @@ describe('the key through a press (a tab on another machine)', () => {
     const pressKey = async (k: string) => { pressed.push(k); s.deps.write(k); return 'sent' as const }
     expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, deps, { ...OPTS, pressKey })).toEqual({ outcome: 'sent' })
     expect(pressed).toEqual([ESC_V])
-    expect(rule).toEqual([` ${SENTENCE}`, ENTER])
+    expect(rule).toEqual(intoTurn(` ${SENTENCE}`))
   })
 
   it('the placeholder wait starts once the key is written, not when it was handed over', async () => {
@@ -430,17 +435,14 @@ describe('what held a wait that gave up (#859)', () => {
   }
   const SPIN = `${String.fromCharCode(0x280b)} work`
 
-  it('the busy row', async () => {
-    expect(await gaveUp(sim({ busyUntil: 60_000 }).deps)).toBe('the wait for a ready prompt gave up: its busy row; no key pressed')
-  })
-
-  it('a spinner title, with how long it has stood and whether it stands alone', async () => {
-    const clock = { sinceSetMs: 1_200, alone: true }
-    expect(await gaveUp({ ...sim().deps, readTitle: () => SPIN, titleClock: () => clock }))
-      .toBe('the wait for a ready prompt gave up: a spinner title, set 1.2 s ago, one frame after a title at rest; no key pressed')
-    expect(await gaveUp({ ...sim().deps, readTitle: () => SPIN, titleClock: () => ({ sinceSetMs: 90, alone: false }) }))
-      .toBe('the wait for a ready prompt gave up: a spinner title, set 0.1 s ago; no key pressed')
-    expect(await gaveUp({ ...sim().deps, readTitle: () => SPIN })).toBe('the wait for a ready prompt gave up: a spinner title; no key pressed')
+  // #880: a turn no longer holds a picture; a door that does wait for one to end still says so in these words.
+  it('the busy row, and a spinner title with how long it has stood and whether it stands alone', () => {
+    const lines = sim({ busyUntil: 60_000 }).deps.readScreen()
+    expect(waitHeldBy({ lines, title: null }, null)).toBe('its busy row')
+    const idle = sim().deps.readScreen()
+    expect(waitHeldBy({ lines: idle, title: SPIN }, null, { sinceSetMs: 1_200, alone: true })).toBe('a spinner title, set 1.2 s ago, one frame after a title at rest')
+    expect(waitHeldBy({ lines: idle, title: SPIN }, null, { sinceSetMs: 90, alone: false })).toBe('a spinner title, set 0.1 s ago')
+    expect(waitHeldBy({ lines: idle, title: SPIN }, null)).toBe('a spinner title')
   })
 
   it('a screen it could not read, no reading at all, text at the prompt, a question', async () => {

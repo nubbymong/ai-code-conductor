@@ -30,13 +30,12 @@ function composerRowIndex(lines: readonly ScreenLine[]): number {
   return -1
 }
 
-/** The image placeholder ("[Image #N]") when Codex's composer is ready and
- *  holds that placeholder and nothing else, as readCodexScreen reads a ready
- *  composer (no prompt up, no turn running by its row or by `title`, the
- *  footer under it); null otherwise. */
-export function codexImagePlaceholderShown(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null, title?: string | null): string | null {
-  const read = readCodexScreen(lines, models, { title })
-  return read.screen === 'ready' && IMAGE_PLACEHOLDER_RE.test(read.text) ? read.text : null
+/** The image placeholder ("[Image #N]") when Codex's composer holds that
+ *  placeholder and nothing else, as readCodexScreen reads the composer (no
+ *  prompt up), at rest or while a turn runs; null otherwise. */
+export function codexImagePlaceholderShown(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null): string | null {
+  const read = readCodexScreen(lines, models)
+  return (read.screen === 'ready' || read.screen === 'busy') && IMAGE_PLACEHOLDER_RE.test(read.text) ? read.text : null
 }
 
 /**
