@@ -165,7 +165,9 @@ describe('the window asks for a tab\'s earlier lines', () => {
       sent.length = 0
       ask(id)
       expect(messages(id).map((m) => m.text).filter(Boolean), reason).toEqual(['kept text'])
-      releaseCopy(id)
+      // The tab's close that follows lets go of it, though the run ended before.
+      kill(id)
+      expect(copyOf(id), `${reason}, then closed`).toBeNull()
     }
     for (const rest of [[], ['STOP'], [true], ['close']]) {
       const id = tab()
