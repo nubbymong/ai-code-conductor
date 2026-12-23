@@ -22,13 +22,16 @@
   they keep, ten rounds of wide and narrow. Judged: the window's typed-array
   bytes after forced collections, after round 1 and round 10, against 15 percent
   of what the wide lines would take.
-- ADR-009 note: renderer only. No preload, IPC handler, tool server, launch
-  argument, credential or updater code. It replaces one field of an xterm line
-  with a copy of the same numbers and sets one attribute on the terminal's
-  element; it reads none of a line's text. To attack: program output that makes
-  the walk miss lines or never end (output faster than the walk, the scrollback
-  cleared in the middle, a storm of resizes). The job has read-only permissions,
-  no secrets and actions pinned by commit.
+- ADR-009 note: no preload, IPC handler, tool server, launch argument,
+  credential or updater code. The memory mend is in the window alone: it replaces
+  one field of an xterm line with a copy of the same numbers and sets one
+  attribute on the terminal's element; it reads none of a line's text. To attack:
+  program output that makes the walk miss lines or never end (output faster than
+  the walk, the scrollback cleared in the middle, a storm of resizes). The job
+  has read-only permissions, no secrets and actions pinned by commit. One change
+  in the main process: the start's proof of the CONFIG folder's rights now hands
+  back its promise, because its two tests raced it; what it does, and when, is
+  unchanged.
 - Left for the next parts of #848: the terminals' graphics, the window's return
   to its own screen, one width for every tab, and 1,000 lines kept in the window
   with the older ones read back.
