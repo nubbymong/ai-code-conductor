@@ -29,13 +29,15 @@ function textOf(file: string): string | null | undefined {
   try { return fs.readFileSync(file, 'utf8') } catch { return null }
 }
 
-/** The start folder and its parents up to the project root, as Codex finds it by default: the first that holds
- *  `.git`; with none, the start folder alone. */
+/** The start folder and its parents up to the project root, as Codex finds it by default: the first whose `.git`
+ *  is a file, or a folder that holds HEAD; one that cannot be looked at is passed by. With none, the start folder
+ *  alone. */
 function foldersToRoot(start: string): string[] {
   const up: string[] = []
   for (let dir = start; ; dir = path.dirname(dir)) {
     up.push(dir)
-    if (statOf(path.join(dir, '.git')) !== undefined) return up
+    const git = statOf(path.join(dir, '.git'))
+    if (git && (!git.isDirectory() || statOf(path.join(dir, '.git', 'HEAD')))) return up
     if (path.dirname(dir) === dir) return [start]
   }
 }
