@@ -6,6 +6,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
   createHiddenOutputQueue,
+  quietScreenRead,
   HIDDEN_OUTPUT_FLUSH_MS,
   SCREEN_READ_LIVE_MS,
 } from '../../../src/renderer/components/terminal/hiddenOutputQueue'
@@ -352,6 +353,7 @@ describe('a replay that waits for the parse keeps its place (#848)', () => {
     h.state.visible = true
     h.q.push(' and more')
     h.parseOne() // 'before'
+    expect(quietScreenRead(() => h.q.prepareScreenRead()).behind, 'a quiet read too').toBe(true)
     expect(h.q.prepareScreenRead().behind).toBe(true)
     expect(h.writes).toEqual(['before', ''])
     h.parse()

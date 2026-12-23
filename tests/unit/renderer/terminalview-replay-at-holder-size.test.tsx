@@ -188,6 +188,7 @@ const frame = () => { const q = rafQueue; rafQueue = []; q.forEach((cb) => cb(0)
 const microtasks = async () => { for (let i = 0; i < 4; i++) await Promise.resolve() }
 
 const { default: TerminalView } = await import('../../../src/renderer/components/TerminalView')
+const { reportSpawnEnd } = await import('../../../src/renderer/utils/spawnEndNotice')
 
 let container: HTMLDivElement
 let root: Root
@@ -330,6 +331,39 @@ describe("a restored terminal's replay at its holder's size", () => {
     expect(written.slice(0, 3)).toEqual(['write queued before\r\n', `write ${REPLAY}`, 'write PS> '])
     expect(written).toHaveLength(4)
     expect(written[3]).toMatch(/^line /)
+  })
+
+  /** A hidden terminal whose replay waits for the parse of what it had queued, with more received after it. */
+  const replayWaiting = () => {
+    chunk('queued before\r\n')
+    notice({ cols: 103, rows: 27, length: REPLAY.length })
+    chunk(REPLAY)
+    chunk('PS> ')
+  }
+  /** What the terminal was given, but for the empty write that asks xterm for its word. */
+  const given = () => H.calls.filter((c) => c.startsWith('write ') || c.startsWith('line ')).filter((c) => c !== 'write ')
+  const inOrder = () => {
+    parseAll()
+    parseAll()
+    expect(given().slice(0, 3)).toEqual(['write queued before\r\n', `write ${REPLAY}`, 'write PS> '])
+    expect(given()).toHaveLength(4)
+    expect(given()[3]).toMatch(/^line /)
+  }
+
+  it('a launch that fails while its replay waits: its line comes after the replay and after what followed it', async () => {
+    let fail!: (e: Error) => void
+    spawn.mockImplementationOnce(() => new Promise<{ started: boolean }>((_done, reject) => { fail = reject }))
+    await mounted(false)
+    replayWaiting()
+    await act(async () => { fail(new Error('Claude Code CLI not found on PATH')); await microtasks() })
+    inOrder()
+  })
+
+  it('a start that ended elsewhere while its replay waits: its line comes after the replay and after what followed it', async () => {
+    await mounted(false)
+    replayWaiting()
+    await act(async () => { reportSpawnEnd('s-1', 'ended with nothing started'); await microtasks() })
+    inOrder()
   })
 
   it('a view torn down before the replay is parsed fits nothing and sends main no size', async () => {
