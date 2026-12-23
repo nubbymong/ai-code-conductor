@@ -2,8 +2,7 @@
 // one reader for the pages of Anthropic that Sentinel reads (the model list
 // page, sentinel/sentinel-model-article.ts, and Claude Code's changelog,
 // sentinel/sentinel-changelog.ts), and for the model file
-// (model-registry-remote.ts). The read of Codex's release notes stays as it is
-// (sentinel/sentinel-codex-changelog.ts). Deliberately narrow: https only, the
+// (model-registry-remote.ts). Deliberately narrow: https only, the
 // first address's origin and, on it, the caller's path (a redirect is followed
 // only within them, a few times at most, each hop checked here and never by the
 // transport), at most `maxBytes` whatever the reply says about its length, an
