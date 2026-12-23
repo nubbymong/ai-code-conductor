@@ -518,7 +518,7 @@ export type ClaudeMarkerEnter = ((typedLine: string) => Promise<boolean>) & { re
  * providers/claude/run-screen.ts, since 2.1.3-beta.18 section 4), which the
  * session input module's submitMarker asks for a Claude Code session only.
  */
-export function queueClaudeMarkerLine(sessionId: string, line: string, runLive: () => boolean, canvasId?: string, enter?: ClaudeMarkerEnter, reader?: ClaudeMarkerReader, waiting?: () => void): void {
+export function queueClaudeMarkerLine(sessionId: string, line: string, runLive: () => boolean, canvasId?: string, enter?: ClaudeMarkerEnter, reader?: ClaudeMarkerReader, waiting?: (over?: boolean) => void): void {
   let entry = chains.get(sessionId)
   if (!entry) {
     entry = { generation: 0, chain: Promise.resolve(), held: new Map(), entering: null, typed: 0, givenBack: 0, turnsBegun: 0 }
@@ -590,6 +590,8 @@ export function queueClaudeMarkerLine(sessionId: string, line: string, runLive: 
       })
     } finally {
       mine.held.delete(key)
+      // Typed or dropped: the tab no longer says that it waits.
+      waiting?.(true)
     }
     if (result === 'typed') {
       mine.typed++
