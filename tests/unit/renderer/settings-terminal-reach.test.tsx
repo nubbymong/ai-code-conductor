@@ -53,9 +53,10 @@ const LINES: Record<string, string> = {
 
 let container: HTMLDivElement
 let root: Root
-/** The settings as a user with these assistants on has them. */
+/** The settings as a user with these assistants on has them: a Codex choice
+ *  counts only once it was answered (the store drops it otherwise). */
 const inUse = (claudeEnabled: boolean, codexEnabled: boolean) =>
-  useSettingsStore.getState().hydrate({ ...DEFAULT_SETTINGS, claudeEnabled, codexEnabled })
+  useSettingsStore.getState().hydrate({ ...DEFAULT_SETTINGS, claudeEnabled, codexEnabled, codexAnswered: true })
 
 beforeEach(() => {
   save.mockClear()
