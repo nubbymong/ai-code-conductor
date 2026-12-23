@@ -66,7 +66,7 @@ describe('fetchChangelog: only the changelog itself, within a deadline (PR 4, th
     expect(said()).not.toContain('Access denied')
   })
 
-  it('the file as it is today fits several times over, and what is far past it is not read [host]', async () => {
+  it('the file as it is today fits several times over [host]', async () => {
     const grown = 'x'.repeat(4 * 1024 * 1024)
     net(reply(grown))
     expect(await fetchChangelog()).toBe(grown)
