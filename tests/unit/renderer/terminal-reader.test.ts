@@ -518,6 +518,27 @@ describe('when it is asked for and let go', () => {
     t.release()
   })
 
+  it('a first reading dropped because its tab was left is taken up when the tab is shown; a view at its bottom asks nothing', async () => {
+    const t = tab()
+    t.print(numbered(1, 3000))
+    t.state.onScreen = false
+    await t.scrollUp(0)
+    await until(() => t.made.length === 1 && t.made[0].disposed)
+    t.state.onScreen = true
+    t.reader.shownAgain()
+    for (let i = 0; i < 20; i++) await tick()
+    expect(t.state.requests).toBe(2)
+    await until(() => t.reader.shown() !== null)
+    t.reader.close()
+    t.live.scrollToBottom()
+    t.print(numbered(3001, 3010))
+    await parsed(t.live)
+    t.reader.shownAgain()
+    await tick()
+    expect(t.state.requests).toBe(2)
+    t.release()
+  })
+
   it('a mouse button held in the pane: the reader waits for its release', async () => {
     const t = tab()
     t.print(numbered(1, 3000))
