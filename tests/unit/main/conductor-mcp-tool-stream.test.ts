@@ -93,6 +93,9 @@ vi.mock('../../../src/main/webview-manager', async (importOriginal) => ({
 }))
 
 const server = await import('../../../src/main/conductor-mcp-server')
+const { logInfo, logWarn } = await import('../../../src/main/debug-logger')
+/** The lines `fn` (the mocked logger) was handed that hold `part`. */
+const said = (fn: typeof logInfo, part: string): string[] => vi.mocked(fn).mock.calls.map((c) => c.map(String).join(' ')).filter((l) => l.includes(part))
 const { AGENT_TOOL_ROWS } = await import('../../../src/main/conductor-tools-groups')
 const CANVAS_TOOL_NAMES = AGENT_TOOL_ROWS.canvas
 const VISION_TOOL_NAMES = AGENT_TOOL_ROWS.vision
@@ -381,6 +384,7 @@ describe('a stream reads a message as the /mcp route reads a body', () => {
     expect(server.serveToolStream('ts-invalid', link)).toBe(true)
     await link.initialized()
     const before = link.sent.length
+    vi.mocked(logWarn).mockClear()
     link.fromCli({ id: 12, method: 'tools/list' }) // no jsonrpc
     link.fromCli({ method: 'tools/list' }) // no id either: dropped
     link.fromCli({ jsonrpc: '2.0', id: 13, result: 5 }) // a malformed answer: answering it could answer the CLI's own call 13
@@ -392,6 +396,8 @@ describe('a stream reads a message as the /mcp route reads a body', () => {
     expect(link.sent.find((m) => m.id === 15)).toEqual(invalid(15))
     expect(link.sent).toHaveLength(before + 3)
     expect(link.closed).toBe(false)
+    // Each of the four is warned of once (#849), whether it could be answered or not.
+    expect(said(logWarn, 'JSON-RPC')).toEqual(Array(4).fill('[vision-mcp] A tool stream message of sid=ts-invalid is not a JSON-RPC message'))
   })
 
   it('a batch of 100 is taken; one of 101, which the /mcp route refuses, is refused whole: each call in it is answered Invalid Request', async () => {
@@ -405,11 +411,42 @@ describe('a stream reads a message as the /mcp route reads a body', () => {
     expect(hundred.map((m) => link.sent.find((s) => s.id === m.id))).toEqual(hundred.map((m) => ({ jsonrpc: '2.0', id: m.id, result: {} })))
     const before = link.sent.length
     const over = Array.from({ length: 101 }, (_, i) => ping(300 + i))
+    vi.mocked(logWarn).mockClear()
     link.fromCli(over)
     await until(() => answered(link, over.map((m) => m.id)), 'the answers to the batch of 101')
     await tick(30)
     expect(link.sent.slice(before)).toEqual(over.map((m) => invalid(m.id, 'Invalid Request: Batch must not exceed 100 messages')))
     expect(link.closed).toBe(false)
+    expect(said(logWarn, 'batch')).toEqual(['[vision-mcp] A tool stream batch of sid=ts-big-batch holds over 100 messages; refused'])
+  })
+})
+
+// The one line of a tool call (#849), written at its end. A polled tool writes none (ask-app-state-tool.test.ts).
+describe('a tool call writes one line, at its end', () => {
+  const call = async (sid: string): Promise<Json> => {
+    server.issueMcpSessionToken(sid, 'claude')
+    const link = newLink()
+    expect(server.serveToolStream(sid, link)).toBe(true)
+    await link.initialized()
+    vi.mocked(logInfo).mockClear()
+    vi.mocked(logWarn).mockClear()
+    return link.call(3, 'tools/call', { name: 'open_in_app_browser', arguments: { url: 'https://example.com/' } })
+  }
+
+  it('one that answers: one INFO line with its tool, session, outcome and length, and nothing at its start', async () => {
+    let atStart: string[] | null = null
+    pushed.mockImplementationOnce(() => { atStart = said(logInfo, 'tool='); return true })
+    expect((await call('ts-line')).result.isError).toBeFalsy()
+    expect(atStart).toEqual([])
+    expect(said(logInfo, 'tool=')).toEqual([expect.stringMatching(/^\[mcp\] tool=open_in_app_browser sid=ts-line transport=stream ok=true dur=\d+ms$/)])
+    expect(said(logWarn, 'tool=')).toEqual([])
+  })
+
+  it('one that throws: one WARN line with the error\'s message, and no INFO line', async () => {
+    pushed.mockImplementationOnce(() => { throw new Error('the pane is gone') })
+    expect((await call('ts-throw')).result.isError).toBe(true)
+    expect(said(logWarn, 'tool=')).toEqual([expect.stringMatching(/^\[mcp\] tool=open_in_app_browser sid=ts-throw transport=stream FAILED dur=\d+ms the pane is gone$/)])
+    expect(said(logInfo, 'tool=')).toEqual([])
   })
 })
 

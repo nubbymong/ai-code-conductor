@@ -18,7 +18,7 @@ const h = vi.hoisted(() => ({ resources: '', logs: [] as string[] }))
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.resources }))
 vi.mock('../../../src/main/debug-logger', () => ({
   logInfo: (...a: unknown[]) => { h.logs.push(a.map(String).join(' ')) },
-  logWarn: () => {}, logError: () => {}, logDebug: () => {},
+  logWarn: () => {}, logError: () => {},
 }))
 // A plain write in place of the owner-only one (only this test's folders).
 vi.mock('../../../src/main/account-profiles', async () => {

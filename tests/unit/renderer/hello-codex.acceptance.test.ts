@@ -49,7 +49,6 @@ const ok = () => Promise.resolve({ ok: true })
 ;(globalThis as any).window.electronAPI = {
   ...(globalThis as any).window.electronAPI,
   providerAccounts: { setEnabled: vi.fn(ok), discover: vi.fn(ok) },
-  debug: { isEnabled: vi.fn().mockResolvedValue(false) },
   dialog: { openFolder: vi.fn().mockResolvedValue(null) },
   credentials: { save: vi.fn(), delete: vi.fn() },
 }

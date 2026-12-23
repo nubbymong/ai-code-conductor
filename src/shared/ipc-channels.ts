@@ -67,10 +67,6 @@ export const IPC = {
   // on the clipboard) was pressed in a session, focused or not. No clipboard
   // content and no path: main reads the clipboard itself (src/main/paste).
   PASTE_IMAGE_KEY: 'paste:imageKey',
-  // Input diagnostics (#145): identify what an external tool actually sends.
-  // Enabled only when CCC_INPUT_DEBUG=1 is set for the main process.
-  DEBUG_INPUT_ENABLED: 'debug:inputEnabled',
-  DEBUG_LOG_INPUT: 'debug:logInput',
 
   // Credentials
   CREDENTIALS_SAVE: 'credentials:save',
@@ -133,13 +129,9 @@ export const IPC = {
   SENTINEL_RERUN: 'sentinel:rerun',
 
   // Debug
-  DEBUG_ON_DEBUG: 'claude:debug',
-  DEBUG_ENABLE: 'debug:enable',
-  DEBUG_DISABLE: 'debug:disable',
-  DEBUG_IS_ENABLED: 'debug:isEnabled',
   DEBUG_OPEN_FOLDER: 'debug:openFolder',
   // WP2 PR 4 (P4.4, row 56): a provider account's own log folders, beside the
-  // app's "Open log folder". Keyed by account id: main resolves every folder
+  // app's "Open logs folder". Keyed by account id: main resolves every folder
   // (the account's log folder, and the one its settings name when they name
   // one) and never takes a path from the renderer; replies name folder kinds,
   // never paths.

@@ -34,7 +34,6 @@ vi.mock('../../../src/renderer/stores/configStore', () => ({
 vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn() }))
 
 ;(window as any).electronAPI = {
-  debug: { isEnabled: vi.fn().mockResolvedValue(false) },
   dialog: { openFolder: vi.fn().mockResolvedValue(null) },
   credentials: { save: vi.fn(), delete: vi.fn() },
 }

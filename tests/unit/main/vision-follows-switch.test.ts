@@ -62,7 +62,7 @@ vi.mock('../../../src/main/update-watcher', () => ({
 }))
 
 vi.mock('../../../src/main/debug-logger', () => ({
-  logInfo: vi.fn(), logError: vi.fn(), logWarn: vi.fn(), logDebug: vi.fn(), logTrace: vi.fn(),
+  logInfo: vi.fn(), logError: vi.fn(), logWarn: vi.fn(),
 }))
 
 const vm = await import('../../../src/main/vision-manager')

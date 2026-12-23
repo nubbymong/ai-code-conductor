@@ -88,7 +88,6 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/ConfigHydrationNotice.tsx': 2,
     'src/renderer/components/ConfigLoadFailedNotice.tsx': 2,
     'src/renderer/components/DateField.tsx': 4,
-    'src/renderer/components/DebugPanel.tsx': 3,
     'src/renderer/components/EarlierAgents.tsx': 3,
     'src/renderer/components/ErrorBoundary.tsx': 1,
     'src/renderer/components/ExcalidrawModal.tsx': 1,

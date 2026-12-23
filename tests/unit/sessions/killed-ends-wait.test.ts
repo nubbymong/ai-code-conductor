@@ -16,7 +16,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({ lines: [] as string[] }))
 vi.mock('../../../src/main/debug-logger', () => ({
-  logWarn: () => {}, logDebug: () => {}, logError: () => {}, logInfo: (m: string) => { h.lines.push(m) },
+  logWarn: () => {}, logError: () => {}, logInfo: (m: string) => { h.lines.push(m) },
 }))
 vi.mock('../../../src/main/process-alive', () => ({ processGone: () => true }))
 

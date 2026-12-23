@@ -144,7 +144,6 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
     gpuRenderingEnabled: () => false,
   }
 })
-vi.mock('../../../src/renderer/utils/inputDiagnostics', () => ({ installInputDiagnostics: () => () => {}, describeBytes: () => '' }))
 vi.mock('../../../src/renderer/components/terminal', () => ({ ScrollToBottomButton: () => null }))
 vi.mock('../../../src/renderer/hooks/useStatuslineSubscription', () => ({ useStatuslineSubscription: () => {} }))
 vi.mock('../../../src/renderer/hooks/useEffortSubscription', () => ({ useEffortSubscription: () => {} }))
@@ -170,7 +169,6 @@ const spawn = vi.fn((_id: string, _opts: Record<string, unknown>) => Promise.res
     reconnectHeld: vi.fn(async () => 'restart'),
   },
   logsdb: { getResumeTarget: vi.fn(async () => null) },
-  inputDebug: { enabled: vi.fn(async () => false), log: vi.fn() },
   clipboard: { readText: vi.fn(async () => '') },
   ssh: { onSessionInfo: vi.fn(() => () => {}), onFlowState: vi.fn(() => () => {}) },
 }

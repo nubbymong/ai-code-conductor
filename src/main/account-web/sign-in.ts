@@ -990,7 +990,7 @@ export async function runSignIn(opts: RunSignInOpts): Promise<SignInState> {
           expiresAt: harvest.expiresAt,
           origin: 'system-browser',
         }
-        logInfo(`[account-web] ${profileId}: signed in as ${email}, ${harvest.cookies.length} cookie(s), ${harvest.dropped} dropped`)
+        logInfo(`[account-web] ${profileId}: signed in, ${harvest.cookies.length} cookie(s), ${harvest.dropped} dropped`)
         current = tag({ phase: 'done', profileId, session: acquired })
         return current
       }

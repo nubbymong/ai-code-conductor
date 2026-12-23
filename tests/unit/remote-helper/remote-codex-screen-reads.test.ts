@@ -23,7 +23,7 @@ import * as os from 'os'
 import * as path from 'path'
 
 vi.mock('../../../src/main/config-manager', () => ({ readConfig: () => ({}) }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
 vi.mock('../../../src/main/hooks/index', () => ({ getGateway: () => null }))
 vi.mock('../../../src/main/session-signals/hooks', () => ({ onHookEvent: () => () => {} }))
 

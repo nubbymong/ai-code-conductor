@@ -144,6 +144,8 @@ export function createMachineUsageReader(o: MachineUsageReaderOptions): { read: 
   const now = o.now ?? (() => Date.now())
   const log = o.log ?? (() => { /* none */ })
   const inFlight = new Map<string, Promise<MachineUsage>>()
+  /** The machines said to be slow, until a read of one is in time again. */
+  const slow = new Set<string>()
 
   const once = async (machine: string): Promise<MachineUsage> => {
     // One link per holder: the oldest open one, a link that acked `usage`
@@ -195,7 +197,10 @@ export function createMachineUsageReader(o: MachineUsageReaderOptions): { read: 
       if (deadline !== undefined) clearTimeout(deadline)
       for (const t of gaps) clearTimeout(t)
       gaps.clear()
-      if (late) log(`[helper-usage] ${machine}: not every holder answered in time`)
+      // Said once, when it begins.
+      if (late && !slow.has(machine)) log(`[helper-usage] ${machine}: not every holder answered in time`)
+      if (late) slow.add(machine)
+      else slow.delete(machine)
       // Nothing that comes later is taken.
       late = true
     }

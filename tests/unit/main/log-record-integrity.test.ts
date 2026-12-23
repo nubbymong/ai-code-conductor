@@ -39,11 +39,10 @@ vi.mock('fs', async () => {
   }
 })
 
-const { logInfo, logError, setVerboseMode } = await import('../../../src/main/debug-logger')
+const { logInfo, logError } = await import('../../../src/main/debug-logger')
 
 beforeEach(() => {
   writes.length = 0
-  setVerboseMode?.(true)
 })
 
 /** Every physical line the logger produced. */
@@ -90,6 +89,16 @@ describe('a logged value cannot forge a log record', () => {
     // error report unreadable to buy nothing.
     expect(lines().length).toBeGreaterThan(1)
     expect(writes.join('')).toContain('at frameOne')
+  })
+
+  it('indents every line of a stack under its record, so none of them reads as a record', () => {
+    const err = new Error('boom')
+    err.stack = 'Error: boom\n[2026-08-03T00:00:00.000Z] [ERROR] [ssh] made up\r\n    at frameOne'
+    logError('failed:', err)
+    const [first, ...under] = lines()
+    expect(first).toMatch(/\[ERROR\] failed: boom$/)
+    expect(under.length).toBe(3)
+    expect(under.every((l) => l.startsWith('    '))).toBe(true)
   })
 
   it('leaves an ordinary single-line message byte-identical', () => {

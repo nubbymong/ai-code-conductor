@@ -18,7 +18,7 @@ vi.mock('../../src/main/account-color', () => ({ decorateStatuslineWithColour: (
 vi.mock('../../src/main/providers/claude/telemetry', () => ({ notifyClaudeTelemetry: () => {} }))
 vi.mock('../../src/main/sentinel/index', () => ({ sentinelObserve: () => {} }))
 vi.mock('../../src/main/background-context', () => ({ isBackgroundContext: () => false }))
-vi.mock('../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {}, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {}, logError: () => {} }))
 
 const { deliverStatusPost } = await import('../../src/main/session-signals/status-post')
 const { startStatuslineWatcher } = await import('../../src/main/session-signals/status-file')

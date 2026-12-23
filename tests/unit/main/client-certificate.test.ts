@@ -16,7 +16,7 @@ import { parse } from '@babel/parser'
 const logged = vi.hoisted(() => [] as string[])
 vi.mock('../../../src/main/debug-logger', () => {
   const log = (...a: unknown[]): void => { logged.push(a.map(String).join(' ')) }
-  return { logInfo: log, logWarn: log, logError: log, logDebug: log }
+  return { logInfo: log, logWarn: log, logError: log }
 })
 
 const CC = await import('../../../src/main/client-certificate')

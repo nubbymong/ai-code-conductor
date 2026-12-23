@@ -665,7 +665,7 @@ describe('github-update', () => {
       }
     })
 
-    it('the channel the verbose logging baseline reads at start is the one the update check uses', () => {
+    it('the channel in effect is the saved choice, or else the build\'s own', () => {
       expect(getUpdateChannel()).toBe('beta')
       settingsOnDisk = { updateChannel: 'stable' }
       expect(getUpdateChannel()).toBe('beta')

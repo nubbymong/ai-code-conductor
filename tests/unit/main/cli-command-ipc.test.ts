@@ -40,7 +40,6 @@ vi.mock('../../../src/main/session-input', () => ({
 }))
 vi.mock('../../../src/main/help-workspace', () => ({ ensureHelpWorkspace: vi.fn(), helpWorkspaceDir: (dir: string) => `${dir}/help` }))
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => 'C:/res' }))
-vi.mock('../../../src/main/debug-capture', () => ({ logUserInput: vi.fn(), isDebugModeEnabled: () => true }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 vi.mock('../../../src/main/legacy-version-manager', () => ({ isVersionInstalled: () => true, installVersion: vi.fn() }))
 vi.mock('../../../src/main/services/pty-integrity-monitor', () => ({ getPtyIntegrityMonitor: () => null }))
@@ -56,7 +55,6 @@ vi.mock('../../../src/main/provider-launch-gate', () => ({ providerLaunchRefusal
 const { IPC } = await import('../../../src/shared/ipc-channels')
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
 const sessionInput = await import('../../../src/main/session-input')
-const debugCapture = await import('../../../src/main/debug-capture')
 const ptyManager = await import('../../../src/main/pty-manager')
 
 const mainFrame = { id: 'top' }
@@ -73,7 +71,6 @@ beforeEach(() => {
   h.commands = []
   h.answer = { delivered: true }
   vi.mocked(sessionInput.submitCliCommand).mockClear()
-  vi.mocked(debugCapture.logUserInput).mockClear()
   vi.mocked(ptyManager.writePty).mockClear()
 })
 

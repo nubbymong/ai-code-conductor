@@ -59,6 +59,7 @@
 // is never held here for good.
 
 import { logInfo, logWarn } from '../debug-logger'
+import { markerRefOf } from '../../shared/canvas-marker-line'
 
 /** How long the hook stream may stay silent while a marker is held, before it
  *  is flushed without a `Stop` (one that may never come). Counted from the
@@ -87,6 +88,12 @@ export const MARKER_FALLBACK_FLUSH_MS = 120_000
 
 /** Nothing sane queues this many; the cap stops a stuck session growing. */
 export const MARKER_QUEUE_MAX = 32
+
+/** A dropped marker as the log names it: its kind and length, never its words. */
+function droppedMarker(dropped: { line: string }): string {
+  const ref = markerRefOf(dropped.line)
+  return `${ref?.reviewId ? 'a review' : ref?.verdict ? 'an approval' : 'another'} marker of ${dropped.line.length} characters`
+}
 
 export interface MarkerQueueDeps {
   /** Deliver one line to the session's agent, with the canvas it was filed on
@@ -232,7 +239,7 @@ export class CanvasMarkerQueue {
       // the canvas, and an unbounded queue on a wedged session is worse than a
       // dropped stale line. Loud, because it should never happen.
       const dropped = s.pending.shift()
-      logWarn(`[canvas-marker] queue full for ${sessionId} -- dropped the oldest marker: ${dropped?.line}`)
+      logWarn(`[canvas-marker] queue full for ${sessionId} -- dropped the oldest: ${dropped ? droppedMarker(dropped) : 'none'}`)
       if (dropped) this.tellOverflowed(sessionId, dropped)
     }
     s.pending.push({ line, ...(canvasId !== undefined ? { canvasId } : {}) })
@@ -280,7 +287,7 @@ export class CanvasMarkerQueue {
     s.pending.splice(at === -1 ? s.pending.length : at, 0, { line, ...(canvasId !== undefined ? { canvasId } : {}), heldAgain: true })
     if (s.pending.length > MARKER_QUEUE_MAX) {
       const dropped = s.pending.shift()
-      logWarn(`[canvas-marker] queue full for ${sessionId} -- dropped the oldest marker: ${dropped?.line}`)
+      logWarn(`[canvas-marker] queue full for ${sessionId} -- dropped the oldest: ${dropped ? droppedMarker(dropped) : 'none'}`)
       if (dropped) this.tellOverflowed(sessionId, dropped)
     }
     logInfo(`[canvas-marker] agent turn is open for ${sessionId}, so a marker handed on is held again (${s.pending.length} pending)`)

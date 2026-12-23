@@ -56,7 +56,7 @@ vi.mock('../../../src/main/providers', () => {
   const provider = { deliverStatusline: () => {}, healGlobalStatusline: () => {} }
   return { getProvider: () => provider, tryGetProvider: () => provider }
 })
-vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {}, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {}, logError: () => {} }))
 vi.mock('../../../src/main/account-profiles', () => ({ listProfiles: () => [] }))
 vi.mock('../../../src/main/usage/account-usage', () => ({
   fetchAccountUsage: () => { throw new Error('a helper tab never starts a usage check') },

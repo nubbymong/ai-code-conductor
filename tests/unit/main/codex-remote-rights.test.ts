@@ -28,7 +28,7 @@ vi.mock('../../../src/main/providers/core', async (original) => {
   return { ...(await original<Record<string, unknown>>()), getProvider: () => provider, tryGetProvider: () => provider }
 })
 vi.mock('../../../src/main/sessions/session-directory', async (original) => ({ ...(await original<Record<string, unknown>>()), launchProviderOf: () => 'codex' }))
-vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {}, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {}, logError: () => {} }))
 
 const { dispatchHelperStatus, noteHelperRunFacts } = await import('../../../src/main/session-signals/helper-status')
 const { codexRemoteLaunch } = await import('../../../src/main/providers/codex/remote-launch')

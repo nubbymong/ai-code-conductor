@@ -193,7 +193,6 @@ vi.mock('../../../src/renderer/stores/pasteHintStore', () => {
   const st = { show: () => {}, notify: (id: string, notice: unknown) => { H.state.notices.push([id, notice]) } }
   return { usePasteHintStore: Object.assign((sel: any) => sel(st), { getState: () => st }) }
 })
-vi.mock('../../../src/renderer/utils/inputDiagnostics', () => ({ installInputDiagnostics: () => () => {}, describeBytes: () => '' }))
 vi.mock('../../../src/renderer/components/terminal', () => ({ ScrollToBottomButton: () => null }))
 vi.mock('../../../src/renderer/hooks/useStatuslineSubscription', () => ({ useStatuslineSubscription: () => {} }))
 vi.mock('../../../src/renderer/hooks/useEffortSubscription', () => ({ useEffortSubscription: () => {} }))
@@ -212,7 +211,6 @@ vi.mock('../../../src/renderer/hooks/useCursorLayerVisibility', () => ({ useCurs
     onData: vi.fn(() => () => {}),
     onExit: vi.fn(() => () => {}),
   },
-  inputDebug: { enabled: vi.fn(async () => false), log: vi.fn() },
   clipboard: { readText: vi.fn(async () => 'hello'), writeProgramCopy: vi.fn(async () => true) },
   ssh: { onSessionInfo: vi.fn(() => () => {}), onFlowState: vi.fn(() => () => {}) },
 }
@@ -786,7 +784,6 @@ describe('a copy a program sends to the terminal', () => {
 
   it('what is copied goes to no log', async () => {
     const consoles = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}))
-    vi.mocked((window as any).electronAPI.inputDebug.log).mockClear()
     try {
       const term = await mount({ ssh: true })
       await click(term)
@@ -794,7 +791,7 @@ describe('a copy a program sends to the terminal', () => {
       await pass(2001)
       await copies(term, 'a second secret, dropped')
       expect(written()).toHaveBeenCalledTimes(1)
-      const logged = JSON.stringify([...consoles.map((c) => c.mock.calls), vi.mocked((window as any).electronAPI.inputDebug.log).mock.calls])
+      const logged = JSON.stringify(consoles.map((c) => c.mock.calls))
       expect(logged).not.toContain('secret')
     } finally {
       consoles.forEach((c) => c.mockRestore())

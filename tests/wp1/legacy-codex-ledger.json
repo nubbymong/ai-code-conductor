@@ -1,7 +1,7 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "13ddaab9a1ed18234b0162c4de51bb8140dcd1d451724f25efde0e031ed950bf",
+  "manifestPathDigest": "c0625bf4964d029b1a121dd01ef554e36e565736a5bf65d9cdb055715db93bcf",
   "manifestHead": "19206fa5c13e3277ba2c11c0f7559608c9ab82b2",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
@@ -521,6 +521,21 @@
       "path": "tests/unit/verify-release-parser.test.ts",
       "disposition": "delete",
       "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.40 deleted this baseline test with the live SSH phase of scripts/verify-release.mjs, whose output it read; the session helper is proved against real machines by CI's own legs (tests/live/remote-windows-host.live.ts is one)"
+    },
+    {
+      "path": "tests/unit/main/debug-logger-levels.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.43 deleted this baseline test with the Verbose switch: the debug and trace levels it held are gone, and what a line may hold is held by tests/unit/main/log-clean.test.ts"
+    },
+    {
+      "path": "tests/unit/main/debug-logger-statusline-redact.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.43 deleted this baseline test with redactStatuslinePayload, which no code called; every line is cleaned in one place, held by tests/unit/main/log-clean.test.ts"
+    },
+    {
+      "path": "tests/unit/renderer/input-diagnostics.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.43 deleted this baseline test with the input diagnosis it tested, whose question (#145) is answered"
     }
   ],
   "entries": [
@@ -8497,6 +8512,16 @@
       "note": ""
     },
     {
+      "path": "tests/unit/architecture/log-no-private-text.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 test (tests/unit/architecture/log-no-private-text.test.ts): reads the log calls of src/main that it can know by name, and lists those that put a value of one of its listed names into a message, each with its reason; holds that none of the calls it reads puts an account's address in, and that no file of src names what went with the Verbose switch (WP1.2)",
+      "note": "created by 2.1.3-beta.43 lane LOGV43 PR 1; it reads source files only, starts no process and writes nothing; Codex is named in three of its listed entries"
+    },
+    {
       "path": "tests/unit/architecture/menus-register-over-native-panes.test.ts",
       "predicates": [
         "P13"
@@ -10265,6 +10290,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.19 section 2 test (tests/unit/main/local-launch-third-provider.test.ts): a stand-in third provider registered as a package only starts its own program by its local launch group, and its take-over, serving and unbind call its own lifecycle object, never Claude Code's or Codex's (WP1.68)",
       "note": "created by 2.1.3-beta.19 section 2; the provider id list mocked to add the stand-in; nothing started"
+    },
+    {
+      "path": "tests/unit/main/log-clean.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 test (tests/unit/main/log-clean.test.ts): made-up texts driven through logInfo, logWarn, logError and a line of a worker say what may stand in app.log, package names with their versions staying as written (WP1.2)",
+      "note": "created by 2.1.3-beta.43 lane LOGV43 PR 1; every value in it is made up and assembled at run time; a Codex package name and option are among its texts"
     },
     {
       "path": "tests/unit/main/logging-switch-wiring.test.ts",

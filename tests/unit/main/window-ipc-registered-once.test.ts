@@ -181,7 +181,7 @@ describe('index.ts wiring pinned by shape', () => {
       expect(src.slice(i, src.indexOf('\n', i)).trim()).toMatch(/^(registerResumeHandlers\(\)|registerLogsWipeHandlers\(getWindow\))$/)
     }
     expect(wipe).toBeGreaterThan(resume)
-    expect(wipe).toBeLessThan(at('    registerDebugHandlers()'))
+    expect(wipe).toBeLessThan(at('    registerDebugHandlers(getWindow)'))
     expect(wipe).toBeLessThan(at('    registerLogs2Handlers(getWindow, '))
     expect(wipe).toBeLessThan(at('initLogging({'))
     // ...and nothing that can throw may be inserted into the gap.

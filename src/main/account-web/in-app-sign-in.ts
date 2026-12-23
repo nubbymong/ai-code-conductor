@@ -684,7 +684,7 @@ export async function runInAppSignIn(args: InAppSignInArgs): Promise<InAppSignIn
     expiresAt: r.expiresAt,
     origin: 'in-app',
   }
-  logInfo(`[account-web] ${profileId}: signed in as ${r.email ?? '(email pending)'} via in-app window`)
+  logInfo(`[account-web] ${profileId}: signed in via the in-app window`)
   return { ok: true, session }
 }
 

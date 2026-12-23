@@ -38,7 +38,7 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => ({
   registerSetupHandlers: () => {},
 }))
 vi.mock('../../../src/main/debug-logger', () => ({
-  logInfo: vi.fn(), logError: vi.fn(), logWarn: vi.fn(), logDebug: vi.fn(), logTrace: vi.fn(),
+  logInfo: vi.fn(), logError: vi.fn(), logWarn: vi.fn(),
 }))
 
 // Only the named file fails, and only on READ. Everything else — the atomic

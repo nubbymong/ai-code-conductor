@@ -50,8 +50,7 @@ vi.mock('../../../src/main/debug-logger', () => ({
   logInfo: (...a: unknown[]) => { h.logs.push(['INFO', ...a].map(String).join(' ')) },
   logWarn: (...a: unknown[]) => { h.logs.push(['WARN', ...a].map(String).join(' ')) },
   logError: (...a: unknown[]) => { h.logs.push(['ERROR', ...a].map(String).join(' ')) },
-  logDebug: () => {}, logTrace: () => {}, setVerboseMode: () => {}, isVerboseMode: () => false, setVerboseBaseline: () => {},
-  setTraceMode: () => {}, isTraceMode: () => false, installGlobalErrorHandlers: () => {}, closeDebugLogger: () => {},
+  installGlobalErrorHandlers: () => {}, closeDebugLogger: () => {},
 }))
 vi.mock('../../../src/main/config-manager', () => ({ readConfig: h.rec('readConfig', () => null) }))
 vi.mock('../../../src/main/session-registry', () => ({ updateSessionMeta: h.rec('updateSessionMeta') }))

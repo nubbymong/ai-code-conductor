@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-23T06:39:42.621Z",
-  "head": "19206fa5c13e3277ba2c11c0f7559608c9ab82b2",
-  "tree": "dea34d9bb32daa0232d7a10248d875cecbca5be7",
-  "scannedWorkingTree": false,
+  "generatedAt": "2026-12-23T07:21:30.801Z",
+  "head": "0ae1b5b3cd6c3649e5c126119ff0b5a752f48132",
+  "tree": "528ac22c12690db057bee6bd93e6ae4c5e18337d",
+  "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -117,8 +117,8 @@
     "^package-lock\\.json$"
   ],
   "trackedFileCount": 6270,
-  "excludedFileCount": 1157,
-  "scannedFileCount": 5113,
+  "excludedFileCount": 1158,
+  "scannedFileCount": 5112,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1388,
-  "pathDigest": "13ddaab9a1ed18234b0162c4de51bb8140dcd1d451724f25efde0e031ed950bf",
+  "matchedPathCount": 1390,
+  "pathDigest": "c0625bf4964d029b1a121dd01ef554e36e565736a5bf65d9cdb055715db93bcf",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -5583,6 +5583,13 @@
       "lineCount": 5
     },
     {
+      "path": "tests/unit/architecture/log-no-private-text.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 4
+    },
+    {
       "path": "tests/unit/architecture/menus-register-over-native-panes.test.ts",
       "predicates": [
         "P13"
@@ -6847,6 +6854,13 @@
         "P13"
       ],
       "lineCount": 15
+    },
+    {
+      "path": "tests/unit/main/log-clean.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
     },
     {
       "path": "tests/unit/main/logging-switch-wiring.test.ts",

@@ -270,7 +270,7 @@ The Tokenomics cost index is separate and is not affected by that switch.
   can find its copies again to remove them. In either folder it rewrites or
   removes only the skill folders it marked as its own, never through a link,
   and never a skill of yours with the same name.
-- **Debug Logging reads each Codex account's own folders.** It reads the
+- **App log, in Settings, reads each Codex account's own folders.** It reads the
   account's `config.toml` for its `log_dir` setting, then opens the account's
   log folder, or shows the `log_dir` folder selected in the folder that holds
   it. Nothing of it leaves your machine.

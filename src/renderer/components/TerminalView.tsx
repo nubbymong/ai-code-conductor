@@ -83,7 +83,6 @@ import { tabRunStamp, sessionRunStamp } from './TabToast'
 import { sayConversationResumed } from '../utils/conversationResumed'
 import { LAUNCH_NOTE_MS, TOAST_WORDS, TOAST_MS, COPY_NOT_TAKEN_WHY } from '../lib/tab-toast-words'
 import { sayStartedWithoutAppTools, startedWithoutAppTools } from '../utils/startedWithoutAppTools'
-import { installInputDiagnostics, describeBytes } from '../utils/inputDiagnostics'
 import { ScrollToBottomButton } from './terminal'
 import { useStatuslineSubscription } from '../hooks/useStatuslineSubscription'
 import { useEffortSubscription } from '../hooks/useEffortSubscription'
@@ -339,9 +338,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   // for the flush when it is shown below. The init effect's own closures use
   // that run's queue directly.
   const hiddenOutputRef = useRef<HiddenOutputQueue | null>(null)
-  // Whether #145 input diagnostics are on, readable from the init effect's
-  // long-lived onData closure.
-  const inputDiagRef = useRef(false)
   // #21: the http/https link under the cursor, owned by a LinkHoverControl
   // (terminalLinks.ts) rather than xterm's own decorations: xterm clears and
   // re-asks the hovered link on every viewport re-render, which strobed the
@@ -664,24 +660,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     }
   }, [isActive, terminalReady])
 
-
-  // Input diagnostics (#145), opt-in via CCC_INPUT_DEBUG=1. Active session only,
-  // so one dictation run yields one readable trace rather than N interleaved
-  // copies. Answers what an external tool ACTUALLY sends — see
-  // inputDiagnostics.ts for why measuring had to replace reasoning here.
-  useEffect(() => {
-    if (!isActive || !terminalReady) return
-    const container = xtermContainerRef.current
-    if (!container) return
-    let dispose: (() => void) | null = null
-    let cancelled = false
-    void window.electronAPI.inputDebug.enabled().then((on) => {
-      if (!on || cancelled) return
-      inputDiagRef.current = true
-      dispose = installInputDiagnostics(container, (line) => window.electronAPI.inputDebug.log(`[${sessionId}] ${line}`))
-    }).catch(() => { /* diagnostics are never load-bearing */ })
-    return () => { cancelled = true; inputDiagRef.current = false; dispose?.() }
-  }, [isActive, terminalReady, sessionId])
 
   useEffect(() => {
     if (!terminalReady) return
@@ -1936,16 +1914,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // comes from PTY output; un-ack on real keystrokes. Provider sessions use
         // the hook-driven attention source (attention-source.ts) instead.
         if (shellOnly && !isControlReportOnly(data)) attentionAckedRef.current = false
-        // #145 diagnostics: record what actually leaves for the PTY. The write path
-        // is identical for shell and Claude sessions, so when the same dictation
-        // lands in PowerShell but not in Claude, this line is what proves whether
-        // the bytes handed to claude.exe were correct and complete. Control reports
-        // are skipped — they'd bury the real input.
-        if (inputDiagRef.current && !isControlReportOnly(data)) {
-          window.electronAPI.inputDebug.log(
-            `[${sessionId}] pty:write ${shellOnly ? 'shell' : 'claude'} ${describeBytes(data)}`,
-          )
-        }
         // Focus-report chunks (RC8): the TUI answers \x1b[I / \x1b[O with a
         // small redraw. Grace the working pill so a session click/switch does
         // not flash it — the exact-match twin of the main process's sleep-moon

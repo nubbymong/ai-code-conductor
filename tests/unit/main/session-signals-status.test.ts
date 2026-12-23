@@ -68,7 +68,7 @@ vi.mock('../../../src/main/providers', () => {
 // The logger's warnings are kept, so a case can count the fan-out's own lines.
 vi.mock('../../../src/main/debug-logger', () => ({
   logWarn: (...a: unknown[]) => { h.warns.push(a.map(String).join(' ')) },
-  logInfo: () => {}, logError: () => {}, logDebug: () => {},
+  logInfo: () => {}, logError: () => {},
 }))
 
 const { deliverStatusPost } = await import('../../../src/main/session-signals/status-post')

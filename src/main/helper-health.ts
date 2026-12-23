@@ -180,6 +180,8 @@ interface HolderState {
    *  ask with no answer: the change is taken from it. */
   lastErrors: number | null
   errorsSince: number
+  /** Said that it gives no report, until it gives one again. */
+  silent?: boolean
 }
 
 export interface HelperHealthOptions {
@@ -231,6 +233,15 @@ export class HelperHealthCollector {
     this.since = this.now()
   }
 
+  /** A pass nobody waits for. One that fails is said once, until one succeeds. */
+  private passFailed = false
+  private pass(): Promise<void> {
+    return this.sweep().then(() => { this.passFailed = false }, (err: unknown) => {
+      if (!this.passFailed) this.log(`[helper-health] a pass failed: ${err instanceof Error ? err.message : String(err)}`)
+      this.passFailed = true
+    })
+  }
+
   /** The overlay is open: it read within HELPER_HEALTH_WATCH_MS. */
   watching(): boolean {
     return this.now() - this.watchedAt < HELPER_HEALTH_WATCH_MS
@@ -245,7 +256,7 @@ export class HelperHealthCollector {
   async read(watching: boolean, wait = true): Promise<HelperHealthSnapshot> {
     if (watching) this.watchedAt = this.now()
     if (!wait) {
-      void this.sweep().catch((err: unknown) => this.log(`[helper-health] a pass failed: ${err instanceof Error ? err.message : String(err)}`))
+      void this.pass()
       return this.snapshot()
     }
     await this.sweep()
@@ -319,7 +330,9 @@ export class HelperHealthCollector {
       h.report = null
       h.readAt = null
       h.errorsSince = 0
-      this.log(`[helper-health] ${h.machine}: no report (${why})`)
+      // Said once, when it begins, not at every ask while it stays so.
+      if (!h.silent) this.log(`[helper-health] ${h.machine}: no report (${why})`)
+      h.silent = true
     }
     let asked: Promise<{ reply: unknown; size: number }>
     try {
@@ -349,6 +362,7 @@ export class HelperHealthCollector {
           h.lastErrors = report.errors
           h.report = report
           h.readAt = this.now()
+          h.silent = false
         }
         resolve()
       }, (err: unknown) => {
@@ -449,7 +463,7 @@ export class HelperHealthCollector {
     if (this.timer !== undefined) return
     const next = (): void => {
       this.timer = setTimeout(() => {
-        void this.sweep().catch((err: unknown) => this.log(`[helper-health] a pass failed: ${err instanceof Error ? err.message : String(err)}`)).finally(() => { if (this.timer !== undefined) next() })
+        void this.pass().finally(() => { if (this.timer !== undefined) next() })
       }, this.watching() ? HELPER_HEALTH_OPEN_EVERY_MS : HELPER_HEALTH_CLOSED_EVERY_MS)
       this.timer.unref?.()
     }

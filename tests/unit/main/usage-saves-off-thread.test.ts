@@ -66,7 +66,6 @@ vi.mock('../../../src/main/debug-logger', () => ({
   logInfo: () => {},
   logError: () => {},
   logWarn: (m: string) => { h.logs.push(m) },
-  logDebug: () => {},
 }))
 
 // Today's path of a config write and of the history's: stage, then rename, counted.

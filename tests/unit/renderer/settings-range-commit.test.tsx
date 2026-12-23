@@ -50,7 +50,6 @@ vi.mock('../../../src/renderer/stores/accountProfilesStore', () => {
 
 if (typeof window !== 'undefined') {
   (window as any).electronAPI = {
-    debug: { isEnabled: vi.fn().mockResolvedValue(false) },
     accountProfiles: { globalEmail: vi.fn().mockResolvedValue(null) },
   }
 }

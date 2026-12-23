@@ -6,7 +6,7 @@ import { HelperHealthCollector } from '../helper-health'
 import { createMachineUsageReader } from '../helper-usage'
 import { createAppUsageReader } from '../services/app-usage'
 import { openHolderLinks } from '../session-helper/connection'
-import { logDebug } from '../debug-logger'
+import { logWarn } from '../debug-logger'
 
 /** What the helpers' channel needs of the collector (src/main/helper-health.ts). */
 export type HelperHealthSource = Pick<HelperHealthCollector, 'read'>
@@ -25,7 +25,7 @@ let helpers: HelperHealthCollector | null = null
  *  made at the handlers' registration, and asking in the background from then. */
 function helperHealth(): HelperHealthCollector {
   if (!helpers) {
-    helpers = new HelperHealthCollector({ links: openHolderLinks, log: (line) => logDebug(line) })
+    helpers = new HelperHealthCollector({ links: openHolderLinks, log: (line) => logWarn(line) })
     helpers.start()
   }
   return helpers
@@ -35,7 +35,7 @@ function helperHealth(): HelperHealthCollector {
  *  and neither rides the collector above. */
 function usageReaders(): UsageSource {
   const appReader = createAppUsageReader({ metrics: () => app.getAppMetrics() })
-  const machineReader = createMachineUsageReader({ links: openHolderLinks, log: (line) => logDebug(line) })
+  const machineReader = createMachineUsageReader({ links: openHolderLinks, log: (line) => logWarn(line) })
   return { app: () => appReader.read(), machine: (key) => machineReader.read(key) }
 }
 
@@ -73,11 +73,16 @@ export function registerServiceHealthHandlers(
   const helpersSource = source()
   ipcMain.handle(IPC.HELPER_HEALTH_GET, async (_e, watching: unknown, wait: unknown): Promise<HelperHealthSnapshot> => helpersSource.read(watching === true, wait !== false))
   const reads = usage()
+  // Said once when the reading stops, not at every ask while it stays so.
+  let appNotRead = false
   ipcMain.handle(IPC.APP_USAGE_GET, async (): Promise<AppUsage> => {
     try {
-      return await reads.app()
+      const read = await reads.app()
+      appNotRead = false
+      return read
     } catch (err) {
-      logDebug(`[app-usage] not read: ${(err as Error)?.message ?? String(err)}`)
+      if (!appNotRead) logWarn(`[app-usage] not read: ${(err as Error)?.message ?? String(err)}`)
+      appNotRead = true
       return noAppUsage()
     }
   })

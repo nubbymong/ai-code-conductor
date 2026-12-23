@@ -19,7 +19,7 @@ const ui = vi.hoisted(() => ({
 // The app's own data folder: one of this test's own. Only an export on macOS writes in it.
 const own = vi.hoisted(() => ({ dir: '', log: [] as string[] }))
 vi.mock('../../../src/main/data-paths', () => ({ getDataDirectory: () => own.dir }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: (l: string) => { own.log.push(l) }, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: (l: string) => { own.log.push(l) }, logError: () => {} }))
 vi.mock('electron', () => ({
   dialog: ui.dialog,
   shell: ui.shell,

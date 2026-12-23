@@ -422,7 +422,7 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
     // doubling escaped U+0027 only, and this value is concatenated
     // straight into the same launch line the quoting fix hardened.
     agentsFlag = ` --agents ${quoteArgForShell(agentsJson, os.platform() === 'win32')}`
-    logInfo(`[pty] Agents flag for ${sessionId}: ${agentsFlag.slice(0, 200)}...`)
+    logInfo(`[pty] Agents for ${sessionId}: ${agentTemplates.length} given on the command line (${agentsFlag.length} characters)`)
   }
 
   // The launch (claude-direct-launch.ts). #556, a direct start: Claude Code

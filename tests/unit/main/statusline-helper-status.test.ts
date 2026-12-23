@@ -29,7 +29,7 @@ vi.mock('../../../src/main/providers', () => {
   const provider = { deliverStatusline: () => {}, healGlobalStatusline: () => {} }
   return { getProvider: () => provider, tryGetProvider: () => provider }
 })
-vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {}, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {}, logError: () => {} }))
 
 const { dispatchHelperStatus, noteHelperNoReading } = await import('../../../src/main/session-signals/helper-status')
 const { startStatuslineWatcher } = await import('../../../src/main/session-signals/status-file')

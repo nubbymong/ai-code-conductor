@@ -6,6 +6,7 @@ import { systemTool, windowsStartCommand } from './windows-programs'
 import { CLAUDE_NOT_ON_PATH, claudeFolderForPath, claudeFoundByLastProbe, claudeProbeInFlight, findClaudeOnWindowsAsync, recentClaudeOnWindows, type ClaudeCliProbe } from './claude-cli-probe'
 import { StringDecoder } from 'string_decoder'
 import { logInfo, logError } from './debug-logger'
+import { optionNames } from './log-clean'
 import { withProfileHome } from './pty-manager'
 import { launchRefusalText } from './launch-refusal'
 import { gateManagedLaunch, peekGateVerdict } from './managed-launch-diagnostics'
@@ -464,7 +465,7 @@ function runHeadless(
   const held = quitHold<HeadlessResult>('a headless Claude Code run')
   if (held) return signal ? Promise.race([held, answerOnAbort(signal)]) : held
   return new Promise((resolve) => {
-    logInfo(`[claude-headless] Spawning: claude ${args.join(' ')}${stdinData ? ' (with stdin)' : ''}${home ? ' (account home)' : ''}`)
+    logInfo(`[claude-headless] Spawning: claude ${optionNames(args)}${stdinData ? ' (with stdin)' : ''}${home ? ' (account home)' : ''}`)
 
     const proc = spawn(start.file, start.args, start.opts)
 

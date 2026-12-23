@@ -927,7 +927,7 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
     expect(said).not.toMatch(/developer instructions|the app writes nothing there/)
     // 2.1.3-beta.34 (lane MB): the Memory page v2 reads Claude Code's memory only,
     // and no longer reads the Logs index.
-    expect(privacy).toMatch(/\*\*Debug Logging reads each Codex account's own folders\.\*\*/)
+    expect(privacy).toMatch(/\*\*App log, in Settings, reads each Codex account's own folders\.\*\*/)
     expect(said).toMatch(/The Memory page reads Claude Code's memory and rules/)
     expect(said).toMatch(/never a note's name or a file's text/)
     expect(said).toMatch(/the time the Memory page last read each machine/)

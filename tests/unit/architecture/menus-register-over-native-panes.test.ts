@@ -78,8 +78,7 @@
 //    active terminal's chords, Tab containment (a hidden surface has no tab
 //    stops) and the canvas library's / and Escape (they act only on its own
 //    search box, which a hidden tab cannot focus, and take / from no field);
-//  - outside the app window (the Snap overlay's own window), or not mounted
-//    anywhere (DebugPanel).
+//  - outside the app window (the Snap overlay's own window).
 // The Agent Canvas listeners that heard keys from a canvas in a hidden session
 // (the canvas pane's Escape and ArrowUp, and its zoom chord, the evidence
 // recall's arrow keys, the history menu's Escape) ask useSurfaceOnScreen()
@@ -116,8 +115,6 @@ const HOOKS = new Set(['useOccludesNativePanes', 'useMenuOccludesNativePanes'])
 const ALLOWED: Record<string, string> = {
   'src/renderer/components/command-bar/chips.tsx#ReservedLabel':
     'an invisible measuring span parked off-screen (left: -9999) to read a label width; nothing is ever drawn there',
-  'src/renderer/components/DebugPanel.tsx#DebugPanel':
-    'not mounted anywhere in the app: nothing imports it',
   'src/renderer/onboarding/OnboardingHarness.tsx#BackToSetup':
     'a status card that stays up for as long as setup steps aside for a terminal (minutes, not a menu); holding the flag would freeze any pane as a still image for all that time',
   'src/renderer/components/ResumeSessionsPrompt.tsx#ResumeSessionsPrompt':
@@ -147,8 +144,7 @@ const PINNED: Record<string, number> = {
  * full): the component or hook is drawn outside every tab (the window-level
  * overlays, the sidebar, the tab strip, the footer); the listener is an
  * app-wide shortcut; it already acts only for what is on screen by its own
- * check; or it is outside the app window (the Snap overlay) or not mounted
- * anywhere (DebugPanel). The canvas library is the one Agent Canvas entry
+ * check; or it is outside the app window (the Snap overlay). The canvas library is the one Agent Canvas entry
  * left: its keys act only on its own search box (the other canvas listeners
  * ask useSurfaceOnScreen()).
  * Keyed `<path from the repo root>#<the component, hook or function that adds
@@ -188,8 +184,6 @@ const KEYS_OUTSIDE_TABS: Record<string, { listeners: number; why: string }> = {
     "the terminal's copy and paste chords: each terminal acts only while it is the active, shown one (opts.isActive) and no modal is open" },
   'src/renderer/snap-overlay/overlay-page.ts#startOverlayPage': { listeners: 1, why:
     "the Snap overlay's own window, not the app window: it has no tabs" },
-  'src/renderer/components/DebugPanel.tsx#DebugPanel': { listeners: 1, why:
-    'not mounted anywhere in the app: nothing imports it' },
   'src/renderer/components/CanvasLibrary.tsx#CanvasLibrary': { listeners: 1, why:
     "Agent Canvas: its / and Escape act only on the library's own search box, which a hidden tab cannot focus, and / is taken from no field" },
 }
@@ -224,8 +218,6 @@ const DRAWN_FROM: Record<string, string[]> = {
   'src/renderer/onboarding/HelloCodex.tsx#HelloCodex': ['src/renderer/App.tsx', 'src/renderer/onboarding/HelloCodex.tsx', 'src/renderer/onboarding/OnboardingHarness.tsx'],
   'src/renderer/onboarding/CodexReconfirmPage.tsx#CodexReconfirmPage': ['src/renderer/App.tsx'],
   'src/renderer/onboarding/CodexReplacePage.tsx#CodexReplacePage': ['src/renderer/App.tsx'],
-  // nothing draws it
-  'src/renderer/components/DebugPanel.tsx#DebugPanel': [],
 }
 
 /**

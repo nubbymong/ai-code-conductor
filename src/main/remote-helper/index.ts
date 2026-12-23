@@ -61,6 +61,7 @@
  * needs.
  */
 import type { IPty } from 'node-pty'
+import { cleanLogText } from '../log-clean'
 import { IPC, ptyUsualPathNoteChannel } from '../../shared/ipc-channels'
 import { typeLaunchFirstCommand } from '../session-input/first-command'
 import { REMOTE_ROUTE_REASONS, SSH_THROUGH_HELPER, isUnderTmuxReason, routeNoteOf, routeStateLine, type RemoteActionResult, type RemoteMachineSessions } from '../../shared/remote-machines'
@@ -902,7 +903,7 @@ export async function updateRemoteProgram(sessionId: string, providerId: string,
   if (!m) return { ok: false, reason: UPDATE_FAILURE_WORDS.noHelper, line: UPDATE_FAILURE_WORDS.noHelper }
   const result = await updateOnMachine({ runner: d.runner, installId: d.machines.installId(), log: d.log }, m, provider, version)
   if (!result.ok) {
-    d.log(`[remote-helper] ${sessionId}: the install step on ${result.machine ?? 'its machine'} failed (${result.reason}): ${result.line}`)
+    d.log(`[remote-helper] ${sessionId}: the install step on ${result.machine ?? 'its machine'} failed (${result.reason}): ${cleanLogText(result.line, 200)}`)
     return result
   }
   try { await d.machines.check(m.did) } catch (err) { d.log(`[remote-helper] ${sessionId}: the Check after the install step did not run (${(err as Error).message})`) }

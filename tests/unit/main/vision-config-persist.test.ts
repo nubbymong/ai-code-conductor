@@ -46,7 +46,7 @@ vi.mock('../../../src/main/vision-manager', () => ({
 }))
 vi.mock('../../../src/main/update-watcher', () => ({ isPackagedApp: () => false }))
 vi.mock('../../../src/main/debug-logger', () => ({
-  logInfo: vi.fn(), logError: vi.fn(), logWarn: vi.fn(), logDebug: vi.fn(), logTrace: vi.fn(),
+  logInfo: vi.fn(), logError: vi.fn(), logWarn: vi.fn(),
 }))
 
 const { registerVisionHandlers, _resetVisionLatchForTest } = await import('../../../src/main/ipc/vision-handlers')

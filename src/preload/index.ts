@@ -276,11 +276,6 @@ export interface ElectronAPI {
   paste: {
     imageKey: (press: PasteKeyPress) => Promise<PasteKeyResult>
   }
-  /** Input diagnostics (#145), gated on CCC_INPUT_DEBUG=1 in the main process. */
-  inputDebug: {
-    enabled: () => Promise<boolean>
-    log: (line: string) => void
-  }
   credentials: {
     save: (configId: string, password: string) => Promise<boolean>
     delete: (configId: string) => Promise<boolean>
@@ -510,10 +505,6 @@ export interface ElectronAPI {
     onUpdate: (callback: (data: { sessionId: string; email: string; colourKey: string }) => void) => () => void
   }
   debug: {
-    onDebug: (callback: (data: unknown) => void) => () => void
-    enable: () => Promise<boolean>
-    disable: () => Promise<boolean>
-    isEnabled: () => Promise<boolean>
     openFolder: () => Promise<string>
     /** WP2 PR 4 (P4.4): each provider account's log folders, by kind; never paths. */
     accountLogFolders: () => Promise<AccountLogFolders[]>
@@ -1421,10 +1412,6 @@ const electronAPI: ElectronAPI = {
   paste: {
     imageKey: (press: PasteKeyPress) => ipcRenderer.invoke(IPC.PASTE_IMAGE_KEY, press),
   },
-  inputDebug: {
-    enabled: () => ipcRenderer.invoke(IPC.DEBUG_INPUT_ENABLED),
-    log: (line: string) => ipcRenderer.send(IPC.DEBUG_LOG_INPUT, line)
-  },
   // Deliberately no `load`: the renderer never needs a credential's VALUE --
   // main injects it into the shell's environment at spawn (ADR-018 security
   // notes). The plaintext read bridge had zero callers and was removed.
@@ -1526,10 +1513,6 @@ const electronAPI: ElectronAPI = {
     onUpdate: (callback) => onChannel<{ sessionId: string; email: string; colourKey: string }>(IPC.ACCOUNT_IDENTITY_UPDATE, callback),
   },
   debug: {
-    onDebug: (callback: (data: unknown) => void) => onChannel(IPC.DEBUG_ON_DEBUG, callback),
-    enable: () => ipcRenderer.invoke(IPC.DEBUG_ENABLE),
-    disable: () => ipcRenderer.invoke(IPC.DEBUG_DISABLE),
-    isEnabled: () => ipcRenderer.invoke(IPC.DEBUG_IS_ENABLED),
     openFolder: () => ipcRenderer.invoke(IPC.DEBUG_OPEN_FOLDER),
     accountLogFolders: () => ipcRenderer.invoke(IPC.DEBUG_ACCOUNT_LOG_FOLDERS),
     openAccountLogFolder: (args: { accountId: string; folder: AccountLogFolderKind }) => ipcRenderer.invoke(IPC.DEBUG_OPEN_ACCOUNT_LOG_FOLDER, args)

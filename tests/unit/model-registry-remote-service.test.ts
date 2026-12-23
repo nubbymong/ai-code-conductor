@@ -17,7 +17,7 @@ import bundledJson from '../../resources/model-registry.json'
 const logged = vi.hoisted(() => ({ lines: [] as string[] }))
 vi.mock('../../src/main/debug-logger', () => ({
   logInfo: (...a: unknown[]) => { logged.lines.push(a.join(' ')) },
-  logWarn: vi.fn(), logError: vi.fn(), logDebug: vi.fn(),
+  logWarn: vi.fn(), logError: vi.fn(),
 }))
 
 import {

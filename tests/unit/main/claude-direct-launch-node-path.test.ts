@@ -13,7 +13,7 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => {
   return { ...actual, findOnWindowsPath: vi.fn(() => ((globalThis as any).__nodeExe as string | undefined) ?? null) }
 })
 const logged: string[] = []
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: (m: string) => { logged.push(String(m)) }, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: (m: string) => { logged.push(String(m)) }, logWarn: () => {}, logError: () => {} }))
 
 const mod = await import('../../../src/main/spawn-claude-command')
 const { buildClaudeDirectLaunch } = await import('../../../src/main/claude-direct-launch')

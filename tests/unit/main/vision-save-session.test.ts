@@ -50,7 +50,7 @@ vi.mock('../../../src/main/ipc/setup-handlers', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/ipc/setup-handlers')>()),
   getResourcesDirectory: () => h.resources,
 }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn(), logDebug: vi.fn() }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 // The paste module's own reading of where a session's CLI runs.
 vi.mock('../../../src/main/ipc/paste-handlers', () => ({
   sessionWhere: (id: string) => {

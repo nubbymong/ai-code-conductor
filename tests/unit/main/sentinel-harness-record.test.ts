@@ -27,7 +27,7 @@ vi.mock('electron', () => ({
   BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
   app: { getPath: () => os.tmpdir() },
 }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn(), logDebug: vi.fn() }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 const reruns = vi.hoisted(() => ({ calls: [] as unknown[][] }))
 vi.mock('../../../src/main/sentinel/index', async (orig) => ({
   ...(await orig<typeof import('../../../src/main/sentinel/index')>()),

@@ -14,7 +14,7 @@ import type { ProjectGateResult } from '../../../src/shared/providers'
 
 const h = vi.hoisted(() => ({ warned: [] as string[] }))
 vi.mock('../../../src/main/debug-logger', () => ({
-  logInfo: () => {}, logError: () => {}, logDebug: () => {},
+  logInfo: () => {}, logError: () => {},
   logWarn: (...a: unknown[]) => { h.warned.push(a.map(String).join(' ')) },
 }))
 vi.mock('../../../src/main/claude-cli-version', async (importOriginal) => ({

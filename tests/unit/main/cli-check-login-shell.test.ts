@@ -59,7 +59,7 @@ vi.mock('../../../src/main/claude-headless', () => ({ spawnClaudeHeadless: vi.fn
 vi.mock('../../../src/main/help-workspace', () => ({ ensureHelpWorkspace: () => null, prepareHelpWorkspaceAhead: () => Promise.resolve() }))
 vi.mock('../../../src/main/start-off-thread', () => ({ startWorkOffThreadOnly: () => false }))
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => nodeOs.tmpdir() }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn(), logDebug: vi.fn() }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
 const { registerCliHandlers } = await import('../../../src/main/ipc/cli-handlers')
 const { IPC } = await import('../../../src/shared/ipc-channels')

@@ -12,6 +12,7 @@ import { resolve } from 'path'
 import { ipcMain } from 'electron'
 import { registerServiceHealthHandlers } from '../../../src/main/ipc/service-health-handlers'
 import { IPC } from '../../../src/shared/ipc-channels'
+import { logWarn } from '../../../src/main/debug-logger'
 import { USAGE_MACHINE_KEY_MAX, type AppUsage, type DiagnosticsSnapshot, type HelperHealthSnapshot, type MachineUsage } from '../../../src/shared/service-health'
 
 const handle = ipcMain.handle as unknown as ReturnType<typeof vi.fn>
@@ -117,5 +118,21 @@ describe('service-health-handlers', () => {
     await expect(call({}, 'logging')).resolves.toEqual({ ok: true, reason: 'asked logging' })
     await expect(call({}, 'nope')).resolves.toEqual({ ok: false, reason: 'asked nope' })
     expect(restart.mock.calls).toEqual([['logging'], ['nope']])
+  })
+})
+
+describe('a reading of the app that fails', () => {
+  it('is said once when it begins, and again after one that reads', async () => {
+    vi.mocked(logWarn).mockClear()
+    const u = usageSource()
+    registerServiceHealthHandlers({ snapshot: () => SNAP, restart: () => ({ ok: true }) }, helpersSource().source, u.source)
+    const call = registered().get(IPC.APP_USAGE_GET)!
+    const fail = async () => { u.app.mockRejectedValueOnce(new Error('no metrics')); await call({}) }
+    await fail()
+    await fail()
+    expect(logWarn).toHaveBeenCalledTimes(1)
+    await call({})
+    await fail()
+    expect(logWarn).toHaveBeenCalledTimes(2)
   })
 })

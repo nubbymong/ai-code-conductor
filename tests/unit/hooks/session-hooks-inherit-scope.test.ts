@@ -28,7 +28,7 @@ vi.mock('../../../src/main/account-profiles', () => ({
   mkdirSecure: vi.fn(),
   hardenCredentialDir: vi.fn(),
 }))
-vi.mock('../../../src/main/debug-logger', () => ({ logWarn: vi.fn(), logInfo: vi.fn(), logError: vi.fn(), logDebug: vi.fn() }))
+vi.mock('../../../src/main/debug-logger', () => ({ logWarn: vi.fn(), logInfo: vi.fn(), logError: vi.fn() }))
 
 import { resolveInheritedHooks } from '../../../src/main/hooks/session-hooks-writer'
 import { logWarn } from '../../../src/main/debug-logger'

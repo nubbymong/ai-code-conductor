@@ -153,12 +153,10 @@ describe('the window-close layer', () => {
     }
   })
 
-  it('nothing else in the renderer paints at or above it (the debug panel aside)', () => {
+  it('nothing else in the renderer paints at or above it', () => {
     const ALLOWED = new Set([
       // The layer itself.
       'components/ui/Dialog.tsx:200',
-      // The developer debug overlay: a dev tool, above everything on purpose.
-      'components/DebugPanel.tsx:9999',
     ])
     const found: string[] = []
     const walk = (dir: string) => {

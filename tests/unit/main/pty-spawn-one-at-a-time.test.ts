@@ -54,7 +54,6 @@ vi.mock('../../../src/main/pty-manager', () => ({
   // ADR-009 round 1: no run is working in the help folder.
   endAgentRunsInFolder: async () => true,
 }))
-vi.mock('../../../src/main/debug-capture', () => ({ logUserInput: vi.fn(), isDebugModeEnabled: () => false }))
 const logWarn = vi.fn()
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: (m: string) => logWarn(m), logError: vi.fn() }))
 vi.mock('../../../src/main/legacy-version-manager', () => ({ isVersionInstalled: () => true, installVersion: vi.fn(async () => ({ ok: true })) }))

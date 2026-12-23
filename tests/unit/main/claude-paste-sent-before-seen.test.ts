@@ -81,9 +81,8 @@ vi.mock('../../../src/main/providers', async () => {
 })
 vi.mock('../../../src/main/debug-logger', () => ({
   logInfo: (m: string) => { h.infos.push(m) },
-  logWarn: () => {}, logError: () => {}, logDebug: () => {}, logTrace: () => {},
-  setVerboseMode: () => {}, isVerboseMode: () => false, setVerboseBaseline: () => {},
-  setTraceMode: () => {}, isTraceMode: () => false, installGlobalErrorHandlers: () => {}, closeDebugLogger: () => {},
+  logWarn: () => {}, logError: () => {},
+  installGlobalErrorHandlers: () => {}, closeDebugLogger: () => {},
 }))
 
 const input = await import('../../../src/main/session-input')

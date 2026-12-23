@@ -119,7 +119,7 @@ vi.mock('../../../src/main/session-helper/manager', async (importOriginal) => {
 vi.mock('../../../src/main/debug-logger', () => {
   // The refusal to register the home folder for a review is read as the registration itself (reviewReading below), not as the line that says it.
   const keep = (line: string): void => { if (!/_review NOT registered/.test(line) && /\[pty|\[profiles|\[hooks|Claude|claude_review|canvas|took over|kept for this tab/.test(line)) rec('log', line) }
-  return { logInfo: keep, logWarn: keep, logError: keep, logDebug: () => {} }
+  return { logInfo: keep, logWarn: keep, logError: keep }
 })
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.resources, getDataDirectory: () => h.resources, registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
 vi.mock('../../../src/main/logging/logging-service', () => ({ getLogSupervisor: () => null, getTranscriptBinder: () => null }))
