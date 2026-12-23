@@ -119,13 +119,14 @@ async function readPromptOnce(sessionId: string, typing: RunScreenTyping): Promi
 /** #861: what a screen of the session says of a question: none where its prompt
  *  is up (ready, or busy with a turn), one where a question's or a picker's
  *  words or rows are, else nothing; null where no screen was read. `composer`:
- *  the prompt box is drawn (#871: rows are counted under it), so words in it
- *  or under it are a draft's or a hint's: a question takes the prompt's place. */
-function questionReading(up: boolean, why: ClaudeNotReadyWhy | null, footerRows: number): ScreenQuestionReading | null {
+ *  a prompt box is drawn (#871), whatever the screen reads as, so words in it
+ *  or under it are a draft's or a hint's: a question takes the prompt's place,
+ *  and one drawn under an earlier frame's box raises nothing. */
+function questionReading(up: boolean, why: ClaudeNotReadyWhy | null, box: boolean): ScreenQuestionReading | null {
   if (up) return { shows: 'none', composer: true }
   if (why === 'no-rows') return null
-  if (why === null || !QUESTION_WHYS.has(why)) return { shows: null }
-  return { shows: 'question', ...(footerRows > 0 ? { composer: true as const } : {}) }
+  const shows = why !== null && QUESTION_WHYS.has(why) ? 'question' : null
+  return box ? { shows, composer: true } : { shows }
 }
 
 /** #861: that reading of this session's screen now: its holder's where a helper
@@ -137,13 +138,13 @@ async function readClaudeQuestion(sessionId: string, held?: () => Promise<HeldSc
       const screen = await held()
       if (screen.cut) return null
       const r = readClaudeScreenWhy(screen.lines)
-      return questionReading(r.screen === 'ready' || r.screen === 'busy', r.why, r.footerRows)
+      return questionReading(r.screen === 'ready' || r.screen === 'busy', r.why, r.box === true)
     } catch { return null }
   }
   const answer = await askClaudePrompt(sessionId, 'read', '', `question-${randomId()}`)
   if (!answer) return null
   const tagged = answer.ok ? null : claudeWhyOfTag(answer.reason)
-  return questionReading(answer.ok, tagged?.why ?? null, tagged?.footerRows ?? 0)
+  return questionReading(answer.ok, tagged?.why ?? null, !!tagged?.footerRows) // the window tells of a box only by its rows
 }
 
 /** The refusal for a reading that is not up (null: nothing answered), and
