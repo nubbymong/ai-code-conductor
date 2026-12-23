@@ -209,6 +209,8 @@ describe('first-run setup: installing Claude Code from the setup screen', () => 
       await act(async () => { exits.get('__cli_setup__')!(code) })
       expect(written.join('')).toContain(said)
       expect(written.join('').includes('setup complete')).toBe(code === 0)
+      // The button those words name is the one the screen shows.
+      expect(byTest('setup-cli-finish')!.textContent).toBe('Done')
     })
 
   it('when it ends and Claude Code is still not found, the screen says so with the exit code and what to do; Check again and Back stay', async () => {
