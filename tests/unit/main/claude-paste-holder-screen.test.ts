@@ -238,6 +238,18 @@ describe('a marker held on a holder\'s screen names the rule that held it', () =
     return { r: holderMarkerReader('Approved v3 · canvas 0123456789abcdef01234567', typing as never, false), writes }
   }
 
+  // #880 with #882: the box is a question, which the note's Enter would end.
+  it('auto mode\'s "Run anyway?" box over the prompt: not typed while it stands', async () => {
+    const A = await import('../shared/claude-run-anyway-screens')
+    const { r, writes } = await reader(A.BOX)
+    expect((await r.probe())?.ok).toBe(false)
+    expect((await r.type())?.ok).toBe(false)
+    expect(writes).toEqual([])
+    const clear = await reader(A.NO_BOX)
+    expect((await clear.r.type())?.ok).toBe(true)
+    expect(clear.writes).not.toEqual([])
+  })
+
   it('the shell under the tab (no prompt box): its word, then no-prompt-box and the counts; nothing typed', async () => {
     const S = await import('../shared/claude-screens')
     const { r, writes } = await reader(S.SHELL)
