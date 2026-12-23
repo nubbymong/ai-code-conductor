@@ -12,9 +12,7 @@ const box = (inside: string, ...under: string[]): S.Row[] => [S.plain(RULE), S.p
 describe('rows the reader does not know do not stop typing', () => {
   const taken: Array<[string, S.Row[]]> = [
     ['a row one column in', box(POINTER, ' 1 MCP server failed', '  ? for shortcuts')],
-    ['a word not met before, at the left edge', box(POINTER, '  ? for shortcuts', 'Zorbling the frobnicator')],
-    ['a wrapped status line, its percent at the left edge', box(POINTER, '  Opus | demo | 5h', '12%')],
-    ['a wrapped footer row ending in a bracket', box(POINTER, '  accept edits on', '(shift+tab to cycle)')],
+    ['a word not met before, one column in', box(POINTER, '  ? for shortcuts', ' Zorbling the frobnicator')],
     ['more rows under the box than any footer', S.TALL_TAIL],
     ['the agent\'s name in the bottom border', S.AGENT_NAME_IN_BOTTOM_BORDER],
   ]
@@ -26,11 +24,11 @@ describe('rows the reader does not know do not stop typing', () => {
   }
 
   it('unsent text in such a box is read as the text it is', () => {
-    expect(readClaudeForTyping(box(`${POINTER} half a thought`, 'Zorbling'))).toMatchObject({ screen: 'ready', text: 'half a thought' })
+    expect(readClaudeForTyping(box(`${POINTER} half a thought`, ' Zorbling'))).toMatchObject({ screen: 'ready', text: 'half a thought' })
   })
 
   it('a turn at work in such a box reads busy', () => {
-    expect(readClaudeForTyping(box(POINTER, 'Zorbling', '  esc to interrupt'))).toMatchObject({ screen: 'busy', why: 'busy' })
+    expect(readClaudeForTyping(box(POINTER, ' Zorbling', '  esc to interrupt'))).toMatchObject({ screen: 'busy', why: 'busy' })
   })
 })
 
@@ -43,6 +41,12 @@ describe('the reasons not to type stay', () => {
     ['an old box above a question whose words are not known', S.UNKNOWN_QUESTION_UNDER_OLD_PROMPT],
     ['a macOS shell prompt under an old box', box(POINTER, 'alex@mac demo % ')],
     ['a bare zsh prompt under an old box', box(POINTER, 'host% ')],
+    // A shell the program left, its prompt in the first column: the footer is drawn two columns in.
+    ['a PowerShell prompt with a command', box(POINTER, 'PS C:\\work> git push')],
+    ['a bash prompt with a command', box(POINTER, 'alex@host:~/demo$ rm -rf build')],
+    ['a powerline prompt', box(POINTER, '\ue0b6 demo \ue0b0 git push')],
+    ['a lambda prompt', box(POINTER, '\u03bb git status')],
+    ['any words in the first column', box(POINTER, '  ? for shortcuts', 'Zorbling the frobnicator')],
     ['a y/n question under an old box', box(POINTER, 'Overwrite the file [y/N]')],
     ['the words Claude Code prints as it leaves, and a prompt of any shape', box(POINTER, 'Resume this session with:', '  claude --resume 1234', 'my-own-prompt')],
     ['a tool question', S.TOOL_QUESTION],
