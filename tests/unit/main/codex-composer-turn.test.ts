@@ -69,6 +69,8 @@ interface Options {
   backspaceTakes?: number
   /** #885: how Codex draws a long text it took in parts. */
   drawsLong?: (composer: string) => string
+  /** The row Codex draws in the footer's place once a draft stands in a turn (a narrow pane, 0.155.1). */
+  queueRow?: string
 }
 
 // With the blank rows a real screen has round a row of the history.
@@ -118,6 +120,7 @@ function codex(o: Options = {}) {
     if (/^\/[a-z]*$/.test(composer)) return [...head, ...status, row, plain('  /model        choose what model and reasoning effort to use'), plain('  /permissions  choose what Codex is allowed to do')]
     const hint = running() && composer !== '' ? [plain('  tab to queue message')] : []
     const mode = o.planMode ? `${' '.repeat(40)}Plan mode (shift+tab to cycle)` : ''
+    if (o.queueRow && running() && composer !== '') return [...head, ...status, plain(''), row, plain(''), plain(o.queueRow)]
     return [...head, ...status, row, plain(`  gpt-5.5 medium ${DOT} /tmp/work${mode}`), ...hint]
   }
 
@@ -270,6 +273,20 @@ describe('a text that may go while Codex works', () => {
     s.deps.write = (d) => { write(d); if (d.includes(PASTE_START)) s.endTurnAt(s.now + 60) }
     expect(await take(s)).toEqual({ delivered: true })
     expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
+  })
+})
+
+// In a very narrow pane Codex draws a shorter queue hint in the footer's place once a draft stands in a turn.
+describe('a narrow pane in a turn, the queue hint in place of the footer (40 columns)', () => {
+  it.each([
+    ['one space before the context left', '  tab to queue message 98% context left'],
+    ['the short hint', '  tab to queue'],
+    ['the short hint with Plan mode and the context left', `  tab to queue ${DOT} Plan mode 98% context left`],
+  ])('%s: the text is read over it, and goes into the turn', async (_what, queueRow) => {
+    const s = codex({ queueRow })
+    expect(await take(s, TEXT, {}, { size: () => ({ cols: 40, rows: 36 }) })).toEqual({ delivered: true })
+    expect(s.writes).toEqual(['/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`, SEND])
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
   })
 })
 
