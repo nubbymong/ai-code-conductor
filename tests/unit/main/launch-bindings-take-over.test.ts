@@ -55,6 +55,8 @@ const h = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>,
   /** What the last take-over answered pty-manager.ts (takeOverKeptLaunch). */
   takenOver: null as { since: number } | null,
+  /** The CLI version each Codex run screen was opened with. */
+  paneVersions: [] as Array<string | null>,
   /** B1d: each review registration ([tool, session, folder]), each MCP record
    *  released, each gateway token unregistered, each canvas root asked for
    *  ([session, folder]), each Codex canvas root pair asked for, each session
@@ -91,6 +93,12 @@ vi.mock('../../../src/main/sessions/launch-bindings', async (importOriginal) => 
   }
   return wrapped
 })
+/** The version discovery has proved of a program launched here. */
+vi.mock('../../../src/main/providers/codex/discovery', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/providers/codex/discovery')>()),
+  codexProvenVersionOf: () => '0.179.0',
+  codexWindowsSandboxFactsFor: () => ({ windows: true, version: '0.179.0' }),
+}))
 vi.mock('node-pty', () => ({
   spawn: () => {
     h.journal.push('spawn')
@@ -156,6 +164,8 @@ vi.mock('../../../src/main/providers', async () => (await import('../../helpers/
       prepareSessionHooks: (sid: string) => ({ hookFile: `/tmp/codex-hooks/x/${sid}/hook.json`, dispose: () => {} }),
       rewriteSessionHooks: (dir: string, sid: string, port: number, secret: string) => { h.rewrites.push([dir, sid, port, secret]); return { hookFile: path.join(dir, 'hook.json'), dispose: () => { h.disposed.push(dir) } } },
       removeSessionHookFolder: (dir: string) => { h.hookFoldersRemoved.push(dir) },
+      // Its run screen: each open's answer to "which version was this run started with" is kept.
+      runScreen: { open: (_sid: string, o: { startedVersion?: () => string | null | undefined }) => { h.paneVersions.push(o.startedVersion?.() ?? null) }, feed: () => {}, resize: () => {}, close: () => {}, has: () => false },
     } : {}),
     ingestSessionTelemetry: (_sid: string, o: Record<string, unknown>) => { h.telemetry.push(o); return { stop: () => {} } },
   }),
@@ -336,6 +346,7 @@ beforeEach(() => {
   h.gwListening = true
   h.settings = {}
   h.takenOver = null
+  h.paneVersions.length = 0
   h.reviews.length = 0
   h.released.length = 0
   h.unregistered.length = 0
@@ -654,6 +665,19 @@ describe('a Codex take-over of a session whose record names no run start', () =>
     start(tab.win)
     expect(h.takenOver).not.toBeNull()
     expect(tab.status()).toEqual([{ sessionId: CODEX_SID, rights: { unknown: true } }])
+  })
+
+  // The submit rule asks the run screen for the version its run was started with (#881).
+  it('a take-over opens the run screen with the version the record names', () => {
+    keepFor(CODEX_SID, LAUNCH_FOLDER, { account: 'acct-b1', run: { since: 5, version: '0.157.1' } })
+    start(recording().win)
+    expect(h.paneVersions).toEqual(['0.157.1'])
+  })
+
+  it('a launch here opens the run screen with the version discovery proved of its program', () => {
+    start(recording().win)
+    expect(h.takenOver).toBeNull()
+    expect(h.paneVersions).toEqual(['0.179.0'])
   })
 
   it('a record that names the version its run was started with keeps it for the next take-over', async () => {
