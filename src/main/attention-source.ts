@@ -253,8 +253,8 @@ function dropWaitingMark(sid: string): void {
  *  one door for it.
  *  A question no hook tells of (a CLI's, before its conversation starts) is
  *  raised and ended by the screen alone; so is one on the screen of a session
- *  this app did not start, while no hook has told of one (#871), and an event
- *  that tells of it then stands in its place. A question of the hooks is over once a
+ *  this app did not start, where the CLI's prompt is not and while no hook has
+ *  told of one (#871), and an event that tells of it then stands in its place. A question of the hooks is over once a
  *  screen that had shown a question shows none; a screen that shows one leaves
  *  every question as it was. With more than one open, the next is shown once the
  *  first is answered, so they end only when one more reading, a moment later and

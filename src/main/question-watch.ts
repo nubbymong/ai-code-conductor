@@ -2,8 +2,9 @@
 // When the app reads a session's screen for a question (#861). Neither CLI says
 // when a permission is given, so the screen says it: it is read only while a
 // question waits and something can have ended it (a key into the session, or an
-// event that names no answer), and, for a CLI that can ask before its first
-// hook, from a run's open until its composer is seen. The read is at the next
+// event that names no answer), for a CLI that can ask before its first hook,
+// from a run's open until its composer is seen, and once for a session this app
+// did not start (watchKeptScreen). The read is at the next
 // output of the session, one in QUESTION_READ_DELAY_MS at most; what is drawn
 // while it is read brings one more, once for each key or event. After a key
 // that finds a question no read has shown, it reads on its own for
