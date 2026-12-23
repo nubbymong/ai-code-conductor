@@ -69,7 +69,9 @@ const windowApi = { close: vi.fn(), minimize: vi.fn(), maximize: vi.fn(), isMaxi
 const writeText = vi.fn(async () => undefined)
 Object.defineProperty(globalThis.navigator, 'clipboard', { value: { writeText }, configurable: true })
 
-vi.mock('@xterm/xterm', () => ({ Terminal: class { cols = 80; rows = 24; loadAddon() {} open() {} write() {} writeln() {} onData() {} dispose() {} focus() {} } }))
+/** What the screen's terminals were written. */
+const written = vi.hoisted(() => [] as string[])
+vi.mock('@xterm/xterm', () => ({ Terminal: class { cols = 80; rows = 24; loadAddon() {} open() {} write(text: string) { written.push(text) } writeln() {} onData() {} dispose() {} focus() {} } }))
 vi.mock('@xterm/addon-fit', () => ({ FitAddon: class { fit() {} } }))
 
 // The terminal opens once its container has a size, which jsdom never gives.
@@ -98,6 +100,7 @@ beforeEach(() => {
   providerAccounts.installRecipes.mockResolvedValue(RECIPES)
   exits.clear()
   order.length = 0
+  written.length = 0
   ;(globalThis as any).ResizeObserver = class { observe() {} disconnect() {} }
   ;(globalThis as any).requestAnimationFrame = (cb: (t: number) => void) => setTimeout(() => cb(0), 0)
   ;(window as unknown as { electronPlatform?: string }).electronPlatform = 'win32'
@@ -198,6 +201,17 @@ describe('first-run setup: installing Claude Code from the setup screen', () => 
     expect(container.textContent).toContain('Claude CLI Setup')
     expect(setup.spawnCliSetup).toHaveBeenCalledTimes(1)
   })
+
+  it.each([[0, 'Claude CLI setup complete. Click Done to continue.'], [-1, 'The setup terminal ended with code -1. Click Done to continue.']] as const)(
+    'the setup terminal ending with %i says so, and only a clean end is called complete (#870)', async (code, said) => {
+      setup.probeCli.mockResolvedValue({ installed: true, path: 'C:\\Users\\u\\.local\\bin\\claude.exe', probe: 'PATH walk' })
+      await renderMissing()
+      await act(async () => { exits.get('__cli_setup__')!(code) })
+      expect(written.join('')).toContain(said)
+      expect(written.join('').includes('setup complete')).toBe(code === 0)
+      // The button those words name is the one the screen shows.
+      expect(byTest('setup-cli-finish')!.textContent).toBe('Done')
+    })
 
   it('when it ends and Claude Code is still not found, the screen says so with the exit code and what to do; Check again and Back stay', async () => {
     await renderMissing()

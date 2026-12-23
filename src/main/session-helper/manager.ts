@@ -150,6 +150,7 @@ import { isValidProfileId } from '../../shared/profile-id'
 import { atomicWriteFileDurable } from '../atomic-write'
 import { bundledConptyFailed } from '../bundled-conpty'
 import { spawnEndingConsoleHost } from '../console-host-end'
+import { watchPtyStart, type PtyStartAbout } from '../pty-start-failure'
 import { processGone } from '../process-alive'
 import { HolderConnection, type ConnectionOptions } from './connection'
 import { HelperPty, NothingStartedError, type HandReconnect, type HelperPtyDriver, type RedrawWay } from './helper-pty'
@@ -1031,9 +1032,11 @@ export function execHelper(file: string, args: string[], timeoutMs: number): Pro
 
 /** node-pty's spawn, the one place this module starts a terminal the usual
  *  way: on the ConPTY built into Windows its console host is ended once its
- *  program has ended (console-host-end.ts). */
-function spawnWithNodePty(file: string, args: SpawnArgs, opts: SpawnOptions): IPty {
-  return spawnEndingConsoleHost(opts, () => pty.spawn(file, args, opts))
+ *  program has ended (console-host-end.ts), and a start that does not connect
+ *  keeps and logs node-pty's reason (#870, pty-start-failure.ts). */
+function spawnWithNodePty(file: string, args: SpawnArgs, opts: SpawnOptions, about: PtyStartAbout = { start: 'usual' }): IPty {
+  const bundled = (opts as pty.IWindowsPtyForkOptions).useConptyDll === true
+  return spawnEndingConsoleHost(opts, () => watchPtyStart({ ...about, bundled }, () => pty.spawn(file, args, opts)))
 }
 
 const lastLine = (s: string): string => s.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).pop() ?? ''
@@ -4301,7 +4304,7 @@ export function getSessionHelper(): SessionHelperManager | null {
  */
 export function spawnPlainPty(ctx: PlainSpawnContext, file: string, args: SpawnArgs, opts: SpawnOptions): IPty {
   const m = current
-  const p = !m || ctx.plain !== true || (!m.routesPlain() && !m.holdsFor(ctx.sessionId)) ? spawnWithNodePty(file, args, opts) : m.spawn(ctx, file, args, opts)
+  const p = !m || ctx.plain !== true || (!m.routesPlain() && !m.holdsFor(ctx.sessionId)) ? spawnWithNodePty(file, args, opts, { start: 'shell', id: ctx.sessionId }) : m.spawn(ctx, file, args, opts)
   sayLaunch(ctx.sessionId, { route: 'local' }) // S2.8: node-pty's own, unless the helper took it (its track said so first)
   return p
 }
@@ -4314,7 +4317,7 @@ export function spawnPlainPty(ctx: PlainSpawnContext, file: string, args: SpawnA
  */
 export function spawnAgentPty(ctx: AgentSpawnContext, file: string, args: SpawnArgs, opts: SpawnOptions): IPty {
   const m = current
-  const p = !m || (!m.routesAgents() && !m.endingFor(ctx)) ? spawnWithNodePty(file, args, opts) : m.spawnAgent(ctx, file, args, opts)
+  const p = !m || (!m.routesAgents() && !m.endingFor(ctx)) ? spawnWithNodePty(file, args, opts, { start: 'agent', id: ctx.sessionId, assistant: ctx.kind }) : m.spawnAgent(ctx, file, args, opts)
   sayLaunch(ctx.sessionId, { route: 'local' }) // S2.8: node-pty's own, unless the helper took it (its track said so first)
   return p
 }
@@ -4329,7 +4332,7 @@ export function spawnAgentPty(ctx: AgentSpawnContext, file: string, args: SpawnA
  */
 export function spawnRunPty(ctx: RunSpawnContext, file: string, args: SpawnArgs, opts: SpawnOptions): IPty {
   const m = current
-  if (!m || (!m.routesAgents() && !m.endingFor({ sessionId: ctx.runId, kind: ctx.kind }))) return spawnWithNodePty(file, args, opts)
+  if (!m || (!m.routesAgents() && !m.endingFor({ sessionId: ctx.runId, kind: ctx.kind }))) return spawnWithNodePty(file, args, opts, { start: 'run', id: ctx.runId, assistant: ctx.kind })
   return m.spawnRun(ctx, file, args, opts)
 }
 

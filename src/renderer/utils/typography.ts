@@ -1,12 +1,11 @@
 import type { UiFontFamily } from '../stores/settingsStore'
 
 // CSS font stacks for the curated UI-font list. 'inter' is the app default
-// (matches body). 'mono' reuses the bundled JetBrains Mono; 'serif' uses the
-// same Georgia stack as --serif; 'system' defers to the OS UI font.
+// (matches body). 'mono' reuses the bundled JetBrains Mono; 'system' defers to
+// the OS UI font. There is no serif choice (#887): a saved one reads as Inter.
 const STACKS: Record<UiFontFamily, string> = {
   system: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
   inter: "'Inter', system-ui, sans-serif",
-  serif: "'Georgia', serif",
   mono: "'JetBrains Mono', monospace",
 }
 

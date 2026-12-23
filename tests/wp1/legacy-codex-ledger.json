@@ -8317,6 +8317,16 @@
       "note": ""
     },
     {
+      "path": "tests/integration/codex-conformance-terminal.ts",
+      "predicates": [
+        "P01"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 helper of the real-CLI conformance suites (tests/integration/codex-conformance-terminal.ts): a suite's terminal is started through the app's watch of its start, so a failure's message begins with the time from the start to the exit and, for a start that did not connect, node-pty's reason (WP1.71); tests/unit/main/pty-start-failure.test.ts",
+      "note": "created by issue 870; loads no node-pty and starts nothing by itself, the suites that use it run in CI only"
+    },
+    {
       "path": "tests/integration/codex-npm-kept.test.ts",
       "predicates": [
         "P01",
@@ -10895,6 +10905,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.6 test (tests/unit/main/pty-spawn-warms-codex-resume.test.ts): through the real pty:spawn handler, a Codex launch that resumes a conversation (the request's own, else the kept one on a restart) waits for the provider's look at its folders by real path, with the launch's own sessions folder, the session and the configured folder; the picker, a fresh respawn, SSH and Ask launches do not ask it, and a look that fails or is missing never stops the launch (WP1.68)",
       "note": "created by the 2.1.3-beta.6 section E track; pty-manager and the accounts service are faked, no Codex process"
+    },
+    {
+      "path": "tests/unit/main/pty-start-failure.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 test (tests/unit/main/pty-start-failure.test.ts): a terminal start that does not connect is kept with node-pty's reason before its exit and logged by kind, for any assistant's tab, a Codex one among them, and a program that ran and ended is not called a failed start; it also drives the conformance suites' helper with a stand-in spawn and reads the suites' lines that say how a start stands (WP1.2)",
+      "note": "created by issue 870; the library's event emitter stands in, nothing is started"
     },
     {
       "path": "tests/unit/main/registry-handlers-codex-list.test.ts",

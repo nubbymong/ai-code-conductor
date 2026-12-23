@@ -38,6 +38,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { Terminal } from '@xterm/headless'
 import { spawn as spawnPty, type IPty } from 'node-pty'
+import { howItStands, startTerminal } from './codex-conformance-terminal'
 import { readXtermScreen, readCodexScreen, codexComposerDraft, type ScreenLine } from '../../src/shared/codex-screen'
 import { isClipboardWrite, hasHighlight, pressCopied, PROGRAM_COPY_WAIT_MS, type PressScreen } from '../../src/renderer/utils/terminalInput'
 import { codexOverSshEnv } from '../../src/main/providers/codex/over-ssh-env'
@@ -140,7 +141,7 @@ async function startCodex(label: string, extraEnv: Record<string, string>): Prom
     return false
   })
   let exited: number | null = null
-  const child: IPty = spawnPty(file, argv, { name: 'xterm-256color', cols: COLS, rows: ROWS, cwd: dirs.work, env, ...ptyOptions() })
+  const child: IPty = startTerminal(spawnPty, file, argv, { name: 'xterm-256color', cols: COLS, rows: ROWS, cwd: dirs.work, env, ...ptyOptions() })
   term.onData((d) => { child.write(d) })
   child.onData((d) => { term.write(d) })
   child.onExit(({ exitCode }) => { exited = exitCode })
@@ -185,7 +186,7 @@ async function startCodex(label: string, extraEnv: Record<string, string>): Prom
   }
   const shown = (await screen()).map((l) => l.text).filter((t) => t.trim() !== '').slice(-14)
   if (!ready) await tui.close()
-  expect(ready, `${label}: Codex did not reach its composer (exit ${exited ?? 'none'}): ${JSON.stringify(shown)}`).toBe(true)
+  expect(ready, `${howItStands(child)}: ${label}: Codex did not reach its composer: ${JSON.stringify(shown)}`).toBe(true)
   return tui
 }
 

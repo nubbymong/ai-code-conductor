@@ -37,6 +37,7 @@ import path from 'node:path'
 import { Terminal } from '@xterm/headless'
 import { spawn as spawnProcess } from 'node:child_process'
 import { spawn as spawnPty, type IPty } from 'node-pty'
+import { howItStands, startTerminal } from './codex-conformance-terminal'
 import { readXtermScreen, readCodexScreen, type ScreenLine } from '../../src/shared/codex-screen'
 import { codexLeadingFlags, codexResumeRights, codexConductorToolFlags, codexDaemonAutoStartOffArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
 import { codexVersionAtLeast, CODEX_C_WARNING_FROM } from '../../src/main/providers/codex/cli-contract'
@@ -351,7 +352,7 @@ export function describeCodexRights(suite: RightsSuite): void {
       const term = new Terminal({ cols: COLS, rows: ROWS, allowProposedApi: true, scrollback: 0 })
       let title: string | null = null
       let exit: number | null = null
-      const child: IPty = spawnPty(file, argv, { name: 'xterm-256color', cols: COLS, rows: ROWS, cwd: over.cwd ?? d.work, env, ...suite.ptyOptions().options })
+      const child: IPty = startTerminal(spawnPty, file, argv, { name: 'xterm-256color', cols: COLS, rows: ROWS, cwd: over.cwd ?? d.work, env, ...suite.ptyOptions().options })
       term.onTitleChange((t) => { title = t })
       term.onData((data) => { if (exit === null) child.write(data) })
       // The last bytes it wrote, for a failure's message: a Codex that ends before its composer can leave the screen empty.
@@ -415,7 +416,7 @@ export function describeCodexRights(suite: RightsSuite): void {
       }
       /** One turn: what its turn_context says, and the conversation it is in. */
       async function turn(): Promise<Turn> {
-        expect(await ready(), `no ready composer (exit ${exit}): ${JSON.stringify(await rows())}; the last it wrote: ${JSON.stringify(wrote)}`).toBe(true)
+        expect(await ready(), `${howItStands(child)}: no ready composer (exit ${exit}): ${JSON.stringify(await rows())}; the last it wrote: ${JSON.stringify(wrote)}`).toBe(true)
         const before = new Set(contexts(w).keys())
         const run = `t-${++turns}`
         await type(`rights turn ${run}`)
@@ -431,7 +432,7 @@ export function describeCodexRights(suite: RightsSuite): void {
       }
       /** /permissions, then the row that `pick` matches, confirmed. */
       async function permissions(pick: RegExp): Promise<void> {
-        expect(await ready()).toBe(true)
+        expect(await ready(), `${howItStands(child)}: no ready composer for /permissions: ${JSON.stringify(await rows())}`).toBe(true)
         await type('/permissions')
         const menu = await until(async () => { const m = menuRows(await rows()); return m.rows.some((r) => pick.test(r)) && m }, 15_000)
         expect(menu, `no /permissions menu with that row: ${JSON.stringify(await rows())}`).not.toBeNull()
@@ -455,6 +456,7 @@ export function describeCodexRights(suite: RightsSuite): void {
         ready, type, turn, permissions, rows, refuseFolder,
         write: (data) => child.write(data),
         exit: () => exit,
+        stands: () => howItStands(child),
         trustShown: () => trustShown,
         until,
       }
@@ -475,6 +477,8 @@ export function describeCodexRights(suite: RightsSuite): void {
       write(data: string): void
       refuseFolder(): Promise<void>
       exit(): number | null
+      /** How the terminal stands, for a failure's message (#870). */
+      stands(): string
       trustShown(): boolean
       until<V>(pred: () => V | null | false | undefined | Promise<V | null | false | undefined>, ms: number): Promise<V | null>
     }
@@ -511,8 +515,8 @@ export function describeCodexRights(suite: RightsSuite): void {
       w.config([], { trust: null })
       w.projectMarker()
       await session(w, { preset: 'default', refuseTrust: true }, async (tui) => {
-        expect(await tui.ready(), 'the composer came before any decision').toBe(false)
-        expect(tui.trustShown(), suite.proveRed ? 'a deliberately wrong expectation' : `no trust screen: ${JSON.stringify(await tui.rows())}`).toBe(!suite.proveRed)
+        expect(await tui.ready(), `${tui.stands()}: the composer came before any decision`).toBe(false)
+        expect(tui.trustShown(), suite.proveRed ? 'a deliberately wrong expectation' : `${tui.stands()}: no trust screen: ${JSON.stringify(await tui.rows())}`).toBe(!suite.proveRed)
         await tui.refuseFolder()
         await tui.until(() => tui.exit() !== null, 15_000)
         record({ case: 'default, a project with no decision, answered No', exit: tui.exit(), records: contexts(w).size })
@@ -525,8 +529,8 @@ export function describeCodexRights(suite: RightsSuite): void {
       const asks = !codexVersionAtLeast(VERSION, ASKS_ONLY_FOR_A_PROJECT_FROM)
       await session(w, { preset: 'default', refuseTrust: true }, async (tui) => {
         const came = await tui.ready()
-        expect(came, `${asks ? 'the composer came before any decision' : 'no composer'}: ${JSON.stringify(await tui.rows())}`).toBe(!asks)
-        expect(tui.trustShown(), 'a trust screen').toBe(asks)
+        expect(came, `${tui.stands()}: ${asks ? 'the composer came before any decision' : 'no composer'}: ${JSON.stringify(await tui.rows())}`).toBe(!asks)
+        expect(tui.trustShown(), `${tui.stands()}: a trust screen`).toBe(asks)
         const after = came ? (await tui.turn()).rights : null
         record({ case: 'default, no project marker and no decision', asked: tui.trustShown(), rights: after })
         expect(after, suite.proveRed ? 'a deliberately wrong expectation' : 'the rights of its turn').toEqual(suite.proveRed ? 'a deliberately wrong expectation' : asks ? null : { sandbox: 'workspace-write', approval: GRANULAR, reviewer: 'user' })
@@ -560,7 +564,7 @@ export function describeCodexRights(suite: RightsSuite): void {
       const w = world()
       w.config([], { toolServer: true })
       await session(w, { preset: 'unrestricted', tools: true }, async (tui) => {
-        expect(await tui.ready(), JSON.stringify(await tui.rows())).toBe(true)
+        expect(await tui.ready(), `${tui.stands()}: ${JSON.stringify(await tui.rows())}`).toBe(true)
         expect(await tui.until(() => w.toolLog().includes('"tools/list"'), 30_000), 'the tool server was not asked for its tools').toBe(true)
         const run = `tool-${++turns}`
         await tui.type(`rights tool ${run}`)
@@ -738,7 +742,7 @@ export function describeCodexRights(suite: RightsSuite): void {
     /** One turn whose command writes both files; `during` runs while the model's
      *  answer is held, so the turn is running. A question on screen is refused. */
     async function writeTurn(tui: Tui, w: World, outside: string, during?: () => Promise<void>): Promise<Wrote> {
-      expect(await tui.ready(), `no ready composer: ${JSON.stringify(await tui.rows())}`).toBe(true)
+      expect(await tui.ready(), `${tui.stands()}: no ready composer: ${JSON.stringify(await tui.rows())}`).toBe(true)
       const run = `w-${++turns}`
       let release = (): void => {}
       const held = during ? new Promise<void>((r) => { release = r }) : Promise.resolve()
@@ -790,7 +794,7 @@ export function describeCodexRights(suite: RightsSuite): void {
       note(`rights after ${text}: ${JSON.stringify((await tui.rows()).slice(-6))}`)
     }
     const pick = async (tui: Tui, text: string): Promise<void> => {
-      expect(await tui.ready(), JSON.stringify(await tui.rows())).toBe(true)
+      expect(await tui.ready(), `${tui.stands()}: ${JSON.stringify(await tui.rows())}`).toBe(true)
       await line(tui, text)
     }
 

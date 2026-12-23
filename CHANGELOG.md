@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When a prompt sent to many sessions misses exactly one, the tab you pressed in now names it, for example Not delivered to api, where it said Not delivered to 1 session, so it is not taken for the tab you are reading.
 - The app now keeps one sign-in for each Claude account, in the account's own folder, where Claude Code keeps it. When it starts, it removes the second copies earlier versions kept, and your accounts stay signed in. The one-time backup of your Claude Code settings keeps settings, not a sign-in: from a backup an earlier version made, the app also takes out the sign-in file and the token fields of the identity file.
 - After an update that keeps your sessions running, the Restoring screen now stays until each tab is drawn at its own size, so a tab is not still catching up when you first open it. From the update after this one it also waits until a card shows the status it had. A tab that takes too long is marked Not ready, as before.
+- The app no longer downloads a spelling dictionary. On Linux there is no spelling check in its text boxes; Windows and macOS use their own.
+- The serif font is gone: headings use Inter, and a saved Serif choice reads as Inter.
 
 ### Fixed
 - A terminal that was widened and then narrowed again kept its lines at the wider width in memory until its tab closed. Now, a moment after its width changes, it keeps them at the width it has, so the window gives that memory back.
@@ -39,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - After an app update that keeps your sessions running, the card of a Claude Code session on this computer shows its last status again, without waiting for the session to say something new. This starts with the update after this one, because the version you update from is the one that lets the sessions go.
 - Auto mode's "Run anyway?" box, shown when Claude Code stopped without a command auto mode blocked, now shows Needs you, also for a command of a sub-agent or a workflow, on this computer and on a machine you added. It clears when you allow or deny it, send a new message, or the session ends. The prompt under it stays free, so buttons and broadcasts type as before.
 - Codex: a new session on this computer no longer shows the '-c is deprecated' warning when your config.toml already says what its Effort and Permissions choose (Standard, Read-only and Plan still show it).
+- A terminal that could not start closed with no reason. The tab now says that it did not start and why, as far as Windows says, and Restart tries again.
 
 ## [2.1.3-beta.42] - 2026-12-23
 

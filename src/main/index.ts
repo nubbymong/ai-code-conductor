@@ -63,6 +63,7 @@ import { registerDebugHandlers, registerAccountLogFolderHandlers } from './ipc/d
 import { registerUpdateHandlers } from './ipc/update-handlers'
 import { adoptRenamedRepoIfLive } from './github-update'
 import { installClientCertificatePolicy } from './client-certificate'
+import { keepSpellCheckLocal } from './spell-check'
 import { focusExistingWindow } from './second-instance'
 import { askRelaunch, endSessionsForClose, relaunchOnce, relaunchOptions, relaunchWanted, SESSION_CAP_MS, windowHiddenForClose, windowMade } from './close-sessions'
 import { registerSetupHandlers, getResourcesDirectory, getDataDirectory, killCliSetupPty } from './ipc/setup-handlers'
@@ -620,6 +621,8 @@ if (!gotTheLock) {
   // No request the app makes, from a page or from the main process, presents a
   // client certificate; see client-certificate.ts.
   installClientCertificatePolicy(app)
+  // #872: the spelling check fetches no dictionary, in any session (spell-check.ts).
+  app.on('session-created', (made) => keepSpellCheckLocal(made))
 
   app.whenReady().then(() => {
     // 2.1.3-beta.36: the data and resources folders, before anything reads or
@@ -635,6 +638,7 @@ if (!gotTheLock) {
       app.exit(1)
       return
     }
+    keepSpellCheckLocal(session.defaultSession) // #872: before any window, whenever Electron tells of this session
 
     // The CONFIG folder follows the resources folder, and
     // this comes FIRST, before anything reads or writes CONFIG. Once: a first

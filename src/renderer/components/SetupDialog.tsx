@@ -321,9 +321,12 @@ export default function SetupDialog({ onComplete, initialStep }: Props) {
         setPtySpawned(true)
       })
     },
-    exit: (term) => {
+    exit: (term, code) => {
       setPtyExited(true)
-      term.write('\r\n\x1b[32mClaude CLI setup complete. Click Finish to continue.\x1b[0m\r\n')
+      // Only a clean end is called complete: one that ended with an error (a start that did not connect says why just above, #870) says its code.
+      term.write(code === 0
+        ? '\r\n\x1b[32mClaude CLI setup complete. Click Done to continue.\x1b[0m\r\n'
+        : `\r\n\x1b[90mThe setup terminal ended with code ${code}. Click Done to continue.\x1b[0m\r\n`)
     },
   })
 

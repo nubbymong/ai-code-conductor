@@ -88,6 +88,7 @@ import { stripSpoofableText } from '../../shared/safe-text'
 import { EARLIER_NOT_HELD } from '../../shared/earlier-output'
 import { ReplayQueryFilter } from './replay-queries'
 import { PTY_IO_FAILED_GRACE_MS, PTY_IO_FAILED_TEXT, guardPtyIo } from '../pty-input-guard'
+import { carryStartFailure } from '../pty-start-failure'
 import { FIT_WAIT_MAX_MS, REPLAY_OVER, type ReplayAtHolderSize, type ReplayOver } from '../../shared/replay-at-holder-size'
 import { TMUX_WHEEL_EXIT_KEY } from '../../shared/tmux-wheel'
 import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
@@ -1952,7 +1953,8 @@ export class HelperPty implements IPty {
     // A tab says it is not held, in one line before its program's output.
     if (this.driver.notHeldNote && !nothing && !this.driver.startsNothing) this.dataEmitter.fire(notHeldLine(why))
     inner.onData((d) => this.dataEmitter.fire(d))
-    inner.onExit((e) => { this.finish(e.exitCode, e.signal); this.resolveEnded() })
+    // This terminal stands in for the new one, so a start of it that did not connect is said as this one's (#870).
+    inner.onExit((e) => { carryStartFailure(inner, this); this.finish(e.exitCode, e.signal); this.resolveEnded() })
     if (this.sizeChanged) inner.resize(this.size.cols, this.size.rows)
     const queued = this.queued
     this.queued = []

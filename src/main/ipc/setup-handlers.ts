@@ -4,6 +4,7 @@ import * as fs from 'fs'
 import { homedir } from 'os'
 import * as pty from 'node-pty'
 import { guardPtyIo } from '../pty-input-guard'
+import { sayStartFailure, watchPtyStart } from '../pty-start-failure'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { logInfo } from '../debug-logger'
 import { getInstallPath } from '../update-watcher'
@@ -406,25 +407,25 @@ export function registerSetupHandlers(): void {
       // Windows: spawn claude directly; a program it starts by a bare name is
       // found only in the folders PATH names (setupTerminalEnv).
       logInfo(`[setup] Spawning CLI setup PTY: ${cmd} in ${cwd}`)
-      term = timedStart(cmd, () => pty.spawn(cmd, [], {
+      term = timedStart(cmd, () => watchPtyStart({ start: 'setup' }, () => pty.spawn(cmd, [], {
         name: 'xterm-256color',
         cols: cols || 100,
         rows: rows || 20,
         cwd,
         env: setupTerminalEnv(process.env as Record<string, string>),
-      }))
+      })))
     } else {
       // macOS/Linux: spawn interactive login shell so PATH includes Homebrew etc.
       // The platform is passed explicitly and is the same source as the gate above.
       const shell = defaultLoginShell(process.env, process.platform)
       logInfo(`[setup] Spawning CLI setup PTY: ${shell} -l in ${cwd}, then claude by name`)
-      term = timedStart(shell, () => pty.spawn(shell, ['-l'], {
+      term = timedStart(shell, () => watchPtyStart({ start: 'setup' }, () => pty.spawn(shell, ['-l'], {
         name: 'xterm-256color',
         cols: cols || 100,
         rows: rows || 20,
         cwd,
         env: process.env as Record<string, string>,
-      }))
+      })))
       // Send the claude command after a brief delay for shell init. The
       // user's own login shell runs this terminal and finds Claude Code by
       // name; with fish or PowerShell 7.3 or later that is the Claude Code the
@@ -457,6 +458,8 @@ export function registerSetupHandlers(): void {
       logInfo(`[setup] CLI setup PTY exited with code ${exitCode}`)
       if (cliSetupPty !== term) return
       cliSetupPty = null
+      // #870: a start that did not connect says why in this terminal, before its exit.
+      sayStartFailure(term, (chunk) => emitSessionOutput(win, sessionId, chunk, setupOutput), 'Close the app and open it again to try again.')
       if (win && !win.isDestroyed()) {
         win.webContents.send(`pty:exit:${sessionId}`, exitCode)
       }

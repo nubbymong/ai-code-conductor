@@ -45,6 +45,7 @@ import { HOOK_ARGS_MIN_CLAUDE } from '../../../src/main/hooks/helper-hook-comman
 import type { InboxHolderPort, NoReplyWhy } from '../../../src/main/canvas/decision-inbox'
 import { adoptRun, beginLaunch, dropRun } from '../../../src/main/sessions/session-directory'
 import { heldTerminalForItsTab } from '../../../src/main/sessions/kept-launches'
+import { ptyStartFailure, watchPtyStart } from '../../../src/main/pty-start-failure'
 
 /** What whenHeldKnown answers now, or undefined while it waits. */
 function heldNow(p: unknown): boolean | undefined {
@@ -745,6 +746,33 @@ describe('a crash: held terminals come back', () => {
     expect(await p.adoption).toBe(false)
     expect(direct).toHaveBeenCalledTimes(1)
     expect(p.throughHelper).toBe(false)
+  })
+
+  it('a new shell it falls back to that does not start is said as this tab\'s, with the library\'s reason (#870)', async () => {
+    const store = join(root, 'store')
+    const h = new FakeHolder(heldSessionId('abcdef0123456789abcdef23'), 'abcdef0123456789abcdef23', store)
+    helper.holders.set(h.sid, h)
+    // node-pty's Windows terminal: its agent tells a start that did not connect, and WindowsTerminal, the first to hear it, emits 'exit'.
+    const listeners: Array<(e: unknown) => void> = []
+    const exits: Array<(e: { exitCode: number }) => void> = []
+    const agent = { exitCode: undefined as number | undefined, _onError: { fire: (e: unknown) => { for (const l of [...listeners]) l(e) } } }
+    listeners.push(() => { for (const cb of exits) cb({ exitCode: agent.exitCode! }) })
+    const failing = { ...fakeDirect(), _agent: agent, onExit: (cb: (e: { exitCode: number }) => void) => { exits.push(cb); return { dispose() {} } } } as unknown as IPty
+    const p = new HelperPty({
+      sid: h.sid, label: h.label, adopt: h.record(),
+      spec: { argv: [SHELL], cwd: CWD, env: ENV, cols: 80, rows: 24 },
+      driver: {
+        hold: async () => { throw new Error('not used') },
+        connect: (r) => HolderConnection.open({ record: r, os: 'windows', openStream: helper.openStream }),
+        direct: () => watchPtyStart({ start: 'usual' }, () => failing), ending: () => {}, attachedChanged: () => {}, log: () => {},
+      },
+    })
+    const ended: Array<[number, string | null | undefined]> = []
+    p.onExit(({ exitCode }) => { ended.push([exitCode, ptyStartFailure(p)?.reason]) })
+    expect(await p.adoption).toBe(false)
+    agent.exitCode = -1
+    agent._onError.fire(new Error('Timed out waiting for ConPTY output worker'))
+    expect(ended).toEqual([[-1, 'Timed out waiting for ConPTY output worker']])
   })
 
   it('a held terminal no tab shows is listed tabless, and Re-attach opens a Terminal only tab bound to it', async () => {
