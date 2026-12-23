@@ -376,6 +376,19 @@ describe('a start that did not start says so at the door', () => {
   })
 })
 
+describe('an account switch is a start that was made', () => {
+  it('a refused start on another account marks nothing, and the start made there later does', async () => {
+    const id = newTab()
+    await start(id, shell(PROFILE_A))
+    h.refusal = 'this assistant is switched off'
+    expect(await spawnDoor(id, { cwd: project, configLabel: 'Shop site', profileId: PROFILE_B })).toMatchObject({ started: false })
+    expect(about('a start on another account')).toEqual([])
+    h.refusal = null
+    await start(id, shell(PROFILE_B))
+    expect(about('a start on another account')).toHaveLength(1)
+  })
+})
+
 describe('a Restart on another account', () => {
   it('says the new start of the new process, and the old start and account of every line of the old one', async () => {
     const id = newTab()
