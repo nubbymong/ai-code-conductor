@@ -790,6 +790,27 @@ describe('#885: a long text Codex took in parts', () => {
     expect(s.composer).toBe(`${long}X`)
   })
 
+  it('two placeholders of one size, the second numbered "#2" as Codex numbers it: the whole text, and its Enter goes', async () => {
+    const own = 'word and '.repeat(900).slice(0, 8_000)
+    const s = codex({ drawsLong: () => `${placeholder(4_000)}${placeholder(4_000)}#2`, turnEndsAt: 60_000 })
+    expect(await take(s, own)).toEqual({ delivered: true })
+    expect(s.sent).toEqual([{ text: own, inTurn: true }])
+  })
+
+  it('"#2" the user types after the one whole placeholder is theirs: no Enter', async () => {
+    const s = codex({ drawsLong: (c) => `${placeholder(long.length)}${c.slice(long.length)}`, turnEndsAt: 60_000, userTypes: { with: 2, text: '#2' } })
+    expect(await take(s, long)).toMatchObject({ delivered: false, typed: true })
+    expect(s.sent).toEqual([])
+    expect(s.composer).toBe(`${long}#2`)
+  })
+
+  it('a rest of the app\'s own that begins "#12" is the text\'s, not a number of Codex\'s', async () => {
+    const own = `${long.slice(0, 5_165)}#12 is the one to fix`
+    const s = codex({ drawsLong: headAndRest, turnEndsAt: 60_000 })
+    expect(await take(s, own)).toEqual({ delivered: true })
+    expect(s.sent).toEqual([{ text: own, inTurn: true }])
+  })
+
   it('a rest that is not the text\'s from that character on is not the app\'s: no Enter', async () => {
     const s = codex({ drawsLong: (c) => `${placeholder(5_100)}${c.slice(5_165)}`, turnEndsAt: 60_000 })
     expect(await take(s, long)).toMatchObject({ delivered: false, typed: true })
