@@ -217,8 +217,7 @@ export interface HelperPtyDriver {
    *  for the tab's Reconnect (waitForReconnect). */
   restartsWhenLost?: true
   log(message: string): void
-  /** The clock for the attach-again budget, and for the time a take-over's
-   *  tab took to reach its holder's size (logged). */
+  /** The clock for the attach-again budget. */
   now?: () => number
   /** False: a failed input or output of the usual-way terminal (fallBack) is
    *  logged and nothing more, and the terminal is not ended PTY_IO_FAILED_GRACE_MS
