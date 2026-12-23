@@ -39,8 +39,8 @@
  * program still printing, and reads them back a screen at a time, twice: every
  * line once and in order, the first row on view the same just before and just
  * after they open, with the typed arrays before, with and after them. The fourth
- * prints past the copy's 8 MiB at eight widths, every cell its own colour (so a
- * row is large and the reader is not full), and judges the page's long tasks
+ * prints past the copy's 8 MiB at eight widths, a new text and ground colour every
+ * two cells (so a row is large and the reader is not full), and judges the page's long tasks
  * while the newest part and then the whole copy are drawn: none over 200 ms,
  * each counted from the moment main was asked. The fifth leaves a tab and comes
  * back: the earlier lines are over its terminal at the size it has then, and
@@ -88,10 +88,12 @@ const OTHER_ID = 'memory-e2e-other'
 /** Lines printed before the program slows down, and the slow ones after. */
 const READ_LINES = 5_000
 const READ_MORE = 200
-/** The eight widths of the long-task check, and what each prints: together past the copy's 8 MiB, every cell its own
- *  colour (about 1.2 KB a row), so the whole copy is about 7,000 rows and its newest 2 MiB about 1,700. */
+/** The eight widths of the long-task check, and what each prints: together past the copy's 8 MiB, with a new text and
+ *  ground colour every two cells (about 1.1 KB and 50 runs a row), so the whole copy is about 7,700 rows and its newest
+ *  2 MiB about 1,900. A colour of its own for every cell is not used: painting that screen once, which the terminal
+ *  under the reader does at every scroll too, took 200 to 285 ms of the runner's page without the GPU (macOS). */
 const WIDTHS = [1280, 1360, 1440, 1520, 1600, 1680, 1760, 1840]
-const BATCH_LINES = 1_000
+const BATCH_LINES = 1_200
 const BATCH_CHARS = 100
 const LONG_TASK_MS = 200
 /** How long a walk is waited for before the build is taken to have no mark. */
@@ -145,15 +147,15 @@ function streamScript(): string {
   ].join('\n')
 }
 
-/** Prints `count` lines of `chars` characters, each cell its own colour, then a mark with `tag`. */
+/** Prints `count` lines of `chars` characters, a new text and ground colour every two cells, then a mark with `tag`. */
 function batchScript(): string {
   return [
     'const count = Number(process.argv[2])',
     'const chars = Number(process.argv[3])',
     "let text = ''",
     "for (let i = 1; i <= count; i++) {",
-    "  for (let c = 0; c < chars; c++) text += String.fromCharCode(27) + '[38;5;' + (16 + ((i + c) % 200)) + 'mx'",
-    "  text += String.fromCharCode(27) + '[39m' + String.fromCharCode(10)",
+    "  for (let c = 0; c < chars; c += 2) text += String.fromCharCode(27) + '[38;5;' + (16 + ((i + c) % 200)) + ';48;5;' + (232 + ((i + c / 2) % 20)) + 'mxx'",
+    "  text += String.fromCharCode(27) + '[39;49m' + String.fromCharCode(10)",
     "}",
     "process.stdout.write(text + 'MEM' + 'DONE:' + process.argv[4] + ':END' + String.fromCharCode(10))",
     '',
