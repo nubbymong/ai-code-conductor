@@ -1,5 +1,6 @@
 // sentinel-changelog.ts — Fetch and slice the Claude Code CHANGELOG.md, read
-// through the one reader for the public pages Sentinel reads (public-text-read.ts).
+// through the one reader for the pages of Anthropic that Sentinel reads
+// (public-text-read.ts).
 import { logInfo } from '../debug-logger'
 import { readPublicText, type PublicTextFetch } from '../public-text-read'
 import { compareSemver } from './sentinel-version'

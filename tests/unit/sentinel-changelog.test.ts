@@ -19,10 +19,10 @@ describe('sliceChangelog', () => {
   })
 })
 
-// #844: the changelog is read through the one reader for the public pages
-// Sentinel reads (public-text-read.ts), here with a stand-in for fetch: each
-// answer in turn (the last repeats), every ask recorded. No network, and no
-// other way out either.
+// #844: the changelog is read through the one reader for the pages of
+// Anthropic that Sentinel reads (public-text-read.ts), here with a stand-in
+// for fetch: each answer in turn (the last repeats), every ask recorded. No
+// network, and no other way out either.
 vi.mock('https', () => ({ request: () => { throw new Error('the changelog is not read this way') } }))
 vi.mock('../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
