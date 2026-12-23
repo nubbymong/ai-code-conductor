@@ -33,3 +33,9 @@ Left open:
 - A goal "finished" or "stalled" is not reached by a run with no sign-in.
 - The one adversarial pass over the release candidate (ADR-009) takes this
   change: what the app now types into, on both assistants.
+
+Later the same day, after a check and the run-anyway lane's merge:
+- A half-drawn dim placeholder is no reading. A narrow pane's shorter queue hint is the
+  queue hint. Every spinner frame within 300 ms of a resting title is one leftover (#859).
+- A canvas note waits while auto mode's "Run anyway?" box stands (#882): the box leaves
+  the prompt free, so the note's Enter ended the question. Its waiting word is kept per note.
