@@ -1,7 +1,7 @@
 // A headless Claude Code run when macOS opens the app from the Dock or Finder:
 // the app's PATH is launchd's (/usr/bin:/bin:/usr/sbin:/sbin), and Claude Code
 // is in a folder only the login shell names (Homebrew, ~/.local/bin). The CLI
-// probe finds it (`<login shell> -lc 'command -v claude'`), but the run started
+// probe finds it (`<login shell> -l -c` with `command -v claude`), but the run started
 // `sh -c claude` with the app's own PATH and exited 127. The run must start the
 // Claude Code the probe found, with its folder first on PATH, and an npm claude
 // (a `#!/usr/bin/env node` script) must find the node beside it.
@@ -10,12 +10,13 @@
 // PATH. Their environment is built from nothing (env -i style): withProfileHome
 // is replaced by one that returns only a bare PATH and a fake HOME, so a run
 // never sees this process's HOME, PATH or credentials. The probe's processes
-// are never started: execFile, the probe's only process, answers
-// `/bin/zsh -lc` with `command -v claude` between the markers itself (found, a plain miss, ended by its
+// are never started: execFile answers
+// `/bin/zsh -l -c` with `command -v claude` between the markers itself (found, a plain miss, ended by its
 // timeout, or never, as a child that ignores every signal but records it) and
 // `which claude` (a plain miss, or h.whichAnswer), and records the options it
-// was handed. spawn, the run's, is the real one, wrapped only to record what
-// each start was handed. No real Claude Code starts. A case that leaves a
+// was handed. spawn answers the interactive question (`-l -i -c`) itself,
+// with no answer, and is else the real one, the run's, wrapped only to record
+// what each start was handed. No real Claude Code starts. A case that leaves a
 // probe hanging shortens the probe's own timeout and waits for it to settle,
 // so no probe settles during a later case.
 //
@@ -98,7 +99,7 @@ vi.mock('../../src/main/login-shell', async (importOriginal) => ({
   loginShellWithOwnPath: () => null,
   shFamilyLoginShell: () => '/bin/zsh',
 }))
-// execFile is only the probe's (claude-cli-probe.ts probeOnce): it answers
+// execFile is only the probe's (claude-cli-probe.ts runProbe): it answers
 // `command -v claude` with h.answer and `which claude` with h.whichAnswer
 // (none: a plain miss, a non-zero exit as execFile reports one), after
 // h.delayMs, and starts no process. h.noAnswer makes the login shell give no
@@ -108,7 +109,7 @@ vi.mock('child_process', async (importOriginal) => {
   // What the login shell prints: the program command -v found and no PATH, between the markers.
   const marked = (found: string): string => `__CCC_LOGIN_PATH_BEGIN__${found}__CCC_LOGIN_PATH_NEXT____CCC_LOGIN_PATH_END__`
   const execFile = (file: string, args: string[], opts: Record<string, unknown>, cb: (err: Error | null, stdout: string) => void): object => {
-    const login = file === '/bin/zsh' && args[0] === '-lc' && args[1].includes('command -v claude')
+    const login = file === '/bin/zsh' && args[0] === '-l' && args[1] === '-c' && args[2].includes('command -v claude')
     h.asked.push(login ? `${file} -lc command -v claude` : [file, ...args].join(' '))
     h.execOpts.push(opts)
     if (login && h.noAnswer === 'hang') return { kill: (signal: string) => { h.killed.push(signal); return true } }
@@ -120,7 +121,15 @@ vi.mock('child_process', async (importOriginal) => {
     }, h.delayMs)
     return {}
   }
+  const { EventEmitter } = await import('node:events')
   const spawn = (file: string, args: readonly string[], opts: { env?: Record<string, string> }): unknown => {
+    // The interactive question: no shell is started; it prints nothing and ends.
+    if (file === '/bin/zsh' && args[1] === '-i') {
+      const stdout = Object.assign(new EventEmitter(), { setEncoding: () => {}, destroy: () => {} })
+      const child = Object.assign(new EventEmitter(), { stdout, pid: undefined, kill: () => true })
+      queueMicrotask(() => { child.emit('exit'); child.emit('close') })
+      return child
+    }
     h.spawned.push({ file, PATH: opts?.env?.PATH })
     if (h.noSpawn) {
       const child = { pid: 1, stdin: null, stdout: null, stderr: null, kill: () => true, on: (event: string, done: (code: number) => void) => { if (event === 'close') queueMicrotask(() => done(0)); return child } }
