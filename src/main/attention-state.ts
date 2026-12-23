@@ -49,6 +49,9 @@ export interface PendingQuestion {
   seq?: number
   /** Its screen has been read showing a question since it was raised. */
   shown?: boolean
+  /** A 'screen' question drawn above the composer, which it leaves free (#882):
+   *  the user's next prompt ends it, as the screen does. */
+  aboveComposer?: true
 }
 export const pendingQuestions = new Map<string, PendingQuestion[]>()
 

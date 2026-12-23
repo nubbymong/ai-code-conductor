@@ -269,6 +269,16 @@ describe('beside another question', () => {
     expect(s.marked()).toBe(true)
   })
 
+  it('a question only a notification tells of is not taken for a repeat of the box', async () => {
+    const s = session()
+    await blockedTurn(s)
+    s.send({ sessionId: SID, event: 'Notification' as HookEvent['event'], payload: { notification_type: 'agent_needs_input' }, ts: ++clock })
+    expect(kinds()).toEqual(['notice'])
+    s.shows(screens.TOOL_QUESTION)
+    await drawn()
+    expect(s.marked()).toBe(true)
+  })
+
   it('a question an event asks takes the box\'s place, and the box is back once it is answered', async () => {
     const s = session()
     await blockedTurn(s)
@@ -288,7 +298,10 @@ describe('the box does not hold the prompt', () => {
     const s = session()
     await blockedTurn(s)
     const door = s.claude.runScreen as unknown as Required<PromptRefusalReader>
-    expect(await door.promptRefusal(SID, { heldScreen: s.held } as never)).toBeNull()
+    const write = vi.fn()
+    const typing = { leave: '', wholeWrites: false, live: () => true, write, settled: async () => {}, heldScreen: s.held }
+    expect(await door.promptRefusal(SID, typing)).toBeNull()
+    expect(write).not.toHaveBeenCalled()
     expect(kinds()).toEqual(['screen'])
   })
 })

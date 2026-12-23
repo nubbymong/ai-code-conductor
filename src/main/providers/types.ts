@@ -1495,6 +1495,8 @@ export interface ScreenQuestionReading {
   unhooked?: true
   /** The CLI's composer is on the screen. */
   composer?: true
+  /** A question drawn above the composer, which it leaves free, told by no hook (#882). */
+  aboveComposer?: true
 }
 
 /** WP2 PR 4, P4.1: main's own pane of a session's run (bounded, headless, fed

@@ -4,7 +4,8 @@
 // question waits and something can have ended it (a key into the session, or an
 // event that names no answer), for a CLI that can ask before its first hook,
 // from a run's open until its composer is seen, and once for a session this app
-// did not start (watchKeptScreen). The read is at the next
+// did not start (watchKeptScreen), or at a turn's end after something was
+// refused (#882, the watch then kept until the user's next prompt). The read is at the next
 // output of the session, one in QUESTION_READ_DELAY_MS at most; what is drawn
 // while it is read brings one more, once for each key or event. After a key
 // that finds a question no read has shown, it reads on its own for
@@ -49,6 +50,9 @@ export interface QuestionWatchState {
   /** A session this app did not start, until a hook tells of a question: a
    *  question on its screen may be one no event will tell of. */
   unheard?: boolean
+  /** Something was refused since the user's last prompt (#882), 'agent' where a
+   *  sub-agent's was: the screen may hold a box no hook tells of. */
+  refused?: 'main' | 'agent'
   /** One screen without a question, while more than one was open. */
   noneOnce: boolean
   /** More than one question has been open while this watch stood. */
@@ -178,6 +182,17 @@ export function watchQuestionScreen(sessionId: string, deps: QuestionWatchDeps, 
   }
 }
 
+/** A session's watch state, to remember what a later look goes by (#882). With
+ *  `make`, a session that has no watch is given one that reads nothing until a
+ *  look is asked for. */
+export function questionWatchState(sessionId: string, make?: QuestionWatchDeps): QuestionWatchState | undefined {
+  if (make && !watches.has(sessionId)) {
+    watchQuestionScreen(sessionId, make)
+    watches.get(sessionId)!.armed = false
+  }
+  return watches.get(sessionId)?.state
+}
+
 /** A hook has told of a question in this session: its events are heard from now
  *  on, so the watch of a session this app did not start raises none of its
  *  screen's own any more, and goes once no question waits. */
@@ -226,9 +241,11 @@ export function questionScreenOutput(sessionId: string): void {
 }
 setSessionOutputScreenWatch(questionScreenOutput)
 
-/** No question waits any more: the watch goes, unless a run's start is watched. */
+/** No question waits any more: the watch goes, unless a run's start is watched
+ *  or something refused may still put a box up. */
 export function stopQuestionWatch(sessionId: string): void {
-  if (watches.get(sessionId)?.state.start) return
+  const state = watches.get(sessionId)?.state
+  if (state?.start || state?.refused) return
   forgetQuestionWatch(sessionId)
 }
 
