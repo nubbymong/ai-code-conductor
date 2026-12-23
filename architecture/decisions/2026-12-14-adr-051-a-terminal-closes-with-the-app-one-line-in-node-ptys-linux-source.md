@@ -45,6 +45,10 @@ holds every such place to it, and fails a new build path that leaves it out.
 The script knows one node-pty version: another version, or a source where
 its anchor is not found exactly once, stops the build with one line.
 
+2026-12-23 (2.1.3-beta.43, node-pty 1.2.0-beta.19): the script also refuses a
+source whose own code calls `SetCloseOnExec(master)`, so a step with nothing
+left to do fails the build instead of passing it.
+
 On a tree that was built before, a changed source alone is not compiled:
 @electron/rebuild, which the postinstall and electron-builder both run
 (neither passes `--force`), leaves a module alone when

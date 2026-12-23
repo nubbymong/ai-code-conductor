@@ -34,11 +34,12 @@
 // types), so the next rebuild compiles it. Fresh CI and release installs have
 // no build folder, so there is nothing to clear there.
 //
-// It knows one node-pty version. Another version, or a source where the
-// parent's non-blocking check is not found exactly once, stops it with one
-// line and a non-zero exit, and nothing is written. When node-pty's own
-// source marks the parent's master, delete this script, its lines and its
-// guard together (ADR-051). Run twice it changes nothing. It reads no
+// It knows one node-pty version. Another version, a source where the parent's
+// non-blocking check is not found exactly once, or one where node-pty's own
+// code already marks the parent's master (a step with nothing left to do fails,
+// it does not pass) stops it with one line and a non-zero exit, and nothing is
+// written. In that last case delete this script, its lines and its guard
+// together (ADR-051). Run twice it changes nothing. It reads no
 // argument; it writes one file and clears two notes (build/Release and
 // build/Debug, .forge-meta), all under this checkout's node_modules/node-pty.
 
@@ -52,7 +53,7 @@ const ROOT = path.resolve(path.dirname(SCRIPT), '..')
 const NAME = 'node-pty-close-on-exec'
 
 /** The node-pty this change is written for (package.json pins it exactly). */
-export const NODE_PTY_VERSION = '1.2.0-beta.15'
+export const NODE_PTY_VERSION = '1.2.0-beta.19'
 
 /** The parent's case of PtyFork's non-Apple path: the line goes right after it. */
 const PARENT = [
@@ -81,8 +82,8 @@ const count = (text, part) => text.split(part).length - 1
  * node-pty's src/unix/pty.cc with the line in. `version` is the installed
  * node-pty's. Answers `source` itself when the line is already there; throws
  * an Error with a one-line message naming node-pty for another version, or a
- * source whose parent's non-blocking check is missing or there twice, or that
- * holds the line anywhere else.
+ * source whose parent's non-blocking check is missing or there twice, that
+ * holds the line anywhere else, or whose own code marks the master itself.
  *
  * @param {string} source
  * @param {string} version
@@ -95,6 +96,9 @@ export function withCloseOnExec(source, version) {
   const anchors = count(source, PARENT)
   if (anchors !== 1) {
     throw new Error(`node-pty ${version}'s src/unix/pty.cc has the parent's non-blocking check ${anchors} times, not once: nothing was changed`)
+  }
+  if (source.split(CLOSE_ON_EXEC).join('').includes('SetCloseOnExec(master)')) {
+    throw new Error(`node-pty ${version}'s own src/unix/pty.cc marks the terminal's master close-on-exec: delete this script, its lines and its guard (ADR-051); nothing was changed`)
   }
   const changed = `${PARENT}\n${CLOSE_ON_EXEC}`
   if (source.includes(changed)) return source

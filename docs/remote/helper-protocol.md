@@ -2043,7 +2043,7 @@ mode exits 1. The app runs it from the install folder, as it runs `start` and
 
 **A terminal's console host after its program has ended (Windows only, from
 2.1.3-beta.14).** On Windows' own ConPTY a terminal's console host ends only
-when its pseudoconsole is closed. node-pty (1.2.0-beta.15) drops the
+when its pseudoconsole is closed. node-pty (1.2.0-beta.19) drops the
 pseudoconsole, unclosed, as soon as the program exits, so the host would run
 until the app quits. node-pty's bundled ConPTY ends its host with the program
 and is left alone. So the app times each terminal it starts on Windows' own

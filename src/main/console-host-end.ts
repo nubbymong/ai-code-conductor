@@ -3,7 +3,7 @@
  *
  * On the ConPTY built into Windows a terminal's console host (conhost.exe, a
  * child of this main process) ends only when its pseudoconsole is closed.
- * node-pty (1.2.0-beta.15, src/win/conpty.cc) closes it in its kill, but only
+ * node-pty (1.2.0-beta.19, src/win/conpty.cc) closes it in its kill, but only
  * while it still has it: the thread that waits for the program drops the
  * pseudoconsole, unclosed, the moment the program exits. So when a program
  * ends by itself (exit typed in a Terminal only tab, Claude Code quit from

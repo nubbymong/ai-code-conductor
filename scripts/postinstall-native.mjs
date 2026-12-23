@@ -7,21 +7,24 @@
 // install with `npm ci --ignore-scripts` (so this script never runs there) and
 // package with `--config.npmRebuild=false`. The install does the same: a module
 // whose prebuild for this Windows architecture is present is not rebuilt. On a
-// clean install (`npm ci`) that runs the binaries that ship (node-pty loads a
-// build/Release folder first, so one left by an earlier source build still
-// wins until it is removed), and it keeps a Windows machine without Visual
-// Studio's Spectre-mitigated libraries (node-pty's source build needs them and
-// stops at MSB8040 without them) installing cleanly. A module with no prebuild
-// for this machine is still rebuilt from source. On macOS and Linux both are
-// rebuilt against Electron, as CI and the release build do there, after
-// scripts/node-pty-close-on-exec.mjs has put its one line into node-pty's
-// Linux source (a terminal closes with the app; never on Windows, which does
-// not compile that file). A change it refuses fails the install. Then
-// node-pty's own post-install step runs, after any rebuild, as before (on
-// Windows it puts the bundled ConPTY beside a from-source build). A rebuild or
-// post-install that fails fails the install.
+// clean install (`npm ci`) that runs the binaries that ship (node-pty and
+// better-sqlite3 both load a build folder first, so one left by an earlier
+// source build still wins until it is removed), and it keeps a Windows machine
+// without Visual Studio's Spectre-mitigated libraries (node-pty's source build
+// needs them and stops at MSB8040 without them) installing cleanly. A module
+// with no prebuild for this machine is still rebuilt from source. On macOS and
+// Linux node-pty is rebuilt from source against Electron, as CI and the release
+// build do there, after scripts/node-pty-close-on-exec.mjs has put its one line
+// into node-pty's Linux source (a terminal closes with the app; never on
+// Windows, which does not compile that file). A change it refuses fails the
+// install. better-sqlite3 is passed to the same rebuild, which compiles
+// nothing while its package ships a prebuild for the machine. Then node-pty's
+// own post-install step runs, after any rebuild, as before (on Windows it puts
+// the bundled ConPTY beside a from-source build). A rebuild or post-install
+// that fails fails the install.
 //
-// `npm run rebuild` still rebuilds everything from source on demand; run
+// `npm run rebuild` still rebuilds node-pty from source on demand
+// (better-sqlite3 only where it ships no prebuild); run
 // `node node_modules/node-pty/scripts/post-install.js` after it on Windows
 // (CONTRIBUTING.md).
 
@@ -48,9 +51,10 @@ export function prebuildFiles(mod, platform, arch) {
 }
 
 /**
- * The native modules the install rebuilds from source: on Windows only those
+ * The native modules the install hands to the rebuild: on Windows only those
  * whose prebuild for this architecture is missing (`exists` takes a path
- * relative to the repo root); elsewhere both.
+ * relative to the repo root); elsewhere both (better-sqlite3's build file
+ * compiles nothing where its package ships a prebuild).
  */
 export function modulesToRebuild({ platform, arch, exists }) {
   if (platform !== 'win32') return [...NATIVE_MODULES]

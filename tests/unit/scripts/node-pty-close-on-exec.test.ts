@@ -92,9 +92,11 @@ describe('the text change, on node-pty\'s own source, in memory', () => {
     expect(before.endsWith(PARENT)).toBe(true)
     expect(out.slice(at + CLOSE_ON_EXEC.length).startsWith('\n  }\n#endif\n')).toBe(true)
     // In the non-Apple branch of PtyFork, after its forkpty: the nearest
-    // preprocessor line above is the #else of #if defined(__APPLE__).
-    expect(before.slice(before.lastIndexOf('\n#'))).toMatch(/^\n#else\n/)
-    expect(before.slice(before.lastIndexOf('\n#if'))).toMatch(/^\n#if defined\(__APPLE__\)\n/)
+    // preprocessor line above, indented or not, is the #else of
+    // #if defined(__APPLE__).
+    const above: string[] = before.match(/^[ \t]*#.*$/gm) ?? []
+    expect(above.at(-1)).toBe('#else')
+    expect(above.filter((l) => /^[ \t]*#[ \t]*if/.test(l)).at(-1)).toBe('#if defined(__APPLE__)')
     expect(before.lastIndexOf('pid = forkpty(&master')).toBeGreaterThan(before.lastIndexOf('\n#else\n'))
     // Compiled on Linux only, with node-pty's own helper (defined under the
     // same guard), and failing as the line above it fails.
@@ -105,7 +107,13 @@ describe('the text change, on node-pty\'s own source, in memory', () => {
       'if (SetCloseOnExec(master) == -1) {',
       'throw Napi::Error::New(napiEnv, "Could not set master fd to close-on-exec.");',
     ]))
-    expect(source).toMatch(/\n#if defined\(__linux__\)\n\nstatic int\nSetCloseOnExec\(int fd\) \{\n/)
+    // Defined under that same guard: no preprocessor line stands between them.
+    const underLinuxGuard = /\n#if defined\(__linux__\)\n(?:(?![ \t]*#)[^\n]*\n)*static int\nSetCloseOnExec\(int fd\) \{\n/
+    expect(source).toMatch(underLinuxGuard)
+    // node-pty indents some of its preprocessor lines: an indented #endif ends the guard too.
+    const ended = source.replace('static int\nSetCloseOnExec(int fd) {', '  #endif\nstatic int\nSetCloseOnExec(int fd) {')
+    expect(ended).not.toBe(source)
+    expect(ended).not.toMatch(underLinuxGuard)
   })
 
   it('applied twice it is the same text, and a source already changed (a CI tree after its rebuild step) is accepted as it is', async () => {
@@ -139,6 +147,20 @@ describe('the text change, on node-pty\'s own source, in memory', () => {
       let message = ''
       try { withCloseOnExec(bad, NODE_PTY_VERSION) } catch (e) { message = (e as Error).message }
       expect(namesNodePty(message), message).toBe(true)
+      expect(message, what).not.toContain('\n')
+    }
+  })
+
+  it('refuses a source where node-pty marks the parent\'s master itself: a step with nothing left to do fails, it does not pass', async () => {
+    const { withCloseOnExec, CLOSE_ON_EXEC, NODE_PTY_VERSION } = await script()
+    const source = await pristine()
+    const own = source.replace(PARENT, `${PARENT}      if (SetCloseOnExec(master) == -1) {}\n`)
+    expect(own).not.toBe(source)
+    for (const [what, bad] of [['its own line', own], ['its own line beside ours', own.replace(PARENT, `${PARENT}${CLOSE_ON_EXEC}\n`)]] as const) {
+      let message = ''
+      try { withCloseOnExec(bad, NODE_PTY_VERSION) } catch (e) { message = (e as Error).message }
+      expect(namesNodePty(message), what).toBe(true)
+      expect(message, what).toContain('delete this script')
       expect(message, what).not.toContain('\n')
     }
   })

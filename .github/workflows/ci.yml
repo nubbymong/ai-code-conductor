@@ -392,10 +392,11 @@ jobs:
         if: steps.scope.outputs.suite != 'false'
         run: node node_modules/electron/install.js
 
-      # macOS and Linux rebuild node-pty and better-sqlite3 from source. Windows
-      # never does (why: the comment above test-windows-part). It is not in this
-      # matrix; the `runner.os != 'Windows'` guard is kept on purpose, so the
-      # step stays right if Windows ever rejoins it.
+      # macOS and Linux rebuild node-pty from source (better-sqlite3 goes to the
+      # same rebuild, which compiles nothing while its package ships a prebuild
+      # for the machine). Windows never rebuilds (why: the comment above
+      # test-windows-part). It is not in this matrix; the `runner.os != 'Windows'`
+      # guard is kept on purpose, so the step stays right if Windows rejoins it.
       - name: Rebuild native modules
         if: steps.scope.outputs.suite != 'false' && runner.os != 'Windows'
         shell: bash
@@ -551,7 +552,7 @@ jobs:
   # dependency on community.chocolatey.org, whose per-IP rate limiting (behind
   # Cloudflare) intermittently blocks GitHub's SHARED runner IPs and failed the
   # VS Build Tools install at random with "not valid XML". macOS and Linux
-  # still rebuild from source, in the test job.
+  # still rebuild node-pty from source, in the test job.
   #
   # No git operation in these jobs needs the token (the scope reads local git,
   # and the WP1 ledger fetch reads the public origin), so the checkouts do not
@@ -3049,8 +3050,9 @@ jobs:
       - name: Install Electron binary
         run: node node_modules/electron/install.js
 
-      # As the macOS Test job does: node-pty and better-sqlite3 built for
-      # Electron. Windows uses their prebuilt binaries as they are.
+      # As the macOS Test job does: node-pty built for Electron, and
+      # better-sqlite3 through the same rebuild, which compiles nothing while
+      # its package ships a prebuild. Windows uses the prebuilt binaries.
       - name: Rebuild native modules
         if: runner.os == 'macOS'
         shell: bash
@@ -3411,8 +3413,8 @@ jobs:
   # route into each CLI, every press asserted. The two CLIs are installed as
   # snap-e2e installs them: Codex from npm, Claude Code from its platform
   # package, each with scripts off into a prefix and a cache of its own.
-  # node-pty and better-sqlite3 are rebuilt for Electron as the Test job
-  # rebuilds them on these systems.
+  # node-pty is rebuilt for Electron as the Test job rebuilds it on these
+  # systems (better-sqlite3 goes to the same rebuild and keeps its prebuild).
   #
   # Linux runs under Xvfb (X11; Wayland is not measured here, and is written
   # down as not measured). Claude Code reads the clipboard there by running
