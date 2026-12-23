@@ -170,23 +170,35 @@ Before cutting, read it again and refresh the copy if it has moved:
    `tests/unit/sentinel-models.test.ts`, which holds the copy to the saved page
    in `tests/fixtures/model-article/`: save the table as it is now.
 5. Whenever `resources/model-registry.json` changes, set its `"revision"` to the
-   date of the edit as a whole number (`20261120`), and after the release copy
-   the file to the `model-data` branch as `model-registry.v1.json` (each publish
-   is the maintainer's own decision). Installed apps read that branch file at
-   each start and use it only when its revision is **not older** than their own
-   bundled file's; an older file is ignored with one log line, so a branch that
-   lags behind a release costs nothing but also adds nothing until it is brought
-   up to date. A unit test pins the file's content beside its revision
-   (`tests/unit/model-data-schema.test.ts`), so an edit that forgets the
+   date of the edit as a whole number (`20261120`), and after the release publish
+   a file made from it to the `model-data` branch as `model-registry.v1.json`
+   (each publish is the maintainer's own decision). Installed apps read that
+   branch file at each start and use it only when its revision is **not older**
+   than their own bundled file's; an older file is ignored with one log line, so
+   a branch that lags behind a release costs nothing but also adds nothing until
+   it is brought up to date. A unit test pins the file's content beside its
+   revision (`tests/unit/model-data-schema.test.ts`), so an edit that forgets the
    revision fails until both are updated.
 
-   **A published file may give a new model only that model's own names.** An
-   installed copy keeps its own aliases, name patterns and family for every model
-   it shipped with: a change to them in the file is left out. And a **new** entry
-   that claims a name such a model holds (`opus`, `sonnet[1m]`, `fable`, a shipped
-   pattern) gets the **whole file refused**. So do not move an alias to a new
-   model in the file you publish for installed copies: add the new model under
-   its own id, and move the alias only in the file the next release ships.
+   **The published file is not a plain copy of the shipped one.** Every installed
+   build reads it against the registry and the list it shipped with, so it
+   differs in two ways:
+
+   - **A model that some installed build does not ship gets only its own names
+     and patterns.** An installed copy keeps its own aliases, name patterns and
+     family for every model it shipped with: a change to them in the file is left
+     out. And a **new** entry that claims a name such a model holds (`opus`,
+     `sonnet[1m]`, `fable`, a shipped pattern) gets the **whole file refused**.
+     So do not move an alias to a new model in the file you publish: add the new
+     model under its own id, as the file of revision 20261222 does, and move the
+     alias only in the file the next release ships.
+   - **`articleExempt` stays on every entry that a build still in use shipped
+     with it.** Builds up to 2.1.3-beta.42 take the mark from the published file,
+     and without it report the model as no longer listed. Today a plain copy of
+     the shipped file would lack it on `claude-fable-5-2`, `claude-opus-5-6` and
+     `claude-sonnet-5-6`, which those builds need. From 2.1.3-beta.43 a build
+     takes the mark from its own bundled file, so the published file can neither
+     add nor remove it there.
 
 #### What the list does and does not govern
 
