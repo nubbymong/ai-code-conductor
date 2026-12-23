@@ -96,6 +96,14 @@ changelog, then `npm run changelog`).
   resources folder when the full path of that folder holds a character other
   than a plain English letter, a digit or ordinary punctuation..." (the whole
   entry).
+- Sentence that goes, in the known issue "Status line, resume list or Codex
+  hooks missing when the resources folder is on a FAT drive or a network share
+  that cannot keep file permissions": its last one, "On Windows, if the name of
+  your user folder holds a character other than a plain English letter, a digit
+  or ordinary punctuation, choose a folder outside it instead (see the entry
+  above about such folder paths)." The rest of the entry stays.
+- Bullet that goes, in `docs/USER_GUIDE.md`: "**Configs, accounts and sessions
+  look missing after a start (Windows):** ..." (the whole bullet).
 - Said with the changelog line: "If you used the app while it could not find
   your folder, what you made then is in a folder whose name holds the changed
   characters. The app does not move or delete it."
