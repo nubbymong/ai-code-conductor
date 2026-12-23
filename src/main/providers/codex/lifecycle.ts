@@ -676,7 +676,7 @@ export function forgetHooks(sessionId: string, core: LifecycleCore): void {
   part.resumedId = undefined
   part.refusedLogged = false
   part.lastHookRollout = undefined
-  part.others.clear()
+  part.others = new Set()
 }
 
 /** P3.10: a session's own hook named conversation `uuid`: P3.6's doubt
