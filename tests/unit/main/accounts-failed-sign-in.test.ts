@@ -1,0 +1,66 @@
+/**
+ * An account whose sign-in failed says so in the accounts snapshot (FLT43), so
+ * the Accounts page can offer Sign out for it: a failed sign-in reads as signed
+ * out, and the tool's own sign-out is what clears a sign-in file it could not
+ * write over.
+ *
+ * The real accounts service on the real Codex package against a fake CLI and
+ * in-memory everything (tests/wp1/accounts-harness.ts: no file is written, no
+ * process is started).
+ */
+import { describe, it, expect } from 'vitest'
+import { harness, addCodexAccount, KEY, type Harness } from '../../wp1/accounts-harness'
+
+/** A browser sign-in that ends with the CLI's failure; a key sign-in succeeds. */
+const failingBrowser = () => harness({ script: { 'login': () => ({ exitCode: 1, stderr: 'Error logging in: credentials could not be saved locally\n' }) } })
+
+const viewOf = (h: Harness, id: string) => h.service.snapshot().accounts.find((a) => a.id === id)!
+
+/** A signed-out account: added with a key, then signed out. */
+async function signedOut(h: Harness, name: string): Promise<string> {
+  const id = await addCodexAccount(h, name, 'apiKey')
+  expect(await h.service.logout({ accountId: id })).toEqual({ ok: true, state: 'signed-out' })
+  return id
+}
+
+async function signInWithKey(h: Harness, id: string) {
+  const issued = h.service.issueSecretHandle({ accountId: id }, 1)
+  if (!issued.ok) throw new Error(issued.code)
+  h.service.depositSecret(issued.handle, 1, KEY)
+  return h.service.signInAgain({ sameAccount: true, accountId: id, method: 'apiKey', secretHandle: issued.handle }, 1)
+}
+
+describe('an account whose sign-in failed', () => {
+  it('says so while it reads signed out; one that never tried does not', async () => {
+    const h = await failingBrowser()
+    const failed = await signedOut(h, 'Failed')
+    const never = await signedOut(h, 'Never')
+
+    expect((await h.service.signInAgain({ sameAccount: true, accountId: failed, method: 'browser' }, 1)).ok).toBe(false)
+
+    expect(viewOf(h, failed)).toMatchObject({ lastKnownAuthState: 'signed-out', signInFailed: true })
+    expect(viewOf(h, never).signInFailed).toBeUndefined()
+  })
+
+  it('says so no longer once it is signed out', async () => {
+    const h = await failingBrowser()
+    const id = await signedOut(h, 'Failed')
+    await h.service.signInAgain({ sameAccount: true, accountId: id, method: 'browser' }, 1)
+    expect(viewOf(h, id).signInFailed).toBe(true)
+
+    expect(await h.service.logout({ accountId: id })).toEqual({ ok: true, state: 'signed-out' })
+
+    expect(viewOf(h, id).signInFailed).toBeUndefined()
+  })
+
+  it('says so no longer once a sign-in succeeds', async () => {
+    const h = await failingBrowser()
+    const id = await signedOut(h, 'Failed')
+    await h.service.signInAgain({ sameAccount: true, accountId: id, method: 'browser' }, 1)
+    expect(viewOf(h, id).signInFailed).toBe(true)
+
+    expect(await signInWithKey(h, id)).toEqual({ ok: true, state: 'signed-in' })
+
+    expect(viewOf(h, id).signInFailed).toBeUndefined()
+  })
+})
