@@ -441,6 +441,29 @@ describe('while the terminal\'s parse is waited for', () => {
     expect(sent.mock.calls).toEqual([['t1', cols(1600), 27]])
   })
 
+  it('after a change of scale with no terminal on screen, the others wait for the new measure and never take the old one', async () => {
+    const two = terminal('t2', { state: 'hidden' })
+    running(two)
+    const one = terminal('t1')
+    start(one)
+    await vi.advanceTimersByTimeAsync(1000)
+    runAllIdle()
+    expect(two.term.cols).toBe(238)
+    one.state = 'hidden'
+    Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 1.25 })
+    layout({ width: 1534 })
+    await changed()
+    await vi.advanceTimersByTimeAsync(1000)
+    runAllIdle()
+    expect(two.term.cols).toBe(238)
+    showTab(one)
+    await changed()
+    await vi.advanceTimersByTimeAsync(1000)
+    runAllIdle()
+    expect(two.term.cols).toBe(one.term.cols)
+    expect(two.term.cols).not.toBe(238)
+  })
+
   it('a tab shown while its turn still waits for the parse takes the width it was owed', async () => {
     const two = terminal('t2', { state: 'hidden' })
     running(two)
