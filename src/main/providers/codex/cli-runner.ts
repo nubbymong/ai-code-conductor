@@ -600,7 +600,7 @@ type ExecFileLike = (file: string, args: string[], opts: Record<string, unknown>
 export function makeCodexProcessLister(
   platform: NodeJS.Platform,
   systemRoot: string | undefined,
-  ports: { execFile?: ExecFileLike; readProc?: () => CodexProcessEntry[]; readUptime?: () => number | null; exists?: (f: string) => boolean; timeoutMs?: number } = {},
+  ports: { execFile?: ExecFileLike; readProc?: () => CodexProcessEntry[]; readUptime?: () => number | null | Promise<number | null>; exists?: (f: string) => boolean; timeoutMs?: number } = {},
 ): (() => Promise<CodexProcessEntry[]>) | null {
   const exec = ports.execFile ?? (execFile as unknown as ExecFileLike)
   const exists = ports.exists ?? ((f: string) => { try { return fs.statSync(f).isFile() } catch { return false } })
@@ -628,11 +628,11 @@ export function makeCodexProcessLister(
       }
       return out
     })
-    const readUptime = ports.readUptime ?? (() => { try { return Number(fs.readFileSync('/proc/uptime', 'utf8').split(/\s+/)[0]) } catch { return null } })
-    // The uptime read in the same step turns each start's ticks into a time.
+    const readUptime = ports.readUptime ?? (async () => { try { return Number((await fs.promises.readFile('/proc/uptime', 'utf8')).split(/\s+/)[0]) } catch { return null } })
+    // The uptime, read right after, turns each start's ticks into a time.
     return async () => {
       const table = readProc()
-      const up = readUptime()
+      const up = await readUptime()
       const now = Date.now()
       if (up === null || !Number.isFinite(up)) return table
       return table.map((e) => (e.created === undefined ? e : { ...e, startedAt: now - (up - e.created / LINUX_TICKS_PER_SECOND) * 1000 }))
