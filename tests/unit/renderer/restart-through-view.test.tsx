@@ -242,7 +242,8 @@ describe('a tab that waits for its machine\'s helper update is not back until it
     // The update passed: the tab's own restart, and until its new view has issued its start the tab is not back.
     act(() => { helperSays({ sessionId: 's-1', state: 'updated' }) })
     expect(spawn).toHaveBeenCalledTimes(1)
-    expect(app.readTab('s-1')).toBe('pending')
+    // Not back, and its machine has answered: the update passed.
+    expect(app.readTab('s-1')).toBe('answered')
     await settle()
     expect(spawn).toHaveBeenCalledTimes(2)
     // Started again and nothing printed yet: its machine took the update, so it has answered.
@@ -273,7 +274,7 @@ describe('a tab that waits for its machine\'s helper update is not back until it
     expect(app.readTab('s-1')).toBe('unreached')
     act(() => { flowSays('s-1', { state: 'through-helper', kept: { did: DID }, clear: true }) })
     act(() => { helperSays({ sessionId: 's-1', state: 'updated', attachOnly: true }) })
-    expect(app.readTab('s-1')).toBe('pending')
+    expect(app.readTab('s-1')).toBe('answered')
     await settle()
     act(() => { prints('s-1') })
     expect(app.readTab('s-1')).toBe('ready')

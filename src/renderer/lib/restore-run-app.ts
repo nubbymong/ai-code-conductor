@@ -151,7 +151,8 @@ function readStart(id: string, s: NonNullable<ReturnType<typeof sessionOf>>): 'p
   // Not started by rule (its provider is off, a refusal, Not now): settled, and counted as ready.
   if (nothing === 'refused' || s.neverStarted || s.ptyExited) return 'ready'
   if (updating.has(id)) return 'updating'
-  if (!hasSpawned(id) || isStartAwaited(id)) return 'pending'
+  // Its start has not come back. A machine that has already answered (the update before the app's own restart) is no silent one.
+  if (!hasSpawned(id) || isStartAwaited(id)) return answered.has(id) ? 'answered' : 'pending'
   // Its machine has answered and nothing is printed yet: its screen may still be held back for that output, which is no silence of the machine's.
   if (!s.shellOnly && answered.has(id) && !firstOutput.has(id)) return 'answered'
   if (useTabLinkStore.getState().links[id] !== undefined) return 'pending'
