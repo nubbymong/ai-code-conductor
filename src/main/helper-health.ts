@@ -231,8 +231,9 @@ export class HelperHealthCollector {
   /** When each machine last had a link open (HELPER_HEALTH_THIS_COMPUTER or a device id). */
   private readonly linked = new Map<string, number>()
   private readonly hadReport = new Map<string, boolean>()
-  /** By machine: when its figures were last written, the read time they had, and whether it had no link since. */
-  private readonly lines = new Map<string, { at: number; readAt: number; unlinked: boolean }>()
+  /** By machine: when its figures were last written, the read time they had, the holders they were of, and whether it
+   *  had no link since. This and the next go with a machine that is no longer listed. */
+  private readonly lines = new Map<string, { at: number; readAt: number; unlinked: boolean; holders: ReadonlySet<string> }>()
   /** The given-up time already written, by machine. */
   private readonly toldLost = new Map<string, number>()
   /** The older helpers' links already written. */
@@ -407,7 +408,8 @@ export class HelperHealthCollector {
       this.toldOlder.add(h.link)
       this.note(`[helper-health] ${h.machine}: no report (this helper does not give one)`)
     }
-    for (const m of this.machines()) {
+    const listed = this.machines()
+    for (const m of listed) {
       if (m.lostAt !== null && this.toldLost.get(m.id) !== m.lostAt) {
         this.toldLost.set(m.id, m.lostAt)
         this.note(`[helper-health] ${m.id}: link given up`)
@@ -421,10 +423,14 @@ export class HelperHealthCollector {
       if (!has || m.readAt === null) continue
       const state = before === undefined ? 'first report, ' : before === false ? 'reporting again, ' : ''
       if (!state && line && (m.readAt <= line.readAt || now - line.at < LINE_EVERY_MS)) continue
-      if (line?.unlinked) this.noteMissed(m, Math.floor((now - line.readAt) / 60_000))
+      // A helper started since the gap had no part of it: what was missed is said only of one that was there before.
+      const holders = new Set([...this.holders].filter(([, h]) => h.machine === m.id).map(([key]) => key))
+      if (line?.unlinked && [...holders].some((key) => line.holders.has(key))) this.noteMissed(m, Math.floor((now - line.readAt) / 60_000))
       this.note(`[helper-health] ${m.id}: ${state}${this.figures(m)}`)
-      this.lines.set(m.id, { at: now, readAt: m.readAt, unlinked: false })
+      this.lines.set(m.id, { at: now, readAt: m.readAt, unlinked: false, holders })
     }
+    const ids = new Set(listed.map((m) => m.id))
+    for (const kept of [this.lines, this.toldLost]) for (const id of [...kept.keys()]) if (!ids.has(id)) kept.delete(id)
   }
 
   /** A machine's figures as its line writes them: its helpers' added up, the longest up, the newest one's version,
