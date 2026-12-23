@@ -219,11 +219,13 @@ export function describeCodexRights(suite: RightsSuite): void {
     }, 30_000)
 
     // Each case's folders go at its end. A folder that stays is no failure, and
-    // a slow delete goes on by itself.
+    // a slow delete goes on by itself. The hook has a budget of its own: a busy
+    // Windows runner has held this process past the default 10 s, though the
+    // wait below ends after 5.
     afterEach(async () => {
       const gone = Promise.all(bases.splice(0).map((base) => fs.promises.rm(base, { recursive: true, force: true }).catch(() => { /* a leftover temp folder is harmless */ })))
       await Promise.race([gone, sleep(5_000)])
-    })
+    }, 60_000)
 
     afterAll(async () => {
       if (server) { server.closeAllConnections(); await new Promise<void>((r) => server!.close(() => r())) }
