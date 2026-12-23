@@ -94,6 +94,7 @@ describe('a refused command, a turn\'s end and the box on screen', () => {
     ['no box', S.NO_BOX], ['the words further up', S.FURTHER_UP], ['the words in the draft', S.IN_DRAFT],
     ['a quote block', S.QUOTE_BLOCK], ['a tool\'s output', S.IN_TOOL_OUTPUT], ['the user\'s own message', S.IN_USER_MESSAGE],
     ['another question in the prompt\'s place', screens.TOOL_QUESTION],
+    ['a reply\'s row that opens with the question and names a key', S.ONE_ROW_PARAGRAPH],
   ])('raises nothing with %s', async (_how, rows) => {
     const s = session()
     await blockedTurn(s, rows)

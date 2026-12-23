@@ -23,7 +23,7 @@ describe('no box', () => {
     ['the prompt after the turn', S.NO_BOX], ['the words alone', S.WORDS_ONLY], ['the keys alone', S.KEYS_ONLY], ['a lone row of keys at the top', S.KEYS_AT_TOP],
     ['the words further up in the conversation', S.FURTHER_UP], ['a reply that quotes it', S.QUOTED_IN_REPLY],
     ['a tool\'s output that holds it', S.IN_TOOL_OUTPUT], ['a result\'s elbow over it', S.UNDER_TOOL_MARK],
-    ['a quote block', S.QUOTE_BLOCK], ['the user\'s own message', S.IN_USER_MESSAGE], ['it all on one row of a reply', S.ONE_ROW_PARAGRAPH],
+    ['a quote block', S.QUOTE_BLOCK], ['the user\'s own message', S.IN_USER_MESSAGE],
     ['a turn\'s status under it', S.STATUS_UNDER_QUOTE], ['the draft at the prompt', S.IN_DRAFT], ['under the prompt box', S.UNDER_PROMPT],
     ['no prompt box', S.NO_PROMPT], ['an empty screen', []],
   ])('%s', (_how, rows) => {
@@ -33,7 +33,9 @@ describe('no box', () => {
     ['a paragraph of a reply wrapped on two rows', S.REPLY_WRAPPED], ['two paragraphs, one with the words and one with the keys', S.REPLY_TWO_PARAGRAPHS],
     ['a list of two items', S.REPLY_LIST], ['a quoted changelog', S.REPLY_CHANGELOG], ['the words far above the keys, blank rows between', S.REPLY_FAR_APART],
     ['a reply that says where the box is', S.REPLY_ABOUT_IT], ['the reason too, the keys in the next paragraph', S.REPLY_REASON_PARAGRAPHS],
-    ['the reason too, in a list', S.REPLY_REASON_LIST],
+    ['the reason too, in a list', S.REPLY_REASON_LIST], ['one row that opens with the question and names a key', S.ONE_ROW_PARAGRAPH],
+    ['the same in the second wording', S.ONE_ROW_SECOND], ['two rows with the key in the middle of the second', S.KEY_MID_SECOND_ROW],
+    ['a table\'s row that holds all three', S.TABLE_ROW],
   ])('a reply that speaks of it: %s', (_how, rows) => {
     expect(claudeRunAnywayBox(rows)).toBe(false)
   })

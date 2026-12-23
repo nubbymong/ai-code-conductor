@@ -102,8 +102,14 @@ export const UNDER_TOOL_MARK: Row[] = above([plain(`  ${ELBOW}  The log shows:`)
 export const QUOTE_BLOCK: Row[] = above([plain(`${BULLET} It looks like this.`), plain(''), ...card().map((r) => plain(`  \u258e ${r.text}`))])
 /** The user's own message that quotes it. */
 export const IN_USER_MESSAGE: Row[] = above([plain(`${POINTER} what is this box:`), ...inset(card())])
-/** A reply's one paragraph that says it all on a row, and the turn's status under a quoted copy. */
-export const ONE_ROW_PARAGRAPH: Row[] = above([plain(`${BULLET} Blocked.`), plain(''), plain('  It asks Run anyway? Auto mode blocked it: x, and ctrl+x o allows it once.')])
+/** A paragraph of a reply set in under its first one, so no row of the conversation's own mark stands over the prompt. */
+const paragraph = (...rows: string[]): Row[] => above([plain(`${BULLET} Blocked.`), plain(''), ...rows.map((text) => plain(`  ${text}`))])
+/** A reply's one paragraph that opens with the question and says it all on a row, in each wording, or on two rows with the key in
+ *  the middle of the second; a table's row that holds all three; and the turn's status under a quoted copy. */
+export const ONE_ROW_PARAGRAPH: Row[] = paragraph('Run anyway? Auto mode blocked it: x, and ctrl+x o allows it once.')
+export const ONE_ROW_SECOND: Row[] = paragraph('Allow Claude to run this command? Blocked by auto mode: x. Press ctrl+x o to retry.')
+export const KEY_MID_SECOND_ROW: Row[] = paragraph('Run anyway? Auto mode blocked it: the delete of the build', 'folder. Press ctrl+x o there to allow it once.')
+export const TABLE_ROW: Row[] = above([plain(`${BULLET} The box:`), plain(''), plain(`  \u250c${'\u2500'.repeat(40)}\u2510`), plain('  \u2502 Run anyway? \u2502 Auto mode blocked it: x \u2502 ctrl+x o \u2502'), plain(`  \u2514${'\u2500'.repeat(40)}\u2518`)])
 export const STATUS_UNDER_QUOTE: Row[] = above([...card(), plain(''), plain('\u273b Worked for 12s')])
 /** The words in the draft at the prompt, and under the prompt box. */
 export const IN_DRAFT: Row[] = [...TURN, namedRule, plain('>\u00a0Run anyway? Auto mode blocked it: x'), plain('  ctrl+x o once'), rule, ...PROMPT.slice(3)]
