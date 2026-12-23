@@ -4318,6 +4318,8 @@ setKeptTabSignals({
   closed: (appPtyId) => current?.tabClosed(appPtyId),
   // B1e: and whether one waits for its tab's take-over (no transcript is bound from it until then).
   waits: (appPtyId) => current?.waitsForTakeOver(appPtyId) === true,
+  // #877: and whether a held plain terminal does.
+  holdsTerminal: (appPtyId) => current?.holdsFor(appPtyId) === true,
 })
 
 export function getSessionHelper(): SessionHelperManager | null {

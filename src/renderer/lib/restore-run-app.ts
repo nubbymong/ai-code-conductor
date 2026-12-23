@@ -7,7 +7,8 @@
  *   read     ready = the session has drawn at the tab's own size and its card has its status; or it cannot start by rule (Not started). Drawn:
  *            the spawn answered, its link is live and, for a session that runs a CLI, its first output has come. The screen the app before left,
  *            written at its holder's width (shared/replay-at-holder-size.ts), is not that output, nor is what comes while it is still being written:
- *            the program's own drawing, once it has the tab's size, is (2.1.3-beta.43, #877), and a terminal sent such a screen waits for it too.
+ *            the program's own drawing, once it has the tab's size, is (2.1.3-beta.43, #877). A terminal only tab waits too, when main says its start
+ *            took over a held terminal, or it was sent such a screen.
  *            Status: only a session taken over whose card showed one before (hadStatus, markSavedForUpdate) is waited for; a tab that had none, a
  *            run that started anew and a terminal have none to wait for. A tab whose last start reached nothing is unreached; a start that opened
  *            a question for the user is an ask. A CLI tab that has printed nothing yet but whose machine main says has answered (a session-helper
@@ -176,7 +177,8 @@ function readStart(id: string, s: NonNullable<ReturnType<typeof sessionOf>>): 'p
   const heard = (!s.shellOnly && answered.has(id)) || (redrawOwed.has(id) && machineKeyOf(id) !== null)
   if (heard && !firstOutput.has(id)) return 'answered'
   if (useTabLinkStore.getState().links[id] !== undefined) return 'pending'
-  if ((!s.shellOnly || redrawOwed.has(id)) && !firstOutput.has(id)) return 'pending'
+  // A held terminal that was taken over (main's answer) prints its old screen after its start has answered: it waits for that as any tab does.
+  if ((!s.shellOnly || redrawOwed.has(id) || isTakenOver(id)) && !firstOutput.has(id)) return 'pending'
   // Its card showed a status before and its session runs on: here main shows the last one as it takes the session over, a machine's holder sends its
   // newest at the attach. A machine that has drawn has answered, so it is never said to be silent for this.
   if (!s.shellOnly && s.hadStatus === true && s.contextPercent == null && isTakenOver(id)) return machineKeyOf(id) === null ? 'pending' : 'answered'
@@ -217,7 +219,9 @@ function watchTabs(ids: readonly string[], fn: () => void): () => void {
   offs.push(useAccountGateStore.subscribe(fn))
   offs.push(useLaunchAckStore.subscribe(fn))
   offs.push(useRemoteSignInStore.subscribe(fn))
-  offs.push(onSpawned(fn))
+  // Told as a start is marked, which is before its view notes it as awaited (the same turn): read now, a terminal only tab would be back before
+  // its start had answered. Read just after.
+  offs.push(onSpawned(() => queueMicrotask(fn)))
   offs.push(terminalSize.onMeasured(fn))
   return () => { for (const off of offs) off(); stopHearing(ids) }
 }

@@ -53,7 +53,7 @@ const helperSays = (sessionId: string, state: string): void => { for (const cb o
 
 const app = await import('../../../src/renderer/lib/restore-run-app')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
-const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
+const { useTabLinkStore, noteStartIssued, noteStartAnswered } = await import('../../../src/renderer/stores/tabLinkStore')
 const { useAccountGateStore } = await import('../../../src/renderer/stores/accountGateStore')
 const { useLaunchAckStore } = await import('../../../src/renderer/stores/launchAckStore')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
@@ -487,8 +487,14 @@ describe('a tab is back when its own screen is drawn and its card has its status
       app.hearFirstOutput(['c'])
       let end: unknown
       const ended = app.restoreRunner.run({ ids: ['c'], front: 'c' }).then((e) => { end = e })
-      markSpawned('c')
+      // As its view does it: the start is marked, and noted as awaited in the same turn, before the call goes out.
+      const token = markSpawned('c')
+      noteStartIssued('c', token)
+      await vi.advanceTimersByTimeAsync(100)
+      expect(end, 'the start has not answered').toBeUndefined()
+      // Main's answer: it took a held terminal over.
       markTakenOver('c')
+      noteStartAnswered('c', token, true)
       await vi.advanceTimersByTimeAsync(300)
       expect(end, 'the start has answered and nothing has come yet').toBeUndefined()
       oldScreen('c')
@@ -499,6 +505,8 @@ describe('a tab is back when its own screen is drawn and its card has its status
       await ended
       expect(end).toMatchObject({ total: 1, ready: 1, kept: 0 })
     } finally {
+      // Forgets the awaited start, should an expectation have thrown before its answer.
+      useTabLinkStore.getState().set('c', null)
       app.restoreRunner.release()
       vi.useRealTimers()
     }
@@ -566,6 +574,8 @@ describe('a tab is back when its own screen is drawn and its card has its status
     markTakenOver('c')
     emit('a')
     emit('b')
+    // The terminal taken over is waited for its screen (2.1.3-beta.43, #877), and for no status.
+    emit('c')
     expect(app.readTab('a')).toBe('ready')
     expect(app.readTab('b')).toBe('ready')
     expect(app.readTab('c')).toBe('ready')
