@@ -516,7 +516,8 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
   }
 
   function onInput(_event: unknown, input: { type: string }): void {
-    if (disposed || !isInput(input.type) || change || !away || away.accepted) return
+    // Only while the window is away is an input looked at: a mouse move reads the pointer's place.
+    if (disposed || change || !away || away.accepted || !isInput(input.type)) return
     firstInputAt ??= clock.now()
     if (timers.has('wait')) return
     if (!away.waited) {
