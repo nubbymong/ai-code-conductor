@@ -1,6 +1,8 @@
 // A read of one public text over https, with nothing about the user in it: the
-// model file (model-registry-remote.ts) and the model list page
-// (sentinel/sentinel-model-article.ts). Deliberately narrow: https only, the
+// one reader for the public pages Sentinel reads (the model list page,
+// sentinel/sentinel-model-article.ts, and Claude Code's changelog,
+// sentinel/sentinel-changelog.ts), and for the model file
+// (model-registry-remote.ts). Deliberately narrow: https only, the
 // first address's origin and, on it, the caller's path (a redirect is followed
 // only within them, a few times at most, each hop checked here and never by the
 // transport), at most `maxBytes` whatever the reply says about its length, an

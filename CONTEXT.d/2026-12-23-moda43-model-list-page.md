@@ -14,8 +14,8 @@ the copy was old, and older ones already do: nothing a user can act on.
   either assistant. It raises no finding.
 - **No age notice.** Neither half raises it, and open ones close at start. The
   release gate warns the person cutting when a list copy is over 90 days old.
-- **One narrow reader** (src/main/public-text-read.ts) for the model file and
-  the model page: one host, a size limit, a time limit, no credentials.
+- **One reader** (src/main/public-text-read.ts) for the public pages Sentinel
+  reads, and for the model file.
 - **The copy** was taken today (16 models). Opus 4.5 is listed as deprecated.
 - **Sonnet 4.5 leaves the pickers.** The page lists it as retired on 30
   November 2026, and requests to a retired model fail on Anthropic's own
