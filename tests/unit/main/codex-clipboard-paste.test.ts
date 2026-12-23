@@ -299,6 +299,21 @@ describe('#868: a screen Codex has half drawn when the wait for the picture ends
   })
 })
 
+// One of Codex's lists takes the key, not the composer: the picture cannot have arrived, and the user is told what
+// a question on the screen is told.
+describe('a press in the terminal while one of Codex\'s lists is open', () => {
+  const HINT = (verb: string): string => `  enter ${verb} ${DOT} esc back`
+  it.each([
+    ['the model picker', ['  Select Model and Effort', '', `${P} 1. gpt-5.5 (current)`, '  2. gpt-5.4', '', HINT('select')]],
+    ['the resume picker', ['  Resume a previous session', '', `${P} just now   carry on please`, '  2h ago     fix the build', '', HINT('resume')]],
+  ])('%s: prompt-on-screen, the key only', async (_what, rows) => {
+    const s = sim()
+    const open: Deps = { ...s.deps, readScreen: () => rows.map(plain) }
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, null, open, { readyWaitMs: 5_000, placeholderWaitMs: 1_000 })).toEqual({ outcome: 'prompt-on-screen' })
+    expect(datas(s.writes)).toEqual([ESC_V])
+  })
+})
+
 describe('what the rule never writes', () => {
   it('no Ctrl+C, no take-back, no bracketed paste, no path, in any case above', async () => {
     for (const o of [{}, { clipboard: null }, { busyUntil: 60_000 }, { promptAfterKeyMs: 10 }, { typed: 'x ' }, { textDrawMs: 8_000 }, { promptAfterTextMs: 50 }, { pictureGoneTextUnder: true }] as SimOptions[]) {
