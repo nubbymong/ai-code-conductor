@@ -19,13 +19,15 @@ What changed:
   (`components/terminal/wheelReports.ts`). A part of a row is kept for the next
   event and dropped when the wheel turns; one event sends at most a screenful.
 - Shift, Ctrl and Alt with the wheel, a plain terminal, the partner terminal,
-  a Codex before 0.162.0 and every other program that tracks the mouse are
-  unchanged. The version is the one the app has for the session: read at the
-  launch here, and on another machine the one that machine's last Check read; a
-  kept session keeps what its tab had. Where there is none, Codex is taken to
-  move one row, so such a tab running 0.157.1 to 0.161.0 goes about three times
-  as far as before. Codex's own `tui.mouse_scroll_speed` still multiplies; the
-  app neither reads nor writes it.
+  a Codex before 0.162.0 and every program in another tab are unchanged. The
+  rule is per tab: a program that Codex itself opens in its tab and that tracks
+  the mouse, such as an editor, is given the same reports as Codex.
+- The version is the one the app has for the session: read at the launch here,
+  and on another machine the one that machine's last Check read; a kept session
+  keeps what its tab had. Where there is none, Codex is taken to move one row,
+  so such a tab running 0.157.1 to 0.161.0 goes about three times as far as
+  before. Codex's own `tui.mouse_scroll_speed` still multiplies; the app
+  neither reads nor writes it.
 - ADR-045: how a terminal feels is part of what a harness answers for, held by
   `tests/unit/architecture/terminal-feel.test.ts`.
 
