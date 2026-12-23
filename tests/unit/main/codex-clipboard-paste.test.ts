@@ -41,7 +41,7 @@ import { describe, it, expect, vi } from 'vitest'
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
 const { pasteClipboardIntoCodexComposer } = await import('../../../src/main/providers/codex/session-screen')
-const { TAKE_BACK_KEY } = await import('../../../src/main/providers/codex/composer-submit')
+const { TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, PASTE_START, PASTE_END, TURN_ENTER } = await import('../../../src/main/providers/codex/composer-submit')
 type Deps = Parameters<typeof pasteClipboardIntoCodexComposer>[2]
 type Line = { text: string; typed: string }
 
@@ -97,8 +97,9 @@ function sim(opts: SimOptions = {}) {
       return
     }
     if (d === '\u001b') return // Escape: nothing drawn
-    text += d
-    if (opts.pictureGoneTextUnder) { images.length = 0; text = text.replace(/\[Image #\d+\]\s*/g, ''); textUnder = true }
+    if (d.startsWith(TAKE_BACK_JOIN_KEY)) text = text.slice(0, -1)
+    text += d.split(TAKE_BACK_JOIN_KEY).join('').split(PASTE_START).join('').split(PASTE_END).join('')
+    if (opts.pictureGoneTextUnder && d !== '/') { images.length = 0; text = text.replace(/\[Image #\d+\]\s*/g, ''); textUnder = true }
   }
   const readScreen = (): Line[] => {
     draw()
@@ -117,7 +118,7 @@ function sim(opts: SimOptions = {}) {
     write: (data) => {
       writes.push({ at: t, data })
       draw()
-      if (data === ENTER) {
+      if (data === ENTER || data === TURN_ENTER) {
         if (pending || opts.enterBreaksLine) return
         turns.push({ text: text.replace(/\s+$/, ''), images: [...images] })
         images.length = 0
@@ -127,8 +128,8 @@ function sim(opts: SimOptions = {}) {
       if (data === TAKE_BACK_KEY) { pending = null; images.length = 0; text = ''; return }
       const isKey = data === ESC_V || data === CTRL_V
       if (isKey && opts.promptAfterKeyMs !== undefined) promptFrom = t + opts.promptAfterKeyMs
-      if (!isKey && opts.promptAfterTextMs !== undefined) promptFrom = t + opts.promptAfterTextMs
-      pending = { data, at: t + (isKey ? (opts.drawMs ?? 200) : (opts.textDrawMs ?? opts.drawMs ?? 200)) }
+      if (!isKey && data !== '/' && opts.promptAfterTextMs !== undefined) promptFrom = t + opts.promptAfterTextMs
+      pending = { data, at: t + (isKey || data === '/' ? (opts.drawMs ?? 200) : (opts.textDrawMs ?? opts.drawMs ?? 200)) }
     },
     live: () => alive,
     now: () => t,
@@ -143,7 +144,19 @@ function sim(opts: SimOptions = {}) {
 }
 
 const datas = (w: Array<{ data: string }>): string[] => w.map((x) => x.data)
+/** What the turn rule writes for `text`: the "/", Backspace with the text as one paste, Delete with Enter. */
+const intoTurn = (text: string): string[] => ['/', `${TAKE_BACK_JOIN_KEY}${PASTE_START}${text}${PASTE_END}`, TURN_ENTER]
 const OPTS = { readyWaitMs: 5_000, placeholderWaitMs: 5_000 }
+
+// #880: a running turn is no reason to hold the sentence back: the picture and the sentence go into it.
+describe('a press from outside the terminal, and Snap, while a turn runs', () => {
+  it('the key, the placeholder, then the sentence typed into the turn: sent', async () => {
+    const s = sim({ busyUntil: 600_000 })
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, s.deps, OPTS)).toEqual({ outcome: 'sent' })
+    expect(datas(s.writes)).toEqual([ESC_V, ...intoTurn(` ${SENTENCE}`)])
+    expect(s.turns).toEqual([{ text: `[Image #1]  ${SENTENCE}`, images: [PICTURE] }])
+  })
+})
 
 describe('a press from outside the terminal, and Snap', () => {
   it('the key alone, then the sentence once the placeholder shows, then Enter once; the turn carries the picture', async () => {
