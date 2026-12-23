@@ -70,7 +70,8 @@ describe('a hook that names a transcript', () => {
     sources.push(src)
     await vi.advanceTimersByTimeAsync(1_000)
     const child = r.put(CHILD, true)
-    expect(src.noteExactRollout?.(child)).toBeNull()
+    // Said as such, so the session need not ask again for each of its hooks.
+    expect(src.noteExactRollout?.(child)).toBe('not-the-users')
     expect(src.noteExactRollout?.(own)?.id).toBe(USER)
     // Its own, named by the hook, is said again as exact; nothing else ever was.
     expect(new Set(claims)).toEqual(new Set([USER]))
