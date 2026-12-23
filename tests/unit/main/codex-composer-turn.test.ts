@@ -73,7 +73,7 @@ interface Options {
   queueRow?: string
   /** The rows of sent messages stand above the composer, wrapped at this many
    *  characters; `earlier` were sent before the test began. */
-  history?: { wrap: number; earlier?: string[]; pending?: boolean }
+  history?: { wrap: number; earlier?: string[]; pending?: boolean; earlierGoneAt?: number }
 }
 
 // With the blank rows a real screen has round a row of the history.
@@ -112,7 +112,8 @@ function codex(o: Options = {}) {
     if (o.history?.pending) head.push(...sent.map((m) => plain(`  ${String.fromCharCode(0x21b3)} ${m.text}`)))
     else if (o.history) {
       const wrap = o.history.wrap
-      for (const message of [...(o.history.earlier ?? []), ...sent.map((m) => m.text)]) {
+      const earlier = t < (o.history.earlierGoneAt ?? Number.POSITIVE_INFINITY) ? o.history.earlier ?? [] : []
+      for (const message of [...earlier, ...sent.map((m) => m.text)]) {
         const words = message.split(' ')
         const rows = words.reduce<string[]>((all, w) => (all.length && `${all.at(-1)} ${w}`.length <= wrap ? [...all.slice(0, -1), `${all.at(-1)} ${w}`] : [...all, w]), [])
         head.push(plain(''), ...rows.map((r, i) => plain(i === 0 ? `${P} ${r}` : `  ${r}`)), plain(''))
@@ -973,6 +974,12 @@ describe('a text written into a reply the screen does not show (macOS)', () => {
 
   it('and sent by the user beside that earlier one: delivered', async () => {
     const s = codex({ unseen: true, turnEndsAt: 600_000, history: { ...history, earlier: [HELD] } })
+    expect(await held(s, {}, then(s, [2_000, () => s.userPressesNow(ENTER)]))).toEqual({ delivered: true })
+    expect(s.writes).toEqual([HELD])
+  })
+
+  it('and sent by the user once that earlier one has scrolled off: delivered', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000, history: { ...history, earlier: [HELD], earlierGoneAt: 1_000 } })
     expect(await held(s, {}, then(s, [2_000, () => s.userPressesNow(ENTER)]))).toEqual({ delivered: true })
     expect(s.writes).toEqual([HELD])
   })
