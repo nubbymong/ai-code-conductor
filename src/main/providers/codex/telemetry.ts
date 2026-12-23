@@ -586,6 +586,7 @@ export function mapTokenCountToStatusline(
 
   const sl: StatuslineData = {
     sessionId,
+    ...(meta.id ? { conversationId: meta.id } : {}),
     model: meta.model,
     reasoningEffort: meta.reasoningEffort,
     ...(meta.reasoningEffort === CODEX_PERSISTENT_LEVEL && meta.effortOutsideMode ? { reasoningEffortBefore: meta.effortOutsideMode } : {}),

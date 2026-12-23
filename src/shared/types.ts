@@ -617,9 +617,10 @@ export interface StatuslineData {
   /** 2.1.3-beta.34 (lane NS, review findings 1 and 3): the conversation a
    *  status of a tab on another machine is from (Claude Code's `session_id`
    *  there: through the session helper, in its own UUID shape, and on the usual
-   *  SSH path, from the status line shims), which carries no transcript path.
-   *  Only the name pickup's key for one conversation (sessionNamePickup.ts);
-   *  never a route. */
+   *  SSH path, from the status line shims), which carries no transcript path;
+   *  and (#881) the conversation a Codex tab's status is of, here or there.
+   *  A key for one conversation only (sessionNamePickup.ts, and the level
+   *  before Persistent); never a route. */
   conversationId?: string
   /** 2.1.3-beta.35 (CXSB, Part 3): the sandbox screen the session's program
    *  shows, set by main alone from its own reading of the run's screen (the
