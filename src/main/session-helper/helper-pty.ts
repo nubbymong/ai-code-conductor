@@ -101,7 +101,7 @@ import { TERMINAL_SCROLLBACK_LINES } from '../../shared/terminal-scrollback'
 import { replayTail, rowsOf } from './replay-tail'
 import { ReplayQueryFilter } from './replay-queries'
 import { PTY_IO_FAILED_GRACE_MS, PTY_IO_FAILED_TEXT, guardPtyIo } from '../pty-input-guard'
-import type { ReplayAtHolderSize } from '../../shared/replay-at-holder-size'
+import { FIT_WAIT_MAX_MS, type ReplayAtHolderSize } from '../../shared/replay-at-holder-size'
 import { TMUX_WHEEL_EXIT_KEY } from '../../shared/tmux-wheel'
 import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
 import type { HeldLinkState, HeldReconnectAnswer } from '../../shared/held-link'
@@ -331,12 +331,8 @@ const CUT_CHARACTER_MAX = 3
  *  the one way the notice can still go out of reach: a rest that comes after
  *  the cap and is longer than the tab keeps is not trimmed. */
 export const HOLD_MAX_MS = 2_000
-/** A replay written at its holder's size waits at most this long, from when
- *  it is shown, for the tab's size, which the tab gives once it has written
- *  the replay and fitted itself; then what was held for it goes out at the
- *  tab's last size, and the log says so (a tab torn down meanwhile gives
- *  none). 2.1.3-beta.15, plan section C8 (planned for beta.14). */
-export const FIT_WAIT_MAX_MS = 3_000
+/** How long that replay waits for the tab's size (shared). */
+export { FIT_WAIT_MAX_MS }
 
 /**
  * How a tab is told that its next output is its replay at its holder's size,

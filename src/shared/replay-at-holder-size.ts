@@ -16,6 +16,14 @@
  *  bound on a terminal's size (LAUNCH_LIMITS.termCells). */
 export const REPLAY_SIZE_MAX = 1000
 
+/** A replay written at its holder's size waits at most this long, from when
+ *  it is shown, for the tab's size, which the tab gives once it has written
+ *  the replay and fitted itself; then main goes on without it, with the tab's
+ *  last size (main/session-helper/helper-pty.ts, which logs it; a tab torn
+ *  down meanwhile gives none). The window reads it too (lib/restore-run-app.ts).
+ *  2.1.3-beta.15, plan section C8 (planned for beta.14). */
+export const FIT_WAIT_MAX_MS = 3_000
+
 export interface ReplayAtHolderSize {
   /** The holder's size, which the tab's terminal takes for the chunk. */
   cols: number

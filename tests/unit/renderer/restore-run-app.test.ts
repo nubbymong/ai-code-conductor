@@ -65,7 +65,7 @@ const { useWebviewStore } = await import('../../../src/renderer/stores/webviewSt
 const { useExcalidrawStore } = await import('../../../src/renderer/stores/excalidrawStore')
 const { useStartNowStore } = await import('../../../src/renderer/components/terminal/coveredPane')
 const { terminalSize } = await import('../../../src/renderer/components/terminal/terminalSize')
-const { FIT_WAIT_MAX_MS } = await import('../../../src/main/session-helper/helper-pty')
+const { FIT_WAIT_MAX_MS } = await import('../../../src/shared/replay-at-holder-size')
 const { useGitHubStore } = await import('../../../src/renderer/stores/githubStore')
 const { markSpawned, clearSpawned, markTakenOver } = await import('../../../src/renderer/ptyTracker')
 
