@@ -64,7 +64,7 @@
 // imports no shared module that reaches the other provider's package. It is
 // required: a pane is never fed unclamped output.
 import { Terminal } from '@xterm/headless'
-import { readXtermScreen, readCodexScreen, codexComposerDraft, codexSandboxScreen, codexMxcFailureRow, codexQuestionReading, createCodexTitleWatch, type CodexTitleWatch, type CodexFooterModels, type ScreenLine, codexFootedReads } from '../../../shared/codex-screen'
+import { readXtermScreen, readCodexScreen, codexComposerDraft, codexSandboxScreen, codexMxcFailureRow, codexQuestionReading, createCodexTitleWatch, type CodexTitleWatch, type CodexFooterModels, type ScreenLine, codexFootedReads, codexListShown } from '../../../shared/codex-screen'
 import type { SessionSandboxState } from '../../../shared/types'
 import { codexImagePlaceholderShown, codexScreenPastPlaceholder } from '../../../shared/codex-image-screen'
 import type { SubmitTextResult } from '../../../shared/types'
@@ -746,7 +746,8 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
   const drawn = codexFootedReads(models)
   const state = ({ lines, title }: ImageShot): 'ready' | 'blocked' | 'waiting' => {
     const shown = readCodexScreen(lines, models, { title, startOver: stood(lines), working: true })
-    if (shown.screen === 'blocked' || shown.screen === 'sandbox-setup') return 'blocked'
+    // One of Codex's lists takes the keys, as a question does.
+    if (shown.screen === 'blocked' || shown.screen === 'sandbox-setup' || codexListShown(lines, models)) return 'blocked'
     // #880: a turn at work is no reason: its empty composer takes the key and the sentence.
     const empty = shown.screen === 'ready' || (shown.screen === 'busy' && shown.composer === true)
     return empty && shown.text === '' ? 'ready' : 'waiting'
