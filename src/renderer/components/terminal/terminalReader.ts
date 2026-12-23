@@ -12,7 +12,7 @@
  *
  * The live terminal is never cleared, reset or filled from the front. The second one is let go of at its bottom, by the
  * Live button, by typing, when the program takes the alternate screen, at the view's end, and when another tab opens
- * one: there is one in the window at a time.
+ * one: one is on view in the window at a time.
  *
  * WHAT THE OLD TEXT MAY NOT DO in it: turn mouse tracking on (the wheel scrolls it and the pointer selects in it), write
  * the clipboard (OSC 52 is taken and dropped), answer a query or send anything (its onData is joined to nothing).

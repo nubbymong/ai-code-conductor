@@ -242,7 +242,7 @@ export const RELEASE_ROWS = [
   { row: 'browserView', block: 'tab-close', held: true },
   /** #848: the copy of what the window was sent for this tab (session-copy.ts), in memory only. It outlives the
    *  program's exit, a Restart's kill, a sweep, and the sandbox setup's Stop, whose tab stays on screen with what it
-   *  showed (\`staysWithTab\`): it goes when the tab is closed. Held: the copy's own door says so where it begins one
+   *  showed (`staysWithTab`): it goes when the tab is closed. Held: the copy's own door says so where it begins one
    *  (beginCopy, from pty:spawn). */
   { row: 'earlierOutput', block: 'tab-close', held: true, staysWithTab: true },
   /** The tab's account, let go of, and the tab marked closed (no account is written until a spawn opens it again).
@@ -399,8 +399,8 @@ export function walkKeys(held: ReadonlyArray<readonly [RunKey, () => void]>): vo
   for (const key of RUN_KEYS) for (const [k, release] of held) if (k === key) walkRow(`key ${key}`, release)
 }
 
-/** The tab's close: its rows, in order, once. \`tabStays\`: the run is stopped and its tab stays on screen, so the rows
- *  marked \`staysWithTab\` are left. */
+/** The tab's close: its rows, in order, once. `tabStays`: the run is stopped and its tab stays on screen, so the rows
+ *  marked `staysWithTab` are left. */
 export function walkTabClose(rows: TabCloseCalls, sessionId: string, tabStays = false): void {
   for (const r of TAB_CLOSE) {
     if (tabStays && (r as { readonly staysWithTab?: boolean }).staysWithTab) continue

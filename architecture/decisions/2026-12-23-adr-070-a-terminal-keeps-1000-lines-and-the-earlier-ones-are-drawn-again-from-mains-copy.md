@@ -30,8 +30,9 @@ for one must find it.
    the live terminal does (a working row drawn again and again fills it), the whole copy is read at once; where that
    holds nothing older either and has dropped text, the live terminal's top says so (the row to Transcripts, or the
    line about earlier output). It takes no mouse mode, clipboard write or query from the text it draws, and sends
-   nothing. There is one at most in the window, none for a tab that is not on screen. While a mouse button is held it
-   goes on being drawn, unseen; it is given up only past 16 MiB waiting. The live terminal is never cleared or filled
+   nothing. One is on view in the window at most (a second exists while it is
+   drawn to take its place), none for a tab that is not on screen. While a mouse button is held it goes on being drawn,
+   unseen; it is given up only past about 16 million characters waiting. The live terminal is never cleared or filled
    from the front.
 5. **A replay after a gap is sent whole.** The window keeps what it keeps, and the copy holds what was sent. The row
    counting that cut it is gone.
@@ -86,7 +87,8 @@ So the check prints a new colour every two cells.
 ## Consequences
 
 - Main holds up to 8 MiB of text a terminal, most of it packed (a few hundred KiB of memory for a long session), and
-  never more than 64 MiB for all of them; the window holds 1,000 lines a tab and one reader at most.
+  never more than 64 MiB for all of them; the window holds 1,000 lines a tab and one reader on view at most, two for
+  the moment one takes the other's place.
 - What is not the same as before:
   - The reach is in bytes of output as well as in lines: past 8 MiB of text, or past 10,000 lines, a line is not in the
     terminal. The row Earlier in this conversation opens the tab's Transcripts, where there are any.
