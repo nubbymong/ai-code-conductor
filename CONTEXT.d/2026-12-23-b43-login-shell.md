@@ -74,7 +74,9 @@ Not checked: an app opened from a real Dock or desktop launcher; PowerShell or
 nushell as the login shell on a real machine.
 
 Left as it was: cloud agents and the Insights report terminal do not get these
-folders.
+folders. And Node.js, Claude Code or Codex that exists in a shell file only as a
+function (a lazy nvm loader) or an alias, its folder on no PATH, is still not
+found: the interactive shell's answer is taken only for a file.
 
 ADR-009 note: the programs above get a PATH with the absolute folders the
 user's own login shell names, after the ones they already had, so nothing found
@@ -85,11 +87,14 @@ text.
 
 Surface lines (for the release's surfaces change), all in `app-knowledge.ts`:
 
-- The known issue that starts "On a Mac or Linux, an npm install command can
-  say Node.js was not found": its cause is gone. Its last sentence, on what the
-  app does without Node.js, is still true.
-- The known issue that starts "On a Mac or Linux, a new Codex session opens
-  without the resume list": can go.
+- The known issues that start "On a Mac or Linux, an npm install command can
+  say Node.js was not found" and "On a Mac or Linux, a new Codex session opens
+  without the resume list" both shrink to one short sentence with its
+  workaround: "When your shell file has Node.js, Claude Code or Codex only as a
+  function (a lazy nvm loader) or an alias, it is still not found on a Mac or
+  Linux. Workaround: load nvm fully, or put the program's folder on your PATH."
+  The first one's last sentence, on what the app does without Node.js, is still
+  true and stays.
 - The known issue that starts "On macOS and Linux, when your login shell is not
   sh, bash, zsh, dash or ksh": the sentences from "The app reads fish's PATH as
   fish sets it for a command" to "outside any is-interactive block." can go.
