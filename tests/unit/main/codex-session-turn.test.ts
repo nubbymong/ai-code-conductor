@@ -175,7 +175,7 @@ describe('a text that waits for the turn', () => {
   }, 20_000)
 })
 
-// 2.1.3-beta.43 (fault 11): a note written into a reply the screen does not show is held in the prompt until it ends,
+// 2.1.3-beta.43: a note written into a reply the screen does not show is held in the prompt until it ends,
 // and makes way for what the user sends meanwhile.
 describe('a note held in a reply the screen does not show (macOS)', () => {
   const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))

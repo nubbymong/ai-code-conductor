@@ -1842,7 +1842,7 @@ jobs:
         if: ${{ !cancelled() && steps.kept_helper.outcome == 'success' }}
         run: node tests/integration/codex-conformance-ci.mjs own-home check "${{ runner.temp }}/own-codex-home.txt"
 
-      # 2.1.3-beta.43 (fault 12), a reading: after a run that fails at once,
+      # 2.1.3-beta.43, helpers left by a run, a reading: after a run that fails at once,
       # through the app's own runner, what stays running by npm's codex.cmd and
       # by the native program the package holds, 40 runs each
       # (tests/integration/codex-fast-failures.test.ts). The model is a refusing

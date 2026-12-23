@@ -902,7 +902,7 @@ describe('#880: a canvas note held by the door for a turn', () => {
   })
 })
 
-// 2.1.3-beta.43 (fault 11): a text that waits for the turn (a canvas note, a Watchdog retry) is written into a reply the
+// 2.1.3-beta.43: a text that waits for the turn (a canvas note, a Watchdog retry) is written into a reply the
 // screen does not show (macOS). Only the queue hint under it then says a turn runs.
 describe('a text written into a reply the screen does not show (macOS)', () => {
   const HELD = 'Review R3: 5 notes on the canvas'

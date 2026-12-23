@@ -1,4 +1,4 @@
-// [CI] 2.1.3-beta.43 (fault 12), a reading before any mend: what stays running
+// [CI] 2.1.3-beta.43, helpers left by a run, a reading before any mend: what stays running
 // on Windows after a Codex exec run that fails at once, through the app's own
 // runner (its settle, its tree scope and its leftovers step). 40 runs by npm's
 // codex.cmd, as today, and 40 that start the native program npm's package

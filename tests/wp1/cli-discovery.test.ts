@@ -3018,7 +3018,7 @@ describe('a tree stop and the quit: what they reach', () => {
   })
 })
 
-// 2.1.3-beta.43 (fault 12): a helper no read saw, or one that left the run's group, on macOS and Linux. The tables are
+// 2.1.3-beta.43: a helper no read saw, or one that left the run's group, on macOS and Linux. The tables are
 // text, as `ps` and `/proc` give them; no process is started, listed or signalled.
 describe('POSIX leftovers: the process group in the table', () => {
   const ROOT = 900
