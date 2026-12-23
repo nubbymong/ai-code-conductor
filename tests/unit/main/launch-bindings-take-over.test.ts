@@ -1039,6 +1039,25 @@ describe('the card\'s status over an update', () => {
     expect(sent[0]).toMatchObject({ contextUsedPercent: 77 })
   })
 
+  it('nothing is shown once the process taken over is no longer the tab\'s own: a Restart lands while the file is read', async () => {
+    await oldRun(status())
+    let restarted = false
+    const read = fs.promises.readFile.bind(fs.promises) as (...a: unknown[]) => Promise<string>
+    const spy = vi.spyOn(fs.promises, 'readFile').mockImplementation((async (...a: unknown[]) => {
+      const text = await read(...a)
+      if (String(a[0]).endsWith(`${CLAUDE_SID}.taken.json`)) { killPty(CLAUDE_SID, { reason: 'restart' }); restarted = true }
+      return text
+    }) as never)
+    try {
+      takeOver()
+      await vi.waitFor(() => expect(restarted).toBe(true), { timeout: 5000 })
+      await tick(60)
+    } finally {
+      spy.mockRestore()
+    }
+    expect(sent).toHaveLength(0)
+  })
+
   it('is kept through a second update when nothing new was said after the first', async () => {
     await oldRun(status())
     takeOver()
