@@ -11,6 +11,9 @@ import { compareVersions, finalRelease } from '../../../shared/version-order'
  *  120 of Chromium's wheelDeltaY. */
 const PX_PER_NOTCH = 50
 const DELTA_PER_NOTCH = 120
+/** Main sends a longer write in chunks 12 ms apart (pty-chunked-write.ts), which can cut a report in two and leave its
+ *  tail to be read as typing. */
+const WHOLE_WRITE = 256
 
 type ChromiumWheel = Pick<WheelEvent, 'deltaX' | 'deltaY' | 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey'> & { readonly wheelDeltaY?: number }
 
@@ -72,8 +75,9 @@ export function createWheelReports(
     const heard = term.onData((data) => { report = data })
     term.element?.dispatchEvent(one)
     heard.dispose()
-    // The rest in one write: a tab on another machine pays for each.
-    if (reports > 1 && report) term.input(report.repeat(reports - 1))
+    // The rest in as few writes as main sends whole: a tab on another machine pays for each.
+    const each = Math.max(1, Math.floor(WHOLE_WRITE / report.length))
+    for (let left = reports - 1; report && left > 0; left -= each) term.input(report.repeat(Math.min(left, each)))
     return false
   }
 }

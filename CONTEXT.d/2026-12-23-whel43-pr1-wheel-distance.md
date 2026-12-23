@@ -12,7 +12,8 @@ What changed:
   0.157.1. Claude Code states none.
 - While the program tracks the mouse, the terminal sends as many reports as its
   own scroll of the same event would move rows (50 px a notch over the cell
-  height), in two writes: xterm's own report, then the rest
+  height), in two writes: xterm's own report, then the rest (more for a fast
+  flick, each of whole reports and no longer than main sends unchunked)
   (`components/terminal/wheelReports.ts`). A part of a row is kept for the next
   event and dropped when the wheel turns; one event sends at most a screenful.
 - Shift, Ctrl and Alt with the wheel, a plain terminal, the partner terminal,

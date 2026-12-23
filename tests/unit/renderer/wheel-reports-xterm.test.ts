@@ -11,6 +11,7 @@ import { Terminal } from '@xterm/xterm'
 import { createWheelReports } from '../../../src/renderer/components/terminal/wheelReports'
 import { codexDescriptor } from '../../../src/renderer/providers/codex'
 import { claudeDescriptor } from '../../../src/renderer/providers/claude'
+import { WRITE_CHUNK_SIZE } from '../../../src/main/pty-chunked-write'
 import type { ProviderWheelScroll } from '../../../src/renderer/providers/core'
 
 const COLS = 80
@@ -100,6 +101,18 @@ describe('a tab whose assistant states how far its screen moves a report (Codex)
     // 600 px and 40 x 6 px: 840 px, 16.8 rows of the terminal's own.
     expect(Math.abs(reportsIn(t.data).length - (6 * 50 + 40 * 2) / CELL)).toBeLessThanOrEqual(1)
     for (const chunk of t.data) expect(reportsIn([chunk]).join('')).toBe(chunk)
+  })
+
+  it('sends a fast flick in writes main passes on whole, none cut through a report', async () => {
+    const t = await tab(codex())
+    t.wheel(2000, { clientX: 700, clientY: 400 })
+    // A screenful at most, and more than one write of main's size holds.
+    expect(reportsIn(t.data)).toHaveLength(ROWS)
+    expect(t.data.join('').length).toBeGreaterThan(WRITE_CHUNK_SIZE)
+    for (const chunk of t.data) {
+      expect(chunk.length).toBeLessThanOrEqual(WRITE_CHUNK_SIZE)
+      expect(reportsIn([chunk]).join('')).toBe(chunk)
+    }
   })
 
   it('behaves the same with no version read (a tab on another machine, or one kept over an update)', async () => {
