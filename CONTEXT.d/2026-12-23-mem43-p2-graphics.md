@@ -21,12 +21,18 @@
   | earlier lines closed | 2 / 2 (1 after a forced collection) | 178 / 88 | 1 / 1 | 150 / 106 |
 
   Working set; on Windows the private bytes move the same way (12 tabs: 137,
-  200, 209, then 147 before; 123, 125, 133, then 133 after). The window's own
-  process read higher in the after run (12 tabs, Windows private bytes after the
-  forced collections: 235 MB before, 254 MB after); nothing judges it. Before
-  the change every visit to a tab made a new context; the count did not climb to
-  Chromium's limit of 16 (the window's own collections ran in between), and no
-  context was ever evicted.
+  200, 209, then 147 before; 123, 125, 133, then 133 after).
+- The saving is the graphics process's. The window's own process read higher
+  in the after run, so the two added together are lower on Windows after 5
+  rounds (6 tabs 886 to 532 MB of working set, 488 to 394 private; 12 tabs 804
+  to 618 and 505 to 484), close to unchanged there after 60 s at rest (408 to
+  388 and 452 to 478 of working set), and higher on macOS (after 5 rounds 468 to
+  514 and 574 to 601; after 60 s at rest 386 to 436 and 477 to 486). One run on
+  each side, and the after build also holds the other beta.43 work, so this does
+  not say what the window's extra is from. Nothing judges the window's process.
+- Before the change every visit to a tab made a new context; the count did not
+  climb to Chromium's limit of 16 (the window's own collections ran in between),
+  and no context was ever evicted.
 - Confirmed cause: `@xterm/addon-webgl` 0.19.0's dispose takes its canvases out
   of the terminal and never loses the WebGL context, so a tab that was left, and
   the earlier lines after they close, kept their context (and on the Windows
