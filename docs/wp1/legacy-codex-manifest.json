@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-22T23:47:26.973Z",
-  "head": "c59d9b38928d7e96693a0e64a053defb77de56d6",
-  "tree": "77b50481612123f4da27a691a9cdc7f6d00948c8",
+  "generatedAt": "2026-12-23T00:46:18.375Z",
+  "head": "a431aaf2ea57322f0d11ebee2951c247fe168273",
+  "tree": "b51ef5e8b29f64183a2fceba9ab181a844fca9cf",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6241,
-  "excludedFileCount": 1151,
-  "scannedFileCount": 5090,
+  "trackedFileCount": 6243,
+  "excludedFileCount": 1152,
+  "scannedFileCount": 5091,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1378,
-  "pathDigest": "31a22fdf13379946cc47b5df6e32a325054f1e151fa0d85566589822f9f939ba",
+  "matchedPathCount": 1379,
+  "pathDigest": "676b7ddb6bd3015e07cfdae5c18827c7719983c8872d0d009c19f394b5298d94",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -4201,7 +4201,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 304
+      "lineCount": 306
     },
     {
       "path": "src/shared/container-command.ts",
@@ -5247,6 +5247,15 @@
       "lineCount": 0
     },
     {
+      "path": "tests/fixtures/update-from-beta41/kept-codex-holder.json",
+      "predicates": [
+        "P01",
+        "P07",
+        "P13"
+      ],
+      "lineCount": 2
+    },
+    {
       "path": "tests/fixtures/update-from-beta41/kept-codex.json",
       "predicates": [
         "P01",
@@ -5908,7 +5917,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 27
+      "lineCount": 46
     },
     {
       "path": "tests/unit/main/attention-source-codex.test.ts",
@@ -6761,7 +6770,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 177
+      "lineCount": 180
     },
     {
       "path": "tests/unit/main/launch-bindings.test.ts",
@@ -7509,7 +7518,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 35
+      "lineCount": 40
     },
     {
       "path": "tests/unit/main/usage-account-folders-complete.test.ts",
@@ -8674,7 +8683,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 3
+      "lineCount": 4
     },
     {
       "path": "tests/unit/remote-helper/restart-program.test.ts",

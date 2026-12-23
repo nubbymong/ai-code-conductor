@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "31a22fdf13379946cc47b5df6e32a325054f1e151fa0d85566589822f9f939ba",
-  "manifestHead": "c59d9b38928d7e96693a0e64a053defb77de56d6",
+  "manifestPathDigest": "676b7ddb6bd3015e07cfdae5c18827c7719983c8872d0d009c19f394b5298d94",
+  "manifestHead": "a431aaf2ea57322f0d11ebee2951c247fe168273",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -8040,6 +8040,18 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.42 lane SURV42 (#871, what a session kept through the update says afterwards): beta.41's per-launch Codex hook file in its own shape, its token left out; no legacy Codex code path (WP1.68); tests/unit/main/update-from-beta41.test.ts",
       "note": "P01: the folder name says codex-hook"
+    },
+    {
+      "path": "tests/fixtures/update-from-beta41/kept-codex-holder.json",
+      "predicates": [
+        "P01",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 lane SURV42 (#871, a question open during an update raises Needs you again): beta.41's kept record of a Codex session whose hooks go through its holder, in its own shape; no legacy Codex code path (WP1.68); tests/unit/main/update-from-beta41.test.ts",
+      "note": "the record names its harness, as beta.41 wrote it"
     },
     {
       "path": "tests/fixtures/update-from-beta41/kept-codex.json",
