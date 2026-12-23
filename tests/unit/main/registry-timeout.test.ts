@@ -224,16 +224,14 @@ describe('a reg.exe that did not answer is told apart from a value that is not t
 })
 
 describe('the start-up key migration, on a timeout, writes nothing more, deletes nothing and keeps the original key', () => {
-  let origLists = 0
   const stalls: Array<[string, (args: string[]) => boolean]> = [
     ['the first legacy key list', (args) => reading(args) && args[1] === INTERMEDIATE],
     // Read as "not there", this one copied the legacy value over the current one.
     ['the current key check of a value it holds', (args) => reading(args) && args[1] === BRAND],
     ['a copy into the current key', (args) => args[0] === 'add'],
-    ['the original key read before its delete', (args) => reading(args) && args[1] === ORIGINAL && ++origLists === 2],
+    ['the original key read', (args) => reading(args) && args[1] === ORIGINAL],
   ]
   it.each(stalls)('%s', async (_what, stall) => {
-    origLists = 0
     seed(BRAND, { DataDirectory: REG_DATA })
     seed(INTERMEDIATE, { DataDirectory: full('intermediate'), Theme: 'dark' })
     seed(ORIGINAL, { DataDirectory: full('original'), ResourcesDirectory: REG_RES })

@@ -341,8 +341,11 @@ describe('the reads cost the fewest reg.exe starts', () => {
     migrateRegistryKeys()
     expect(h.calls.filter((c) => c[0] === 'add').map((c) => [c[3], c[7]])).toEqual([['DataDirectory', 'D:\\Jos\u00e9'], ['InstallPath', 'C:\\app']])
     expect(h.calls.filter((c) => c[0] === 'delete')).toHaveLength(1)
-    // The intermediate key (not there), the current key, the original: each read once.
-    expect(starts().map((c) => c[0])).toEqual(['export', 'query', 'export', 'query', 'export'])
+    // Each key read once: the intermediate one (not there), the original, and
+    // the current one (not there yet) when the original's values are copied.
+    expect(starts().map((c) => [c[0], c[1]])).toEqual([
+      ['export', INTERMEDIATE], ['query', INTERMEDIATE], ['export', ORIGINAL], ['export', BRAND], ['query', BRAND],
+    ])
   })
 
   // A folder on a drive that is away is still where the data is: nothing is

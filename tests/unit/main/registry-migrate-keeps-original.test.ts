@@ -53,7 +53,7 @@ vi.mock('child_process', () => ({
 vi.mock('../../../src/main/windows-programs', () => ({ systemTool: (rel: string) => `C:\\Windows\\System32\\${rel}` }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
-const { readRegistry, migrateRegistryKeys } = await import('../../../src/main/registry')
+const { readRegistry, migrateRegistryKeys, _registryKeyForTest } = await import('../../../src/main/registry')
 const { logWarn } = await import('../../../src/main/debug-logger')
 
 const ORIGINAL = 'HKCU\\Software\\Claude Conductor'
@@ -69,6 +69,7 @@ const deletes = () => h.calls.filter((c) => c[0] === 'delete')
 const warned = () => vi.mocked(logWarn).mock.calls.map((c) => String(c[0]))
 
 beforeEach(() => {
+  _registryKeyForTest.forgetMissing()
   h.keys.clear()
   h.calls.length = 0
   h.addFails.clear()

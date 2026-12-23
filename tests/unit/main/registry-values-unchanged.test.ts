@@ -28,7 +28,7 @@ vi.mock('child_process', () => ({
 vi.mock('../../../src/main/windows-programs', () => ({ systemTool: (rel: string) => `C:\\Windows\\System32\\${rel}` }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
-const { readRegistry, writeRegistry, migrateRegistryKeys } = await import('../../../src/main/registry')
+const { readRegistry, writeRegistry, migrateRegistryKeys, _registryKeyForTest } = await import('../../../src/main/registry')
 const { logWarn } = await import('../../../src/main/debug-logger')
 
 const REG = 'C:\\Windows\\System32\\reg.exe'
@@ -43,6 +43,7 @@ function added(): { value: string; argc: number } {
 }
 
 beforeEach(() => {
+  _registryKeyForTest.forgetMissing()
   h.calls.length = 0
   h.answer = () => { throw new Error('not there') }
   h.keys.clear()

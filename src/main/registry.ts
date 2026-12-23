@@ -201,23 +201,29 @@ function migrateRegistryKeysOnce(): void {
   // copied from an older key either: the current key would then hold the
   // older value, which wins over the newer one on every read. Left out of the
   // current key, the name is read from the legacy keys, newest first.
+  // Each key is read once: the current one when an earlier key first holds a
+  // value, so an install with no earlier key never reads it.
   let notCopied = false
   const refused = new Set<string>()
+  let current: KeyValues | null = null
+  let originalHolds = false
   for (const legacy of LEGACY_KEYS) {
     const values = readKey(legacy)
     if (values === null) continue
-    for (const { name, value } of values.values()) {
-      if (refused.has(name)) continue
+    if (legacy === OLD_KEY) originalHolds = values.size > 0
+    for (const [at, { name, value }] of values) {
+      if (refused.has(at)) continue
+      current ??= readKey(BRAND_KEY) ?? new Map()
       // A current value that is not known is there: nothing is written over it.
-      if (!readKey(BRAND_KEY)?.has(name.toLowerCase())) {
-        if (value !== null && writeRegValue(BRAND_KEY, name, value)) {
-          note('info', `[registry] Adopted from "${legacy}": ${name} = ${value}`)
-        } else {
-          notCopied = true
-          refused.add(name)
-          const why = value === null ? ': the export failed and it cannot be read exactly' : ''
-          note('warn', `[registry] Could not copy ${name} forward from "${legacy}"${why}; it is left where it is and the original key is kept`)
-        }
+      if (current.has(at)) continue
+      if (value !== null && writeRegValue(BRAND_KEY, name, value)) {
+        current.set(at, { name, value })
+        note('info', `[registry] Adopted from "${legacy}": ${name} = ${value}`)
+      } else {
+        notCopied = true
+        refused.add(at)
+        const why = value === null ? ': the export failed and it cannot be read exactly' : ''
+        note('warn', `[registry] Could not copy ${name} forward from "${legacy}"${why}; it is left where it is and the original key is kept`)
       }
     }
   }
@@ -232,7 +238,7 @@ function migrateRegistryKeysOnce(): void {
   // first-run setup as if the data were gone). For a value of the
   // intermediate key, keeping it is only more cautious than needed.
   if (notCopied) return
-  if (readKey(OLD_KEY)?.size) {
+  if (originalHolds) {
     try {
       runReg(['delete', `HKCU\\${OLD_KEY}`, '/f'])
       note('info', '[registry] Deleted the original (pre-rename) registry key')
@@ -247,6 +253,8 @@ function migrateRegistryKeysOnce(): void {
 /** For tests/live/registry-names.live.ts, which GitHub's Windows machines run:
  *  the app's own reader and writer, on a key the check names and removes. */
 export const _registryKeyForTest = {
+  /** For a unit test that puts an earlier key back between cases. */
+  forgetMissing: (): void => missingKeys.clear(),
   read: (key: string, valueName: string): string | null => readRegValue(key, valueName),
   write: (key: string, valueName: string, value: string): boolean => writeRegValue(key, valueName, value),
 }
@@ -388,6 +396,10 @@ function addValue(values: KeyValues, name: string, raw: string, exact = true): v
 /** The largest export read: the app's keys hold a few short values. */
 const REG_EXPORT_MAX_BYTES = 1 << 20
 
+/** Earlier keys found not there in this run, and not asked for again: the app
+ *  never makes one. */
+const missingKeys = new Set<string>()
+
 /** A key's values, or null when the key is not there. Read from the file
  *  `reg.exe export` writes: UTF-16, so every name comes as it was saved. The
  *  file is in the temp folder, under a name of its own, and is removed on
@@ -396,6 +408,7 @@ const REG_EXPORT_MAX_BYTES = 1 << 20
  *  of the key. A reg.exe that did not answer throws its
  *  RegistryTimeoutError: it is not "not there". */
 function readKey(key: string, limitMs: number = REG_LIMIT_MS): KeyValues | null {
+  if (missingKeys.has(key)) return null
   const file = path.join(os.tmpdir(), `aicc-reg-${process.pid}-${randomBytes(8).toString('hex')}.reg`)
   try {
     runReg(['export', `HKCU\\${key}`, file, '/y'], limitMs)
@@ -412,7 +425,9 @@ function readKey(key: string, limitMs: number = REG_LIMIT_MS): KeyValues | null 
       // Left in the temp folder.
     }
   }
-  return queryKey(key, limitMs)
+  const printed = queryKey(key, limitMs)
+  if (printed === null && LEGACY_KEYS.includes(key)) missingKeys.add(key)
+  return printed
 }
 
 /** The quoted text that starts at `at`, its escapes (\\ and \") undone, and

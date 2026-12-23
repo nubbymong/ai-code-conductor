@@ -49,7 +49,7 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => ({
   findOnWindowsPathAsync: async () => 'C:\\Tools\\claude.exe',
 }))
 
-const { readRegistry, writeRegistry, migrateRegistryKeys } = await import('../../../src/main/registry')
+const { readRegistry, writeRegistry, migrateRegistryKeys, _registryKeyForTest } = await import('../../../src/main/registry')
 const { defaultKillTree } = await import('../../../src/main/gui-exe-runner')
 const { spawnClaudeHeadless } = await import('../../../src/main/claude-headless')
 const { localSessionShell } = await import('../../../src/main/login-shell')
@@ -64,6 +64,7 @@ function setRoot(root: string | undefined): void {
 }
 
 beforeEach(() => {
+  _registryKeyForTest.forgetMissing()
   h.execFileSync.length = 0
   h.execFile.length = 0
   h.spawnSync.length = 0
