@@ -1,91 +1,99 @@
-// #882: Claude Code's "Run anyway?" box, as rows of a screen. NOT recorded from a live Claude Code: auto mode needs a signed-in
-// account, which no test here has. Written from Claude Code's changelog (2.1.347 the box, 2.1.349 sub-agents, 2.1.353 the deny
-// key), its auto mode documentation, the words the build holds ("Run anyway?", "Auto mode blocked it: "), and the report's own
-// description of the box: the reason, the command and a row of keys, directly above the prompt, which stays free.
-import { plain, READY, type Row } from './claude-screens'
+// #882: Claude Code's "Run anyway?" box, as rows of a screen. BOX and BOX_FRAMED hold the rows of the real box, read from a
+// picture of the one a 2.1.35x build of Claude Code drew on Windows inside the app (23 Dec 2026), the command and the names made
+// up: the question and the reason on one row, the mark of each row in the first column (a plus and a bar where the terminal gets
+// plain characters; a frame's corner and side elsewhere), a "Claude says:" row, the command, and the row of keys ending in a
+// link; then a blank row, the prompt box, and a workflow's agents running under it. Every other layout here is made up, to test
+// one thing the real one does not.
+import { plain, type Row } from './claude-screens'
 
 const rule = plain('\u2500'.repeat(100))
+/** The top border as that screen drew it: it ends in the session's name and one more dash. */
+const namedRule = plain('\u2500'.repeat(80) + ' demo-session \u2500')
 const POINTER = '\u276f'
 const BULLET = '\u25cf'
 const ELBOW = '\u23bf'
 const DOT = '\u00b7'
-const STATUS = plain('  Opus 4.8 | demo@main | 5h 12% | v2.1.353')
-const MODE_ROW = plain('  auto mode on (shift+tab to cycle)')
 
-/** The empty prompt box and its footer. */
-export const PROMPT: Row[] = [rule, plain(POINTER), rule, STATUS, MODE_ROW]
+/** The empty prompt box, its footer, and the workflow's agents running under it. */
+export const PROMPT: Row[] = [
+  namedRule, plain('>'), rule,
+  plain(`  \u23f5\u23f5 auto mode on (shift+tab to cycle)              \u2714 Update installed ${DOT} Restart to update`),
+  plain(''),
+  plain(`  \u25cb first-check   \u25a1\u25a1\u25a1\u25a1 0/1 ${DOT} 5m55s ${DOT} \u2193 214.3k tokens`),
+  plain(`  \u25cb second-build  \u25a1\u25a1\u25a1\u25a1 0/1 ${DOT} 4m12s ${DOT} \u2193 180.1k tokens`),
+]
 /** What the turn left above the box: the blocked call and the reply. */
 export const TURN: Row[] = [
-  plain(`${POINTER} clean the build folder`), plain(''),
-  plain(`${BULLET} Bash(rm -rf build)`), plain(`  ${ELBOW}  Denied by auto mode`), plain(''),
-  plain(`${BULLET} I could not remove the folder, so I stopped here.`), plain(''),
+  plain(`${POINTER} read the queue on the test machine`), plain(''),
+  plain(`${BULLET} Bash(ssh tester@box.example "cat logs/queue.log")`), plain(`  ${ELBOW}  Denied by auto mode`), plain(''),
+  plain(`${BULLET} I could not read the queue, so I stopped here.`), plain(''),
 ]
 
-const KEYS = `ctrl+x y allow for this session ${DOT} ctrl+x o allow once ${DOT} ctrl+x d deny`
+const LINK = 'https://code.claude.com/docs/en/permission-modes'
+const KEYS = `ctrl+x y this session ${DOT} ctrl+x o once ${DOT} ctrl+x d deny ${DOT} ${LINK}`
+const COMMAND = 'ssh -o BatchMode=yes tester@box.example "date -u; cat logs/queue.log | wc -l"'
 
-/** The box, unframed, with a blank row between its parts. */
-export const CARD: Row[] = [
-  plain('  Run anyway?'),
-  plain('  Auto mode blocked it: it deletes files that were there before this session'),
-  plain(''),
-  plain('    rm -rf build'),
-  plain(''),
-  plain(`  ${KEYS}`),
+/** A frame's mark on the box's first row, on the rows between, and on its last. */
+type Marks = [string, string, string]
+const PLAIN: Marks = ['+', '|', '+']
+const ROUNDED: Marks = ['\u256d', '\u2502', '\u2570']
+
+/** The box's own rows. */
+const card = ([first, side, last]: Marks = PLAIN): Row[] => [
+  plain(`${first} Run anyway? Auto mode blocked it: Undermining Oversight`),
+  plain(`${side} Claude says: Read the queue on the test machine`),
+  plain(`${side} ${COMMAND}`),
+  plain(`${last} ${KEYS}`),
 ]
-/** The box in a rounded frame. */
-export const CARD_FRAMED: Row[] = [
-  plain('\u256d' + '\u2500'.repeat(90) + '\u256e'),
-  plain('\u2502 Run anyway?                                                                              \u2502'),
-  plain('\u2502 Auto mode blocked it: it deletes files that were there before this session              \u2502'),
-  plain('\u2502                                                                                          \u2502'),
-  plain('\u2502   rm -rf build                                                                           \u2502'),
-  plain(`\u2502 ${KEYS}                        \u2502`),
-  plain('\u2570' + '\u2500'.repeat(90) + '\u256f'),
-]
-/** A narrow pane: the row of keys wrapped onto two rows. */
-export const CARD_WRAPPED_KEYS: Row[] = [
-  plain('  Run anyway?'), plain('  Auto mode blocked it: it deletes'), plain('  files'), plain('    rm -rf build'),
-  plain('  ctrl+x y allow for this session'), plain(`  ${DOT} ctrl+x o allow once ${DOT} ctrl+x d deny`),
-]
-/** A later release's row of keys, with a key this one does not have. */
-export const CARD_NEW_KEY: Row[] = [...CARD.slice(0, 5), plain(`  ctrl+x o once ${DOT} ctrl+x e explain ${DOT} ctrl+x d deny`)]
+const [TITLE, SAYS, RUNS, KEY_ROW] = card()
 
 const above = (rows: Row[], between: Row[] = [plain('')]): Row[] => [...TURN, ...rows, ...between, ...PROMPT]
+/** Rows as a reply, a tool's result or a message carries them: set in from the first column. */
+const inset = (rows: Row[], by = 2): Row[] => rows.map((r) => plain(' '.repeat(by) + r.text))
 
-export const BOX: Row[] = above(CARD)
-export const BOX_NO_GAP: Row[] = above(CARD, [])
-export const BOX_FRAMED: Row[] = above(CARD_FRAMED)
-export const BOX_WRAPPED_KEYS: Row[] = above(CARD_WRAPPED_KEYS)
-export const BOX_NEW_KEY: Row[] = above(CARD_NEW_KEY)
+export const BOX: Row[] = above(card())
+export const BOX_FRAMED: Row[] = above(card(ROUNDED))
+export const BOX_SQUARE: Row[] = above(card(['\u250c', '\u2502', '\u2514']))
+export const BOX_BRACKET: Row[] = above(card(['\u23a1', '\u23a2', '\u23a3']))
+/** Made up: no blank row between the box and the prompt box. */
+export const BOX_NO_GAP: Row[] = above(card(), [])
+/** Made up: a narrow pane, the question's row and the row of keys wrapped. */
+export const BOX_WRAPPED_KEYS: Row[] = above([
+  plain('+ Run anyway? Auto mode'), plain('| blocked it: Undermining'), plain('| Oversight'), plain('| rm -rf build'),
+  plain(`| ctrl+x y this session ${DOT} ctrl+x o once ${DOT}`), plain(`| ctrl+x d deny ${DOT}`), plain(`+ ${LINK}`),
+])
+/** Made up: a later release's row of keys, with a key this one does not have. */
+export const BOX_NEW_KEY: Row[] = above([TITLE, SAYS, RUNS, plain(`+ ctrl+x o once ${DOT} ctrl+x e explain ${DOT} ctrl+x d deny ${DOT} ${LINK}`)])
+/** Made up: a command with an empty line, so a row holds the frame's side alone. */
+export const BOX_SIDE_ALONE: Row[] = above([TITLE, SAYS, RUNS, plain('|'), plain('| echo done'), KEY_ROW])
+export const BOX_SIDE_ALONE_FRAMED: Row[] = above([...card(ROUNDED).slice(0, 3), plain('\u2502'), plain('\u2502 echo done'), card(ROUNDED)[3]])
 /** The same box under the band the Ask Conductor mod draws above the prompt. */
-export const BOX_UNDER_BAND: Row[] = above(CARD, [plain(''), plain('  \u258e Ask Conductor')])
+export const BOX_UNDER_BAND: Row[] = above(card(), [plain(''), plain('  \u258e Ask Conductor')])
 /** No box: the prompt after the same turn. */
 export const NO_BOX: Row[] = [...TURN, ...PROMPT]
 
-/** The box's words with no row of keys, and the row of keys with no words. */
-export const WORDS_ONLY: Row[] = above(CARD.slice(0, 4))
-export const KEYS_ONLY: Row[] = above(CARD.slice(3))
+/** The box with no row of keys, and the row of keys alone. */
+export const WORDS_ONLY: Row[] = above([TITLE, SAYS, RUNS])
+export const KEYS_ONLY: Row[] = above([KEY_ROW])
 /** A short pane: the box, or a lone row of keys, with nothing of the conversation above it. */
-export const BOX_AT_TOP: Row[] = [...CARD, plain(''), ...PROMPT]
-export const KEYS_AT_TOP: Row[] = [plain(''), plain(`  ${KEYS}`), plain(''), ...PROMPT]
-/** The words further up in the conversation: a later reply stands between them and the prompt. */
-export const FURTHER_UP: Row[] = above([...CARD, plain(''), plain(`${BULLET} That was the box. Anything else?`)])
+export const BOX_AT_TOP: Row[] = [...card(), plain(''), ...PROMPT]
+export const KEYS_AT_TOP: Row[] = [plain(''), KEY_ROW, plain(''), ...PROMPT]
+/** The box further up in the conversation: a later reply stands between it and the prompt. */
+export const FURTHER_UP: Row[] = above([...card(), plain(''), plain(`${BULLET} That was the box. Anything else?`)])
 /** A reply that quotes the box right above the prompt, with no blank row under its mark. */
-export const QUOTED_IN_REPLY: Row[] = above([plain(`${BULLET} The box says:`), plain('  Run anyway?'), plain('    rm -rf build'), plain(`  ${KEYS}`)])
+export const QUOTED_IN_REPLY: Row[] = above([plain(`${BULLET} The box says:`), ...inset(card())])
 /** A tool's output that holds the box: a file read, a pasted log. */
-export const IN_TOOL_OUTPUT: Row[] = above([plain(`${BULLET} Read(notes.md)`), plain(`  ${ELBOW}  Run anyway?`), plain('     Auto mode blocked it: x'), plain(`     ${KEYS}`)])
-export const UNDER_TOOL_MARK: Row[] = above([plain(`  ${ELBOW}  The log shows:`), plain('     Run anyway?'), plain('     rm -rf build'), plain(`     ${KEYS}`)])
+export const IN_TOOL_OUTPUT: Row[] = above([plain(`${BULLET} Read(notes.md)`), plain(`  ${ELBOW}  ${TITLE.text}`), ...inset([SAYS, RUNS, KEY_ROW], 5)])
+export const UNDER_TOOL_MARK: Row[] = above([plain(`  ${ELBOW}  The log shows:`), ...inset(card(), 5)])
 /** A quote block of a reply, drawn with its bar. */
-export const QUOTE_BLOCK: Row[] = above([plain(`${BULLET} It looks like this.`), plain(''), plain('  \u258e Run anyway?'), plain('  \u258e rm -rf build'), plain(`  \u258e ${KEYS}`)])
+export const QUOTE_BLOCK: Row[] = above([plain(`${BULLET} It looks like this.`), plain(''), ...card().map((r) => plain(`  \u258e ${r.text}`))])
 /** The user's own message that quotes it. */
-export const IN_USER_MESSAGE: Row[] = above([plain(`${POINTER} what is this box:`), plain('  Run anyway?'), plain(`  ${KEYS}`)])
-/** A reply's one paragraph that says both on a row, and the turn's status under a quoted copy. */
-export const ONE_ROW_PARAGRAPH: Row[] = above([plain(`${BULLET} Blocked.`), plain(''), plain('  It asks Run anyway? and ctrl+x o allows it once.')])
-export const STATUS_UNDER_QUOTE: Row[] = above([...CARD, plain(''), plain('\u273b Worked for 12s')])
+export const IN_USER_MESSAGE: Row[] = above([plain(`${POINTER} what is this box:`), ...inset(card())])
+/** A reply's one paragraph that says it all on a row, and the turn's status under a quoted copy. */
+export const ONE_ROW_PARAGRAPH: Row[] = above([plain(`${BULLET} Blocked.`), plain(''), plain('  It asks Run anyway? Auto mode blocked it: x, and ctrl+x o allows it once.')])
+export const STATUS_UNDER_QUOTE: Row[] = above([...card(), plain(''), plain('\u273b Worked for 12s')])
 /** The words in the draft at the prompt, and under the prompt box. */
-export const IN_DRAFT: Row[] = [...TURN, rule, plain(`${POINTER}\u00a0Run anyway?`), plain('  ctrl+x o once'), rule, STATUS, MODE_ROW]
-export const UNDER_PROMPT: Row[] = [...TURN, ...PROMPT, plain('  Run anyway?'), plain(`  ${KEYS}`)]
+export const IN_DRAFT: Row[] = [...TURN, namedRule, plain('>\u00a0Run anyway? Auto mode blocked it: x'), plain('  ctrl+x o once'), rule, ...PROMPT.slice(3)]
+export const UNDER_PROMPT: Row[] = [...TURN, ...PROMPT, ...inset(card())]
 /** The box with no prompt box under it (a picker, a history view). */
-export const NO_PROMPT: Row[] = [...TURN, ...CARD]
-
-export { READY }
+export const NO_PROMPT: Row[] = [...TURN, ...card()]
