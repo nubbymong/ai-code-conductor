@@ -24,11 +24,11 @@
 //     OS, so its main-thread start is not the first start of a new program.
 //   - The program is the canonical path (real path) of what the main-process
 //     caller's own discovery or resolution found. Callers are main-process
-//     code only: the window can ask for a start (the setup terminal, an
-//     Insights run, a cloud agent, an account's status) and names no program,
-//     argument or folder of a warm-up (this module's importers, and every file
-//     that names a warm-up call, the package ports included, are pinned by
-//     tests/unit/main/first-start-warmup.test.ts).
+//     code only: the window can ask for a start (the setup terminal, a
+//     report, a check, a cloud agent, an account's status) and names no
+//     program, argument or folder of a warm-up (this module's importers, and
+//     every file that names a warm-up call, the package ports included, are
+//     pinned by tests/unit/main/first-start-warmup.test.ts).
 //   - The argv is FIRST_START_ARGS, a constant: no caller passes arguments.
 //   - The environment is the one the caller's own `--version` run is built
 //     with (Claude's: reviewerEnv; Codex's: codexCliEnv over a throwaway

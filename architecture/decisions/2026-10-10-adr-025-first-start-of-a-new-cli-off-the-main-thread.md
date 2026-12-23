@@ -24,7 +24,7 @@ It happens wherever the app is the first to start a new `claude.exe` or
 - the boot `[claude-version]` probe, after an update installed while the app
   was closed;
 - the first-run setup terminal and the /insights terminal, which start
-  `claude.exe` itself through node-pty;
+  `claude.exe` itself through node-pty, each when the window asks for it;
 - headless Claude Code runs (`claude-headless.ts`: Sentinel's `--version`
   check at start and its analysis, the Insights runs, onboarding's Find
   Claude), cloud agents (`cloud-agent-manager.ts`) and the Accounts panel's
@@ -59,20 +59,25 @@ done. Containment:
    failure to start, time-out, no answer), the caller goes on to do exactly
    what it did before. It never waits longer than
    `FIRST_START_CALLER_BOUND_MS` (13 s: the 10 s time-out, 2 s for an ended
-   program to exit, 1 s more), and the warm-up never rejects.
+   program to exit, 1 s more) from when it asks, the read of the program's
+   file included (a drive that does not answer: the caller goes on without
+   the warm-up), and the warm-up never rejects.
 2. **Which program.** Only a direct `.exe` on Windows, named by a drive or
-   share path, never a device path or a name ending in a dot or a space. A
+   share path, never a device path, a name ending in a dot or a space, or a
+   path with a second colon (a file's stream). A
    `.cmd` or `.bat` shim is started through `cmd.exe`, which the OS already
    knows, so its main-thread start is not the first start of a new program.
    The worker starts the canonical (real) path of what the caller's own
    discovery or resolution found; the caller's program must itself be a
    `.exe`, so a `.cmd` linked to a program is not warmed either. Every caller
-   is main-process code; no renderer input reaches the module. A test pins
-   both its importers and every file that names a warm-up call (the
-   module's function, the provider packages' `launch.warmFirstStart`, the
-   Claude review port and Codex discovery's `warm`), so a new caller, an IPC
-   handler included, is a reviewed change; and no IPC channel, preload or
-   renderer file names it.
+   is main-process code. The window can ask for a start (the setup terminal,
+   a report, a check, a cloud agent's dispatch in `cloud-agent-manager.ts`,
+   an account's status), and names no program, argument or folder of a
+   warm-up. A test pins both its importers and every file that names a
+   warm-up call (the module's function, the provider packages'
+   `launch.warmFirstStart`, the Claude review port and Codex discovery's
+   `warm`), so a new caller, an IPC handler included, is a reviewed change;
+   and no IPC channel, preload or renderer file names it.
 3. **Which arguments.** `FIRST_START_ARGS`, a constant: `--version`, which
    both CLIs answer and this app already runs. No caller passes arguments.
 4. **Which environment.** The one the caller's own `--version` run is built
@@ -83,8 +88,11 @@ done. Containment:
    fresh throwaway home (the CLI prepares its home before it parses
    `--version`), removed once the program has finished, never the user's own
    home or an account's folder. The worker thread's own environment is
-   empty. No shell; the working folder is the program's own; stdin is
-   ignored; stdout is read up to 4 KiB and the rest dropped.
+   empty, and an empty `PATH` is given when the caller's environment names
+   none (on Windows the start call adds a few system variables of this
+   process's that the given environment lacks, `PATH` among them). No shell;
+   the working folder is the program's own; stdin is ignored; stdout is read
+   up to 4 KiB and the rest dropped.
 5. **Once per file.** Keyed by identity: canonical path, size, modification
    time, device and file id. One warm-up per identity is in flight; one that
    started the program is not repeated this run; a changed file (an update
