@@ -55,7 +55,20 @@ function mainPackageText(dir: string): string {
     .join('\n')
 }
 
+/** Does this source name the setting? */
+function namesIt(source: string, setting: string): boolean {
+  return source.includes(setting)
+}
+
 describe('the Terminal settings, per assistant', () => {
+  it('reads a name in code only: a comment does not name it, a type field, a property or a string does', () => {
+    const name = 'clickableQuestions'
+    expect(namesIt(`// ${name}\n/** ${name} */\nconst a = 1 /* ${name} */`, name)).toBe(false)
+    expect(namesIt(`const on = settings?.${name}`, name)).toBe(true)
+    expect(namesIt(`interface Part { ${name}?: boolean }`, name)).toBe(true)
+    expect(namesIt(`const keys = ['${name}']`, name)).toBe(true)
+  })
+
   it('every registered assistant has an answer', () => {
     expect(Object.keys(REACHES).sort()).toEqual([...PROVIDER_IDS].sort())
   })
@@ -79,7 +92,7 @@ describe('the Terminal settings, per assistant', () => {
   it.each([...PROVIDER_IDS])('%s: its main package reads exactly the switches it says reach it', (id) => {
     const text = mainPackageText(join(root, 'src/main/providers', id))
     for (const setting of ASSISTANT_TERMINAL_SETTINGS) {
-      expect({ setting, read: text.includes(setting) }).toEqual({ setting, read: descriptor(id).terminalSettings[setting] === true })
+      expect({ setting, read: namesIt(text, setting) }).toEqual({ setting, read: descriptor(id).terminalSettings[setting] === true })
     }
   })
 })
