@@ -422,6 +422,10 @@
     {
       "path": "tests/unit/session-state-read-failure.test.ts",
       "reason": "Through app code it saves the app's config; on Windows that runs icacls on folders under the test's temp root. One run on the test VM started: icacls.exe (9)."
+    },
+    {
+      "path": "tests/integration/codex-fast-failures.test.ts",
+      "reason": "Runs the real Codex CLI through the app's runner and lists the machine's processes, which the rules cannot see from the source; it runs only in CI's codex-conformance job."
     }
   ]
 }
