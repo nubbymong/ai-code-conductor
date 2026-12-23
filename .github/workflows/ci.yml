@@ -2237,14 +2237,16 @@ jobs:
   # and four tests: 4.5 min) make the checks 202, so 247, 280 and 294 (45 + 202 = 247; 45 + 3.5 + 29 + 202 = 279.5, rounded
   # up; 45 + 46.8 + 202 = 293.8, rounded up). The Codex right press check (2.1.3-beta.42, #854: a start hook of 150 s, two tests
   # of 90 s each and a close hook of 60 s: 6.5 min) makes the checks 208.5, so 254, 286 and 301 (45 + 208.5 = 253.5, rounded up;
-  # 45 + 3.5 + 29 + 208.5 = 286; 45 + 46.8 + 208.5 = 300.3, rounded up).
+  # 45 + 3.5 + 29 + 208.5 = 286; 45 + 46.8 + 208.5 = 300.3, rounded up). The tab toast spec's seventh test (2.1.3-beta.43, #880:
+  # a broadcast one tab missed, bound 60 s: 1 min) makes the checks 209.5, so 255, 287 and 302 (45 + 209.5 = 254.5, rounded up;
+  # 45 + 3.5 + 29 + 209.5 = 287; 45 + 46.8 + 209.5 = 301.3, rounded up).
   # tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
   # specs.
   snap-e2e:
     if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
     name: Snap e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 301 || inputs.snap_e2e_paste == 'probe' && 286 || 254 }}
+    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 302 || inputs.snap_e2e_paste == 'probe' && 287 || 255 }}
     permissions:
       contents: read
     strategy:
