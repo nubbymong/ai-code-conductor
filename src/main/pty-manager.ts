@@ -5,6 +5,7 @@ import { stripAnsiForSentinel } from './ansi-strip'
 import type { AccountLease } from './providers/core'
 import { isProviderId, type RealmOwnership, type ProviderId, type ProjectGateResult } from '../shared/providers'
 import { spawnAgentPty, spawnPlainPty, whenHeldKnown } from './session-helper/manager'
+import { sayStartFailure } from './pty-start-failure'
 import type { SSHOptions } from './ssh-options'
 import { remoteHelperPty } from './remote-helper'
 import { exitAllCounted, type QuitProgress } from './sessions/quit-count'
@@ -2091,6 +2092,7 @@ function runExited(run: Run, exitCode: number): void {
   const pendingWait = current ? undefined : pendingStart(sessionId)
   const weAreCurrent = current ? current.ptyProcess === run.ptyProcess : !pendingWait
   if (weAreCurrent) {
+    sayStartFailure(run.ptyProcess, (chunk) => emitSessionOutput(run.window, sessionId, chunk, MAIN_LINE)) // #870: why it did not start, before its exit
     finishSession(run, exitCode)
     return
   }

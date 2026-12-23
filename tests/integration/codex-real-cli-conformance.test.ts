@@ -120,6 +120,7 @@ import { createRequire } from 'node:module'
 import { execFileSync } from 'node:child_process'
 import { Terminal } from '@xterm/headless'
 import { spawn as spawnPty, type IPty } from 'node-pty'
+import { howItStands, startTerminal } from './codex-conformance-terminal'
 import { readXtermScreen, readCodexScreen, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, codexCommandTyped, codexFooterReading, codexFooterModels, codexModelLine, codexBackgroundTerminals, CODEX_MODEL_LINE_MIN_VERSION, codexDialogShown, type ScreenLine } from '../../src/shared/codex-screen'
 import { pasteShown, pasteParts } from '../helpers/codex-paste-shown'
 import { wholeJsonLines } from '../helpers/whole-json-lines'
@@ -1291,7 +1292,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     term = new Terminal({ cols: F6_COLS, rows: F6_ROWS, allowProposedApi: true, scrollback: 0 })
     term.onTitleChange((t) => { title = t })
     term.onData((d) => { child?.write(d) })
-    child = spawnPty(file, argv, { name: 'xterm-256color', cols: F6_COLS, rows: F6_ROWS, cwd: dirs.work, env, ...mode.options })
+    child = startTerminal(spawnPty, file, argv, { name: 'xterm-256color', cols: F6_COLS, rows: F6_ROWS, cwd: dirs.work, env, ...mode.options })
     child.onData((d) => { term?.write(d) })
     child.onExit(({ exitCode }) => { exited = exitCode })
     note(`F6 setup: ${mode.id} ConPTY on ${OS_TAG}; ${F6_COLS}x${F6_ROWS}; model stand-in on 127.0.0.1:${port}`)
@@ -1314,7 +1315,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
       if (/[Pp]ress [Ee]nter to continue/.test(text)) { if (answer('enter', '\r')) { await sleep(1200); continue } }
       if (await readyEmpty(1_000)) { started = true; break }
     }
-    note(`F6 start: ${started ? 'the composer is ready' : `no ready composer (exit ${exited ?? 'none'})`}; bracketed paste mode ${term.modes.bracketedPasteMode ? 'on' : 'off'}; answered ${JSON.stringify(Object.fromEntries(answered))}`)
+    note(`F6 start: ${started ? 'the composer is ready' : `${howItStands(child)}: no ready composer`}; bracketed paste mode ${term.modes.bracketedPasteMode ? 'on' : 'off'}; answered ${JSON.stringify(Object.fromEntries(answered))}`)
     if (!started) note(`F6 screen: ${JSON.stringify(rowsShown())}`)
   }, F6_READY_MS + 30_000)
 
@@ -1814,7 +1815,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     let title: string | null = null
     let exited: number | null = null
     term.onTitleChange((t) => { title = t })
-    const child: IPty = spawnPty(file, argv, { name: 'xterm-256color', cols, rows: F6_ROWS, cwd: work, env, ...f6PtyOptions().options })
+    const child: IPty = startTerminal(spawnPty, file, argv, { name: 'xterm-256color', cols, rows: F6_ROWS, cwd: work, env, ...f6PtyOptions().options })
     term.onData((d) => { child.write(d) })
     child.onData((d) => { term.write(d) })
     child.onExit(({ exitCode }) => { exited = exitCode })
@@ -1865,7 +1866,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     }
     const rows = lastRows(tui)
     await tui.stop()
-    throw new Error(`no ready composer: ${JSON.stringify(rows)}`)
+    throw new Error(`${howItStands(child)}: no ready composer: ${JSON.stringify(rows)}`)
   }
 
   const depsOf = (tui: Tui, over: Partial<ComposerSubmitDeps> = {}): ComposerSubmitDeps => ({
@@ -2673,7 +2674,7 @@ describe.skipIf(!LIVE || process.platform !== 'win32')(`the Windows sandbox on t
     const argv = [path.join(path.dirname(BIN), 'node_modules', '@openai', 'codex', 'bin', 'codex.js'), ...args]
     const term = new Terminal({ cols: F6_COLS, rows: F6_ROWS, allowProposedApi: true, scrollback: 0 })
     let exit: number | null = null
-    const child: IPty = spawnPty(process.execPath, argv, { name: 'xterm-256color', cols: F6_COLS, rows: F6_ROWS, cwd: dirs.work, env, ...f6PtyOptions().options })
+    const child: IPty = startTerminal(spawnPty, process.execPath, argv, { name: 'xterm-256color', cols: F6_COLS, rows: F6_ROWS, cwd: dirs.work, env, ...f6PtyOptions().options })
     child.onData((d) => { term.write(d) })
     child.onExit(({ exitCode }) => { exit = exitCode })
     const shot = async (): Promise<ScreenLine[]> => { await new Promise<void>((r) => term.write('', r)); return readXtermScreen(term) }
@@ -2923,7 +2924,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
     term = new Terminal({ cols: F6_COLS, rows: F6_ROWS, allowProposedApi: true, scrollback: 0 })
     term.onTitleChange((t) => { title = t })
     term.onData((d) => { child?.write(d) })
-    child = spawnPty(file, argv, { name: 'xterm-256color', cols: F6_COLS, rows: F6_ROWS, cwd: dirs.work, env, ...f6PtyOptions().options })
+    child = startTerminal(spawnPty, file, argv, { name: 'xterm-256color', cols: F6_COLS, rows: F6_ROWS, cwd: dirs.work, env, ...f6PtyOptions().options })
     // The app's own reading of this run, as its terminal receives it.
     codexFacts.runScreen.open('tools', { cols: F6_COLS, rows: F6_ROWS, write: () => {}, current: () => true, clamp: (d) => d })
     child.onData((d) => { term?.write(d); codexFacts.runScreen.feed('tools', d); questionScreenOutput('tools') })
@@ -2955,7 +2956,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
       if (/[Pp]ress [Ee]nter to continue/.test(text)) { if (answer('enter', '\r')) { await sleep(1_200); continue } }
       if (trusted && await ready(1_000)) { started = true; break }
     }
-    note(`tools start: ${started ? 'the composer is ready' : `no ready composer (exit ${exited ?? 'none'})`}; answered ${JSON.stringify(Object.fromEntries(answered))}`)
+    note(`tools start: ${started ? 'the composer is ready' : `${howItStands(child)}: no ready composer`}; answered ${JSON.stringify(Object.fromEntries(answered))}`)
     if (!started) note(`tools screen: ${JSON.stringify(rowsShown())}`)
   }
 

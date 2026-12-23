@@ -36,6 +36,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { Terminal } from '@xterm/headless'
 import { spawn as spawnPty, type IPty } from 'node-pty'
+import { howItStands, startTerminal } from './codex-conformance-terminal'
 import { readXtermScreen, readCodexScreen, type ScreenLine } from '../../src/shared/codex-screen'
 import { codexLeadingFlags, codexResumeRights, codexConductorToolFlags, codexDaemonAutoStartOffArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
 import { codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
@@ -310,7 +311,7 @@ export function describeCodexRights(suite: RightsSuite): void {
       const term = new Terminal({ cols: COLS, rows: ROWS, allowProposedApi: true, scrollback: 0 })
       let title: string | null = null
       let exit: number | null = null
-      const child: IPty = spawnPty(file, argv, { name: 'xterm-256color', cols: COLS, rows: ROWS, cwd: over.cwd ?? d.work, env, ...suite.ptyOptions().options })
+      const child: IPty = startTerminal(spawnPty, file, argv, { name: 'xterm-256color', cols: COLS, rows: ROWS, cwd: over.cwd ?? d.work, env, ...suite.ptyOptions().options })
       term.onTitleChange((t) => { title = t })
       term.onData((data) => { if (exit === null) child.write(data) })
       // The last bytes it wrote, for a failure's message: a Codex that ends before its composer can leave the screen empty.
@@ -374,7 +375,7 @@ export function describeCodexRights(suite: RightsSuite): void {
       }
       /** One turn: what its turn_context says, and the conversation it is in. */
       async function turn(): Promise<{ rights: Rights; id: string | null }> {
-        expect(await ready(), `no ready composer (exit ${exit}): ${JSON.stringify(await rows())}; the last it wrote: ${JSON.stringify(wrote)}`).toBe(true)
+        expect(await ready(), `${howItStands(child)}: no ready composer: ${JSON.stringify(await rows())}; the last it wrote: ${JSON.stringify(wrote)}`).toBe(true)
         const before = new Set(contexts(w).keys())
         const run = `t-${++turns}`
         await type(`rights turn ${run}`)
@@ -413,6 +414,7 @@ export function describeCodexRights(suite: RightsSuite): void {
         ready, type, turn, permissions, rows, refuseFolder,
         write: (data) => child.write(data),
         exit: () => exit,
+        stands: () => howItStands(child),
         trustShown: () => trustShown,
         until,
       }
@@ -433,6 +435,8 @@ export function describeCodexRights(suite: RightsSuite): void {
       write(data: string): void
       refuseFolder(): Promise<void>
       exit(): number | null
+      /** How the terminal stands, for a failure's message (#870). */
+      stands(): string
       trustShown(): boolean
       until<V>(pred: () => V | null | false | undefined | Promise<V | null | false | undefined>, ms: number): Promise<V | null>
     }
@@ -518,7 +522,7 @@ export function describeCodexRights(suite: RightsSuite): void {
       const w = world()
       w.config([], { toolServer: true })
       await session(w, { preset: 'unrestricted', tools: true }, async (tui) => {
-        expect(await tui.ready(), JSON.stringify(await tui.rows())).toBe(true)
+        expect(await tui.ready(), `${tui.stands()}: ${JSON.stringify(await tui.rows())}`).toBe(true)
         expect(await tui.until(() => w.toolLog().includes('"tools/list"'), 30_000), 'the tool server was not asked for its tools').toBe(true)
         const run = `tool-${++turns}`
         await tui.type(`rights tool ${run}`)
@@ -696,7 +700,7 @@ export function describeCodexRights(suite: RightsSuite): void {
     /** One turn whose command writes both files; `during` runs while the model's
      *  answer is held, so the turn is running. A question on screen is refused. */
     async function writeTurn(tui: Tui, w: World, outside: string, during?: () => Promise<void>): Promise<Wrote> {
-      expect(await tui.ready(), `no ready composer: ${JSON.stringify(await tui.rows())}`).toBe(true)
+      expect(await tui.ready(), `${tui.stands()}: no ready composer: ${JSON.stringify(await tui.rows())}`).toBe(true)
       const run = `w-${++turns}`
       let release = (): void => {}
       const held = during ? new Promise<void>((r) => { release = r }) : Promise.resolve()
@@ -748,7 +752,7 @@ export function describeCodexRights(suite: RightsSuite): void {
       note(`rights after ${text}: ${JSON.stringify((await tui.rows()).slice(-6))}`)
     }
     const pick = async (tui: Tui, text: string): Promise<void> => {
-      expect(await tui.ready(), JSON.stringify(await tui.rows())).toBe(true)
+      expect(await tui.ready(), `${tui.stands()}: ${JSON.stringify(await tui.rows())}`).toBe(true)
       await line(tui, text)
     }
 
