@@ -7,8 +7,10 @@
 // same rules as a review on this computer:
 //
 // - the argv is ADR-031's, the review constant and the two allow-listed
-//   values (cli-runner.ts codexReviewArgs), the same bytes as here (on a
-//   Windows machine with the non-admin sandbox entry, as on Windows here);
+//   values (cli-runner.ts codexReviewArgs), given as a review here gives them
+//   to a Codex of that version (codexExecFlags: `codex exec`'s own flag where
+//   the release has one; the version is the machine's, read at its Check), and
+//   on a Windows machine with the non-admin sandbox entry, as on Windows here;
 // - the output is read by the same reader as here (review.ts
 //   createCodexExecEventReader);
 // - the version by cli-contract.ts, and the oldest one this app runs;
@@ -16,7 +18,7 @@
 //   runner's `models` constant, in a fresh, empty Codex home), and its parse
 //   (model-catalogue.ts).
 import type { ProviderRemoteReview } from '../core'
-import { codexCommandLine, codexNoCommandRunArgs, codexReviewArgs } from './cli-runner'
+import { codexCommandLine, codexExecFlags, codexNoCommandRunArgs, codexReviewArgs } from './cli-runner'
 import { CODEX_MIN_SUPPORTED_VERSION, classifyCodexVersion, parseCodexVersion } from './cli-contract'
 import { parseCodexModelCatalogue } from './model-catalogue'
 import { createCodexExecEventReader } from './review'
@@ -48,9 +50,9 @@ export const codexRemoteReview: ProviderRemoteReview = Object.freeze({
   // entry a review here carries on Windows (cli-runner.ts
   // CODEX_NO_COMMAND_RUN_SANDBOX), so no Codex there can start its
   // administrator setup from a review.
-  args: (choice: { model?: string; effort?: string }, machine?: { flavour?: 'posix' | 'windows' }) => {
+  args: (choice: { model?: string; effort?: string }, machine?: { flavour?: 'posix' | 'windows'; version?: string | null }) => {
     const args = codexReviewArgs(choice)
-    return Array.isArray(args) ? codexNoCommandRunArgs(args, machine?.flavour === 'windows') : args
+    return Array.isArray(args) ? codexNoCommandRunArgs(codexExecFlags(args, machine?.version), machine?.flavour === 'windows') : args
   },
   readOutput: (stdout: string) => {
     const reader = createCodexExecEventReader()

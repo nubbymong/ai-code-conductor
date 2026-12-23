@@ -752,7 +752,7 @@ describe('a review on the machine a remote session runs on', () => {
     expect(tty.stdout).toMatch(/not a tty/)
     // The review's argv, as the Codex package makes it, the prompt on standard input.
     const choice = { effort: 'low' }
-    const args = codexRemoteReview.args(choice)
+    const args = codexRemoteReview.args(choice, { version: machine.codex!.version })
     if (!Array.isArray(args)) throw new Error((args as { refused: string }).refused)
     const prompt = 'PV1 probe: this request carries no change. Reply with one short sentence that says so.\n'
     // real-ci: the run's Codex home signed in with a made-up key, made now and
@@ -1026,7 +1026,7 @@ async function reviewAskedByClaudeCode(id: string): Promise<void> {
     expect(chain.some((a) => /^sshd/.test(a.comm)), `the review process did not come through the machine's sshd: ${chain.map((a) => a.comm).join(' < ')}`).toBe(true)
     // The material was the host's change: the stand-in names its first diff line, and ran the review's argv.
     expect(got.text).toContain('First change line: diff --git a/a.ts b/a.ts')
-    expect(rec.argv).toEqual([...(codexRemoteReview.args({ effort: 'low' }) as readonly string[])])
+    expect(rec.argv).toEqual([...(codexRemoteReview.args({ effort: 'low' }, { version: machine.codex!.version }) as readonly string[])])
     // This computer started nothing for the review but ssh (the host read and the run).
     expect(spawned.slice(before).every((p) => /^ssh(\.exe)?$/i.test(p)), spawned.slice(before).join(', ')).toBe(true)
     expect(spawned.length - before).toBeGreaterThanOrEqual(2)
