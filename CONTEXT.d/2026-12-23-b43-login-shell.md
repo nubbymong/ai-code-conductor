@@ -95,6 +95,6 @@ Surface lines (for the release's surfaces change), all in `app-knowledge.ts`:
   fish sets it for a command" to "outside any is-interactive block." can go.
   The rest of it stays.
 - Changelog, fixed: "On a Mac or Linux, Claude Code, Codex and Node.js are now
-  found when only your .zshrc, .bashrc or nvm.fish sets them up, and reviews,
-  the sign-in check and version installs find them too. A line your shell
-  profile prints is no longer mistaken for a program's location."
+  found when only your .zshrc, .bashrc or nvm.fish sets them up, and reviews
+  and the sign-in check use the same folders. A line your shell profile prints
+  is no longer mistaken for a program's location."
