@@ -403,6 +403,33 @@ describe('CodexProvider', () => {
       }
     })
 
+    // A person with Codex and no Node.js: the resume list asks at every start,
+    // and a miss would run the user's .zshrc or .bashrc each time.
+    it('no node: the miss is kept for five minutes; a shell that gave no answer is no miss', async () => {
+      let asks = 0
+      let failure: object = { code: 1, killed: false, signal: null }
+      shellAnswers((done) => { asks++; done(Object.assign(new Error('failed'), failure) as never, shellSays('', '/ccc-none'), '') })
+      const warm = () => warmNodeExeOnPosix({ platform: 'linux', env: SHELL_ENV })
+      vi.useFakeTimers({ toFake: ['Date'] })
+      try {
+        await warm()
+        vi.setSystemTime(Date.now() + 5 * 60_000 - 1)
+        await warm()
+        expect(asks).toBe(1)
+        expect(resolveNodeExe()).toBe('node')
+        vi.setSystemTime(Date.now() + 1)
+        await warm()
+        expect(asks).toBe(2)
+        __resetNodeExeCache()
+        failure = { code: null, killed: true, signal: 'SIGKILL' }
+        await warm()
+        await warm()
+        expect(asks).toBe(4)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('is null when the shell finds none, prints no absolute path, or fails', async () => {
       shellAnswers((done) => done(Object.assign(new Error('exit 1'), { code: 1 }), '', ''))
       expect(await resolveCodexBinaryAsync({ env: SHELL_ENV })).toBeNull()
