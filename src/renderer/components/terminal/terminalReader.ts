@@ -6,9 +6,10 @@
  *
  * THE NEWEST PART FIRST. The first question is answered with the newest 2 MiB, so the lines come quickly. Reaching the
  * top of that reader while the copy has more draws the whole copy in a second reader, hidden until it can take the
- * first one's place with the line being looked at where it was; one that holds less than the first is let go of. When the newest part holds nothing older than the live
- * terminal does (a working row drawn again and again fills it), the whole copy is read at once; when that holds
- * nothing older either and has dropped text, the live terminal's own top says so (`atLiveTop`).
+ * first one's place with the line being looked at where it was; one that holds less than the first is let go of. When
+ * the newest part holds nothing older than the live terminal does (a working row drawn again and again fills it), the
+ * whole copy is read at once; when that holds nothing older either and has dropped text, the live terminal's own top
+ * says so (`atLiveTop`).
  *
  * The live terminal is never cleared, reset or filled from the front. The second one is let go of at its bottom, by the
  * Live button, by typing, when the program takes the alternate screen, at the view's end, and when another tab opens
