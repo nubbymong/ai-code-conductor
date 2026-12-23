@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "56e77d4a772cb6963b90e89c71194dc719e3cdaee9aa6ca5484aaf5fa8f37946",
-  "manifestHead": "ed8cac67c3a53d678b0bdfffab089f1394f27801",
+  "manifestPathDigest": "27c0dfd3feedbbae0ea0f988b4bf91d2d0a2732e97b508e596815de1b0e4fcef",
+  "manifestHead": "6fb93f5cf06a76ca95c29ce395a00b83d11643be",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -8104,6 +8104,17 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.42 lane SURV42 (#871, what a session kept through the update says afterwards): a status payload of helper 0.4.0 with the two limit windows only; no legacy Codex code path (WP1.68); tests/unit/main/update-from-beta41.test.ts",
       "note": "its limit id is the Codex one"
+    },
+    {
+      "path": "tests/helpers/codex-paste-shown.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 lane GOAL43 test helper: whether a composer shows a folded paste of a given length, for the composer tests that asked the reader src/shared/codex-screen.ts no longer exports (#885; WP1.68); tests/unit/shared/codex-screen-turn.test.ts",
+      "note": "created by lane GOAL43"
     },
     {
       "path": "tests/helpers/home-guard-core.mjs",
