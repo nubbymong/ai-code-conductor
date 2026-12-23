@@ -48,7 +48,10 @@ no console terminal, so from beta.44 nothing of this fault is left on any tab.
 **Sign out after a failed sign-in.** A sign-in that fails leaves the account
 reading signed out, and the menu offered Sign out only to the others. The
 account's view now says the sign-in failed, and Sign out is offered then too. An
-account that never tried has no such item. The mark is kept in memory only: after
+account that never tried has no such item. The mark is set only when the tool's
+sign-in ran and did not sign the account in: not after a try refused before it
+started (another browser sign-in running, a refused key, a held account), and
+not after one the user cancelled. The mark is kept in memory only: after
 a restart it is gone until a sign-in fails again. Sign out with a tab of that
 account open answers "This account is in use by an open session. Close its
 sessions and try again."
