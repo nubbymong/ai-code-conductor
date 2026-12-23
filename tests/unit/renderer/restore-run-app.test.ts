@@ -505,6 +505,18 @@ describe('a tab is back when its own screen is drawn and its card has its status
     expect(app.readTab('a')).toBe('ready')
   })
 
+  it('a Codex tab is held to the same two: its own screen, and the status it had', () => {
+    setTabs(tab('a', { provider: 'codex', hadStatus: true }))
+    spawn('a')
+    markTakenOver('a')
+    oldScreen('a')
+    expect(app.readTab('a')).toBe('pending')
+    emit('a', 'redrawn')
+    expect(app.readTab('a')).toBe('pending')
+    percent('a', 30)
+    expect(app.readTab('a')).toBe('ready')
+  })
+
   it('on another machine it reads answered meanwhile, never silent', () => {
     setTabs(tab('a', { hadStatus: true, sessionType: 'ssh', sshConfig: { host: 'h', port: 22, username: 'u', remotePath: '~' } }))
     spawn('a')
