@@ -19,3 +19,106 @@ Transcripts off:
 | providers/claude/local-launch.ts `discoveryOn` | are Transcripts on | removed: a target main captured itself came from the binder |
 | pty-manager.ts `managedLaunchGateDirs` | the same | removed |
 | pty-manager.ts, the run's registration | records the run | every local run of a recorded conversation; the search for a transcript stays for an indexed run |
+
+### A restored tab with Transcripts off
+
+**Wrong.** With Transcripts off a restored Claude Code tab came back to the
+resume list, not to its own conversation: main had nothing that knew which
+conversation the tab was on.
+
+**Mend.** The binder is made at every start and hears of every recorded local
+run. With Transcripts off it searches for no transcript (`registerRun` takes a
+null folder), stores nothing (there is no log service), starts no worker and
+writes no name file. The places that took "there is a binder" for "Transcripts
+are on" are gone (table above). The resume-bind log line names the conversation
+by its id, not by its path. Rename asks the log service, so with Transcripts off
+it writes no name file. A log service that fails to start now behaves as
+Transcripts off.
+
+With Transcripts off, a Restart or Switch account now carries the conversation
+main knows, one conversation stays with one tab, and the resume list labels it.
+With the Hooks Gateway off, a tab started on a conversation comes back on it, as
+it does with Transcripts on.
+
+**Still so, with Transcripts on or off.** With the Hooks Gateway off, a tab that
+moved with /clear or /resume and was closed before its status line reported the
+move can come back on the conversation it was on before.
+
+### The Watchdog and your own words
+
+**Wrong.** An error or a limit notice you pasted into a prompt could be read as
+the session's own, and its retry typed later. On a screen reader's screen the
+send gate answered "ok" over a draft and over a question answered by letter.
+
+**Recorded.** Probe P19, two new record-only launches (`claude-sent`,
+`claude-sent-ax`), Claude Code 2.1.328, CI run 51459768761 on Linux and macOS
+(the Windows job had not ended when this was written): a sent message is the
+prompt glyph and its text at column 0, the rest and every further paragraph
+indented two; a draft is drawn the same way with a no-break space after the
+glyph; an API error right under a message is a flush-left row under a blank one.
+With a screen reader there is no input box: the input row is `$`, a no-break
+space and the draft, later rows flush left; a sent message is `you: ` and its
+rows, flush left too.
+
+**Mend.** The tool-echo mask also covers a sent message and the draft in the
+input box. It ends at a row with a result marker, at a flush-left row, and at a
+blank row unless the row after it is indented with no marker. A row with the
+pointer and a numbered answer is a menu. Your own patterns still read the raw
+rows. The send gate reads the screen reader's prompt row (draft or empty) and
+its lettered questions (menu), only where no input box follows them.
+
+Two test rows drew a notice bare and indented right under a message. Such a row
+is now that message's own text; the rows got the result marker the real one has.
+
+**Codex** reads only its own error cells at column 0, so a message of yours is
+not read there. Nothing changed for it.
+
+**Not covered.** With a screen reader, a notice quoted in a sent message can
+still be read: those rows are flush left with nothing to mark where the message
+ends. Not checked: a Windows screen reader's screen.
+
+### Two left-overs
+
+**Browser folders of closed tabs.** Each tab's browser pane has a folder of its
+own; a tab that went without its folder being removed left it for good. At
+start, the folders of tabs that are no longer saved are removed, in the
+background: only names with the app's `webview-` prefix, only real folders
+under this install's own `Partitions`, never through a link, and nothing when
+the saved list is missing, unreadable or of an older shape. A development run
+that shares the installed app's browser data skips it. Measured on a Windows PC
+with 50 folders of 32 files of 16 KiB: the call returns in under 1 ms (the
+window does not wait), 1.3 to 2.8 ms with nothing to remove, 720 to 845 ms in
+the background to remove all 50.
+
+A terminal-only tab that the session helper still holds but that is not in the
+saved list (after "Don't open") comes back without its browser pane's cookies if
+attached again.
+
+**A worker's post after quit.** The transcript and tokenomics workers posted to
+a main process that might have gone, and threw. Both post through `quietPost`.
+
+### ADR-009 and what is left
+
+This touches PTY launch bookkeeping and removes folders of user data, so it is
+on the adversarial-review path; betas leave that pass to the round before
+stable. No SSH statusline path is touched.
+
+Later pull requests of this lane do the kept ids, the crash page, the selection
+colour and the written surfaces.
+
+### Surface lines
+
+- Known issue (`app-knowledge.ts`, "With indexing turned off, a restored tab can
+  come back to the resume picker..."), reword to: "With the HTTP Hooks Gateway
+  switched off, a Claude Code tab that moved to another conversation with /clear
+  or /resume, and was closed before its status line reported the move, can come
+  back on the conversation it was on before. Pick the conversation with
+  /resume."
+- `app-knowledge.ts`, reopening after a crash: drop "This needs Indexing on,
+  which is the default; with it off a tab reopens as before."
+- Changelog: "With Transcripts off, a restored tab now comes back on its own
+  conversation."
+- Changelog: "The Watchdog no longer takes an error or a limit notice in your
+  own message or draft for the real thing."
+- Changelog: "Browser data left behind by closed tabs is removed when the app
+  starts."
