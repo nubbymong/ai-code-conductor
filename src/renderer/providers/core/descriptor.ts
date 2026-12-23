@@ -72,6 +72,23 @@ export interface ProviderWheelScroll {
   readonly from: string
 }
 
+/** #875: the settings of Settings, General, Terminal, one list, held by
+ *  tests/unit/architecture/terminal-feel.test.ts. A new one there goes on one of
+ *  these two. These act on a session's start or screen, and each assistant's
+ *  package answers for each. */
+export const ASSISTANT_TERMINAL_SETTINGS = ['classicTerminalCopyPaste', 'clickableQuestions', 'disableBackgroundTasks', 'startClaudeInPowerShell'] as const
+export type AssistantTerminalSetting = (typeof ASSISTANT_TERMINAL_SETTINGS)[number]
+/** These the app acts on itself, the same for every assistant's tabs; the font
+ *  ones are on Settings, Font (terminalFontSize is the older name of the size,
+ *  still saved beside it). */
+export const EVERY_TERMINAL_SETTINGS = [
+  'cursorStyle', 'cursorBlink', 'gpuRendering', 'fontFamily', 'fontSize', 'lineHeight', 'terminalFontSize',
+  'plainTerminalsThroughHelper', 'agentSessionsThroughHelper',
+] as const
+/** true: the switch reaches the assistant's sessions. Else what it does
+ *  instead, in a few words that follow its name. */
+export type TerminalSettingAnswer = true | { readonly instead: string }
+
 export type SetupStepKind = 'detect' | 'install' | 'auth' | 'verify'
 export interface SetupStepDescriptor {
   id: string
