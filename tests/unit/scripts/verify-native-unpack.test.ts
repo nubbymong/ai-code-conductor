@@ -98,7 +98,10 @@ describe('verify-native-unpack: each package by its own architecture (L10.3)', (
 
   it('looks for each native module where its own loader looks, for the package\'s architecture, in its order', () => {
     const arm = Object.fromEntries(requiredModules('win32', 'arm64').map((m: { label: string; candidates: string[] }) => [m.label, m.candidates]))
-    expect(arm['better-sqlite3'][0]).toBe('better-sqlite3/prebuilds/win32-arm64.node')
+    expect(arm['better-sqlite3']).toEqual([
+      'better-sqlite3/build/Debug/better_sqlite3.node', 'better-sqlite3/build/Release/better_sqlite3.node',
+      'better-sqlite3/prebuilds/win32-arm64.node',
+    ])
     expect(arm['node-pty (conpty)']).toEqual([
       'node-pty/build/Release/conpty.node', 'node-pty/lib/build/Release/conpty.node',
       'node-pty/build/Debug/conpty.node', 'node-pty/lib/build/Debug/conpty.node',
@@ -110,7 +113,7 @@ describe('verify-native-unpack: each package by its own architecture (L10.3)', (
     // The loaders themselves, as installed: the order above is theirs.
     const nm = resolve(__dirname, '../../../node_modules')
     expect(readFileSync(join(nm, 'node-pty/lib/utils.js'), 'utf8')).toContain("var dirs = ['build/Release', 'build/Debug', \"prebuilds/\".concat(process.platform, \"-\").concat(process.arch)];")
-    expect(readFileSync(join(nm, 'better-sqlite3/lib/binding.js'), 'utf8')).toMatch(/getPrebuildPath\(\);[\s\S]*'build', 'Debug'[\s\S]*'build', 'Release'/)
+    expect(readFileSync(join(nm, 'better-sqlite3/lib/binding.js'), 'utf8')).toMatch(/'build', 'Debug'[\s\S]*'build', 'Release'[\s\S]*if \(fs\.existsSync\(filename\)\)[\s\S]*require\(getPrebuildPath\(\) \|\| filename\)/)
     expect(readFileSync(join(nm, 'node-screenshots/index.js'), 'utf8')).toContain("require('./node-screenshots.win32-arm64-msvc.node')")
   })
 
@@ -168,6 +171,11 @@ describe('verify-native-unpack: each package by its own architecture (L10.3)', (
     const prebuilt = verify({ 'win-arm64-unpacked': { ...windowsApp('arm64'), [`${NM}/better-sqlite3/prebuilds/win32-arm64.node`]: pe(X64) } })
     expect(prebuilt.ok).toBe(false)
     expect(prebuilt.out).toContain('better-sqlite3/prebuilds/win32-arm64.node is x64, not arm64 (its path names arm64)')
+    // better-sqlite3's loader (13.2.0) tries a compiled binary before the prebuild: an x64 one left in build/Release is what the arm64 app would load.
+    const compiled = verify({ 'win-arm64-unpacked': { ...windowsApp('arm64'), [`${NM}/better-sqlite3/build/Release/better_sqlite3.node`]: pe(X64) } })
+    expect(compiled.ok).toBe(false)
+    expect(compiled.out).toMatch(/better-sqlite3: OK .*build[\\/]Release[\\/]better_sqlite3\.node/)
+    expect(compiled.out).toContain('WRONG MACHINE  resources/app.asar.unpacked/node_modules/better-sqlite3/build/Release/better_sqlite3.node is x64, not arm64 (the package is arm64)')
     const screenshots = verify({ 'win-arm64-unpacked': { ...windowsApp('arm64'), [`${NM}/node-screenshots-win32-arm64-msvc/node-screenshots.win32-arm64-msvc.node`]: pe(X64) } })
     expect(screenshots.ok).toBe(false)
   })

@@ -82,6 +82,7 @@ const FLOORS: Floor[] = [
   { name: 'jsdom', floor: '31.0.1', was: '30.0.1', sites: ['devDependencies'], allCopies: false },
   { name: 'marked', floor: '18.4.2', was: '18.4.0', sites: ['dependencies'], allCopies: false }, // beta.43, LIBS43
   { name: 'three', floor: '0.187.0', was: '0.186.0', sites: ['dependencies'], allCopies: false },
+  { name: 'better-sqlite3', floor: '13.2.0', was: '13.0.3', sites: ['dependencies'], allCopies: false }, // beta.43, LIBS43
 ]
 
 /** A major this repo does not take, above its floor: each with the issue that says why. */

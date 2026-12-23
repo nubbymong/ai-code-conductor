@@ -7,9 +7,9 @@
 // install with `npm ci --ignore-scripts` (so this script never runs there) and
 // package with `--config.npmRebuild=false`. The install does the same: a module
 // whose prebuild for this Windows architecture is present is not rebuilt. On a
-// clean install (`npm ci`) that runs the binaries that ship (node-pty loads a
-// build/Release folder first, so one left by an earlier source build still
-// wins until it is removed), and it keeps a Windows machine without Visual
+// clean install (`npm ci`) that runs the binaries that ship (node-pty and
+// better-sqlite3 both load a build folder first, so one left by an earlier
+// source build still wins until it is removed), and it keeps a Windows machine without Visual
 // Studio's Spectre-mitigated libraries (node-pty's source build needs them and
 // stops at MSB8040 without them) installing cleanly. A module with no prebuild
 // for this machine is still rebuilt from source. On macOS and Linux both are
