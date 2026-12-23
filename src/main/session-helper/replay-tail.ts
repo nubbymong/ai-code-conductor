@@ -1,8 +1,9 @@
 /**
- * The same parser reads a take-over's terminal queries (2.1.3-beta.13, plan
- * section A3; replay-queries.ts): a reader of the sequences
- * themselves is told where each starts, where a CSI ends and with what, where
- * a DCS string hooks and where a string ends. Here those hooks do nothing.
+ * The reading of terminal sequences that replay-queries.ts extends, to take a
+ * take-over's queries out of its replay (2.1.3-beta.13, plan section A3): a
+ * reader of the sequences is told where each starts, where a CSI ends and with
+ * what, where a DCS string hooks and where a string ends. Here those hooks do
+ * nothing.
  */
 
 /** The parser's states, as far as they matter here (and in replay-queries.ts). */
@@ -26,6 +27,7 @@ export const STRING = 6
 const PARAMS_MAX = 32
 const PARAM_MAX = 0x7fffffff
 
+/** Reads a sequence as xterm.js does, one character at a time, over as many pieces as it takes. */
 export class Reader {
   protected state = GROUND
   /** The CSI's or DCS string's prefix byte (? > < =), or 0. */
@@ -203,10 +205,8 @@ export class Reader {
     this.sub = false
   }
 
-  /** A C0 control carried out; `ground`: read as text, so what follows it can start a line. */
-  protected execute(c: number, i: number, ground: boolean): void {
-  }
-
-  protected escape(final: number, i: number): void {
-  }
+  /** A C0 control the tab carries out, at `i`; `ground`: outside any sequence. */
+  protected execute(_c: number, _i: number, _ground: boolean): void { /* nothing here */ }
+  /** An ESC sequence ends with its final byte, `final`, at `i`. */
+  protected escape(_final: number, _i: number): void { /* nothing here */ }
 }

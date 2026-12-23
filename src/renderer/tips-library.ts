@@ -2525,6 +2525,20 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
+    id: 'tip.terminal-earlier-lines',
+    map: 'terminal.earlier-lines',
+    category: 'ui-navigation',
+    complexity: 'simple',
+    priority: 52,
+    variants: {
+      primary: {
+        shortText: 'Scroll to the top of a tab for its earlier lines',
+        title: 'Earlier lines of a terminal',
+        body: 'A terminal keeps its newest **1,000 lines** on screen. Scroll to the top, with the wheel or Shift+Page Up, and the app draws the earlier ones over it: select and copy them and open their links, then scroll down or press **Live** to go back.\n\nThey come from a copy of what the terminal was sent, the newest 2 MiB of each, kept in memory only. Where that does not reach back to the start, **Earlier in this conversation** at the top opens the tab\'s Transcripts.',
+      },
+    },
+  },
+  {
     id: 'tip.orchestration-preview',
     category: 'ui-navigation',
     complexity: 'simple',
