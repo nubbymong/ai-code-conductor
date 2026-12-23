@@ -510,8 +510,8 @@ export function claudePromptImages(lines: readonly ScreenRow[] | null | undefine
 // It leaves the prompt free and no hook tells of it. It is one run of rows with no blank row in it, right above the prompt box:
 // its question first, at the start of its row (after an indent or one mark of a frame), the reason's words with their colon, and
 // its row of keys last. A reply that speaks of it, or the same words in a draft or under the prompt, is no box.
-const CARD_QUESTION_RE = /^Run anyway\?/
-const CARD_REASON_RE = /Auto mode blocked it:/
+const CARD_QUESTION_RE = /^(?:Run anyway\?|Allow Claude to run this command\?)/
+const CARD_REASON_RE = /(?:Auto mode blocked it|Blocked by auto mode):/
 /** A key of the box, ctrl+x and one letter: any letter, as a release may add or change one. */
 const CARD_KEY_RE = /\bctrl\+x [a-z](?![a-z+])/i
 /** The keys are on one of this many of the box's last rows: their row may wrap. */
