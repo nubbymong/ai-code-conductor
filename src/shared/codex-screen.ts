@@ -842,8 +842,9 @@ export function codexQuestionReading(lines: ScreenLine[] | null | undefined, mod
   if (layout(lines, models).footerless) return { shows: null }
   const { screen } = readCodexScreen(lines, models)
   if (screen === 'ready' || screen === 'busy') return { shows: 'none', composer: true }
-  // Its start-up row stands directly above the composer, so the composer is on screen there too.
-  if (screen === 'unrecognised' || screen === 'starting') return { shows: null, composer: true }
+  // Its start-up row stands directly above the composer, so the composer is on screen there too. Its start screen says
+  // nothing of the composer: a question can still follow it.
+  if (screen === 'unrecognised' || (screen === 'starting' && lines!.some((l) => STARTING_RE.test(l.text)))) return { shows: null, composer: true }
   if (screen !== 'blocked') return { shows: null }
   // The typing rule takes a question's words wherever they stand; whether the composer is still under them is read apart.
   // A prompt row with no footer under it is no composer to go by here either.
