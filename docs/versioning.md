@@ -163,9 +163,12 @@ Before cutting, read it again and refresh the copy if it has moved:
 3. Add any new model to `resources/model-registry.json` `models`. **The picker
    rows are derived from it** — alias rows first, then a pinned row per version
    grouped under its family — so no `dropdown` edit is needed for a new version.
-   `dropdown` holds only the family *alias* rows ("Opus" = the newest Opus). A
-   model the page has retired that the app still offers stays, marked
-   `"articleExempt": true`.
+   `dropdown` holds only the family *alias* rows ("Opus" = the newest Opus).
+   When the page retires a model the app still offers, the maintainer decides
+   whether it leaves the picker: on Anthropic's own platforms a request to a
+   retired model fails. Only a model kept by that decision is marked
+   `"articleExempt": true`, with the reason recorded in that change's
+   `CONTEXT.d` fragment.
 4. Run `node scripts/release-gate.mjs` until the model check passes, and
    `tests/unit/sentinel-models.test.ts`, which holds the copy to the saved page
    in `tests/fixtures/model-article/`: save the table as it is now.
