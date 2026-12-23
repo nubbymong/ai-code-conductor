@@ -1533,7 +1533,9 @@ export interface SessionRunScreen {
    *  footer naming one of `models`, where known); `sandbox` (2.1.3-beta.35,
    *  CXSB), where the run's sandbox states go (the tab's window): absent,
    *  nowhere. `startedVersion`: the CLI version the run was started with, where
-   *  known. A package that reads no screen of its own does nothing with it. */
+   *  known; for a run launched on another machine it is the version that
+   *  machine's last Check read, and none for one only attached to. A package
+   *  that reads no screen of its own does nothing with it. */
   open(sessionId: string, opts: { cols: number; rows: number; write: (data: string) => void; current: () => boolean; clamp: (data: string, state: { residual: string }) => string; held?: () => (() => Promise<HeldScreenRows>) | undefined; remote?: { read: () => Promise<HeldScreenRows>; models: () => RunFooterModels | null; system?: 'windows' | 'posix'; sandbox?: (state: SessionSandboxState | null) => void }; startedVersion?: () => string | null | undefined }): void
   /** The run's output, as its terminal receives it. */
   feed(sessionId: string, data: string): void
