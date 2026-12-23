@@ -3127,7 +3127,7 @@ jobs:
   # tests/e2e/terminal-graphics.spec.ts runs in it too: with 1, 6 and 12
   # terminals it reads the WebGL contexts made, alive and not lost and the
   # graphics process's memory as the tabs are changed, and fails where more than
-  # two contexts are not lost, the graphics process grows with the rounds, or a
+  # one context is not lost, the graphics process grows with the rounds, or a
   # tab shown again does not draw its text.
   #
   # It runs ONLY on a dispatch that names it (`terminal_memory`), never on a pull

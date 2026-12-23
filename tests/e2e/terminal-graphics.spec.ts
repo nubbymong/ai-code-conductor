@@ -17,11 +17,12 @@
  * buffers lie in the graphics process itself, and no reading says what a real
  * card's driver adds.
  *
- * Judged, all with no forced collection: after any tab change no more than two
- * contexts are not lost; the graphics process after five rounds holds no more
- * than 20 per cent over what it held after one; the earlier lines' context is
- * given back as they are let go of; and a tab shown again draws the text it drew
- * before (a cut of its first rows is compared pixel by pixel).
+ * Judged, all with no forced collection: after any tab change no more than one
+ * context is not lost (the shown terminal's); the graphics process after five
+ * rounds holds no more than 20 per cent over what it held after one; the
+ * earlier lines' context is given back as they are let go of; and a tab shown
+ * again draws the text it drew before (a cut of its first rows is compared
+ * pixel by pixel).
  *
  * The counting is installed after the app has started and before any terminal is
  * made (the premise is asserted), so every terminal's context is counted.
@@ -46,8 +47,8 @@ const REST_MS = 60_000
 const PRINTED = TERMINAL_SCROLLBACK_LINES + 500
 const WIDTH = 1920
 const HEIGHT = 1000
-/** Contexts not lost that any tab change may leave: the shown terminal's and the earlier lines'. */
-const CONTEXTS_ALLOWED = 2
+/** Contexts not lost that any tab change may leave: the shown terminal's alone. No earlier lines are open at a tab change; their step judges its own. */
+const CONTEXTS_ALLOWED = 1
 /** How far over its first round the graphics process may be after all of them. */
 const GRAPHICS_GROWTH_ALLOWED = 1.2
 /** Of the cut's pixels: how many may differ after a tab is shown again, and how many must hold drawn text. */

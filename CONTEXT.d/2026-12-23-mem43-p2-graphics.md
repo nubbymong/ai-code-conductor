@@ -34,7 +34,7 @@
   from. Nothing runs on the way to showing a tab: a tab shown again makes a new
   context as it did before.
 - Held by `tests/unit/renderer/terminal-webgl-release.test.ts` and the graphics
-  check's bounds, with no forced collection: at most 2 contexts not lost after
+  check's bounds, with no forced collection: at most 1 context not lost after
   any tab change, the graphics process after 5 rounds within 20 per cent of after
   1, the earlier lines' context given back as they close, and a cut of a tab's
   first rows the same pixel by pixel after it is shown again.
