@@ -165,7 +165,8 @@ function seed(dataDir: string): void {
   const config = path.join(dataDir, 'resources', 'CONFIG')
   fs.mkdirSync(config, { recursive: true })
   fs.writeFileSync(path.join(config, 'session-state.json'), JSON.stringify({ sessions, activeSessionId: TAB_1, savedAt: Date.now() }, null, 2))
-  fs.writeFileSync(path.join(config, 'commands.json'), JSON.stringify([{ id: CAST, label: 'Cast', kind: 'prompt', target: 'claude', prompt: 'toast broadcast', broadcast: true, color: '#89B4FA' }]))
+  // With no scope a button shows in no config's bar, so the case could not press it.
+  fs.writeFileSync(path.join(config, 'commands.json'), JSON.stringify([{ id: CAST, label: 'Cast', kind: 'prompt', target: 'claude', prompt: 'toast broadcast', broadcast: true, color: '#89B4FA', scope: 'global', order: 0 }]))
   const canvas = path.join(dataDir, 'resources', 'canvas')
   fs.mkdirSync(canvas, { recursive: true })
   fs.writeFileSync(path.join(canvas, 'decision-inbox.json'), JSON.stringify({
