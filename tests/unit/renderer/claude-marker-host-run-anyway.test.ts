@@ -51,6 +51,8 @@ describe('a canvas note and the box', () => {
   it.each(['probe', 'type'] as const)('%s: held while the box stands, and nothing is written', (mode) => {
     const { answer, write } = note(A.BOX, mode)
     expect(answer?.ok).toBe(false)
+    // The log's words are the session helper's for the same screen.
+    expect(answer?.reason).toBe('a question over the prompt')
     expect(write).not.toHaveBeenCalled()
   })
 
