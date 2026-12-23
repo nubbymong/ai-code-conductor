@@ -1128,6 +1128,32 @@ export function codexPickerShown(lines: ScreenLine[] | null | undefined): boolea
   return rows.length >= 2 && PICKER_HINT_RE.test(rows[rows.length - 1].text)
 }
 
+/** A sent message's first row: the prompt glyph, a space, its text. */
+const MESSAGE_ROW_RE = new RegExp(`^[${GLYPHS}] \\S`)
+
+/** 2.1.3-beta.43: how many messages above the composer are the whole of
+ *  `text`: each its glyph row and the rows it wraps onto, together with every
+ *  space dropped. One more indented row straight under it is more of that
+ *  message, so it is not `text`. */
+export function codexSentCount(lines: ScreenLine[] | null | undefined, text: string): number {
+  const want = text.replace(/\s+/g, '')
+  if (!lines || want === '') return 0
+  const end = composerIndex(lines)
+  let count = 0
+  for (let i = 0; i < end; i++) {
+    if (!MESSAGE_ROW_RE.test(lines[i].text)) continue
+    let read = lines[i].text.replace(GLYPH_PREFIX_RE, '').replace(/\s+/g, '')
+    let j = i + 1
+    for (; read !== want && want.startsWith(read) && j < end; j++) {
+      if (lines[j].text.trim() === '') continue
+      if (!WRAPPED_ROW_RE.test(lines[j].text)) break
+      read += lines[j].text.replace(/\s+/g, '')
+    }
+    if (read === want && !(j < end && WRAPPED_ROW_RE.test(lines[j].text))) count++
+  }
+  return count
+}
+
 /** WP2 PR 4, P4.1 (PB9): how many rows the composer takes on screen now, the
  *  row with the prompt glyph and those Codex wraps a text onto, or null when
  *  there is no composer (composerBox). Codex's composer is at most the pane's

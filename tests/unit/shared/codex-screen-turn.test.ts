@@ -20,7 +20,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
-  readCodexScreen, codexComposerDraft, codexComposerRows, codexCommandTyped, codexTextTyped, codexFooterReading, type ScreenLine,
+  readCodexScreen, codexComposerDraft, codexComposerRows, codexCommandTyped, codexTextTyped, codexFooterReading, codexSentCount, type ScreenLine,
 } from '../../../src/shared/codex-screen'
 import { pasteShown } from '../../helpers/codex-paste-shown'
 import { codexPlanModeOnScreen } from '../renderer/codex-screen-readings'
@@ -332,5 +332,33 @@ describe('a folder whose own name ends in the words', () => {
     const screen = [plain(RULE), EMPTY, plain(RULE), plain(`${head}${'x'.repeat(118 - head.length - tail.length)}${tail}`)]
     expect(codexPlanModeOnScreen(screen)).toBe(false)
     expect(codexFooterReading(screen)?.planMode).toBe(false)
+  })
+})
+
+// 2.1.3-beta.43: a text held in the prompt that is gone from it was sent only when it stands as a new message above.
+describe('the messages above the prompt that are a text (codexSentCount)', () => {
+  const SHORT = "p19 short: print the probe's short reply"
+  it.each(['codex-macos-queue-hint', 'codex170-macos-queue-hint'])('counts a sent message as recorded, never the draft (%s)', (name) => {
+    const { lines } = lastScreen(name)
+    expect(codexSentCount(lines, SHORT)).toBe(1)
+    expect(codexSentCount(lines, DRAFT)).toBe(0)
+    expect(codexSentCount(lines, `${SHORT} and more`)).toBe(0)
+    expect(codexSentCount(lines, 'p19 short')).toBe(0)
+  })
+
+  const composer = [plain(''), EMPTY, plain(FOOTER_ONE.text)]
+  it('joins the rows a long message wraps onto, and counts each time it stands there', () => {
+    const message = [plain(`${P} carry on please and`), plain('  keep the change'), plain('  small')]
+    expect(codexSentCount([...message, plain(''), ...message, ...composer], 'carry on please and keep the change small')).toBe(2)
+  })
+
+  it('a message with more on the next row is another text', () => {
+    expect(codexSentCount([plain(`${P} carry on`), plain('  and more'), ...composer], 'carry on')).toBe(0)
+  })
+
+  it('reads nothing without a screen, a text or a composer', () => {
+    expect(codexSentCount(null, 'x')).toBe(0)
+    expect(codexSentCount([plain(`${P} x`), ...composer], '  ')).toBe(0)
+    expect(codexSentCount([plain('  nothing here')], 'x')).toBe(0)
   })
 })

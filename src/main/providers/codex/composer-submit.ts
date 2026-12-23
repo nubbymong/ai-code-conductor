@@ -74,7 +74,7 @@
 // the rest, shown whole, is sent without them and the answer counts them
 // (`leftOut`), as plan D24 has it.
 import {
-  readCodexScreen, codexTextTyped, codexCommandTyped, codexComposerRows, codexComposerDraft, isWideLetter,
+  readCodexScreen, codexTextTyped, codexCommandTyped, codexComposerRows, codexSentCount, codexComposerDraft, isWideLetter,
   codexPromptBoxText, codexPromptKeeps, codexPickerShown, codexTitleBusy, codexTurnRowShown, codexListShown, codexComposerWithoutFooter, codexFootedReads,
   type CodexConfirmOptions, type CodexFooterModels, type ScreenLine,
 } from '../../../shared/codex-screen'
@@ -1165,6 +1165,8 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   let waitUntil = Math.min(deps.now() + Math.max(0, opts.readyWaitMs), readyBy)
   const typeable = (state: Ready): boolean => state === 'ready' || state === 'turn'
   let startBy: number | null = null
+  /** The screen as the plain write found it: the messages already on it. */
+  let atWrite: ScreenLine[] | null = null
   for (;;) {
     if (!deps.live()) return notDelivered('session-gone')
     if (!wanted()) return withdrawn()
@@ -1191,7 +1193,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
           const { cols, rows } = deps.size()
           if (estimateComposerRows(body, cols) > rows - COMPOSER_ROW_MARGIN) return notDelivered('too-tall')
         }
-        if (state === 'ready' && !turnWay) break
+        if (state === 'ready' && !turnWay) { atWrite = shot.lines; break }
         if (!wanted()) return withdrawn()
         const typed = await typeIntoTurn()
         if (typed !== 'later') return typed
@@ -1251,6 +1253,17 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   const holds = !opts.firstReady && opts.command !== true && opts.takeBack !== false
   let parked = false
   let waiting = false
+  // A held text gone from the prompt was sent or deleted by the user: only a
+  // message of it that was not there before the write says sent.
+  const sentBefore = codexSentCount(atWrite, body)
+  const sentBeforeKept = codexSentCount(atWrite, kept.text)
+  const sentAs = (lines: ScreenLine[] | null): ComposerSubmitResult | null => codexSentCount(lines, body) > sentBefore
+    ? { delivered: true } : kept.removed > 0 && codexSentCount(lines, kept.text) > sentBeforeKept ? { delivered: true, leftOut: kept.removed } : null
+  let emptiedAt: number | null = null
+  const gone = (): SubmitTextResult => {
+    log('the held text left the prompt and no message of it came up; not delivered, no key sent')
+    return { delivered: false, reason: 'not-drawn', typed: true }
+  }
   // As long as the caller's wait, and never less than the confirm step alone.
   const heldUntil = (): number => Math.max(waitUntil, wroteAt + confirmFor)
   for (;;) {
@@ -1269,6 +1282,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
         return promptAfterWrite()
       }
       // A reply often asks to run something: no key while it is up.
+      if (emptiedAt !== null && deps.now() - emptiedAt >= SUBMIT_CLEAR_VERIFY_MS) return gone()
       if (deps.now() >= heldUntil()) {
         log('a prompt came up over the held text and is still up; no further key sent')
         return promptAfterWrite()
@@ -1280,6 +1294,19 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     tallest = Math.max(tallest, codexComposerRows(screen.lines, models) ?? 0)
     if (readCodexScreen(screen.lines, models).screen === 'starting') startupRow = true
     const box = holds ? codexPromptBoxText(screen.lines, models) : null
+    if (parked && box === '') {
+      const sentNow = sentAs(screen.lines)
+      if (sentNow) {
+        log('the held text left the prompt and stands as a message; delivered')
+        return sentNow
+      }
+      emptiedAt ??= deps.now()
+      if (deps.now() - emptiedAt >= SUBMIT_CLEAR_VERIFY_MS) return gone()
+      shownSince = null
+      waiting = false
+      continue
+    }
+    if (box) emptiedAt = null
     if (box && holdsOnlyOwnText(box, own, folded) && turnRunning(screen, models)) {
       if (!parked) log('a turn runs with the text at the prompt; held until it ends')
       parked = true
