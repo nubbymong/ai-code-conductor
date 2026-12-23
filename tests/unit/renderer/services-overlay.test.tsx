@@ -697,6 +697,48 @@ describe('review round 1: a helper\'s menu as v3 draws it', () => {
 /** What the overlay draws as data: the machines' names and systems, a service's name, a session's. */
 const DATA = ['This computer', 'lab-pi', 'build-box', 'far-box', 'Windows 11', 'Raspberry Pi OS 13', 'Rocky Linux 10', 'Linux', 'Hooks gateway', 'sess-abc']
 
+// Services v2 (#850): the app's log folder has a button of its own in the head,
+// the folder door Settings uses, and the dots menu keeps Copy report alone.
+describe('the head: Open logs folder', () => {
+  function withFolderDoor(openFolder: ReturnType<typeof vi.fn>): void {
+    mockApi()
+    ;(window as any).electronAPI.debug = { openFolder }
+  }
+
+  it('a button in the head, in both views: one press asks the folder door once, and nothing is said when it opened', async () => {
+    const openFolder = vi.fn().mockResolvedValue('/made/up/logs')
+    withFolderDoor(openFolder)
+    const c = await render()
+    const button = () => c.querySelector('.svc-head [data-testid="services-open-logs"]') as HTMLButtonElement | null
+    expect(button()?.textContent).toBe('Open logs folder')
+    expect(button()?.getAttribute('type')).toBe('button')
+    await click(button())
+    expect(openFolder).toHaveBeenCalledTimes(1)
+    expect(text(c.querySelector('[data-testid="services-note"]'))).toBe('')
+    await click(c.querySelector('[data-testid="services-view-advanced"]'))
+    expect(button()?.textContent).toBe('Open logs folder')
+  })
+
+  it('a folder that could not be opened is said in the note, with no tick', async () => {
+    const openFolder = vi.fn().mockRejectedValue(new Error('not accepted'))
+    withFolderDoor(openFolder)
+    const c = await render()
+    await click(c.querySelector('[data-testid="services-open-logs"]'))
+    expect(openFolder).toHaveBeenCalledTimes(1)
+    const note = c.querySelector('[data-testid="services-note"]') as HTMLElement
+    expect(text(note)).toBe('Not opened')
+    expect(note.hasAttribute('data-tick')).toBe(false)
+  })
+
+  it('the dots menu has Copy report alone', async () => {
+    withFolderDoor(vi.fn())
+    const c = await render()
+    await click(c.querySelector('[data-testid="services-panel-menu"]'))
+    const items = Array.from(document.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
+    expect(items.map((b) => b.textContent)).toEqual(['Copy report'])
+  })
+})
+
 describe('no sentence on the overlay', () => {
   it('Simple and Advanced: a state and one to three words of action, never a sentence', async () => {
     mockApi({
