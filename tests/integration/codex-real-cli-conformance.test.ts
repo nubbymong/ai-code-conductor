@@ -131,6 +131,7 @@ import type { HookEvent } from '../../src/shared/hook-types'
 import { createToolStandIn, type ToolStandInEvent } from './codex-tool-stand-in'
 import { askCodexMxcInBackground } from '../../src/main/providers/codex/index'
 import { codexMxcReadingFor } from '../../src/main/providers/codex/discovery'
+import { codexFileChoices } from '../../src/main/providers/codex/settings'
 import { CODEX_C_WARNING_FROM, CODEX_HOLDS_QUESTIONS_MIN_VERSION, CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
 import { submitToCodexComposer, needsBracketedPaste, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, type ComposerSubmitDeps, type ComposerSubmitResult } from '../../src/main/providers/codex/composer-submit'
 import { pasteClipboardIntoCodexComposer } from '../../src/main/providers/codex/session-screen'
@@ -922,15 +923,20 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
     }
     const NO_SCREEN = /stdin is not a terminal/
     const NO_PROMPT = /No prompt provided via stdin\./
-    const lines: Array<{ label: string; run: AllowedAppWarning['run']; args: string[]; ends: RegExp; env?: Record<string, string> }> = [
+    // #879: a tab whose config.toml says what it chose gets neither key, and Codex warns of neither.
+    const chosen = 'model_reasoning_effort = "high"\napprovals_reviewer = "auto_review"\n'
+    const mended = codexLeadingFlags({ model: 'gpt-5.5', reasoningEffort: 'high', permissionsPreset: 'approve-for-me' }, sandbox, codexFileChoices(chosen) ?? undefined)
+    const MENDED = 'a tab whose config.toml says the same'
+    const lines: Array<{ label: string; run: AllowedAppWarning['run']; args: string[]; ends: RegExp; env?: Record<string, string>; files?: Record<string, string> }> = [
+      { label: MENDED, run: 'tab' as const, args: mended, ends: NO_SCREEN, env: { TERM: 'xterm-256color' }, files: { 'config.toml': chosen } },
       ...launchSets(head).slice(0, 2).flatMap(([label, args]) => [
         { label, run: 'tab' as const, args, ends: NO_SCREEN, env: { TERM: 'xterm-256color' } },
         { label: `${label}, resumed`, run: 'tab' as const, args: [...resumed, ...args], ends: NO_SCREEN, env: { TERM: 'xterm-256color' } },
       ]),
-      { label: 'a review at an effort', run: 'background', args: built(codexReviewCommandLine(exe, { model: 'gpt-5.5', effort: 'high' }, process.platform, machine)), ends: NO_PROMPT },
-      { label: 'the analysis', run: 'background', args: built(codexCommandLine(exe, 'analysis', process.platform, machine)), ends: NO_PROMPT },
-      { label: 'the Insights run', run: 'background', args: built(codexCommandLine(exe, 'insights', process.platform, machine)), ends: NO_PROMPT },
-      { label: 'an agent run with an effort', run: 'background', args: built(codexAgentCommandLine(exe, { model: 'gpt-5.5', effort: 'high', sandbox: 'workspace-write', windowsSandbox: sandbox?.choice ?? null }, process.platform, machine)), ends: NO_PROMPT },
+      { label: 'a review at an effort', run: 'background', args: built(codexReviewCommandLine(exe, { model: 'gpt-5.5', effort: 'high' }, process.platform, machine, VERSION)), ends: NO_PROMPT },
+      { label: 'the analysis', run: 'background', args: built(codexCommandLine(exe, 'analysis', process.platform, machine, VERSION)), ends: NO_PROMPT },
+      { label: 'the Insights run', run: 'background', args: built(codexCommandLine(exe, 'insights', process.platform, machine, VERSION)), ends: NO_PROMPT },
+      { label: 'an agent run with an effort', run: 'background', args: built(codexAgentCommandLine(exe, { model: 'gpt-5.5', effort: 'high', sandbox: 'workspace-write', windowsSandbox: sandbox?.choice ?? null, version: VERSION }, process.platform, machine)), ends: NO_PROMPT },
     ]
     const CANNOT_BE: AllowedAppWarning[] = [
       { name: 'model_reasoning_effort', run: 'tab', from: '0.0.1', reason: WRONG, issue: 845 },
@@ -939,7 +945,7 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
     const allowed = !PROVE_RED ? ALLOWED_APP_WARNINGS : codexVersionAtLeast(VERSION, '0.179.0') ? [] : [...ALLOWED_APP_WARNINGS, ...CANNOT_BE]
     const problems: string[] = []
     for (const line of lines) {
-      const r = await runAsLaunch(line.args, { stdin: '', env: line.env })
+      const r = await runAsLaunch(line.args, { stdin: '', env: line.env, files: line.files })
       const said = stderrSaid(r.stderr, 1000)
       const exit = `exit ${r.exitCode}${r.timedOut ? ', timed out' : ''}`
       note(`launch line of ${line.label}: ${exit}${said ? `; stderr: ${said}` : '; nothing on stderr'}`)
@@ -950,6 +956,7 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
         note(`launch line of ${line.label}: a warning that names nothing of the app's: ${other.slice(0, 300)}`)
       }
       problems.push(...warningProblems({ version: VERSION, run: line.run, passed }, found, allowed).map((p) => `${line.label}: ${p}`))
+      if (line.label === MENDED) problems.push(...warningLines(r.stderr).filter((w) => /model_reasoning_effort|approvals_reviewer/.test(w)).map((w) => `${line.label}: ${w.slice(0, 300)}`))
     }
     expect(problems, PROVE_RED ? `${WRONG}\n${problems.join('\n')}` : problems.join('\n')).toEqual([])
   }, CASE_MS)

@@ -22,6 +22,7 @@
 // stopped then, so the page says so within a minute, not at the deadline.
 import { reviewerEnv, redactFailure as redact, redactHead, clip, WINDOW, MARGIN, MAX_MESSAGE } from '../review-support'
 import { codexCommandLine, codexShellEnv, runCodexCli } from './cli-runner'
+import { codexProvenVersionOf } from './discovery'
 import type { CodexRunDeps } from './cli-runner'
 import { codexTurnSandbox } from './rights'
 import { createCodexExecEventReader, codexWaitingForNetwork, CODEX_EXEC_EXIT_SETTLE_MS } from './review'
@@ -55,7 +56,7 @@ export async function runCodexInsightsExec(input: CodexInsightsExecInput, deps: 
   try {
     const platform = deps.platform ?? process.platform
     const env = reviewerEnv(input.env, platform)
-    const cmd = codexCommandLine(input.executable, 'insights', platform, codexShellEnv(env, platform))
+    const cmd = codexCommandLine(input.executable, 'insights', platform, codexShellEnv(env, platform), codexProvenVersionOf(input.executable))
     if ('refused' in cmd) return { ok: false, code: 'not-started', message: `Codex could not be started: ${cmd.refused}.` }
     // cmd.exe cannot use a network path as its current directory.
     if (platform === 'win32' && cmd.verbatim && /^[\\/]{2}/.test(input.cwd)) {

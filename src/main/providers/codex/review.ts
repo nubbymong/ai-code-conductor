@@ -18,6 +18,7 @@
 import type { ProviderReviewOperations, ReviewRunInput, ReviewRunResult, ReviewUsage } from '../core'
 import { reviewerEnv, finishReview, redactFailure as redact, redactHead, clip, WINDOW, MARGIN, MAX_MESSAGE, REVIEW_MAX_TEXT } from '../review-support'
 import { codexCommandLine, codexReviewCommandLine, codexShellEnv, runCodexCli } from './cli-runner'
+import { codexProvenVersionOf } from './discovery'
 import type { CodexRunDeps } from './cli-runner'
 import { ANALYSIS_UNREACHABLE_WORDS } from '../../../shared/sentinel-analysis-contract'
 
@@ -157,8 +158,8 @@ export function createCodexReviewOperations(deps: { platform?: NodeJS.Platform; 
         return { ok: false, code: 'not-started', message: 'Codex could not be started: a text-only analysis runs on the default model and effort.' }
       }
       const cmd = analysis
-        ? codexCommandLine(input.executable, 'analysis', platform, codexShellEnv(env, platform))
-        : codexReviewCommandLine(input.executable, { model: input.model, effort: input.effort }, platform, codexShellEnv(env, platform))
+        ? codexCommandLine(input.executable, 'analysis', platform, codexShellEnv(env, platform), codexProvenVersionOf(input.executable))
+        : codexReviewCommandLine(input.executable, { model: input.model, effort: input.effort }, platform, codexShellEnv(env, platform), codexProvenVersionOf(input.executable))
       if ('refused' in cmd) return { ok: false, code: 'not-started', message: `Codex could not be started: ${cmd.refused}.` }
       // cmd.exe cannot use a network path as its current directory: it would
       // start the shim in the Windows folder and Codex would review that.

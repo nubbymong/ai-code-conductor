@@ -490,7 +490,8 @@ describe('the warnings a launch line draws (#845)', () => {
 
   it('from 0.179.0 an allowed warning must be seen where the run passes its key, or the reader read nothing', () => {
     for (const version of ['0.179.0', '0.180.0']) {
-      expect(namesOf(judge(back(version, REVIEW), LAUNCH_END)), version).toEqual(['agents.enabled'])
+      // No background run's key is allowed: from these versions the app gives Codex's own flags (#879).
+      expect(judge(back(version, REVIEW), LAUNCH_END), version).toEqual([])
       expect(namesOf(judge(tab(version, TAB), LAUNCH_END)), version).toEqual(['model_reasoning_effort', 'approvals_reviewer'])
       expect(namesOf(judge(tab(version, TAB_EFFORT), '')), version).toEqual(['model_reasoning_effort'])
       // An agent run passes no key the list names for a background run, and a
@@ -498,11 +499,11 @@ describe('the warnings a launch line draws (#845)', () => {
       expect(judge(back(version, AGENT), ''), version).toEqual([])
       expect(judge(tab(version, TAB_PLAIN), LAUNCH_END), version).toEqual([])
     }
-    expect(judge(back('0.179.0', REVIEW), AGENTS)).toEqual([])
+    expect(namesOf(judge(back('0.179.0', REVIEW), AGENTS))).toEqual(['agents.enabled'])
   })
 
   it('the list is per run: a tab entry allows nothing in a background run, and the reverse', () => {
-    expect(namesOf(judge(back('0.179.0', REVIEW), `${AGENTS}\n${notice('model_reasoning_effort')}`))).toEqual(['model_reasoning_effort'])
+    expect(namesOf(judge(back('0.179.0', REVIEW), `${AGENTS}\n${notice('model_reasoning_effort')}`))).toEqual(['agents.enabled', 'model_reasoning_effort'])
     const tabWithAgents = [...TAB, '-c', 'agents.enabled=false']
     expect(namesOf(judge(tab('0.179.0', tabWithAgents), `${notice('model_reasoning_effort, approvals_reviewer')}\n${AGENTS}`))).toEqual(['agents.enabled'])
   })
@@ -515,7 +516,7 @@ describe('the warnings a launch line draws (#845)', () => {
 
   it('every entry of the list names its run, its first version, its reason and its issue', () => {
     expect(ALLOWED_APP_WARNINGS.map((a) => `${a.run} ${a.name} ${a.from}`)).toEqual([
-      'tab model_reasoning_effort 0.179.0', 'tab approvals_reviewer 0.179.0', 'background agents.enabled 0.179.0',
+      'tab model_reasoning_effort 0.179.0', 'tab approvals_reviewer 0.179.0',
     ])
     for (const a of ALLOWED_APP_WARNINGS) {
       expect(a.reason.length).toBeGreaterThan(20)
