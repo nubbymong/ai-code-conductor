@@ -47,6 +47,9 @@ describe('no serif family anywhere', () => {
     expect(css('font-family: Inter, system-ui, sans-serif;')).toBe(0)
     expect(code("if (family === 'serif') return 'inter' // a saved Serif choice, once Georgia")).toBe(0)
     expect(code("const sans = \"system-ui, 'Segoe UI', sans-serif\"")).toBe(0)
+    // Times is a face only where a font is set: a column of counts may be titled Times.
+    for (const line of ["style={{ fontFamily: 'Times' }}", "ctx.font = \"12px 'Times'\""]) expect(code(line), line).toBe(1)
+    expect(code("<FigureCell f={{ k: 'Times', title: 'Times' }} />")).toBe(0)
   })
 
   it('no stylesheet or component names one', () => {
