@@ -557,6 +557,23 @@ describe('comparing a sibling with the folders already known', () => {
     })
   })
 
+  // A drive that stopped answering: the gate has just timed out on the folder,
+  // and asking the disk for its real path would hold a background thread on it.
+  // Mutation to prove this can fail: ask for the real paths of any two names
+  // that differ only in capitals.
+  it('on Windows, a folder whose own gate timed out is compared by its spelling: no real path is asked for it or for its name in other capitals', async () => {
+    const looked: string[] = []
+    const gone = 'Z:\\gone\\wt'
+    const timedOut: ProjectGateResult = { status: 'not-scanned', reason: 'timed-out' }
+    const r = await gatePickerSiblingDirs(
+      ['C:\\R\\repo', gone], [gone.toUpperCase(), 'C:\\R\\Net', 'C:\\R\\net'],
+      async (d) => (d === 'C:\\R\\Net' ? timedOut : { status: 'clean' }), 'win32',
+      async (p) => { looked.push(p); return p.toLowerCase() }, async () => true,
+      (d) => (d === gone ? timedOut : { status: 'clean' }))
+    expect(looked).toEqual([])
+    expect(r.launch).toEqual(['C:\\R\\repo', gone])
+  })
+
   // Mutation to prove this can fail: ask for the real paths without a time limit.
   it('on Windows, real paths that do not answer within the gate\'s own deadline are not the same folder: the sibling is gated on its own', async () => {
     vi.useFakeTimers()
