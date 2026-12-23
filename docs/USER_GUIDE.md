@@ -778,9 +778,11 @@ field; other options, such as `--verbose`, `--add-dir=docs` or
   and the hooks of your user, project and local settings files, so neither
   would keep out what it names.
 - A prompt button, **Type it only** and **Announce** go into a Claude Code
-  session only while its prompt box is on the screen. While Claude Code asks
+  session only while its prompt is on the screen. While Claude Code asks
   a question of its own, such as that warning, nothing is typed, and the
-  tab's toast says why.
+  tab's toast says why. A button that sends its prompt, and **Announce**,
+  also type nothing while the prompt holds text you have not sent; **Type it
+  only** adds beside it.
 
 The Feature Guide's known issues say which of these were started with the
 real Claude Code, and on which machines.

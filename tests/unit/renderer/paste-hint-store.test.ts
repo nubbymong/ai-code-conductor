@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { usePasteHintStore, type TabNoticeInput } from '../../../src/renderer/stores/pasteHintStore'
-import { PASTE_MAY_BE_SENT_NOTE, PASTE_NOTES } from '../../../src/shared/clipboard-paste'
+import { PASTE_NOTES } from '../../../src/shared/clipboard-paste'
 
 // Unit 5 W2: per-session transient paste feedback. Since 2.1.3-beta.32
 // (lane L19) each tab's notice is drawn as its toast
 // (components/TabToast.tsx): one at a time in a tab, the times of the
-// approved mockup's NOTES table (5 s, "May already be sent" 7 s, a send 3.2 s),
+// approved mockup's NOTES table (5 s, a send 3.2 s),
 // and a notice that needs an answer, or Disconnected, waits with no time.
 const st = () => usePasteHintStore.getState()
 const NEEDS: TabNoticeInput = { text: 'Review 1 not delivered', hint: ['agent busy'], tone: 'needs', ms: null, origin: 'broadcast', action: { label: 'Send again', run: () => {} } }
@@ -23,14 +23,6 @@ describe('pasteHintStore', () => {
     vi.advanceTimersByTime(1)
     expect(st().hints.s1).toBeUndefined()
     expect(st().notices.s1).toBeUndefined()
-  })
-
-  it('"May already be sent" stays 7 s', () => {
-    st().show('s1', PASTE_MAY_BE_SENT_NOTE)
-    vi.advanceTimersByTime(6999)
-    expect(st().hints.s1).toBe(PASTE_MAY_BE_SENT_NOTE)
-    vi.advanceTimersByTime(1)
-    expect(st().hints.s1).toBeUndefined()
   })
 
   it('a note handed over as a sentence is kept as given, marked to be read by its words', () => {

@@ -406,12 +406,12 @@ describe('a helper tab served by a kept holder\'s data-control socket (Codex; a 
     expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: route.HELPER_NO_PLACEHOLDER_NOTE })
   })
 
-  it('no placeholder because the door could not read the prompt (may-be-sent): the hint says the picture may already be at the prompt, on the data-control tab as on any other', async () => {
-    doorAnswer = { outcome: 'no-placeholder', why: 'may-be-sent' }
+  it('a paste the door cannot tell of: nothing said, on the data-control tab as on any other (#880)', async () => {
+    doorAnswer = { outcome: 'placeholder' }
     tab = { ...tab!, pngOnly: true }
-    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: route.HELPER_MAY_BE_SENT_NOTE, why: 'may-be-sent' })
+    expect(await press('image', false)).toEqual({ outcome: 'pasted' })
     tab = { ...tab!, pngOnly: false }
-    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: route.HELPER_MAY_BE_SENT_NOTE, why: 'may-be-sent' })
+    expect(await press('image', false)).toEqual({ outcome: 'pasted' })
   })
 
   it('a tab that says why image paste is not available there: that line, by a press and by Snap, and nothing sent or typed; with no reason, the paste module\'s own', async () => {

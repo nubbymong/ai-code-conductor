@@ -31,9 +31,6 @@ export type ToastHintPart = string | { code: string } | { kbd: string }
 export const TOAST_WORDS = {
   pasteNotAvailable: 'Image paste not available here',
   mayBeSent: 'May already be sent',
-  lookFor: 'Look for ',
-  imageMark: '[Image #N]',
-  orElse: ', else ',
   disconnected: 'Disconnected',
   reconnect: 'Reconnect',
   /** 2.1.3-beta.42 (REACH41 PR 3): a kept tab whose session is over on its machine, or whose launch was never made (the approved "Machine setup and Left running" words). */
@@ -206,12 +203,6 @@ export interface ToastWords {
   title?: string
 }
 
-/** The words every route's "may already be sent" note carries: this
- *  computer's (PASTE_MAY_BE_SENT_NOTE) and the session helper's, which
- *  names the session's machine instead of this clipboard
- *  (src/main/paste/helper-route.ts HELPER_MAY_BE_SENT_NOTE). */
-export const MAY_BE_SENT_MARK = 'it may already be at the session\'s prompt or sent with it'
-
 /** The image paste key a note names: Option+V on a Mac's notes, Alt+V on
  *  every other (shared/clipboard-paste.ts noteForPlatform). */
 function pasteKeyIn(note: string): 'Option+V' | 'Alt+V' {
@@ -235,9 +226,6 @@ const pressKey = (note: string): ToastHintPart[] => ['press ', { kbd: pasteKeyIn
  * their words.
  */
 const NOTE_RULES: ReadonlyArray<{ test: (note: string) => boolean; words: (note: string) => Omit<ToastWords, 'title'> }> = [
-  // "May already be sent" first: its sentence also says the picture is not
-  // at the prompt, which the rules after it read.
-  { test: (n) => n.includes(MAY_BE_SENT_MARK), words: (n) => ({ text: TOAST_WORDS.mayBeSent, hint: [TOAST_WORDS.lookFor, { code: TOAST_WORDS.imageMark }, TOAST_WORDS.orElse, { kbd: pasteKeyIn(n) }] }) },
   { test: (n) => n === PASTE_NOTES['not-available'], words: () => ({ text: TOAST_WORDS.pasteNotAvailable }) },
   {
     test: (n) => n.startsWith(NOT_AVAILABLE_IN_TAB),
@@ -301,7 +289,7 @@ export function wordsOfNote(note: string): ToastWords {
 
 /** How long a note given as a sentence stays, when its giver set no time. */
 export function noteMs(note: string): number {
-  return note.includes(MAY_BE_SENT_MARK) ? TOAST_MS.mayBeSent : TOAST_MS.paste
+  return TOAST_MS.paste
 }
 
 /** The plain text of a hint, for its title and the line Copy takes. */

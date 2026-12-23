@@ -15,7 +15,6 @@ const WORDS: ReadonlyArray<readonly [word: string, owner: string]> = [
   ['session:', 'main/usage/reset-agreement.ts'],
   ['weekly_all:', 'main/usage/reset-agreement.ts'],
   // A picture paste's word for "it may be at the prompt all the same", which the hint reads.
-  ['may-be-sent', 'shared/picture-words.ts'],
 ]
 
 function filesUnder(dir: string): string[] {

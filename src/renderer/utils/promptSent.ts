@@ -6,8 +6,7 @@
  *
  * Each watcher ends its watch when what it holds goes: a paste hint about a
  * picture that may be at the prompt (utils/imagePaste.ts
- * clearHintWhenPromptSent), a picture's press still waiting for its answer
- * (watchForPrompt there) and a tab's Conversation not found toast
+ * clearHintWhenPromptSent) and a tab's Conversation not found toast
  * (lib/conversationNotFoundToast.ts).
  */
 

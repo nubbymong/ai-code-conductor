@@ -24,7 +24,7 @@ import {
 } from '../../../src/renderer/lib/tab-toast-words'
 import { DECISION_FAILURE_REASONS, DECISION_WAITING_REASONS, decisionNoticeText } from '../../../src/shared/canvas-decision-notice'
 import { approvalMarkerLineFor, reviewMarkerLineFor } from '../../../src/shared/canvas-marker-line'
-import { PASTE_NOTES, PASTE_MAY_BE_SENT_NOTE, PASTE_MAY_BE_SENT_WHY, PASTE_COPIED_IMAGE_MAX_BYTES, noteForPlatform, notPasted, type PasteNotPastedReason } from '../../../src/shared/clipboard-paste'
+import { PASTE_NOTES, PASTE_COPIED_IMAGE_MAX_BYTES, noteForPlatform, notPasted, type PasteNotPastedReason } from '../../../src/shared/clipboard-paste'
 import { PASTE_PICTURE_MAX, PICTURE_NO_READER_WHYS } from '../../../src/main/session-helper/protocol'
 import { PICTURE_OLD_HOLDER } from '../../../src/main/remote-helper/session'
 import { CLAUDE_NOT_READY_WORDS } from '../../../src/shared/claude-screen'
@@ -78,7 +78,6 @@ const HELPER_WORDS: Record<string, { text: string; hint?: string }> = {
   HELPER_NOT_CONNECTED_NOTE: { text: 'Not pasted: not connected', hint: 'retry once back' },
   HELPER_NOT_SENT_NOTE: { text: 'Image not pasted', hint: 'try again' },
   HELPER_NO_PLACEHOLDER_NOTE: { text: 'Image not shown', hint: 'press Alt+V' },
-  HELPER_MAY_BE_SENT_NOTE: { text: 'May already be sent', hint: 'Look for [Image #N], else Alt+V' },
   HELPER_NO_KEY_NOTE: { text: 'Image ready', hint: 'press paste key' },
   HELPER_BUSY_NOTE: { text: 'Not pasted: session busy', hint: 'press Alt+V' },
 }
@@ -101,12 +100,10 @@ describe('every sentence the paste hint store is handed is a state and at most t
       const r = notPasted('no-placeholder', why)
       if (r.outcome !== 'not-pasted') throw new Error('not a refusal')
       const w = wordsOfNote(r.note)
-      expect(['Image not shown', 'May already be sent']).toContain(w.text)
+      expect(w.text).toBe('Image not shown')
       expect(w.title).toBe(r.note)
-      expectState(plain(w), w.text === 'May already be sent' ? 6 : 3)
+      expectState(plain(w))
     }
-    const maybe = notPasted('no-placeholder', PASTE_MAY_BE_SENT_WHY)
-    expect(maybe.outcome === 'not-pasted' && maybe.note).toBe(PASTE_MAY_BE_SENT_NOTE)
   })
 
   it('every note of the session helper\'s route has its words; a new one fails here until it has', () => {
@@ -115,9 +112,7 @@ describe('every sentence the paste hint store is handed is a state and at most t
     for (const [name, note] of notes) {
       const w = wordsOfNote(note)
       expect(w.title, name).toBe(note)
-      // The mockup's own "May already be sent" hint is six words; every
-      // other is at most three.
-      expectState(plain(w), w.text === TOAST_WORDS.mayBeSent ? 6 : 3)
+      expectState(plain(w))
       if (name in HELPER_WORDS) expect(plain(w), name).toEqual(HELPER_WORDS[name])
       else expect(plain(w), name).toEqual({ text: 'Image not shown', hint: 'press Alt+V' })
     }

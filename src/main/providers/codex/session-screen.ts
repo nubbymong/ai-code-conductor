@@ -66,7 +66,6 @@
 import { Terminal } from '@xterm/headless'
 import { readXtermScreen, readCodexScreen, codexComposerDraft, codexSandboxScreen, codexMxcFailureRow, codexQuestionReading, createCodexTitleWatch, type CodexTitleWatch, type CodexFooterModels, type ScreenLine } from '../../../shared/codex-screen'
 import type { RunRightsReport, SessionSandboxState } from '../../../shared/types'
-import { PASTE_MAY_BE_SENT_WHY } from '../../../shared/picture-words'
 import { codexImagePlaceholderShown, codexScreenPastPlaceholder } from '../../../shared/codex-image-screen'
 import type { SubmitTextResult } from '../../../shared/types'
 import type { HeldScreenRows, PressKey, RunScreenClipboardResult, ScreenQuestionReading } from '../types'
@@ -725,10 +724,9 @@ function draftPlaceholders(draft: string | null): number {
  * 2. the key, as ONE write (never inside a bracketed paste): Codex then
  *    reads the clipboard itself;
  * 3. polls for Codex's image placeholder alone in the ready composer within
- *    `placeholderWaitMs` (`no-placeholder` when it does not show: nothing
- *    more typed, nothing taken back; with the word PASTE_MAY_BE_SENT_WHY when the
- *    prompt could not be read at the end of the wait, so the hint says the
- *    picture may already be there and does not send the user to paste it twice);
+ *    `placeholderWaitMs` (nothing more typed, nothing taken back:
+ *    `no-placeholder` when the prompt is read and holds no new picture;
+ *    #880: `placeholder`, so nothing is said, when it cannot be told);
  * 4. the sentence, after a space, through the submit primitive past the
  *    placeholder (codexScreenPastPlaceholder): Enter only once the screen
  *    shows the placeholder and the whole sentence. Not confirmed: nothing
@@ -807,8 +805,6 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
 
   // 3. Codex's placeholder for the picture.
   let placeholder: string | null = null
-  // A press in the terminal: whether the last look found no composer to read (its draft is none).
-  let noDraft = false
   for (;;) {
     await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
     if (!deps.live()) return { outcome: 'session-gone' }
@@ -820,15 +816,17 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
     } else {
       let draft: string | null = null
       try { draft = codexComposerDraft(shot.lines, models) } catch { draft = null }
-      noDraft = draft === null
       if (draftPlaceholders(draft) > before) return { outcome: 'placeholder' }
     }
     if (deps.now() >= keyAt + Math.max(0, opts.placeholderWaitMs)) {
-      // The prompt was not read to the end of the wait when the last look gave no rows or no composer to read (with a sentence:
-      // no ready one, a turn running over it or text in it; without: none at all, as when Codex's transcript view is open): the
-      // placeholder may be there all the same, so the hint must not say it was not shown.
-      const unread = shot.lines === null || (sentence !== null ? state(shot) !== 'ready' : noDraft)
-      return unread ? { outcome: 'no-placeholder', why: PASTE_MAY_BE_SENT_WHY } : { outcome: 'no-placeholder' }
+      // #880: nothing is said unless the picture is known not to have arrived: the composer is read and holds
+      // no new one. With no composer to read (Codex's transcript view, say) or one with a picture in other words
+      // beside it, it may be there.
+      let draft: string | null = null
+      try { draft = codexComposerDraft(shot.lines, models) } catch { draft = null }
+      if (draft !== null && draftPlaceholders(draft) <= before) return { outcome: 'no-placeholder' }
+      try { deps.log?.('the wait for the picture ended with no composer to tell by; nothing said') } catch { /* a log line never breaks the rule */ }
+      return { outcome: 'placeholder' }
     }
   }
 

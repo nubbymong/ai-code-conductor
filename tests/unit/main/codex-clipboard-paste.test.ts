@@ -37,7 +37,6 @@
 // placeholder; the sentence handed to the primitive without `takeBack: false`;
 // the `typed` case put back, in whichever argument position.
 import { describe, it, expect, vi } from 'vitest'
-import { PASTE_MAY_BE_SENT_WHY } from '../../../src/shared/picture-words'
 
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
@@ -347,51 +346,49 @@ describe('the key through a press (a tab on another machine)', () => {
 // Lane MACP41, stage 3 (fix round 2): the key was pressed and the wait for the placeholder ended with none seen. The
 // answer is `no-placeholder` either way, and its hint says "the session did not show it, press Alt+V" (Alt+V again
 // can put a second copy of a picture that IS at the prompt). That is true when the prompt was read to the end of the
-// wait and showed no picture. It is not true when the app could not read the prompt then (a read that failed, a turn
-// running over it, text in it): the picture may be at the prompt, which is what Claude Code's door says in that case
-// (shared/picture-words.ts PASTE_MAY_BE_SENT_WHY). Nothing else changes: the key only, no sentence, no take-back.
+// wait and showed no picture. It is not true when there was no prompt to read then (a read that failed, another view
+// open): the picture may be at it, so the door answers `placeholder` and nothing is said (#880), as Claude Code's
+// door does. Nothing else changes: the key only, no sentence, no take-back.
 describe('the key was pressed and no placeholder was seen: what the answer says about the picture', () => {
-  const MAY_BE_SENT = PASTE_MAY_BE_SENT_WHY
-
   /** The simulated composer, read normally until the key is written, and then through `after`. */
   function readAfterKey(s: ReturnType<typeof sim>, after: (read: () => Line[]) => Line[]): Deps {
     return { ...s.deps, readScreen: () => (s.writes.length === 0 ? s.deps.readScreen() : after(() => s.deps.readScreen())) }
   }
 
-  it('the prompt cannot be read after the key (every read fails): the picture may already be at it', async () => {
+  it('the prompt cannot be read after the key (every read fails): nothing is said', async () => {
     const s = sim({ clipboard: null })
     const deps = readAfterKey(s, () => { throw new Error('the connection closed') })
-    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, deps, OPTS)).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, deps, OPTS)).toEqual({ outcome: 'placeholder' })
     expect(datas(s.writes)).toEqual([ESC_V])
   })
 
   it('the same for a press in the terminal, which has no sentence', async () => {
     const s = sim({ clipboard: null })
     const deps = readAfterKey(s, () => { throw new Error('the connection closed') })
-    expect(await pasteClipboardIntoCodexComposer(ESC_V, null, deps, OPTS)).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, null, deps, OPTS)).toEqual({ outcome: 'placeholder' })
     expect(datas(s.writes)).toEqual([ESC_V])
   })
 
-  it('a turn running over the prompt when the wait ends: the placeholder could be under it, so the picture may already be at the prompt', async () => {
+  it('a turn running over the prompt when the wait ends, the composer still read and empty: the session did not show it', async () => {
     const s = sim({ clipboard: null })
     const deps = readAfterKey(s, (read) => [plain('\u2022 Working (2s \u2022 esc to interrupt)'), ...read()])
-    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, deps, OPTS)).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, deps, OPTS)).toEqual({ outcome: 'no-placeholder' })
     expect(datas(s.writes)).toEqual([ESC_V])
   })
 
   // The recheck of fix round 2: for a press in the terminal (no sentence) the word was added only when the read gave no rows. Rows
   // that came with no prompt on them (Codex's transcript view open at the end of the wait) were an unread prompt all the same.
-  it('a press in the terminal, rows read at the end of the wait but no prompt on them (the transcript view is open): the prompt could not be read, so the picture may already be at it', async () => {
+  it('a press in the terminal, rows read at the end of the wait but no prompt on them (the transcript view is open): nothing is said', async () => {
     const s = sim({ clipboard: null })
     const deps = readAfterKey(s, () => [plain('  Transcript (ctrl + t to close)'), plain('  user: look at this'), plain('  assistant: I will')])
-    expect(await pasteClipboardIntoCodexComposer(ESC_V, null, deps, OPTS)).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, null, deps, OPTS)).toEqual({ outcome: 'placeholder' })
     expect(datas(s.writes)).toEqual([ESC_V])
   })
 
   it('the same screen with a sentence says the same, as before', async () => {
     const s = sim({ clipboard: null })
     const deps = readAfterKey(s, () => [plain('  Transcript (ctrl + t to close)'), plain('  user: look at this'), plain('  assistant: I will')])
-    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, deps, OPTS)).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, deps, OPTS)).toEqual({ outcome: 'placeholder' })
   })
 
   it('the prompt read at the end of the wait, empty, with no picture in it: the session did not show it (no word added)', async () => {
