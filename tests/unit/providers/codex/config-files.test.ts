@@ -67,6 +67,7 @@ describe('what one config.toml says for the two keys', () => {
     expect(codexFileChoices('model_reasoning_effort = 3\n')).toBeNull()
     expect(codexFileChoices('approvals_reviewer = """user"""\n')).toBeNull()
     expect(codexFileChoices('project_root_markers = ["pyproject.toml"]\nmodel_reasoning_effort = "high"\n')).toBeNull()
+    expect(codexFileChoices('profile = "deep"\nmodel_reasoning_effort = "high"\n[profiles.deep]\nmodel_reasoning_effort = "low"\n')).toBeNull()
   })
 })
 

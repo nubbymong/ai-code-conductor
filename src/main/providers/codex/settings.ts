@@ -219,14 +219,15 @@ export interface CodexFileChoices { effort?: string; reviewer?: string }
 const FILE_CHOICES: Readonly<Record<string, keyof CodexFileChoices>> = { model_reasoning_effort: 'effort', approvals_reviewer: 'reviewer' }
 
 /** What one config.toml says of them at its root, read from its text. Null: nothing can be taken from it. It is not
- *  TOML this reads, holds one of the two as something other than a one-line string, or names its own project root
- *  markers, so the project files a start looks for would not be the ones Codex reads. */
+ *  TOML this reads, holds one of the two as something other than a one-line string, names its own project root
+ *  markers, so the project files a start looks for would not be the ones Codex reads, or selects a profile, whose
+ *  table could say otherwise than the root (newer releases refuse such a file). */
 export function codexFileChoices(text: string): CodexFileChoices | null {
   const read = readTomlStatements(text)
   if (!read.ok) return null
   const out: CodexFileChoices = {}
   for (const stmt of keysOf(read.statements)) {
-    if (stmt.path[0] === 'project_root_markers') return null
+    if (stmt.path[0] === 'project_root_markers' || stmt.path[0] === 'profile') return null
     if (stmt.inArray || stmt.path.length !== 1 || !Object.hasOwn(FILE_CHOICES, stmt.path[0])) continue
     const value = singleLineString(stmt)
     if (value === null) return null
