@@ -9,9 +9,9 @@
  * apart. A process's CPU is worked out from its `cumulativeCPUUsage` (its CPU
  * seconds since it started) at the two points, over the time between them,
  * never from `percentCPUUsage`, which is the share since the last call of
- * anyone's and so moves with whoever else asked. Its memory is its working
- * set at the newer point. A process seen at only one of the two points
- * counts for memory, not CPU.
+ * anyone's and so moves with whoever else asked. Memory is the working set at
+ * the newer point alone, whichever point the older one is: a process that is
+ * gone by then counts for nothing, a new one for memory and not CPU.
  *
  * The processes are grouped as the overlay draws them: the window (Tab), the
  * GPU process (GPU), and main: the main process (Browser) with every other
@@ -68,9 +68,7 @@ export function groupAppUsage(first: readonly MinuteMetric[], second: readonly M
   }
   const before = new Map<number, MinuteMetric>()
   for (const m of first) before.set(m.pid, m)
-  const seen = new Set<number>()
   for (const m of second) {
-    seen.add(m.pid)
     const g = groupOf(m.type)
     if (finite(m.memory?.workingSetSize)) add(g, 'mem', Math.round(m.memory.workingSetSize * 1024))
     const was = before.get(m.pid)
@@ -81,11 +79,6 @@ export function groupAppUsage(first: readonly MinuteMetric[], second: readonly M
     if (!finite(a) || !finite(b) || b < a) continue
     // Seconds of CPU over seconds of clock is cores; 10 000 hundredths of a percent a core.
     add(g, 'cpu', Math.round(((b - a) * 1000 / dtMs) * 10_000))
-  }
-  // Seen at the first point only: its memory then, no CPU.
-  for (const m of first) {
-    if (seen.has(m.pid)) continue
-    if (finite(m.memory?.workingSetSize)) add(groupOf(m.type), 'mem', Math.round(m.memory.workingSetSize * 1024))
   }
   return { at, main: out.main, window: out.window, gpu: out.gpu }
 }
