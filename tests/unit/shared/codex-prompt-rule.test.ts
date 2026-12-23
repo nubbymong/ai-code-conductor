@@ -346,6 +346,21 @@ describe('#880: a composer with no footer after one was seen', () => {
   })
 })
 
+// In a very narrow pane the queue hint in the footer's place is shorter, or has one space before the context left. It is
+// the composer's footer there all the same, which Needs you goes by: the composer is on screen and nothing is asked.
+// Mutant: the older footer pattern, "tab to queue message" and two spaces: no reading.
+describe('#880: the narrow queue hint with the context left is the row the prompt stands on', () => {
+  const narrow = (text: string): ScreenLine => ({ text, typed: text, width: 40, end: text.length })
+  const rows = (queueRow: string): ScreenLine[] => [narrow('\u2022 Working (2s \u2022 esc to interrupt)'), narrow(''), narrow(`${GLYPH} carry on`), narrow(''), narrow(queueRow)]
+
+  it.each([
+    ['one space before the context left', '  tab to queue message 98% context left'],
+    ['the short hint with Plan mode', `  tab to queue ${DOT} Plan mode 98% context left`],
+  ])('%s: nothing is asked, and the prompt is on screen', (_what, queueRow) => {
+    expect(codexQuestionReading(rows(queueRow))).toEqual({ shows: 'none', composer: true })
+  })
+})
+
 // A goal tab whose prompt is read with no question on it answers none, so a
 // mark the user answered may clear. Codex's own report that it is asking is
 // held by the attention source, above any screen.
