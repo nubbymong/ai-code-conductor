@@ -384,13 +384,17 @@ function unreadBox(lines: readonly ScreenRow[]): { top: number; bottom: number }
   return null
 }
 
+/** A row under the box drawn from its first column: a shell's, not the
+ *  footer's, which is drawn in from it. */
+const FIRST_COLUMN_RE = /^\S/
+
 /** #880: the reading the app TYPES by. A row under the box that it does not
  *  know, more rows there than any footer, or borders drawn another way do not
  *  stop it: it looks for a reason not to type, and only for that. A question
  *  or a picker, vim's command modes, a view of the history and no prompt at
  *  all stay reasons, as does the sign that the program has left: its own words
- *  on exit, or a row under the box, not drawn as its footer, that waits for an
- *  answer or a command. The same as readClaudeScreenWhy everywhere else. */
+ *  on exit, or a row under the box in the first column or, not drawn as its
+ *  footer, waiting for an answer or a command. The same as readClaudeScreenWhy everywhere else. */
 export function readClaudeForTyping(lines: readonly ScreenRow[] | null | undefined): ClaudeScreenReading {
   const read = readClaudeScreenWhy(lines)
   if (read.why !== 'no-prompt-box' && read.why !== 'footer-too-tall' && read.why !== 'not-footer-row') return read
@@ -403,7 +407,8 @@ export function readClaudeForTyping(lines: readonly ScreenRow[] | null | undefin
   if (!framed && promptText(rows.slice(box.top + 1, box.bottom)) !== '') return read
   const under = rows.slice(box.bottom + 1)
   const gone = under.some((l, i) => EXITED_RE.test(l.text)
-    || (!FOOTER_ROW_RE.test(l.text) && !(i === under.length - 1 && TMUX_STATUS_BAR_RE.test(l.text)) && WAITING_ROW_RE.test(l.text)))
+    || (!(i === under.length - 1 && TMUX_STATUS_BAR_RE.test(l.text))
+      && (FIRST_COLUMN_RE.test(l.text) || (!FOOTER_ROW_RE.test(l.text) && WAITING_ROW_RE.test(l.text)))))
   if (gone || under.some((l) => BLOCKING_ROW_RE.some((re) => re.test(l.text)))) return read
   if (under.some((l) => VIM_COMMAND_MODE_RE.test(l.text))) return { ...read, why: 'vim-mode' }
   return upReading(rows, box, under.filter(nonBlank))
