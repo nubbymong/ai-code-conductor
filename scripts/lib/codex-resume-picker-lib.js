@@ -871,7 +871,7 @@ function childEnv(env) {
   const out = {}
   for (const k of Object.keys(env || {})) {
     const name = k.toUpperCase()
-    if (name === 'CCC_CODEX_PICK_FILE' || name === 'CCC_CODEX_PICK_DIR_ID' || name === 'CCC_CODEX_RESUME_WORDS' || name === OPEN_ELSEWHERE_VAR) continue
+    if (name === 'CCC_CODEX_PICK_FILE' || name === 'CCC_CODEX_PICK_DIR_ID' || name === 'CCC_CODEX_RESUME_WORDS' || name === 'CCC_CODEX_EXECUTABLE_ARGS' || name === OPEN_ELSEWHERE_VAR) continue
     out[k] = env[k]
   }
   return out
@@ -897,17 +897,17 @@ function resolveRetargetCwd(resumeId, sourceCwd, currentCwd, isDirFn, platform) 
   return { cwd: sourceCwd }
 }
 
-// -- resumeWords ----------------------------------------------------
-// What the app adds to a conversation the picker resumes, on top of the
-// flags every start gets (2.1.3-beta.42: Standard, in place of the full access
-// it may have had last). From CCC_CODEX_RESUME_WORDS, a JSON list of strings;
-// none when it is absent or not such a list.
-function resumeWords(env) {
+// A JSON list of strings the app handed the picker in `name`; none when it is
+// absent or not such a list.
+function envWords(env, name) {
   try {
-    const words = JSON.parse((env || {}).CCC_CODEX_RESUME_WORDS || '[]')
+    const words = JSON.parse((env || {})[name] || '[]')
     return Array.isArray(words) && words.every((w) => typeof w === 'string') ? words : []
   } catch { return [] }
 }
+// What the picker adds to a conversation it resumes, where it may have had
+// full access last (#852), from CCC_CODEX_RESUME_WORDS.
+const resumeWords = (env) => envWords(env, 'CCC_CODEX_RESUME_WORDS')
 
 // -- mayHaveFullAccess ----------------------------------------------
 // Whether the conversation of this rollout may have had full access last
@@ -990,7 +990,7 @@ function shouldUseShell(cmd, platform) {
 // leading slashes of either kind), so the shim is never started there, nor
 // where that folder is not given (launchRefusal says why).
 const CMD_EXE_NETWORK_FOLDER_RE = /^[\\/]{2}/
-const NETWORK_FOLDER_REFUSAL = 'Cannot start Codex in a network folder through its npm launcher: open the folder from a mapped drive letter, or install the standalone Codex.'
+const NETWORK_FOLDER_REFUSAL = 'Cannot start Codex in a network folder through this codex.cmd or codex.bat: open the folder from a mapped drive letter, or install the standalone Codex.'
 const CMD_UNSAFE_PATH_RE = /["%&^]/
 const CMD_UNSAFE_ARG_RE = /["%&^|<>!()\s]/
 const WIN_ABSOLUTE_RE = /^([A-Za-z]:\\|\\\\[^\\?.][^\\]*\\[^\\]+\\)/
@@ -1021,7 +1021,7 @@ function launchTarget(cmd, args, platform, env, cwd) {
 // that cmd.exe would reinterpret the line.
 function launchRefusal(cmd, platform, cwd) {
   if (shouldUseShell(cmd, platform)) {
-    if (typeof cwd !== 'string' || cwd === '') return 'Cannot start Codex through its npm launcher without a folder to start it in.'
+    if (typeof cwd !== 'string' || cwd === '') return 'Cannot start Codex through this codex.cmd or codex.bat without a folder to start it in.'
     if (CMD_EXE_NETWORK_FOLDER_RE.test(cwd)) return NETWORK_FOLDER_REFUSAL
   }
   return 'Failed to launch codex: its path or arguments cannot be passed to cmd.exe safely.'
@@ -1035,7 +1035,7 @@ function isResumeId(id) {
 }
 
 module.exports = {
-  parseRollout, startedByUser, walkRolloutsAsync, realPathLookup, realPathDriveOf, buildResumeArgs, resumeWords, mayHaveFullAccess, shouldFallback, shouldUseShell, launchTarget, launchRefusal, isResumeId,
+  parseRollout, startedByUser, walkRolloutsAsync, realPathLookup, realPathDriveOf, buildResumeArgs, envWords, resumeWords, mayHaveFullAccess, shouldFallback, shouldUseShell, launchTarget, launchRefusal, isResumeId,
   samePath, parseWorktrees, listWorktrees, worktreeLabelFor, displayText, buildPickerRows, loadWorkNames, readRolloutName, pickDecision, writePick, recordPick, folderIdOf, childEnv, isDirectory, resolveRetargetCwd, timeAgo,
   openElsewhereIds, fallbackNotice,
 }

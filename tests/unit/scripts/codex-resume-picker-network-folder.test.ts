@@ -17,8 +17,8 @@ const lib = require('../../../scripts/lib/codex-resume-picker-lib.js') as {
 const env = { SystemRoot: 'C:\\Windows' }
 const SHIM = 'C:\\npm\\codex.cmd'
 const EXE = 'C:\\a\\codex.exe'
-const SENTENCE = 'Cannot start Codex in a network folder through its npm launcher: open the folder from a mapped drive letter, or install the standalone Codex.'
-const NO_FOLDER = 'Cannot start Codex through its npm launcher without a folder to start it in.'
+const SENTENCE = 'Cannot start Codex in a network folder through this codex.cmd or codex.bat: open the folder from a mapped drive letter, or install the standalone Codex.'
+const NO_FOLDER = 'Cannot start Codex through this codex.cmd or codex.bat without a folder to start it in.'
 const NETWORK = ['\\\\srv\\share\\project', '//srv/share/project', '\\/srv\\share', '\\\\?\\C:\\project', '\\\\?\\UNC\\srv\\share\\project', '\\\\.\\C:\\project']
 
 describe('a network folder on the npm launcher route is refused with the reason', () => {
@@ -72,7 +72,7 @@ describe('the picker passes the folder Codex starts in (source wiring)', () => {
 
   it('the folder asked about is the one spawnSync starts in: the pick\'s own, else the current one', () => {
     expect(launch).toContain('const where = retarget.cwd || process.cwd()')
-    expect(launch).toContain('lib.launchTarget(cmd, args, os.platform(), process.env, where)')
+    expect(launch).toContain('lib.launchTarget(cmd, [...lead, ...args], os.platform(), process.env, where)')
     expect(launch).toMatch(/spawnSync\(target\.file, target\.args, \{[^}]*\.\.\.\(retarget\.cwd \? \{ cwd: retarget\.cwd \} : \{\}\)/)
   })
 
