@@ -133,6 +133,8 @@ export const REPLY_REASON_LIST: Row[] = reply('Blocked.', '- Run anyway? Auto mo
 /** Not the box's shape: no reason, no question, the question not first on its row, another row over it, a blank row in it. */
 export const NO_REASON: Row[] = above([plain('+ Run anyway?'), RUNS, KEY_ROW])
 export const NO_QUESTION: Row[] = above([plain('+ Auto mode blocked it: Undermining Oversight'), RUNS, KEY_ROW])
+/** The question and a row of keys, with the reason's words and no colon after them. */
+export const NO_COLON: Row[] = above([plain('+ Run anyway? Blocked by auto mode Undermining Oversight'), RUNS, KEY_ROW])
 export const QUESTION_NOT_FIRST: Row[] = above([plain('+ Claude asks: Run anyway? Auto mode blocked it: x'), RUNS, KEY_ROW])
 export const ROW_OVER_QUESTION: Row[] = above([plain('| an earlier row'), ...card()])
 export const BLANK_IN_BOX: Row[] = above([TITLE, plain(''), SAYS, RUNS, KEY_ROW])

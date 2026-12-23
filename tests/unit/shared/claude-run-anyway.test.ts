@@ -40,7 +40,7 @@ describe('no box', () => {
     expect(claudeRunAnywayBox(rows)).toBe(false)
   })
   it.each([
-    ['no reason', S.NO_REASON], ['no question', S.NO_QUESTION], ['the question not at the start of its row', S.QUESTION_NOT_FIRST],
+    ['no reason', S.NO_REASON], ['the reason\'s words without their colon', S.NO_COLON], ['no question', S.NO_QUESTION], ['the question not at the start of its row', S.QUESTION_NOT_FIRST],
     ['another row over the question', S.ROW_OVER_QUESTION], ['a blank row inside it', S.BLANK_IN_BOX],
     ['the keys not at its end', S.KEYS_NOT_LAST], ['further above the prompt box than the reader looks', S.FAR_ABOVE],
   ])('not the box\'s shape: %s', (_how, rows) => {
