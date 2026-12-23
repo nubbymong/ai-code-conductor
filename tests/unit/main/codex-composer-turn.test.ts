@@ -65,6 +65,8 @@ interface Options {
   longDrawMs?: number
   /** How long Codex takes to act on the app's Backspace sent on its own. */
   backspaceTakes?: number
+  /** #885: how Codex draws a long text it took in parts. */
+  drawsLong?: (composer: string) => string
 }
 
 const HALF: ScreenLine[] = ['  Tip: Use /mcp to list configured MCP tools.', `${P} p11 probe hold-line-1 go`].map(plain)
@@ -108,7 +110,7 @@ function codex(o: Options = {}) {
     if (o.noComposerAfter !== undefined && writes.length > o.noComposerAfter) return head
     const status = running() && !o.unseen ? [plain(`${BULLET} Working (2s ${BULLET} esc to interrupt)`)] : []
     // Past 1,000 code points Codex shows a paste as its placeholder.
-    const shows = composer.length > 1_000 ? `[Pasted Content ${composer.length} chars]` : composer
+    const shows = composer.length > 1_000 ? (o.drawsLong ?? ((c: string) => `[Pasted Content ${c.length} chars]`))(composer) : composer
     const row = composer === '' ? { text: `${P} Ask Codex to do anything`, typed: P } : plain(`${P} ${shows}`)
     if (/^\/[a-z]*$/.test(composer)) return [...head, ...status, row, plain('  /model        choose what model and reasoning effort to use'), plain('  /permissions  choose what Codex is allowed to do')]
     const hint = running() && composer !== '' ? [plain('  tab to queue message')] : []
@@ -708,6 +710,43 @@ describe('#853: the app\'s own "/" is not taken out once the user pressed a key 
     expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY])
     await s.deps.sleep(backspaceTakes + 100)
     expect(s.composer).toBe('a')
+    expect(s.sent).toEqual([])
+  })
+})
+
+// #885: Codex can take one paste of the app's in two parts, and then draws "[Pasted Content N chars]" and the rest of
+// the text as it is, or two placeholders. That is all the app's own text, not the user's typing.
+describe('#885: a long text Codex took in parts', () => {
+  const long = Array.from({ length: 1_400 }, (_, i) => `w${i}`).join(' ').slice(0, 8_000)
+  const placeholder = (n: number) => `[Pasted Content ${n} chars]`
+  const headAndRest = (c: string) => `${placeholder(5_165)}${c.slice(5_165)}`
+  const twoPlaceholders = (c: string) => `${placeholder(5_165)}${placeholder(c.length - 5_165)}`
+
+  it.each([['a placeholder and the rest', headAndRest], ['two placeholders', twoPlaceholders]])('%s: it is the whole text, and its Enter goes', async (_name, drawsLong) => {
+    for (const turnEndsAt of [60_000, 0]) {
+      const s = codex({ drawsLong, turnEndsAt })
+      expect(await take(s, long)).toEqual({ delivered: true })
+      expect(s.sent).toEqual([{ text: long, inTurn: turnEndsAt > 0 }])
+      expect(s.composer).toBe('')
+    }
+  })
+
+  it('a letter the user typed after it holds the Enter back, and the box keeps it all', async () => {
+    const s = codex({ drawsLong: headAndRest, turnEndsAt: 60_000, userTypes: { with: 2, text: 'X' } })
+    expect(await take(s, long)).toMatchObject({ delivered: false, typed: true })
+    expect(s.sent).toEqual([])
+    expect(s.composer).toBe(`${long}X`)
+  })
+
+  it('a rest that is not the text\'s from that character on is not the app\'s: no Enter', async () => {
+    const s = codex({ drawsLong: (c) => `${placeholder(5_100)}${c.slice(5_165)}`, turnEndsAt: 60_000 })
+    expect(await take(s, long)).toMatchObject({ delivered: false, typed: true })
+    expect(s.sent).toEqual([])
+  })
+
+  it('parts that stop short of the end are not yet the text: no Enter until they are all of it', async () => {
+    const s = codex({ drawsLong: (c) => `${placeholder(5_165)}${c.slice(5_165, 7_000)}`, turnEndsAt: 60_000 })
+    expect(await take(s, long)).toMatchObject({ delivered: false, typed: true })
     expect(s.sent).toEqual([])
   })
 })
