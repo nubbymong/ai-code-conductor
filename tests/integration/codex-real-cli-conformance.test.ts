@@ -1243,6 +1243,8 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     if (/'/.test(dirs.work)) throw new Error('the work folder holds a quote')
     fs.writeFileSync(path.join(dirs.codex, 'config.toml'), [
       'model = "gpt-5.5"', 'model_provider = "p11probe"', 'check_for_update_on_startup = false', '',
+      // The offer of a newer model is marked as seen: it can come up after the composer is ready (CI run 51346224860).
+      '[notice.model_migrations]', '"gpt-5.5" = "gpt-6-sol"', '',
       '[model_providers.p11probe]', 'name = "p11 probe"', `base_url = "http://127.0.0.1:${port}/v1"`, 'env_key = "P11_PROBE_KEY"',
       'wire_api = "responses"', 'request_max_retries = 0', 'stream_max_retries = 0', '',
       `[projects.'${dirs.work}']`, 'trust_level = "trusted"', '',
@@ -1914,6 +1916,8 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     fs.writeFileSync(path.join(dirs.codex, 'config.toml'), [
       'model = "gpt-5.5"', 'model_provider = "p11probe"', 'check_for_update_on_startup = false',
       'approval_policy = "on-request"', 'approvals_reviewer = "user"', 'sandbox_mode = "read-only"', '',
+      // The offer of a newer model is marked as seen: it can come up after the composer is ready (CI run 51346224860).
+      '[notice.model_migrations]', '"gpt-5.5" = "gpt-6-sol"', '',
       '[model_providers.p11probe]', 'name = "p11 probe"', `base_url = "http://127.0.0.1:${port}/v1"`, 'env_key = "P11_PROBE_KEY"',
       'wire_api = "responses"', 'request_max_retries = 0', 'stream_max_retries = 0', '',
       // Codex keeps its goal tools behind a tool search by default; a model whose tools are listed then lists them.
@@ -2649,6 +2653,8 @@ describe.skipIf(!LIVE || process.platform !== 'win32')(`the Windows sandbox on t
     if (/'/.test(dirs.work)) throw new Error('the work folder holds a quote')
     fs.writeFileSync(path.join(dirs.codex, 'config.toml'), [
       'model = "gpt-5.5"', 'model_provider = "p11probe"', 'check_for_update_on_startup = false', '',
+      // The offer of a newer model is marked as seen: it can come up after the composer is ready (CI run 51346224860).
+      '[notice.model_migrations]', '"gpt-5.5" = "gpt-6-sol"', '',
       '[model_providers.p11probe]', 'name = "p11 probe"', `base_url = "http://127.0.0.1:${port}/v1"`, 'env_key = "P11_PROBE_KEY"',
       'wire_api = "responses"', 'request_max_retries = 0', 'stream_max_retries = 0', '',
       `[projects.'${dirs.work}']`, 'trust_level = "trusted"', '',
@@ -2888,6 +2894,8 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
       ...rights, '',
       '[features]', 'default_mode_request_user_input = true', 'multi_agent = true', '',
       '[notice]', 'hide_full_access_warning = true', '',
+      // The offer of a newer model is marked as seen: it can come up after the composer is ready (CI run 51346224860).
+      '[notice.model_migrations]', '"gpt-5.5" = "gpt-6-sol"', '',
       '[model_providers.p11probe]', 'name = "p11 probe"', `base_url = "http://127.0.0.1:${port}/v1"`, 'env_key = "P11_PROBE_KEY"',
       'wire_api = "responses"', 'request_max_retries = 0', 'stream_max_retries = 0', '',
       `[projects.'${dirs.work}']`, 'trust_level = "trusted"', '',

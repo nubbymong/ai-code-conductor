@@ -252,6 +252,8 @@ export function describeCodexRights(suite: RightsSuite): void {
           const server = path.resolve(__dirname, '../../helper/probes/p20-tool-server.cjs')
           fs.writeFileSync(path.join(dirs.codex, 'config.toml'), [
             'model = "gpt-5.5"', 'model_provider = "p11probe"', 'check_for_update_on_startup = false', ...top, '',
+            // The offer of a newer model is marked as seen: it can come up after the composer is ready (CI run 51346224860).
+            '[notice.model_migrations]', '"gpt-5.5" = "gpt-6-sol"', '',
             '[model_providers.p11probe]', 'name = "rights stand-in"', `base_url = "http://127.0.0.1:${port}/v1"`, 'env_key = "RIGHTS_STAND_IN_KEY"',
             'wire_api = "responses"', 'request_max_retries = 0', 'stream_max_retries = 0', '',
             ...(trust ? [`[projects.'${dirs.work}']`, `trust_level = "${trust}"`, ''] : []),
