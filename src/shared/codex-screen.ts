@@ -995,7 +995,8 @@ export function codexCommandTyped(lines: ScreenLine[] | null | undefined, comman
  *  together with their spaces dropped, because a wrap may fall at a space
  *  (which the wrap takes) or inside a word. With no footer under it, a text
  *  with a blank line goes on past where the composer is read to end, so it is
- *  read row by row until it is whole. */
+ *  read row by row until it is whole; a bright row right under it then is
+ *  more in the box than the text. */
 export function codexTextTyped(lines: ScreenLine[] | null | undefined, text: string, models?: CodexFooterModels | null, title?: string | null, opts?: CodexConfirmOptions): boolean {
   const want = text.replace(/\s+/g, '')
   const at = want === '' ? null : confirming(lines, models, title, opts)
@@ -1005,8 +1006,11 @@ export function codexTextTyped(lines: ScreenLine[] | null | undefined, text: str
   // A popup under it is a command's: codexCommandTyped reads that.
   if (at.shown.slice(at.i + 1).some((l) => POPUP_ROW_RE.test(l.text))) return false
   let read = composerContent(row).replace(/\s+/g, '')
-  for (const next of at.shown.slice(at.i + 1)) {
-    if (read === want || !want.startsWith(read) || !WRAPPED_ROW_RE.test(next.text)) break
+  for (const drawn of lines!.slice(composerIndex(lines!) + 1)) {
+    const next = codexRowLessStaleCells(drawn)
+    if (read === want) return !WRAPPED_ROW_RE.test(next.text) || next.typed.trim() === ''
+    if (next.text.trim() === '') continue
+    if (!want.startsWith(read) || !WRAPPED_ROW_RE.test(next.text)) break
     read += next.text.replace(/\s+/g, '')
   }
   return read === want
