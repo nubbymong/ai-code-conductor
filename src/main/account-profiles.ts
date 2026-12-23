@@ -2051,7 +2051,8 @@ function writeCredentialFile(file: string, data: string, opts?: { holdsNoCredent
  *  (COPYFILE_EXCL is not set), and the follow-up chmod then hardens the
  *  attacker's file -- the exact write-through this module exists to stop, one
  *  copy away from writeCredentialFile. Route the bytes through the same
- *  exclusive-create staging instead, then re-assert 0o600. Exported for tests. */
+ *  exclusive-create staging instead, then re-assert 0o600. No caller in the app
+ *  since the identity folder keeps no sign-in; the write-gate tests drive it. */
 export function copyCredentialFile(src: string, dest: string): void {
   mkdirSecure(path.dirname(dest))
   guardCredentialFolder(path.dirname(dest))
@@ -3956,42 +3957,6 @@ export function readProfileAccountEmail(id: string): string | null {
   return readEmailFromFile(path.join(getProfileConfigDir(id), '.claude.json'))
 }
 
-/** Restore a profile's per-account-home identity AND credentials from its
- *  canonical backup. Returns false if there is no canonical backup to restore
- *  from. rc.15 review R4: no production caller -- canonical is the last SETTLED
- *  observation, and only a caller that can prove it holds the account's CURRENT
- *  credential generation may reinstall a token from it (none exists today; the
- *  capture path uses restoreProfileIdentityFromCanonical). Kept for the tests
- *  that pin the follower's backup contents. */
-export function restoreProfileHomeFromCanonical(id: string): boolean {
-  const idDir = getAccountIdentityDir(id)
-  // Read side: if the identity dir is a reparse point, readFileSync below would
-  // follow it and restore an ATTACKER-chosen token into the live home (account
-  // fixation). The dir is always app-created (writeCanonicalIdentity), so a link
-  // here is a plant, not a legitimate layout — refuse.
-  try {
-    if (fs.lstatSync(idDir).isSymbolicLink()) throw new Error(`refusing restore: ${idDir} is a reparse point`)
-  } catch (e) {
-    if (e instanceof Error && e.message.includes('reparse point')) throw e
-    return false // idDir absent -> nothing to restore
-  }
-  const srcJson = path.join(idDir, '.claude.json')
-  if (!fs.existsSync(srcJson)) return false
-  const home = getProfileConfigDir(id)
-  // .claude.json can carry OAuth tokens, so restore it through the same
-  // link-safe path as the credential file rather than a plain copyFileSync
-  // (and, on Windows, only into a home checked owner-only).
-  writeProfileHomeIdentity(home, fs.readFileSync(srcJson))
-  const srcCred = path.join(idDir, '.credentials.json')
-  if (fs.existsSync(srcCred)) {
-    const claudeDir = path.join(home, '.claude')
-    mkdirSecure(claudeDir)
-    hardenCredentialDir(claudeDir)
-    copyCredentialFile(srcCred, path.join(claudeDir, '.credentials.json'))
-  }
-  return true
-}
-
 /** The keys of a `.claude.json` that can carry a credential. The CLI's identity
  *  file is mostly state (projects, tips, the oauthAccount's email and uuids),
  *  but it has carried token material in some versions, so an identity-only
@@ -4041,11 +4006,8 @@ export function stripIdentityTokens(claudeJson: string): string {
 /**
  * rc.15 review R4: the restore the CAPTURE path runs after
  * another account was captured out of this profile's shared home. IDENTITY
- * ONLY. Canonical is the last SETTLED observation of this account; a token
- * that rotated after it and was then overwritten by the /login (a rotation and
- * a login inside one unobserved poll cannot be told apart from outside) is
- * spent by the time it would be reinstalled, and restoring it strands the
- * account silently. So nothing token-bearing goes back: the canonical
+ * ONLY: the app keeps no copy of a sign-in, and nothing token-bearing goes
+ * back: the identity copy's
  * `.claude.json` is written with its token keys stripped, and the home's
  * `.credentials.json` is removed (or, if it cannot be removed, emptied). The
  * account then reads as Sign in -- needs-login, no usable credentials at all --
