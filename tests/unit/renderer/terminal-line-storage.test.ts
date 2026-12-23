@@ -50,6 +50,11 @@ function output(count: number, from = 1): string {
   return lines.join('\r\n') + '\r\n'
 }
 
+/** Lines of one row each at both widths: as many rows move as lines are printed. */
+function shortLines(count: number, from = 1): string {
+  return Array.from({ length: count }, (_, i) => `row ${from + i}`).join('\r\n') + '\r\n'
+}
+
 /** The idle steps the mend asks for, run when the test says so. */
 function idleSteps() {
   const waiting: Array<{ run: () => void; off: boolean }> = []
@@ -77,11 +82,11 @@ function idleSteps() {
 
 /** A terminal at the narrow width whose scrollback is full, with the mend kept
  *  on it (as TerminalView keeps it: when it is made). */
-async function fullTerminal(steps?: ReturnType<typeof idleSteps>, now: () => number = () => 0): Promise<Terminal> {
+async function fullTerminal(steps?: ReturnType<typeof idleSteps>, now: () => number = () => 0, fill: string = output(9_500)): Promise<Terminal> {
   const term = new Terminal({ cols: NARROW, rows: ROWS, scrollback: SCROLLBACK })
   made.push(term)
   if (steps) keepLinesAtWidth(term, { idle: steps.idle, now })
-  await write(term, output(9_500))
+  await write(term, fill)
   expect(term.buffer.normal.length).toBe(SCROLLBACK + ROWS)
   return term
 }
@@ -98,6 +103,38 @@ function heldBytes(term: Terminal): number {
   return bytes
 }
 const exactBytes = (term: Terminal) => term.buffer.normal.length * term.cols * BYTES_PER_CELL
+/** The lines whose buffer is still bigger than they are: what is left to copy. */
+function wideLines(term: Terminal): number {
+  let wide = 0
+  for (let y = 0; y < term.buffer.normal.length; y++) {
+    const data = rawLine(term, y)._data
+    if (data.byteLength < data.buffer.byteLength) wide++
+  }
+  return wide
+}
+/** Runs every step, and answers how many lines each one copied down. */
+function copiesPerStep(term: Terminal, steps: ReturnType<typeof idleSteps>): number[] {
+  const perStep: number[] = []
+  let wide = wideLines(term)
+  while (steps.one()) {
+    const left = wideLines(term)
+    perStep.push(wide - left)
+    wide = left
+    if (perStep.length > 2000) throw new Error('the walk never ends')
+  }
+  return perStep
+}
+
+/** A seeded random (mulberry32), so that a run that fails, fails the same way again. */
+function seeded(seed: number): () => number {
+  let a = seed
+  return () => {
+    a = (a + 0x6d2b79f5) | 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t ^= t + Math.imul(t ^ (t >>> 7), 61 | t)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
 
 /** Every cell of every line: its characters, width, colours and attributes, and
  *  whether the line is a wrapped one. */
@@ -158,38 +195,30 @@ describe('a narrowed terminal and its line storage', () => {
     expect(held[0]).toBe(exactBytes(term))
   })
 
-  it('a step looks at no more than 250 lines', async () => {
+  // Both counts are of copies, on a terminal whose every line is one to copy.
+  it('a step copies no more than 250 lines', async () => {
     const steps = idleSteps()
-    const term = await fullTerminal(steps)
+    const term = await fullTerminal(steps, undefined, shortLines(10_100))
     fakeTimers()
     widenAndNarrow(term)
-    const normal = term.buffer.normal
-    const get = normal.getLine.bind(normal)
-    let looked = 0
-    vi.spyOn(normal, 'getLine').mockImplementation((y) => { looked++; return get(y) })
+    expect(wideLines(term)).toBe(term.buffer.normal.length)
     vi.advanceTimersByTime(1000)
-    const perStep: number[] = []
-    for (looked = 0; steps.one(); looked = 0) perStep.push(looked)
+    const perStep = copiesPerStep(term, steps)
     expect(Math.max(...perStep)).toBe(250)
-    // Two passes over every line: one that copies, one that finds nothing.
-    expect(perStep.reduce((a, b) => a + b, 0)).toBe(2 * normal.length)
+    // Each line once.
+    expect(perStep.reduce((a, b) => a + b, 0)).toBe(term.buffer.normal.length)
   })
 
   it('a step goes on no longer than 4 ms by the clock it is given', async () => {
     const steps = idleSteps()
     let clock = 0
     // Each reading is 1 ms later: read at the start and every 25 lines, so 100 lines a step.
-    const term = await fullTerminal(steps, () => clock++)
+    const term = await fullTerminal(steps, () => clock++, shortLines(10_100))
     fakeTimers()
     widenAndNarrow(term)
-    const normal = term.buffer.normal
-    const get = normal.getLine.bind(normal)
-    let looked = 0
-    vi.spyOn(normal, 'getLine').mockImplementation((y) => { looked++; return get(y) })
+    expect(wideLines(term)).toBe(term.buffer.normal.length)
     vi.advanceTimersByTime(1000)
-    const perStep: number[] = []
-    for (looked = 0; steps.one(); looked = 0) perStep.push(looked)
-    expect(Math.max(...perStep)).toBe(100)
+    expect(Math.max(...copiesPerStep(term, steps))).toBe(100)
   })
 
   it('output between two steps leaves no wide line', async () => {
@@ -204,6 +233,39 @@ describe('a narrowed terminal and its line storage', () => {
     await vi.runAllTimersAsync()
     await printed
     steps.all()
+    expect(heldBytes(term)).toBe(exactBytes(term))
+  })
+
+  // A full buffer gives its oldest line's place to the newest, and every other line
+  // moves one place down. A walk that goes by place then meets lines it has read
+  // already, about as many as were printed, and must not take that for the end.
+  it.each([
+    ['168 to 312 lines, about what a step reads', 168, 312],
+    ['0 to 500 lines', 0, 500],
+  ])('output between every two steps (%s, seeded) leaves no wide line when it says settled', async (_name, least, most) => {
+    const steps = idleSteps()
+    const term = await fullTerminal(steps)
+    const element = document.createElement('div')
+    Object.defineProperty(term, 'element', { configurable: true, value: element })
+    fakeTimers()
+    widenAndNarrow(term)
+    vi.advanceTimersByTime(1000)
+    const random = seeded(848)
+    const amount = () => least + Math.floor(random() * (most - least + 1))
+    let from = 20_000
+    for (let n = 0; steps.pending() > 0; n++) {
+      if (n > 500) throw new Error('the walk never ends')
+      const count = amount()
+      if (count > 0) {
+        const printed = write(term, shortLines(count, from))
+        await vi.runAllTimersAsync()
+        await printed
+        from += count
+      }
+      steps.one()
+    }
+    expect(element.getAttribute('data-line-storage')).toBe('settled')
+    expect(wideLines(term)).toBe(0)
     expect(heldBytes(term)).toBe(exactBytes(term))
   })
 
@@ -243,12 +305,15 @@ describe('a narrowed terminal and its line storage', () => {
     vi.advanceTimersByTime(1000)
     expect(steps.one()).toBe(true)
     widenAndNarrow(waiting)
-    const reads = [waiting, walking].map((t) => vi.spyOn(t.buffer.normal, 'getLine'))
+    const left = [waiting, walking].map(wideLines)
+    expect(left[0]).toBeGreaterThan(left[1])
+    expect(left[1]).toBeGreaterThan(0)
     waiting.dispose()
     walking.dispose()
     vi.advanceTimersByTime(5000)
+    expect(steps.pending()).toBe(0)
     steps.all()
-    for (const read of reads) expect(read).not.toHaveBeenCalled()
+    expect([waiting, walking].map(wideLines)).toEqual(left)
   })
 
   it('a line of another shape changes nothing, and is said once in the log', async () => {
