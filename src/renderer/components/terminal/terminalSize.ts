@@ -244,11 +244,6 @@ export function createTerminalSize(opts: { idle?: (step: () => void) => () => vo
     try { e.m.fitAddon.fit() } catch { /* a terminal gone meanwhile */ }
   }
 
-  /** The rows the pane takes, or the terminal's own where the pane cannot say (the FitAddon answers no number for a pane with no size). */
-  const rowsOf = (e: Entry): number => {
-    const rows = e.m.fitAddon.proposeDimensions?.()?.rows
-    return rows !== undefined && rows > 0 ? rows : e.m.term.rows
-  }
   /** A terminal off screen takes the rule's columns and keeps its rows. False where the rule cannot say them: it stays owed. */
   function takeColumns(e: Entry): boolean {
     const cols = measureFits(e) ? ruleCols(e.m.id) : null
@@ -284,7 +279,8 @@ export function createTerminalSize(opts: { idle?: (step: () => void) => () => vo
     if (!e.wasShown && row && measureFits(e) && measure?.renderer === e.m.renderer()) {
       const keep = e.key === keyOf(e)
       // Worked out when it is taken, not now: the wait for the parse may be long.
-      const size = () => ({ cols: keep ? term.cols : ruleCols(id) ?? term.cols, rows: rowsOf(e) })
+      // Both are of a pane on screen: a tab left during the wait never gets this far (take).
+      const size = () => ({ cols: keep ? term.cols : ruleCols(id) ?? term.cols, rows: fitAddon.proposeDimensions?.()?.rows ?? term.rows })
       const now = size()
       if (now.cols === term.cols && now.rows === term.rows && sameAsSent(id, now.cols, now.rows)) { e.key = keyOf(e); return }
       take(e, () => { const at = size(); resizeTerm(e, at.cols, at.rows) })
