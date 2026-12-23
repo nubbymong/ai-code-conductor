@@ -1013,10 +1013,12 @@ export function codexTextTyped(lines: ScreenLine[] | null | undefined, text: str
   // A popup under it is a command's: codexCommandTyped reads that.
   if (at.shown.slice(at.i + 1).some((l) => POPUP_ROW_RE.test(l.text))) return false
   let read = composerContent(row).replace(/\s+/g, '')
-  for (const drawn of lines!.slice(composerIndex(lines!) + 1)) {
-    const next = codexRowLessStaleCells(drawn)
-    if (read === want) return !WRAPPED_ROW_RE.test(next.text) || next.typed.trim() === ''
+  const under = lines!.slice(composerIndex(lines!) + 1).map(codexRowLessStaleCells)
+  for (const [k, next] of under.entries()) {
     if (next.text.trim() === '') continue
+    // Past the whole text, a bright indented row is more in the box, unless it stands last past a blank row: the
+    // session's own status row.
+    if (read === want) return !WRAPPED_ROW_RE.test(next.text) || next.typed.trim() === '' || (under[k - 1]?.text.trim() === '' && !under.slice(k + 1).some(nonBlank))
     if (!want.startsWith(read) || !WRAPPED_ROW_RE.test(next.text)) break
     read += next.text.replace(/\s+/g, '')
   }
