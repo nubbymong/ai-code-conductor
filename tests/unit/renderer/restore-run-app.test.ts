@@ -481,6 +481,15 @@ describe('a tab is back when its own screen is drawn and its card has its status
     expect(app.readTab('c')).toBe('ready')
   })
 
+  it('a tab of another machine that has sent its old screen has answered: not drawn yet, it is not said to be silent', () => {
+    setTabs(tab('a', { sessionType: 'ssh', remoteVia: 'helper', sshConfig: { host: 'edge-box', port: 22, username: 'me' } }))
+    spawn('a')
+    oldScreen('a')
+    expect(app.readTab('a')).toBe('answered')
+    emit('a', 'redrawn')
+    expect(app.readTab('a')).toBe('ready')
+  })
+
   it('what comes while the old screen is still being written is not the redraw: the size has not gone to the session yet', () => {
     measureRule()
     spawn('a')

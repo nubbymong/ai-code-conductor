@@ -17,15 +17,15 @@
  *   and the tab is served by that alone. Its image paste works, the picture
  *   sent by file.put and the key typed; a holder that offers none: not
  *   available, the paste route sends nothing and types nothing, never a path.
- *   The key is read again at this start, and the holder's size is NOT read
- *   before the attach (a helper tab on another machine shows its replay as
- *   before: the screen read is for the paste only); a kept session whose
- *   launch does not ask reads no screen;
+ *   The key is read again at this start, and the holder's size is read
+ *   before the attach, as a tab on this computer reads it (2.1.3-beta.43,
+ *   #877); a kept session whose launch does not ask reads the screen for
+ *   that size alone, with no title;
  * - no such tab: nothing.
  * Red on e89996bb: no screen read on a helper tab's connection, no key, no
- * route port. Mutants this must catch: the holder's size read before a kept
- * attach; the tab taken as served for a launch that does not ask; a kept
- * attach that runs an exec of the app's own stand-in (`standin`).
+ * route port. Mutants this must catch: no size read before a kept attach;
+ * the tab taken as served for a launch that does not ask; a kept attach
+ * that runs an exec of the app's own stand-in (`standin`).
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
@@ -351,7 +351,11 @@ describe('an attach to a session kept for the tab', () => {
     expect(second.attachedToKept).toBe(true)
     expect(ssh.calls.map((c) => c.script)).not.toContain('standin')
     expect(remoteTabPaste(id)!.standIn).toBe(false)
-    expect(holder.attached!.ackedCaps).not.toContain('screen')
+    // The screen is asked for the holder's size alone (#877): no title, so nothing else reads it.
+    expect(holder.attached!.ackedCaps).toContain('screen')
+    expect(holder.attached!.ackedCaps).not.toContain('title')
+    expect(holder.screenReads).toBe(1)
+    expect(remoteTabScreen(id)).toBeUndefined()
     second.kill()
     await until('let go again', () => holder.attached === null)
   })
