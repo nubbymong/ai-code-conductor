@@ -513,6 +513,8 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
       const drawn = await layout()
       record(`layout-${name}-${view}-${width}`, drawn)
       expect(drawn.problems, `${name}: ${view} at ${width}`).toEqual([])
+      // Simple is one column; Advanced is this computer's two columns alone, or three with any other machine.
+      expect(drawn.panel, `${name}: ${view} at ${width}`).toBe(view === 'simple' ? 380 : name === 'one' ? 681 : 1012)
     }
   }
 

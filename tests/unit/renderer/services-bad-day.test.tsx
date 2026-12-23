@@ -26,7 +26,7 @@ import type { RemoteMachineView } from '../../../src/shared/remote-machines'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import { useSettingsStore } from '../../../src/renderer/stores/settingsStore'
 import { useLatestHelperCards } from '../../../src/renderer/components/services/latestHelperCards'
-import { SERVICES_MACHINES_EVERY_READS } from '../../../src/renderer/components/services/servicesModel'
+import { helperCards, SERVICES_MACHINES_EVERY_READS } from '../../../src/renderer/components/services/servicesModel'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -229,6 +229,27 @@ describe.each(VIEWS)('a machine that does not answer (%s)', (v) => {
   })
 })
 
+describe.each(VIEWS)('this computer\'s helper stops while the page is open (%s)', (v) => {
+  it('its card checked again keeps the helper\'s and sessions\' last figures, under their time', async () => {
+    const api = mockApi()
+    const c = await render(v)
+    const drawn = () => [lines(block(c, 'helper', 'this-computer')), lines(block(c, 'sessions', 'this-computer')), text(block(c, 'time', 'this-computer'))]
+    const before = drawn()
+    expect(before[0]).toEqual([['Helper', '0.4%', '63 MB']])
+    api.helpers.mockResolvedValue({ capturedAt: NOW + HELPER_HEALTH_READ_EVERY_MS, since: NOW - 86_400_000, machines: [machine({ id: 'this-computer' }), box()] })
+    await tick()
+    const own = card(c, 'this-computer')
+    await act(async () => { q(own, '.svc-top .svc-dots')!.click() })
+    await settle()
+    await act(async () => { (document.querySelector('[role="menuitem"]') as HTMLElement).click() })
+    await settle()
+    // This computer's card was read again (the app's figures), with no helper to ask.
+    expect(api.appUsage).toHaveBeenCalledTimes(2)
+    expect(api.machineUsage.mock.calls.filter((k) => k[0] === 'this-computer')).toHaveLength(1)
+    expect(drawn()).toEqual(before)
+  })
+})
+
 describe.each(VIEWS)('a helper that gives no figures (%s)', (v) => {
   it('before 0.4.0 it answers no usage: the sessions by name with dashes, the line says how many gave none, and nothing is asked twice', async () => {
     const api = mockApi({
@@ -270,6 +291,8 @@ describe.each(VIEWS)('a service that needs the user (%s)', (v) => {
     const rows = all(c, '[data-service-id]')
     expect(rows.map((r) => r.getAttribute('data-service-id'))).toEqual(v === 'simple' ? ['hooks'] : ['hooks', 'logging', 'tokenomics', 'watchdog', 'mcp'])
     expect(card(c, 'this-computer').contains(row)).toBe(true)
+    // Shown, not only in the page: the card's fold that holds the row is open, in Simple too.
+    expect(q(card(c, 'this-computer'), ':scope > .svc-fold')!.getAttribute('data-open')).toBe('true')
     await act(async () => { action[0].click() })
     await settle()
     expect(api.restart).toHaveBeenCalledWith('hooks')
@@ -301,6 +324,15 @@ describe.each(VIEWS)('tabs a helper keeps running with no window (%s)', (v) => {
 })
 
 describe.each(VIEWS)('before the first answer (%s)', (v) => {
+  it('until the first answers, the cards the title bar read stand in: every machine is there from the start', async () => {
+    const api = mockApi()
+    api.helpers.mockReturnValue(new Promise(() => {}))
+    ;(window as any).electronAPI.machines.remote.state.mockReturnValue(new Promise(() => {}))
+    useLatestHelperCards.setState({ cards: helperCards({ helpers: snapshot(), status: STATUS(), machines: [view()] }) })
+    const c = await render(v)
+    expect(all(c, '.svc-card').map((x) => x.getAttribute('data-helper'))).toEqual(['this-computer', BOX])
+  })
+
   it('every line stands at its place with no figure, dash, 0 or error; the card\'s line says its sessions alone', async () => {
     mockApi({ usage: () => new Promise<MachineUsage>(() => {}) })
     const c = await render(v)

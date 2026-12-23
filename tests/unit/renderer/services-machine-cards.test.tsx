@@ -180,6 +180,17 @@ describe('the head of the page (Advanced)', () => {
 })
 
 describe('one card for each machine, this computer first', () => {
+  it('with no added machine the panel says so (its two columns are all there is); with one it does not', async () => {
+    ;(window as any).electronAPI.machines.remote.state.mockResolvedValue({ machines: [] })
+    const solo = await render('advanced')
+    expect(byId(solo, 'services-panel')!.hasAttribute('data-solo')).toBe(true)
+    await act(async () => { root!.unmount() })
+    container!.remove()
+    mockApi()
+    const two = await render('advanced')
+    expect(byId(two, 'services-panel')!.hasAttribute('data-solo')).toBe(false)
+  })
+
   it('both reads are made as the page opens: the app\'s once, and one for each machine', async () => {
     await render('advanced')
     expect(api.appUsage).toHaveBeenCalledTimes(1)

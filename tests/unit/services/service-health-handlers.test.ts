@@ -9,7 +9,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
-import { ipcMain } from 'electron'
+import { app, ipcMain } from 'electron'
 import { registerServiceHealthHandlers } from '../../../src/main/ipc/service-health-handlers'
 import { IPC } from '../../../src/shared/ipc-channels'
 import { logWarn } from '../../../src/main/debug-logger'
@@ -77,6 +77,24 @@ describe('service-health-handlers', () => {
     expect(preload.match(/IPC\.(APP|MACHINE)_USAGE_GET/g)).toEqual(['IPC.APP_USAGE_GET', 'IPC.MACHINE_USAGE_GET'])
     expect(IPC.APP_USAGE_GET).toBe('serviceHealth:appUsage')
     expect(IPC.MACHINE_USAGE_GET).toBe('serviceHealth:machineUsage')
+  })
+
+  it("the app's reader is made with the main process's own start time (Up and Started)", async () => {
+    vi.useFakeTimers()
+    const had = (process as { getCreationTime?: () => number | null }).getCreationTime
+    ;(process as { getCreationTime?: () => number | null }).getCreationTime = () => 1_700_000_000_000.4
+    ;(app as unknown as { getAppMetrics: () => unknown[] }).getAppMetrics = () => []
+    try {
+      registerServiceHealthHandlers({ snapshot: () => SNAP, restart: () => ({ ok: true }) }, helpersSource().source)
+      const call = registered().get(IPC.APP_USAGE_GET)!
+      const read = call({}) as Promise<AppUsage>
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect((await read).started).toBe(1_700_000_000_000)
+    } finally {
+      vi.useRealTimers()
+      ;(process as { getCreationTime?: () => number | null }).getCreationTime = had
+      delete (app as unknown as { getAppMetrics?: unknown }).getAppMetrics
+    }
   })
 
   it("the helpers channel answers the collector's read: watching only for a true, anything else reads as closed", async () => {
