@@ -32,7 +32,7 @@ import { claudeAnalysisAccountLabel, codexAnalysisAccountLabel } from './sentine
 import { validateProposal } from './sentinel-apply'
 import {
   modelCoverageFindings, modelCheckFailedFinding, EXPECTED_MODEL_SET, codexModelCoverageFindings, CODEX_EXPECTED_MODEL_SET, type CodexLiveModelList,
-  registryCoveredModelFindingIds, staleModelFindingIds, staleCodexModelFindingIds, CODEX_MODEL_CHECK_FAILED_ID,
+  registryCoveredModelFindingIds, staleModelFindingIds, staleCodexModelFindingIds, CODEX_MODEL_CHECK_FAILED_ID, retiredModelNoticeIds,
 } from './sentinel-models'
 import { codexVersionFindings, retiredCodexVersionFindingIds, staleCodexVersionFindingIds } from './sentinel-codex'
 import { supportedVersionsOf, testedVersionOf, versionCheckOf } from './supported-range'
@@ -67,10 +67,13 @@ export function initSentinel(resourcesDir: string): SentinelState {
   // nothing now, as a newer Claude Code raises nothing; an open finding an
   // earlier version stored for one is closed here, at the start, whether or
   // not Codex is on, and a muted or dismissed one is kept (retireOpen).
+  // #844: the same for a notice about the age of a shipped model list: no
+  // build raises one now.
   try {
-    state.retireOpen(retiredCodexVersionFindingIds(state.snapshot().findings))
+    const stored = state.snapshot().findings
+    state.retireOpen([...retiredCodexVersionFindingIds(stored), ...retiredModelNoticeIds(stored)])
   } catch (err) {
-    logInfo(`[sentinel] closing the old newer-than-tested findings failed: ${(err as Error)?.message ?? err}`)
+    logInfo(`[sentinel] closing the findings no build raises now failed: ${(err as Error)?.message ?? err}`)
   }
   observer = makeObserver(state, getRegistry)
   sentinelDir = path.join(resourcesDir, 'sentinel')
