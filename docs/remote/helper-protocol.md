@@ -3813,8 +3813,8 @@ which asks and shows, is step L17.2.
 
 **The usage read (capability `usage`, from helper 0.4.0, plan 2.1.3-beta.36
 lane SVB).** A holder gives the CPU time and memory of itself and of the
-session it holds, for the app's Services overlay, which reads a machine only
-when the user opens that machine's usage (Advanced). It offers `usage` last in
+session it holds, for the app's Services overlay, which reads each machine
+once as it opens, and again on Check now. It offers `usage` last in
 its hello, on every system. A connection that acks it, with `local` or
 without, may send `usage.read` `{t, id}` at any time after its ack, before a
 launch and after it, attached or not; the holder answers at once with one

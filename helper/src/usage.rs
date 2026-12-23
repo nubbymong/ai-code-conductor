@@ -2,7 +2,7 @@
 //! 2.1.3-beta.36 lane SVB, the approved Services and Sentinel v4; protocol
 //! section 15, "The usage read"): the CPU time and memory of the holder
 //! process and of the session it holds, for the app's Services overlay,
-//! which reads it only when the user opens a machine's usage.
+//! which reads it once as it opens, and again on Check now.
 //!
 //! A connection that acked `usage` may ask, `usage.read` `{t, id}`, and is
 //! answered with one `usage.report` of fixed fields (`REPORT_FIELDS`) and

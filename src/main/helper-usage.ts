@@ -2,8 +2,8 @@
  * 2.1.3-beta.36 (lane SVB, the approved Services and Sentinel v4, canvas
  * 2db7e0ab91292cecba6c3577): one machine's usage, for the Services overlay's
  * machine read: its helper (the holders' own processes) and each session
- * they hold. Made only when the user opens that machine's card (Advanced, the
- * card's chevron): nothing here runs on a timer of its own, nothing is kept
+ * they hold. Made once for each card as the page opens, in both views, and
+ * again on Check now: nothing here runs on a timer of its own, nothing is kept
  * between reads, and it does not ride the helpers' reports
  * (src/main/helper-health.ts), whose 10 s cadence it leaves as it is.
  *

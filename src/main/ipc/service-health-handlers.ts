@@ -57,8 +57,8 @@ function noAppUsage(): AppUsage {
  *  waits for the asks. Typed figures only (shared/service-health.ts
  *  HelperHealthSnapshot).
  *
- *  2.1.3-beta.36 (lane SVB): and usage, read once each time the overlay's
- *  Advanced view opens it: the app's own (APP_USAGE_GET, no argument), and
+ *  2.1.3-beta.36 (lane SVB): and usage, read once for each card as the overlay
+ *  opens, in both views: the app's own (APP_USAGE_GET, no argument), and
  *  one machine's (MACHINE_USAGE_GET): its one argument is the machine's key,
  *  taken only as a string of 1 to USAGE_MACHINE_KEY_MAX characters; any
  *  other answers empty and asks nothing. Typed figures only. */

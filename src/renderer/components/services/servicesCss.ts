@@ -13,10 +13,9 @@
  *
  * 2.1.3-beta.36 (lane SVB), the approved Services and Sentinel v4 (canvas
  * 2db7e0ab91292cecba6c3577): the panel stands 8px under the title bar; the
- * sections scroll under the head, fading while more is below; Advanced's
- * usage chevrons and the reads they open (one group a block, with its own
- * CPU and memory); a state pill's dot and word in their own wrapper; the
- * note's text cut with an ellipsis.
+ * sections scroll under the head, fading while more is below; a read's
+ * groups (one a block, with its own CPU and memory); a state pill's dot and
+ * word in their own wrapper; the note's text cut with an ellipsis.
  *
  * 2.1.3-beta.43 (#850): the note stands under the head, over the content.
  * The approved Services v2: one card for each machine, this computer's two

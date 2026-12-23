@@ -676,15 +676,14 @@ export function sparkPaths(values: ReadonlyArray<number | null>): { line: string
 export const serviceKey = (id: string) => `svc:${id}`
 export const helperKey = (machine: string) => `helper:${machine}`
 
-// ── Usage, read only when it is opened (2.1.3-beta.36, lane SVB) ───────────
+// ── Usage, read once as the page opens (2.1.3-beta.36, lane SVB) ───────────
 //
-// The approved Services and Sentinel v4 (canvas 2db7e0ab91292cecba6c3577): in
-// Advanced, the App head's chevron opens the app's own read, and a machine
-// card's chevron opens that machine's. A read is split into groups, each with
-// its own label, CPU and memory: the app's one group (the AICC app, then its
-// main, window and GPU processes), a machine's two (its helper, then the
-// sessions it holds, one line each). No machine total. Before the answer the
-// groups stand with no figure; a figure that was not read is a dash.
+// The approved Services v2 (2.1.3-beta.43, #850): each card reads its usage once
+// as the page opens, in both views, and again on Check now. A read is split into
+// groups, each with its own label, CPU and memory: the app's one group (the AICC
+// app, then its main, window and GPU processes), a machine's two (its helper,
+// then the sessions it holds, one line each). Before the answer the groups stand
+// with no figure; a figure that was not read is a dash. A card's sum is cardSum's.
 
 /** One line of a usage group: its first is the group's own (its label and
  *  total), then its parts or its sessions. */

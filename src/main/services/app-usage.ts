@@ -1,8 +1,8 @@
 /**
  * 2.1.3-beta.36 (lane SVB, the approved Services and Sentinel v4, canvas
  * 2db7e0ab91292cecba6c3577): the app's own usage, for the Services overlay's
- * App read. Made only when the user opens it (Advanced, the App head's
- * chevron): nothing here runs on a timer of its own, and nothing is kept
+ * App read. Made once as the page opens, in both views, and again on Check
+ * now: nothing here runs on a timer of its own, and nothing is kept
  * between reads.
  *
  * One read is two readings of Electron's process metrics USAGE_READ_GAP_MS
