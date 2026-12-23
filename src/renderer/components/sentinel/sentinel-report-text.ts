@@ -72,8 +72,8 @@ function harnessSection(snap: SentinelStateSnapshot | null, h: SentinelProvider,
   if (why) out.push(`Not checked: ${why}`)
   if (r?.checkedAt) out.push(`${r.failed ? 'Last checked' : 'Checked'} ${new Date(r.checkedAt).toISOString()}`)
   if (r?.installed || r?.tested) out.push(`Version ${r.installed ?? '-'}, tested ${r.tested ?? '-'}${r.versionState ? `: ${r.versionState}` : ''}`)
-  const models = modelsWord(r?.modelsFound ?? null, r?.modelsKnown ?? null)
-  if (models) out.push(`Models ${r!.modelsFound} found, ${r!.modelsKnown} known: ${models.word}`)
+  const models = modelsWord(r?.modelsFound ?? null, r?.modelsKnown ?? null, r?.modelsUnread)
+  if (models) out.push(models.unread ? `Models: ${models.word}` : `Models ${r!.modelsFound} found, ${r!.modelsKnown} known: ${models.word}`)
   for (const f of harnessFindings(snap, h, ctx)) out.push('', formatFindingText(f))
   const apart = (snap?.findings ?? []).filter((f) => findingHarness(f) === h && (f.status === 'open' || f.status === 'muted') && f.kind !== 'registry-proposal' && !findingListed(f, ctx))
   if (apart.length) {

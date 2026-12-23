@@ -1,157 +1,119 @@
-// sentinel-model-article.ts — read the LIVE Claude Code model configuration
-// article (#385, review S1).
+// sentinel-model-article.ts — read the LIVE list of Claude models (#385, #844).
 //
-// Why this exists: `resources/model-registry.json` and the article snapshot
-// ship in the same build, and the release gate refuses a cut while any article
-// model is missing from the registry. So on a released build the "Anthropic
-// added a model we don't offer" arm is empty BY CONSTRUCTION and could never
-// fire from the snapshot alone. The owner asked for a check against what the
-// article *currently* offers, which means actually looking at it.
+// Why this exists: `resources/model-registry.json` and the list shipped beside
+// it agree at cut time (the release gate refuses a cut while a listed model is
+// missing from the registry), so on a released build "Anthropic lists a model
+// the app does not offer" can only be seen by reading what it lists now.
 //
-// Fetch pattern mirrors sentinel-changelog.ts (dynamic https import, timeout,
-// `catch -> null`): offline is not an error, it just means the caller falls
-// back to the frozen snapshot and says so.
+// The source is the "Model status" table of the model deprecations page, read
+// in its plain-text form: every current and recently retired model by its API
+// id, with its state. docs/versioning.md says how it was chosen and how the
+// shipped list is copied from it.
+//
+// An answer that does not read as that table (offline, moved to another host,
+// over the size limit, the table gone or reshaped, fewer than
+// MIN_PLAUSIBLE_IDS models in it) is "could not be read": null, said in the log
+// and on Sentinel's own Models line, never "nothing new".
 import { logInfo } from '../debug-logger'
+import { readPublicText, type PublicTextFetch } from '../public-text-read'
 import { MIN_PLAUSIBLE_IDS } from './sentinel-models'
 
-export const MODEL_ARTICLE_URL =
-  'https://support.claude.com/en/articles/11940350-claude-code-model-configuration'
-
-const HOSTNAME = 'support.claude.com'
-const PATH = '/en/articles/11940350-claude-code-model-configuration'
+export const MODEL_ARTICLE_URL = 'https://platform.claude.com/docs/en/about-claude/model-deprecations.md'
+/** The most bytes read of the page (it is about 15 KB). */
+export const MODEL_ARTICLE_MAX_BYTES = 256 * 1024
 
 /**
- * A model id as the article spells it, matched as a WHOLE token.
- *
- * Two rules, and both are load-bearing (ADR-009 MAJOR-1 on #404):
- *  - a DIGIT must follow the family, so `claude-code` (all over that page) is
- *    not mistaken for a model;
- *  - after the family only NUMERIC segments are allowed, and the lookahead
- *    rejects any continuation. The old pattern's trailing `[0-9a-z-]*` swallowed
- *    words, so the support-site slug `claude-fable-5-on-your-plan` came back as
- *    a model id. Truncating it to `claude-fable-5` would be just as wrong (a
- *    slug for an article about a FUTURE model would invent that model), so the
- *    lookahead drops the whole token instead of trimming it.
- *
- * Matches claude-opus-5, claude-sonnet-4-6, claude-opus-4-5-20251101, ...
- */
-const MODEL_ID_RE = /claude-(?:opus|sonnet|haiku|fable|mythos)(?:-\d+)+(?![0-9a-z-])/gi
-
-/** The heading that opens the article's "Supported models" section. */
-const SUPPORTED_HEADING_RE = /<h([1-6])[^>]*>\s*supported\s+models\s*<\/h\1>/i
-
-/**
- * A parse this thin can go wrong quietly if the page is restyled, so a result
- * carrying fewer ids than this is treated as "could not read" rather than as
- * evidence that Anthropic dropped everything. Defined beside the model check
- * (O8: it also decides when a live read may close a notice), and re-exported
- * here, where the parse uses it.
+ * A parse this thin means the page changed, not that Anthropic dropped models.
+ * Defined beside the model check (O8: it also decides when a live read may
+ * close a notice), and re-exported here, where the read uses it.
  */
 export { MIN_PLAUSIBLE_IDS }
 
-/**
- * Visible TEXT of an HTML fragment: `<script>`/`<style>` bodies dropped whole,
- * then every tag replaced by a space.
- *
- * This is the primary MAJOR-1 defence. The phantom id was never in the article's
- * prose — it was in a sidebar link's `href` (and `title`), i.e. inside a tag.
- * Scanning text rather than markup means no attribute, URL slug, CSS class or
- * embedded JSON blob can contribute a "model" at all. Replacing a tag with a
- * SPACE (not '') also stops inline markup inside a code sample from splicing two
- * tokens together, while still healing an id that markup split
- * (`claude --model<b> </b>claude-haiku-4-5-20251001`).
- */
-function visibleText(html: string): string {
-  return html
-    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
-    .replace(/<[^>]*>/g, ' ')
+/** Families Anthropic offers only to organisations it has verified (the models
+ *  overview page says limited availability): a user cannot just pick one, so
+ *  the app does not offer them and says nothing about them. */
+export const NOT_OFFERED_FAMILIES: ReadonlySet<string> = new Set(['mythos'])
+
+/** A table cell that is a model's API id and nothing else: a family, then
+ *  version numbers (a dated id's date is the last of them). A platform's own
+ *  form (`anthropic.claude-...`), a preview name, a link and running text are
+ *  not one. */
+const MODEL_ID_CELL_RE = /^claude-([a-z]+)(?:-\d+)+$/
+
+const STATES = ['active', 'legacy', 'deprecated', 'retired'] as const
+export type ModelState = (typeof STATES)[number]
+export interface ListedModel { id: string; state: ModelState }
+
+/** A table line's cells, or null for a line that is not one. */
+function cells(line: string): string[] | null {
+  const t = line.trim()
+  if (!t.startsWith('|')) return null
+  return t.replace(/^\||\|$/g, '').split('|').map((c) => c.trim())
 }
 
-/** Distinct ids in the order they appear in `fragment`. */
-function idsIn(fragment: string): string[] {
-  const out: string[] = []
+/** The rule under a table's heading row (`| :---- | :---- |`). */
+const isRule = (line: string): boolean => cells(line)?.every((c) => /^:?-+:?$/.test(c)) === true
+
+/**
+ * The rows of the page's model status table: the first table headed "API model
+ * name" then "Current state". A row whose first cell is not an id, or whose
+ * state is none of the page's own words, is left out. None of it: the page is
+ * not the shape this reads.
+ */
+export function parseModelStatusTable(markdown: string): ListedModel[] {
+  const lines = markdown.split(/\r?\n/)
+  const head = lines.findIndex((l) => {
+    const c = cells(l)
+    return c !== null && c[0].toLowerCase() === 'api model name' && c[1]?.toLowerCase() === 'current state'
+  })
+  if (head < 0 || !isRule(lines[head + 1] ?? '')) return []
+  const out: ListedModel[] = []
   const seen = new Set<string>()
-  for (const m of visibleText(fragment).matchAll(MODEL_ID_RE)) {
-    const id = m[0].toLowerCase()
-    if (!seen.has(id)) { seen.add(id); out.push(id) }
+  for (let i = head + 2; i < lines.length; i++) {
+    const row = cells(lines[i])
+    if (row === null) break
+    const id = row[0].replace(/^`(.*)`$/, '$1')
+    const state = STATES.find((s) => s === row[1]?.toLowerCase())
+    if (!state || !MODEL_ID_CELL_RE.test(id) || seen.has(id)) continue
+    seen.add(id)
+    out.push({ id, state })
   }
   return out
 }
 
-/**
- * The article's "Supported models" section — from its heading to the next
- * heading of the same or higher level — or null when that heading is not there.
- */
-export function supportedModelsSection(html: string): string | null {
-  const head = SUPPORTED_HEADING_RE.exec(html)
-  if (!head) return null
-  const rest = html.slice(head.index + head[0].length)
-  const next = new RegExp(`<h[1-${head[1]}]\\b`, 'i').exec(rest)
-  return next ? rest.slice(0, next.index) : rest
+/** The table's models of the families the app offers. */
+export function offeredModels(markdown: string): ListedModel[] {
+  return parseModelStatusTable(markdown).filter((m) => !NOT_OFFERED_FAMILIES.has(MODEL_ID_CELL_RE.exec(m.id)![1]))
+}
+
+/** The ids a live read offers as current: the active models. A deprecated or
+ *  retired one is old, not news. */
+export function parseArticleModelIds(markdown: string): string[] {
+  return offeredModels(markdown).filter((m) => m.state === 'active').map((m) => m.id)
 }
 
 /**
- * Distinct model ids in article order.
- *
- * Scoped to the "Supported models" section when the article still has that
- * heading, so a model named elsewhere on the page (a retired one in a "no longer
- * available" note, an example in another section) is not reported as newly
- * offered. When the heading is gone or the section reads as torn, this falls
- * back to the whole document — `visibleText` + the whole-token `MODEL_ID_RE`
- * make that fallback safe on its own, and a document that yields fewer than
- * MIN_PLAUSIBLE_IDS is treated as unreadable by the caller anyway.
+ * The model ids the page lists as current right now, or null when it could not
+ * be read. Never throws. The read carries nothing about the user.
  */
-export function parseArticleModelIds(html: string): string[] {
-  const section = supportedModelsSection(html)
-  if (section) {
-    const scoped = idsIn(section)
-    if (scoped.length >= MIN_PLAUSIBLE_IDS) return scoped
+export async function fetchArticleModelIds(
+  timeoutMs = 10000,
+  fetchImpl: PublicTextFetch = (url, init) => fetch(url, init),
+): Promise<string[] | null> {
+  const got = await readPublicText(fetchImpl, MODEL_ARTICLE_URL, {
+    withinPath: '/docs/',
+    outsideReason: 'redirected out of the documentation',
+    maxBytes: MODEL_ARTICLE_MAX_BYTES,
+    timeoutMs,
+    headers: { accept: 'text/markdown, text/plain;q=0.9, */*;q=0.1', 'user-agent': 'ai-code-conductor-sentinel' },
+  })
+  if (!got.ok) {
+    logInfo(`[sentinel] the model list page could not be read: ${got.reason}; the list shipped with this build is used`)
+    return null
   }
-  return idsIn(html)
-}
-
-function get(hostname: string, path: string, timeoutMs: number, depth = 0): Promise<string | null> {
-  if (depth > 3) return Promise.resolve(null)
-  return (async () => {
-    const https = await import('https')
-    return await new Promise<string | null>((resolve, reject) => {
-      const req = https.request({
-        hostname, path, method: 'GET', timeout: timeoutMs,
-        headers: { 'user-agent': 'ai-code-conductor-sentinel', accept: 'text/html' },
-      }, (res) => {
-        const status = res.statusCode ?? 0
-        const location = res.headers.location
-        if (status >= 300 && status < 400 && location) {
-          res.resume()
-          try {
-            const next = new URL(location, `https://${hostname}${path}`)
-            resolve(get(next.hostname, `${next.pathname}${next.search}`, timeoutMs, depth + 1))
-          } catch { resolve(null) }
-          return
-        }
-        if (status !== 200) { res.resume(); resolve(null); return }
-        let d = ''
-        res.setEncoding('utf8')
-        res.on('data', (c: string) => { d += c })
-        res.on('end', () => resolve(d))
-      })
-      req.on('error', reject)
-      req.on('timeout', () => { req.destroy(); reject(new Error('timeout')) })
-      req.end()
-    })
-  })().catch(() => null)
-}
-
-/**
- * The model ids the article lists right now, or null when it could not be read
- * (offline, redirected away, restyled beyond recognition). Never throws.
- */
-export async function fetchArticleModelIds(timeoutMs = 10000): Promise<string[] | null> {
-  const html = await get(HOSTNAME, PATH, timeoutMs)
-  if (!html) { logInfo('[sentinel] model article unavailable (offline?) — using the shipped snapshot'); return null }
-  const ids = parseArticleModelIds(html)
+  const ids = parseArticleModelIds(got.text)
   if (ids.length < MIN_PLAUSIBLE_IDS) {
-    logInfo(`[sentinel] model article parsed only ${ids.length} id(s) — treating as unreadable, using the shipped snapshot`)
+    logInfo(`[sentinel] the model list page could not be read: ${ids.length} model ids in its status table; the list shipped with this build is used`)
     return null
   }
   return ids

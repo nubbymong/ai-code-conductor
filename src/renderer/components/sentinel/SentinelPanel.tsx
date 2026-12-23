@@ -458,7 +458,7 @@ function Finding({ f, h, evOpen, onEvidence, onCopy, onDismiss }: { f: SentinelF
  *  version against the newest tested, and the models it offers against the
  *  ones the app knows. */
 function Checks({ r, findings }: { r: SentinelHarnessRecord; findings: readonly SentinelFinding[] }) {
-  const models = modelsWord(r.modelsFound, r.modelsKnown)
+  const models = modelsWord(r.modelsFound, r.modelsKnown, r.modelsUnread)
   const newer = r.versionState === 'newer' || r.versionState === 'untested'
   return (
     <div className="svc-use-g sen-g" role="group" aria-label="Checks">
@@ -482,10 +482,14 @@ function Checks({ r, findings }: { r: SentinelHarnessRecord; findings: readonly 
         <div className="sen-check">
           <span className="sen-check-n">Models</span>
           <span className="sen-check-f">
-            <span className="svc-kv-i" title="Models offered"><span className="svc-k">Found</span><span className="svc-v">{r.modelsFound}</span></span>
-            <span className="svc-kv-i" title="Models the app knows"><span className="svc-k">Known</span><span className="svc-v">{r.modelsKnown}</span></span>
+            {models.unread ? null : (
+              <>
+                <span className="svc-kv-i" title="Models offered"><span className="svc-k">Found</span><span className="svc-v">{r.modelsFound}</span></span>
+                <span className="svc-kv-i" title="Models the app knows"><span className="svc-k">Known</span><span className="svc-v">{r.modelsKnown}</span></span>
+              </>
+            )}
           </span>
-          <span className="sen-check-s" data-state={models.ok ? 'ok' : modelsTone(findings)}><span className="svc-dot" /><span className="sen-check-w">{models.word}</span></span>
+          <span className="sen-check-s" data-state={models.unread ? 'void' : models.ok ? 'ok' : modelsTone(findings)}><span className="svc-dot" /><span className="sen-check-w">{models.word}</span></span>
         </div>
       ) : null}
     </div>

@@ -330,21 +330,21 @@ async function runModelCoverageCheck(record: boolean): Promise<void> {
   if (!state) return
   try {
     // O8: a notice for a model this build's registry now covers is closed
-    // before the article is read (up to 10 s), from the registry alone, so a
-    // start or a Re-run never shows it while the read is pending.
+    // before the model page is read (up to 10 s), from the registry alone, so
+    // a start or a Re-run never shows it while the read is pending.
     state.retireOpen(registryCoveredModelFindingIds(state.snapshot().findings, getRegistry()))
     const liveIds = await fetchArticleModelIds()
     const registry = getRegistry()
     const current = modelCoverageFindings(registry, EXPECTED_MODEL_SET, Date.now(), liveIds)
     for (const f of current) state.upsertFinding(f)
     // 2.1.3-beta.36 (lane SVS): the Models check's figures for the record:
-    // the models found (the article read now, else the list shipped with
-    // this build) and how many of them the registry knows. Only while Claude
-    // Code is in use (`record`): the findings above are raised either way, but
-    // an assistant never in use gets no record of its own.
+    // the models the page lists now and how many of them the registry knows,
+    // or (#844) that the page could not be read. Only while Claude Code is in
+    // use (`record`): the findings above are raised either way, but an
+    // assistant never in use gets no record of its own.
     if (record) {
-      const reference: ExpectedModelSet = liveIds && liveIds.length ? { ...EXPECTED_MODEL_SET, models: liveIds.map((id) => ({ id })) } : EXPECTED_MODEL_SET
-      state.setHarness('claude', modelFigures(evaluateModelCoverage(registry, reference)))
+      const listed = liveIds && liveIds.length ? { ...EXPECTED_MODEL_SET, models: liveIds.map((id) => ({ id })) } : null
+      state.setHarness('claude', modelsRecord(listed ? evaluateModelCoverage(registry, listed) : null))
     }
     // The check completed: every other model finding it no longer stands
     // behind is closed too (never on the failure path below).
@@ -369,12 +369,12 @@ function runCodexModelCoverageCheck(live: CodexLiveModelList | null): void {
     const registry = getRegistry()
     const current = codexModelCoverageFindings(registry, CODEX_EXPECTED_MODEL_SET, Date.now(), live)
     for (const f of current) state.upsertFinding(f)
-    // 2.1.3-beta.36 (lane SVS): the Models check's figures (the list read
-    // from the installed CLI, which the picker then offers, else the list
-    // shipped with this build).
+    // 2.1.3-beta.36 (lane SVS): the Models check's figures, of the list read
+    // from the installed CLI (which the picker then offers), or (#844, the
+    // same rule as Claude Code's) that it could not be read.
     const list = live && typeof live.version === 'string' && Array.isArray(live.models) && live.models.length > 0 ? live : null
-    const reference: ExpectedModelSet = list ? { source: `the list bundled in the installed Codex ${list.version}`, models: list.models.map((m) => ({ id: m.id, label: m.label })) } : CODEX_EXPECTED_MODEL_SET
-    state.setHarness('codex', modelFigures(evaluateCodexModelCoverage(list ? withInstalledCodexModels(registry, list) : registry, reference)))
+    const listed: ExpectedModelSet | null = list ? { source: `the list bundled in the installed Codex ${list.version}`, models: list.models.map((m) => ({ id: m.id, label: m.label })) } : null
+    state.setHarness('codex', modelsRecord(listed ? evaluateCodexModelCoverage(withInstalledCodexModels(registry, list!), listed) : null))
     // O8: the check completed, so the Codex model findings it no longer
     // stands behind are closed (never on the failure path below).
     state.retireOpen(staleCodexModelFindingIds(state.snapshot().findings, registry, current, CODEX_EXPECTED_MODEL_SET, live))
@@ -396,11 +396,14 @@ function runCodexModelCoverageCheck(live: CodexLiveModelList | null): void {
 }
 
 /** 2.1.3-beta.36 (lane SVS): a model check's figures: found is every model
- *  of the list (known or not), known those the registry covers; none for a
- *  list that could not be read. */
-function modelFigures(r: ReturnType<typeof evaluateModelCoverage>): Pick<SentinelHarnessRecord, 'modelsFound' | 'modelsKnown'> {
-  const found = r.covered.length + r.missing.length
-  return found > 0 ? { modelsFound: found, modelsKnown: r.covered.length } : { modelsFound: null, modelsKnown: null }
+ *  of the list it read (known or not), known those the registry covers; none
+ *  for an empty one, and (#844) a list that could not be read (null) is said
+ *  as such, never counted as nothing new. */
+function modelsRecord(r: ReturnType<typeof evaluateModelCoverage> | null): Pick<SentinelHarnessRecord, 'modelsFound' | 'modelsKnown' | 'modelsUnread'> {
+  const found = r ? r.covered.length + r.missing.length : 0
+  return r && found > 0
+    ? { modelsFound: found, modelsKnown: r.covered.length, modelsUnread: undefined }
+    : { modelsFound: null, modelsKnown: null, modelsUnread: r ? undefined : true }
 }
 
 /** Said when the installed Codex could not be checked on a Re-run. */
