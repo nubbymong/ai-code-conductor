@@ -199,7 +199,7 @@ export function serviceFigures(s: ServiceHealth, now: number): Figure[] {
   // The MCP server row also says where Vision's browser is (2.1.3-beta.42, #787): a word, still, with no
   // tone of its own: Idle is a normal state, not a fault, and a row that is down says why in its reason.
   if (s.id === SERVICE_ID.mcp && s.browser !== undefined) {
-    out.push({ k: 'Browser', v: VISION_BROWSER_WORD[s.browser], title: VISION_BROWSER_HINT[s.browser] })
+    out.push({ k: 'Browser', v: VISION_BROWSER_WORD[s.browser], title: VISION_BROWSER_HINT[s.browser], wide: true })
   }
   const m = s.measured
   if (m) {

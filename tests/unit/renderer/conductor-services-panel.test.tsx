@@ -727,14 +727,13 @@ describe('the v4 page\'s pixels on the v3 overlay (2.1.3-beta.36)', () => {
     vi.clearAllMocks()
   })
 
-  it('the panel stands 8px under its anchor, its sections scroll within 160 to 866, a card\'s chevron focus ring is 1px out and the App head\'s 3px in', () => {
+  it('the panel stands 8px under its anchor, its cards scroll within 160 to 866, and a chevron\'s focus ring (Sentinel\'s) is 1px out', () => {
     const panel = /\.svc-panel \{([^}]*)\}/.exec(SERVICES_CSS)?.[1] ?? ''
     expect(panel).toMatch(/top: calc\(100% \+ 8px\)/)
     expect(panel).toMatch(/--svc-room: max\(160px, min\(866px, calc\(100vh - 103px\)\)\)/)
     // The panel's own height and its room differ by the 54 the head, border and padding take (49 + 54 = 103): they move together.
     expect(Number(/max-height: calc\(100vh - (\d+)px\)/.exec(panel)?.[1]) + 54).toBe(Number(/calc\(100vh - (\d+)px\)\)\)/.exec(panel)?.[1]))
     expect(SERVICES_CSS).toMatch(/\.svc-panel button\.svc-exp:focus-visible \{[^}]*outline-offset: 1px;/)
-    expect(SERVICES_CSS).toMatch(/\.svc-panel \.svc-label > \.svc-exp:focus-visible \{ outline-offset: -3px; \}/)
   })
 
   it('a state pill wraps its dot and word in .svc-st-in, the word in its own .svc-st-w', async () => {
@@ -825,15 +824,9 @@ describe('the v4 page\'s pixels on the v3 overlay (2.1.3-beta.36)', () => {
     for (const scroller of ['.svc-panel \\{[^}]*overflow: hidden auto', '\\.svc-scroll \\{[^}]*overflow: hidden auto']) expect(SERVICES_CSS).toMatch(new RegExp(scroller))
   })
 
-  it('the app\'s read is a card of its section: the tray\'s own surface and line, radius 9 and highlight, its head at the top', () => {
-    expect(SERVICES_CSS).toMatch(/\.svc-panel \.svc-sec > \.svc-fold\[data-fold="usage"\] \.svc-use-head \{ margin-top: 0; \}/)
-    const card = /\.svc-panel \.svc-sec > \.svc-fold\[data-fold="usage"\] \.svc-use-g \{([^}]*)\}/.exec(SERVICES_CSS)?.[1] ?? ''
-    expect(card).toMatch(/padding: 3px calc\(var\(--use-in\) - 1px\) 5px;/)
-    expect(card).toMatch(/border-radius: 9px;/)
-    expect(card).toMatch(/border-color: var\(--card-line\);/)
-    expect(card).toMatch(/background: var\(--card-surface\);/)
-    expect(card).toMatch(/box-shadow: inset 0 1px 0 rgba\(255,255,255,\.025\);/)
-    // The tray it sits beside is drawn from the same two.
+  it('a card\'s blocks and its services\' tray are drawn from the same two mixtures, inside the card\'s own surface', () => {
+    const mixes = /color-mix\(in srgb, var\(--text-primary\) 9%, var\(--card-line\)\)[^}]*color-mix\(in srgb, var\(--text-primary\) 4%, var\(--card-surface\)\)/
+    for (const sel of [/\.svc-panel \.svc-use-g \{([^}]*)\}/, /\.svc-panel \.svc-card \.svc-tray \{([^}]*)\}/]) expect(sel.exec(SERVICES_CSS)?.[1] ?? '').toMatch(mixes)
     const tray = /\.svc-panel \.svc-tray \{([^}]*)\}/.exec(SERVICES_CSS)?.[1] ?? ''
     expect(tray).toMatch(/border: 1px solid var\(--card-line\); background-color: var\(--card-surface\)/)
   })
