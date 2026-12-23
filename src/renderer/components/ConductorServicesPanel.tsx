@@ -94,6 +94,17 @@ interface MenuState { key: string; label: string; items: MenuEntry[]; at: MenuAt
 /** The week's line, wherever in the panel it stands (none in Simple). */
 const lineOf = (within: HTMLElement | null): HTMLElement | null => within?.querySelector<HTMLElement>('[data-testid="services-week"]') ?? null
 
+/** Whether the line is on show in the scrolling box: whole inside it, and not still being moved by a row unfolding above
+ *  it (a running height transition; its end is measured). */
+function lineOnShow(box: HTMLElement | null): boolean {
+  const line = lineOf(box)
+  if (!box || !line) return false
+  if (box.getAnimations?.({ subtree: true }).some((a) => (a as CSSTransition).transitionProperty === 'grid-template-rows' && a.playState === 'running')) return false
+  const b = box.getBoundingClientRect()
+  const l = line.getBoundingClientRect()
+  return l.top >= b.top - 0.5 && l.bottom <= b.bottom + 0.5
+}
+
 export default function ConductorServicesPanel({ open = true, onClose, onOpenMachine, returnFocusTo }: {
   open?: boolean
   onClose: () => void
@@ -161,13 +172,19 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
 
   const readStatus = useCallback(() => {
     const api = window.electronAPI
-    void Promise.resolve().then(() => api.machines?.status?.()).then((s) => { if (alive.current && s) setStatus(s) }).catch(() => { /* not read */ })
+    return Promise.resolve().then(() => api.machines?.status?.()).then((s) => { if (alive.current && s) setStatus(s) }).catch(() => { /* not read */ })
   }, [])
   const readMachines = useCallback(() => {
     const api = window.electronAPI
-    readStatus()
-    void Promise.resolve().then(() => api.machines?.remote?.state?.()).then((s) => { if (alive.current && s && Array.isArray(s.machines)) setMachines(s.machines) }).catch(() => { /* not read */ })
+    return Promise.all([
+      readStatus(),
+      Promise.resolve().then(() => api.machines?.remote?.state?.()).then((s) => { if (alive.current && s && Array.isArray(s.machines)) setMachines(s.machines) }).catch(() => { /* not read */ }),
+    ])
   }, [readStatus])
+
+  // Whether the first reads that draw above the week's line have answered (or have nothing to answer with): until then it
+  // can stand in the box only to be pushed out of it, so it is not counted as seen.
+  const [answered, setAnswered] = useState(false)
 
   // While open: the figures held at once, then the helpers' reports (and
   // This computer's status) every 10 s, and the machines' list every third.
@@ -179,16 +196,16 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     let drawn = 0
     const ask = (wait: boolean) => {
       const n = ++reads
-      void Promise.resolve().then(() => api.serviceHealth.helpers?.(true, wait)).then((h) => {
+      return Promise.resolve().then(() => api.serviceHealth.helpers?.(true, wait)).then((h) => {
         if (!alive.current || !h || n < drawn) return
         drawn = n
         setHelpers(h)
       }).catch(() => { /* no report this time */ })
     }
     let ticks = 0
-    ask(false)
-    ask(true)
-    readMachines()
+    const held = ask(false)
+    void ask(true)
+    void Promise.all([held, readMachines()]).then(() => { if (alive.current) setAnswered(true) })
     const t = window.setInterval(() => {
       ticks++
       ask(true)
@@ -283,12 +300,6 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     if (at === ref.current || !ref.current?.contains(at)) line.focus({ preventScroll: true })
   }, [toLine, entered, view, keepLine])
 
-  // 2.1.3-beta.42 (#827): a raised cause is SEEN when the week is on show while this is open, so the title bar's store is told which
-  // causes the line on show stands for: this snapshot's week while open in Advanced (the line is not drawn in Simple), none
-  // otherwise, and none once this is gone.
-  const weekCauses = useMemo(() => (open && view === 'advanced' ? (snap?.week ?? []).map((w) => w.cause) : []), [open, view, snap])
-  useEffect(() => { setWeekDrawn(weekCauses) }, [weekCauses])
-  useEffect(() => () => setWeekDrawn([]), [])
 
   const services = useMemo(() => (snap?.services ?? []).filter((s) => s.id !== SERVICE_ID.helper), [snap])
   const cards = useMemo(() => {
@@ -383,11 +394,21 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     openRead(machineRead(key), () => api.serviceHealth.machineUsage(key), (): MachineUsage => ({ machine: key, at: Date.now(), helper: { cpu: null, mem: null }, sessions: [], unread: 0 }))
   }, [openRead])
 
-  // The sections scroll under the head: a fade while more is below.
+  // 2.1.3-beta.42 (#827): a raised cause is SEEN when the week was on show, so the title bar's store is told which causes
+  // the line on show stands for: this snapshot's week while the panel is shown and the line stands inside its box
+  // (2.1.3-beta.43), none otherwise (Simple draws no line), and none once this is gone.
+  const standsFor = useRef<{ shown: boolean; causes: string[] }>({ shown: false, causes: [] })
+  // The sections scroll under the head: a fade while more is below. Both are read from the page as it is laid out now.
   const measure = useCallback(() => {
     const sc = scrollRef.current
     setMore(!!sc && sc.scrollTop + sc.clientHeight < sc.scrollHeight - 1)
+    setWeekDrawn(standsFor.current.shown && lineOnShow(sc) ? standsFor.current.causes : [])
   }, [])
+  useLayoutEffect(() => {
+    standsFor.current = { shown: open && entered && answered, causes: (snap?.week ?? []).map((w) => w.cause) }
+    measure()
+  }, [open, entered, answered, snap, view, measure])
+  useEffect(() => () => setWeekDrawn([]), [])
   // What is below changes without a render of ours: a window made shorter or
   // taller, a section that grows or shrinks (a block opening, a card coming or
   // going). Measured then, and on a scroll, not on every render.

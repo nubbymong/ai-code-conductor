@@ -17,8 +17,9 @@ import { worstService, type Reading } from '../lib/services-reading'
  *    reads them: only what it needs, so a change of a session's own state renders nothing here.
  *  - `sentinel`: the same for the Sentinel part.
  *  - `weekDrawn` (2.1.3-beta.42, #827): the causes of the week the Services panel's week line stands for right now: that
- *    week's while it is open in Advanced, none otherwise (shut, still fading out, gone, or in Simple, where the line is
- *    not drawn). A raised cause is SEEN when it is among them; opening Services in Simple sees nothing.
+ *    week's while the panel is shown and the line stands inside its scrolling box (2.1.3-beta.43), none otherwise (below
+ *    or above the box, shut, still fading out, gone, or in Simple, where the line is not drawn). A raised cause is SEEN
+ *    when it is among them; opening Services in Simple sees nothing.
  */
 
 /** The Services part, as it reads now: its reading, and whether it says Slow. */

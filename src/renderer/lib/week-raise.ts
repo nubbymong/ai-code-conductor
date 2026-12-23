@@ -7,7 +7,8 @@
  * (ConductorHealthPill) says Slow, in amber, for one it has not shown, and a
  * press opens Services in Advanced at the week's line (This week). It is said once
  * per cause until that line has been on show (2.1.3-beta.42, #827: Services open
- * in Advanced; opening it in Simple, where the line is not drawn, shows nothing);
+ * in Advanced, the line inside its box since 2.1.3-beta.43; opening it in Simple,
+ * where the line is not drawn, shows nothing);
  * never a toast. What was shown is kept in the
  * settings (servicesWeekSeen, through the same updateSettings the view switch
  * uses: no channel), because the week is read from the files at every start and

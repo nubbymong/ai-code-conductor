@@ -12,7 +12,7 @@
  *    Services in Advanced at the week's line, whose Copy carries the freezes.
  *  - a cause the week raised (lib/week-raise.ts; betas only; only the running
  *    version's freezes raise), said until the week's line has been on show
- *    (Services open in Advanced; #827). A press opens Services at that line.
+ *    (inside the box of Services in Advanced; #827). A press opens Services at that line.
  * Slow now wins when both hold. A freeze counts from the moment it ended
  * (at + ms), which is when main lists it.
  */
