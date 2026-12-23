@@ -7569,6 +7569,17 @@ jobs:
             Copy-Item -Path (Join-Path $logs '*') -Destination $to -Force
           }
 
+      # FLT43: a plain terminal in which the user typed ssh, closed at the
+      # password prompt: how long node-pty's close holds the main thread
+      # (tests/live/plain-terminal-close.live.ts), against the password-only port.
+      - name: Time a plain terminal's close at ssh's password prompt (windows-x64 entry)
+        if: ${{ !cancelled() && matrix.leg == 'windows-x64' }}
+        shell: pwsh
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/windows-hosts.json
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: node scripts/ci/run-live-check.mjs tests/live/plain-terminal-close.live.ts $env:REMOTE_HELPER_OUT
+
       - name: List the set-up readings in the leg's summary
         if: always()
         shell: pwsh
