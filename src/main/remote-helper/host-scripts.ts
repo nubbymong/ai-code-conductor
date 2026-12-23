@@ -17,7 +17,8 @@ import { hostFlavour, type HostFlavour, type WindowsOuterShell } from './host-fl
 
 /**
  * 2.1.3-beta.39 (containers under machines): an exec that runs INSIDE a container of the machine, through
- * the container engine's own exec: `[sudo ]<engine> exec -i <id> /bin/sh -c '<script>' aicc <values>`. The
+ * the container engine's own exec: `[sudo ]<engine> exec -i <id> /bin/sh -c '<script>' aicc <values>` (the
+ * first contact's: `/bin/sh -s <values>`, its text on the input, execInputHead). The
  * fixed scripts are the same ones, unchanged: only the way in differs. `id` is the container's id, 64
  * lower-case hex, which the machine's own engine gave at this start (container.ts); never a name, so no
  * text of a config or an entry is ever part of the command. `sudo` is how the machine runs its engine:

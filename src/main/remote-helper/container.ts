@@ -7,7 +7,8 @@
  * How it works, and the parts it does NOT add:
  * - Every exec of a container tab is one of today's fixed scripts, run
  *   through the engine's own exec (host-scripts.ts ScriptContainer: `[sudo ]
- *   <engine> exec -i <id> /bin/sh -c '<script>' aicc <values>`). No new
+ *   <engine> exec -i <id> /bin/sh -c '<script>' aicc <values>`; the probe as
+ *   `/bin/sh -s <values>`, its text on the input). No new
  *   program, no new protocol: the holder, the bridge and the helper are the
  *   ones a machine runs, here in the container, in a folder of their own
  *   under the container user's home (0700, checked as on a machine).
