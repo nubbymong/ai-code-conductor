@@ -295,7 +295,6 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     if (at === ref.current || !ref.current?.contains(at)) line.focus({ preventScroll: true })
   }, [toLine, entered, view, keepLine])
 
-
   const services = useMemo(() => (snap?.services ?? []).filter((s) => s.id !== SERVICE_ID.helper), [snap])
   const cards = useMemo(() => {
     // The same reads give the same result (a read already noted keeps its time), so a second pass of this is harmless.
