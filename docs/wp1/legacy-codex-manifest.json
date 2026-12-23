@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-23T19:04:18.667Z",
-  "head": "7a27926d0a2eec81d15882c5b0cec12273f9b756",
-  "tree": "37262cd6181aef965c630f726c2f39d2f86fd067",
+  "generatedAt": "2026-12-23T19:57:00.847Z",
+  "head": "dcd37ead2951e2fb9f23c9dd429484a51b5ff1aa",
+  "tree": "668c671c52a96e7fc8c83ce6fe39e8e25e685bfa",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -5467,7 +5467,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 487,
+      "lineCount": 469,
       "truncated": true
     },
     {
@@ -7293,7 +7293,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 2
+      "lineCount": 10
     },
     {
       "path": "tests/unit/main/registry-handlers-codex-list.test.ts",

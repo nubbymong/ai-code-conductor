@@ -2,7 +2,7 @@
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "manifestPathDigest": "f012ff7e7884e25d838ea392a6c6f9c28af1b22694900028a3ab22a6af59bfd5",
-  "manifestHead": "7a27926d0a2eec81d15882c5b0cec12273f9b756",
+  "manifestHead": "dcd37ead2951e2fb9f23c9dd429484a51b5ff1aa",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -10901,7 +10901,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new 2.1.3-beta.43 test (tests/unit/main/pty-start-failure.test.ts): a terminal start that does not connect is kept with node-pty's reason before its exit and logged by kind, for any assistant's tab, a Codex one among them, and a program that ran and ended is not called a failed start (WP1.2)",
+      "evidence": "new 2.1.3-beta.43 test (tests/unit/main/pty-start-failure.test.ts): a terminal start that does not connect is kept with node-pty's reason before its exit and logged by kind, for any assistant's tab, a Codex one among them, and a program that ran and ended is not called a failed start; it also drives the conformance suites' helper with a stand-in spawn and reads the suites' lines that say how a start stands (WP1.2)",
       "note": "created by issue 870; the library's event emitter stands in, nothing is started"
     },
     {
