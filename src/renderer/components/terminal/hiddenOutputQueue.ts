@@ -85,14 +85,18 @@ export interface HiddenOutputQueue {
    *  all of it follows. */
   flush(): void
   /** Write everything, now, a replay that waits with what followed it: for a
-   *  line of the app's own, which comes after all that was received. */
+   *  line of the app's own, which comes after all that was received. That
+   *  replay takes its size without the parse it waited for: output written
+   *  before it and not yet parsed is then parsed at the holder's width (the
+   *  write order is kept, the width of those lines is not). */
   drain(): void
   /** Write what is queued, and run `then` once xterm has parsed all it was
    *  given (at once when it has): output that comes meanwhile stays queued
    *  and is written after `then`. A later call replaces an earlier one that
    *  still waits. A write xterm refuses, or no word within
    *  SETTLE_WAIT_MAX_MS, runs it all the same. `replay`: `then` writes a
-   *  replay, which is not replaced: a later settle runs it first. */
+   *  replay, which is not replaced: a later settle runs it first, at once,
+   *  as `drain` does. */
   settle(then: () => void, replay?: boolean): void
   /** Something was written to the terminal outside this queue. */
   noteWrite(): void
