@@ -1002,7 +1002,8 @@ describe('a tab started with --agent: the input box\'s named top border (lane L1
   it('a draft under the named top border is not a message you sent: the error above it stays live', () => {
     expect(detectOverload([`❯ task`, ERR, ...box('❯ a draft')].join('\n'), OVERLOAD_PATTERNS)).toBe(true)
     expect(detectOverload(['> task', ERR, ...box('> half a sentence')].join('\n'), OVERLOAD_PATTERNS)).toBe(true)
-    const SAFE = "  API Error: Fable 5's safeguards flagged this message (https://www.anthropic.com/legal/aup)."
+    // With the result marker Claude Code draws (FLT43 PR 6): bare and indented it would be the message's own text.
+    const SAFE = "  \u23bf  API Error: Fable 5's safeguards flagged this message (https://www.anthropic.com/legal/aup)."
     expect(detectSafeguard([`❯ task`, SAFE, ...box('❯ a draft')].join('\n'), SAFEGUARD_PATTERNS)).toBe(true)
   })
 
