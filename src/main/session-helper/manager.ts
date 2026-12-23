@@ -2502,7 +2502,7 @@ export class SessionHelperManager implements MachinesSource {
         const refused = checkLaunch(spec, this.os)
         if (refused) { stays(`the helper would refuse its relay form (${refused.why})`); return undefined }
         relayed = true
-        return { argv: spec.argv, ...(spec.line !== undefined ? { line: spec.line } : {}) }
+        return { argv: spec.argv }
       }
     }
     return route

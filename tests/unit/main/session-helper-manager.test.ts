@@ -4072,21 +4072,6 @@ describe('agent sessions: the CLI\'s tool server through the holder (2.1.3-beta.
     expect(configAsks).toEqual([])
   })
 
-  it('Codex: one cmd.exe line (an npm launcher) is sent as the line the relay form gives, through the same program', async () => {
-    const m = await startedWith(relayManager(), ON_AGENTS)
-    setSessionHelper(m)
-    const id = 'abcdef0123456789abcdefc1'
-    const relayLine = '/d /v:off /s /c ""C:\\Users\\someone\\AppData\\Roaming\\npm\\codex.cmd" --relay-form"'
-    codexAnswer = { args: relayLine }
-    spawnAgentPty(codexTab(id), CMD, NPM_LINE, agentOpts())
-    const sid = heldAgentSessionId(id, 'codex')
-    await until(() => !!helper.holders.get(sid)?.launch, 'the launch')
-    const launch = helper.holders.get(sid)!.launch!
-    expect(launch.argv).toEqual([CMD])
-    expect(launch.line).toBe(nodePtyCommandLine(CMD, relayLine))
-    expect(launchAsks.map((a) => a.launch.args)).toEqual([NPM_LINE])
-  })
-
   it('Codex: the fall-back to the usual start uses the spawn\'s own arguments, never the relay form', async () => {
     const m = await startedWith(relayManager(), ON_AGENTS)
     setSessionHelper(m)

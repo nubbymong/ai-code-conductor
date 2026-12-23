@@ -85,10 +85,10 @@ function pickerExecutables(env: HeldToolLaunch['env']): string[] {
 }
 
 /**
- * The launch's arguments with its `conductor` server started as the helper's
- * relay, in the shape they were given, or why the launch keeps its loopback
- * route (see HeldToolLaunchAnswer). A launch that names none of this
- * session's loopback entries (the tools off) is not touched.
+ * The launch's argument list with its `conductor` server started as the
+ * helper's relay, or why the launch keeps its loopback route (see
+ * HeldToolLaunchAnswer). A launch that names none of this session's loopback
+ * entries (the tools off) is not touched.
  */
 export function codexHeldToolLaunch(sessionId: string, launch: HeldToolLaunch, relay: HeldToolRelay, platform: NodeJS.Platform = process.platform): HeldToolLaunchAnswer {
   const win32 = platform === 'win32'
