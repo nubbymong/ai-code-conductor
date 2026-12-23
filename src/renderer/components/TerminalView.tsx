@@ -855,7 +855,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     // these counts again from 0, and main restarts its count for the session
     // when the generation changes.
     const integrityGeneration = generateId()
-    let bytesReceived = 0, bytesWritten = 0, strippedBytes = 0, ptyResizeCount = 0
+    let bytesReceived = 0
     // 2.1.3-beta.15, plan section C8 (planned for beta.14): a restored terminal
     // whose tab did not reach its holder's size is told that size and the
     // length of its next chunk, its replay (replayAt). That chunk is written
@@ -893,9 +893,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         const size = terminalSize.sent(sessionId)
         window.electronAPI.ptyIntegrity?.report({
           sessionId,
-          bytesReceived, bytesWritten, strippedBytes,
-          cols: size?.cols ?? 0, rows: size?.rows ?? 0,
-          resizeCount: ptyResizeCount,
+          bytesReceived,
+          cols: size?.cols ?? 0,
           generation: integrityGeneration,
         })
       }, 1000)
@@ -1263,7 +1262,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       geometryResync = createGeometryResync({
         getGeometry: () => ({ cols: term?.cols ?? 0, rows: term?.rows ?? 0 }),
         resizePty: (c, r) => {
-          ptyResizeCount += 1
           consoleRepaint?.noteResize()
           try { terminalSize.send(sessionId, c, r) } catch { /* main gone */ }
         },
@@ -1343,7 +1341,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         renderer: () => (webglHandleRef.current?.isActive() ? 'webgl' : 'dom'),
         settle: (then, replay) => { if (hiddenOutput) hiddenOutput.settle(then, replay); else then() },
         before: () => {
-          ptyResizeCount += 1
           // ConPTY repaints the pane on resize: redraw output, not activity.
           // Grace the pill so it doesn't flash (RC8); the main process arms
           // the moon's grace in its own resize handler. (The resume-nudge and
@@ -2205,8 +2202,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       unsubData = window.electronAPI.pty.onData(sessionId, (data) => {
         const filtered = shellOnly ? data : stripCursorSequences(data)
         bytesReceived += data.length
-        strippedBytes += data.length - filtered.length
-        bytesWritten += filtered.length
 
         // The notice names this chunk only: the next one, of its length.
         const at = replayAt
@@ -2239,7 +2234,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             resumeNudgeSuppressUntil = Date.now() + 1500
             const c = term.cols, r = term.rows
             if (c > 0 && r > 2) {
-              ptyResizeCount += 2
               resumeNudgeShrunk = true
               consoleRepaint?.noteResize()
               terminalSize.send(sessionId, c, r - 1)

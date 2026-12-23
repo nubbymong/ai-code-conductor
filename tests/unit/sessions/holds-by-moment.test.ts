@@ -631,7 +631,7 @@ beforeAll(() => {
   for (const d of [project, path.join(h.root, 'profiles', PROFILE), path.join(h.root, 'bin'), path.join(h.root, 'home', '.claude')]) fs.mkdirSync(d, { recursive: true })
   watchdog = new WatchdogManager({ getWindow: () => null, isSessionAlive: () => true, send: () => {} } as never)
   setWatchdogManagerForTest(watchdog)
-  integrity = new PtyIntegrityMonitor({ emit: () => {}, emitDebounceMs: 0 })
+  integrity = new PtyIntegrityMonitor({})
   setPtyIntegrityMonitor(integrity)
   registerPtyHandlers(() => win)
   killHandler = handlers.get('pty:kill')!

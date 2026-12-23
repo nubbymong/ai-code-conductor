@@ -131,15 +131,6 @@ describe('flipping the switch', () => {
     expect(save).not.toHaveBeenCalled()
   })
 
-  it('Show log opens Advanced, and that is the view it keeps', async () => {
-    const c = await mount()
-    await click(c.querySelector('[data-testid="services-view-simple"]'))
-    await click(c.querySelector('[data-service-id="hooks"] .svc-dots'))
-    await click(Array.from(document.querySelectorAll('[role="menuitem"]')).find((b) => b.textContent === 'Show log') ?? null)
-    expect(viewOf(c)).toBe('advanced')
-    expect(lastSaved().servicesView).toBe('advanced')
-  })
-
   it('a save that fails leaves the switch where the user put it', async () => {
     save.mockRejectedValue(new Error('disk'))
     const c = await mount()

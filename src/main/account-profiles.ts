@@ -40,6 +40,7 @@ import type { AccountProfile } from '../shared/account-types'
 import { isAccountActive, defaultAccountName, isCalendarDay, ACCOUNT_NAME_MAX } from '../shared/account-types'
 import { MANAGED_LAUNCH_REFUSAL, launchRefusalText, refusalSentenceOrMessage } from './launch-refusal'
 import type { ProjectGateResult } from '../shared/providers'
+import { logNamesChanged } from './log-facts'
 
 // Shared-directory names junctioned from a profile back to the shared root.
 // Identity files (.credentials.json, .claude.json, statsig, telemetry, caches)
@@ -3018,6 +3019,7 @@ function rewriteProfiles(edit: (entries: unknown[]) => unknown[], top: ProfilesF
   const file = profilesMetaFile()
   fs.mkdirSync(path.dirname(file), { recursive: true })
   atomicWriteSecure(file, JSON.stringify(next, null, 2))
+  logNamesChanged()
   return next
 }
 
@@ -3069,6 +3071,7 @@ export function updateProfilesStrict(edit: (profiles: AccountProfile[]) => boole
   const entries = top.profiles.map((v) => (isProfileRecord(v) ? { ...v } : v))
   if (!edit(entries.filter(isProfileRecord))) return true
   atomicWriteSecure(profilesMetaFile(), JSON.stringify({ ...top, profiles: entries }, null, 2))
+  logNamesChanged()
   return true
 }
 

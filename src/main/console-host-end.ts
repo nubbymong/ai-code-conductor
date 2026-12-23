@@ -50,6 +50,7 @@
 import type { IPty } from 'node-pty'
 import { logInfo } from './debug-logger'
 import { installedHelperPath, parseConsoleHostsAnswer, runHelperFile, type HelperRun } from './console-host-leftovers'
+import { cleanLogHead } from './log-clean'
 
 /** Milliseconds from 1 January 1601 to 1 January 1970 (UTC): a Windows
  *  FILETIME counts steps of 100 ns from the first. */
@@ -218,7 +219,7 @@ async function endConsoleHost(start: Start, proc: IPty): Promise<void> {
     const run = await p.runHelper(helper, ['end-console-host', '--made-from', filetimeOf(start.from - CLOCK_SLACK_MS), '--made-to', filetimeOf(start.to + 1 + CLOCK_SLACK_MS)])
     const notes = run.stderr.trim().slice(0, 1000)
     if (!run.ok) {
-      p.log(`[console-hosts] The session helper could not end the console host of ${which}: ${(run.why || notes || 'no reason given').slice(0, 300)}`)
+      p.log(`[console-hosts] The session helper could not end the console host of ${which}: ${cleanLogHead(run.why || notes || 'no reason given', 300)}`)
       return
     }
     const answer = parseConsoleHostsAnswer(run.stdout)

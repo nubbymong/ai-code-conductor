@@ -36,6 +36,7 @@ import { onGateway, type HooksGatewayLike } from '../hooks/index'
 import { feedEntryOf } from '../hooks/hooks-gateway'
 import { sanitiseTranscriptPath } from '../logging/transcript-discovery'
 import { logWarn } from '../debug-logger'
+import { forTab } from '../log-scope'
 
 /** Where a hook event or a transcript path came from: the hooks gateway, or
  *  a session's holder (the session helper). */
@@ -70,9 +71,12 @@ function endHeard(sessionId: string): void {
 
 /** The entry for any transport: hand one hook event to every consumer. */
 export function hookEvent(e: HookEvent, source: HookSignalSource): void {
-  for (const cb of [...consumers]) {
-    try { cb(e, source) } catch { /* a consumer that throws must not stop the others */ }
-  }
+  // #849: what a consumer writes for an event is that tab's line.
+  forTab(e.sessionId, () => {
+    for (const cb of [...consumers]) {
+      try { cb(e, source) } catch { /* a consumer that throws must not stop the others */ }
+    }
+  })
 }
 
 let transcriptPathSink: ((sessionId: string, path: string) => void) | null = null

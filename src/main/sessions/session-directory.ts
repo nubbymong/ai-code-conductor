@@ -452,6 +452,8 @@ type Slots = { -readonly [K in Exclude<keyof SessionRecord, 'ending'>]: SessionR
   spawnPart: RunPart | null
   /** S2.7: the tab's slot: each provider's bounded tab facts, by the fact's name. */
   tab: Map<ProviderId, Map<string, unknown>> | null
+  /** When the tab's account was last written (setAccount), by the directory's clock; 0: never on this record. */
+  accountAt: number
   /** S2.7, second part: the indexed run, and the order it was first held in (set again it keeps its place, as the
    *  map it replaces kept a key's; let go of and held again it is the newest); the not-indexed mark. */
   indexed: IndexedRun | null; indexedOrder: number
@@ -475,7 +477,7 @@ let underWay: { readonly id: string; readonly own: LaunchOwnFacts; readonly said
 function slots(id: string): Slots {
   let r = records.get(id)
   if (!r) {
-    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null, ending: new Set(), awaitedEnd: null, keysOpen: false, runOrder: 0, startOrder: 0, seqs: 0, spawnSeq: null, keys: new Map(), spawnPart: null, tab: null, indexed: null, indexedOrder: 0, notIndexed: null, account: null, closed: false, transport: null }
+    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null, ending: new Set(), awaitedEnd: null, keysOpen: false, runOrder: 0, startOrder: 0, seqs: 0, spawnSeq: null, keys: new Map(), spawnPart: null, tab: null, indexed: null, indexedOrder: 0, notIndexed: null, account: null, accountAt: 0, closed: false, transport: null }
     records.set(id, r)
   }
   return r
@@ -1017,6 +1019,7 @@ export function setAccount(id: string, account: TabAccount | null): void {
   const r = records.get(id)
   if (!r || r.closed) return
   r.account = account
+  r.accountAt = ++clock
   if (account === null) settle(r)
 }
 
@@ -1027,6 +1030,12 @@ export function setAccount(id: string, account: TabAccount | null): void {
 export function setRunAccount(id: string, accountId: string | undefined): void {
   const provider = records.get(id)?.run?.agent
   if (provider) setAccount(id, accountId ? { provider, id: accountId } : null)
+}
+
+/** When the tab's account was last written, as a number that only ever grows: a later one than before says it has
+ *  been written since, even where it was written as the same account or as none (the app log, log-facts.ts). */
+export function accountWrittenAt(id: string): number {
+  return records.get(id)?.accountAt ?? 0
 }
 
 /** The account the tab runs on, or null: kept from the session's end to the

@@ -15,6 +15,7 @@
  *
  * Names no provider.
  */
+import { forTabClose } from '../log-scope'
 import { killPty } from '../pty-manager'
 import { walkTabClose, type TabCloseCalls } from './release-table'
 import { markTabClosed } from './session-directory'
@@ -26,5 +27,6 @@ const TAB_CLOSE_ROWS: TabCloseCalls = {
 
 /** The tab `sessionId` is closed: its run ends as a close, then what the tab holds goes. */
 export function closeTab(sessionId: string): void {
-  walkTabClose(TAB_CLOSE_ROWS, sessionId)
+  // #849: the app log keeps each run's account, then nothing more of the tab.
+  forTabClose(sessionId, () => walkTabClose(TAB_CLOSE_ROWS, sessionId))
 }

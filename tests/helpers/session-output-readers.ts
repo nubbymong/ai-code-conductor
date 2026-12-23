@@ -23,7 +23,7 @@ export interface OutputReaders {
 export function recordOutputReaders(): OutputReaders {
   const counted: Array<[string, number]> = []
   const fed: Array<[string, string]> = []
-  const monitor = new PtyIntegrityMonitor({ emit: () => {}, emitDebounceMs: 0 })
+  const monitor = new PtyIntegrityMonitor({})
   const record = monitor.recordPtyData.bind(monitor)
   monitor.recordPtyData = (sessionId: string, bytes: number) => { counted.push([sessionId, bytes]); record(sessionId, bytes) }
   setPtyIntegrityMonitor(monitor)

@@ -1,7 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
-import { createInitialHealth, computeThroughput, SERVICE_LOG_CAP } from '../../../src/shared/service-health'
+import { createInitialHealth, computeThroughput } from '../../../src/shared/service-health'
 import type { ThroughputSample } from '../../../src/shared/service-health'
 import { IPC } from '../../../src/shared/ipc-channels'
 
@@ -37,27 +35,6 @@ describe('service-health', () => {
 // The Services event log keeps its newest lines under one cap. It was written
 // out in five places (the hooks and logging supervisors, the registry's merged
 // tail, the MCP server's keeper, the session helper's manager); it is one now.
-describe('the Services log cap is defined once', () => {
-  it('is the 200 lines the panel always kept', () => {
-    expect(SERVICE_LOG_CAP).toBe(200)
-  })
-
-  const KEEPERS = [
-    'src/main/services/service-supervisor.ts',
-    'src/main/logging/log-supervisor.ts',
-    'src/main/services/service-registry.ts',
-    'src/main/services/mcp-relaunch.ts',
-    'src/main/session-helper/manager.ts',
-  ]
-  for (const file of KEEPERS) {
-    it(`${file} takes it from service-health, with no cap of its own`, () => {
-      const src = readFileSync(resolve(__dirname, '../../..', file), 'utf8')
-      expect(src, 'uses the shared cap').toMatch(/\bSERVICE_LOG_CAP\b/)
-      expect(src, 'no cap of its own').not.toMatch(/\b(?:MCP_|ROW_)?LOG_CAP\s*=\s*\d/)
-    })
-  }
-})
-
 describe('computeThroughput', () => {
   const s = (eventsTotal: number, ts: number): ThroughputSample => ({ eventsTotal, ts })
   const cases: Array<{ name: string; prev: ThroughputSample | null; next: ThroughputSample; want: number }> = [

@@ -20,16 +20,14 @@
  *
  * No default export (project convention).
  */
-import { createInitialHealth, SERVICE_ID, SERVICE_LABEL, SERVICE_LOG_CAP, WEEK_ROWS_MAX, type VisionBrowserState } from '../../shared/service-health'
+import { createInitialHealth, SERVICE_ID, SERVICE_LABEL, WEEK_ROWS_MAX, type VisionBrowserState } from '../../shared/service-health'
 import type {
   DiagnosticsSnapshot,
   FreezeEntry,
   HangNotice,
-  PtyIntegritySnapshot,
   ServiceHealth,
   ServiceHost,
   ServiceId,
-  ServiceLogEntry,
   WatchdogMonitorSnapshot,
   WeekRow,
 } from '../../shared/service-health'
@@ -37,8 +35,7 @@ import { stallsLastMin as mainLoopStallsLastMin } from './loop-stall-monitor'
 
 export type ServiceRestartResult = { ok: boolean; reason?: string }
 
-/** What the registry asks of a supervised service: its row with its own log
- *  tail, and a restart. The hooks, logging and usage-index supervisors all
+/** What the registry asks of a supervised service: its row, and a restart. The hooks, logging and usage-index supervisors all
  *  answer this as they are. */
 export interface SupervisedService {
   getDiagnosticsSnapshot: () => DiagnosticsSnapshot
@@ -69,8 +66,6 @@ export interface McpServerState {
   startedAt?: number | null
   /** 2.1.3-beta.38: the relaunches that worked (the row's Restarts). */
   restarts?: number
-  /** 2.1.3-beta.38: the keeper's own log, oldest first. */
-  log?: ServiceLogEntry[]
   /** 2.1.3-beta.42 (#787): where Vision's browser is (vision-switch.ts): Idle
    *  while nothing has needed it. Not a state of the server, so never a fault. */
   browser?: VisionBrowserState
@@ -82,8 +77,6 @@ export interface SessionHelperRowState {
   /** The terminals it holds now. */
   held: number
   lastError: { message: string; ts: number } | null
-  /** 2.1.3-beta.38: one line each time `state` changed, oldest first. */
-  log?: ServiceLogEntry[]
 }
 
 export interface ServiceRegistrySources {
@@ -102,9 +95,6 @@ export interface ServiceRegistrySources {
   mcpRelaunch?: () => ServiceRestartResult
   /** The session helper; null (or absent) while it was never switched on. */
   helper?: () => SessionHelperRowState | null
-  /** PTY integrity is not a service row: it is a block of its own in the
-   *  snapshot, plus lines in the shared log. */
-  pty?: () => { snapshot: PtyIntegritySnapshot; logs: ServiceLogEntry[] } | null
   /** Today's freezes (2.1.3-beta.34 freeze tracking): every build from
    *  2.1.3-beta.40; the snapshot has no list while there are none. */
   freezes?: () => FreezeEntry[] | null
@@ -119,8 +109,7 @@ export interface ServiceRegistrySources {
 }
 
 export interface ServiceRegistry {
-  /** Every row, in the order the panel shows them, with the merged log tail
-   *  and the PTY and Watchdog blocks. */
+  /** Every row, in the order the panel shows them, with the Watchdog block. */
   snapshot: () => DiagnosticsSnapshot
   /** Restart one service by its row id, through whatever owns it. */
   restart: (serviceId: string) => ServiceRestartResult
@@ -128,7 +117,6 @@ export interface ServiceRegistry {
 
 interface RowReading {
   row: ServiceHealth
-  log: ServiceLogEntry[]
   watchdog?: WatchdogMonitorSnapshot
 }
 
@@ -146,10 +134,10 @@ interface ServiceRow {
   asleep?: () => boolean
 }
 
-/** A supervisor's snapshot holds its one row and its log tail. */
+/** A supervisor's snapshot holds its one row. */
 function fromSnapshot(id: string, snap: DiagnosticsSnapshot): RowReading | null {
   const row = snap.services.find((s) => s.id === id)
-  return row ? { row, log: snap.log } : null
+  return row ? { row } : null
 }
 
 function restartVia(id: string, get: () => { manualRestart: (serviceId: string) => ServiceRestartResult } | null): ServiceRestartResult {
@@ -276,7 +264,7 @@ export function createServiceRegistry(sources: ServiceRegistrySources): ServiceR
       host: 'in-process',
       read: () => {
         const m = sources.mcp()
-        return { row: mcpServerRow(m), log: m.log ?? [] }
+        return { row: mcpServerRow(m) }
       },
       // The server lives inside the main process and the open sessions hold
       // connections to it, so a running one is never restarted from here.
@@ -291,7 +279,7 @@ export function createServiceRegistry(sources: ServiceRegistrySources): ServiceR
       host: 'helper',
       read: () => {
         const h = sources.helper?.() ?? null
-        return h ? { row: sessionHelperRow(h), log: h.log ?? [] } : null
+        return h ? { row: sessionHelperRow(h) } : null
       },
       // No restart: each held terminal is a holder of its own, and ending
       // them would end the terminals. The app starts the helper.
@@ -316,7 +304,6 @@ export function createServiceRegistry(sources: ServiceRegistrySources): ServiceR
     snapshot: () => {
       const capturedAt = now()
       const services: ServiceHealth[] = []
-      const log: ServiceLogEntry[] = []
       let watchdog: WatchdogMonitorSnapshot | undefined
       for (const r of rows) {
         let got: RowReading | null
@@ -327,22 +314,8 @@ export function createServiceRegistry(sources: ServiceRegistrySources): ServiceR
           continue
         }
         services.push(got ? got.row : stoppedRow(r))
-        if (!got) continue
-        log.push(...got.log)
-        if (got.watchdog) watchdog = got.watchdog
+        if (got?.watchdog) watchdog = got.watchdog
       }
-      // The PTY block is read the same way: when it cannot be, it is left out
-      // and the log says why, and the rows above still arrive.
-      let pty: { snapshot: PtyIntegritySnapshot; logs: ServiceLogEntry[] } | null = null
-      try {
-        pty = sources.pty?.() ?? null
-      } catch (err) {
-        log.push({ ts: capturedAt, serviceId: 'pty', level: 'error', code: 'pty-read-failed', message: `PTY integrity could not be read: ${reasonOf(err)}` })
-      }
-      if (pty) log.push(...pty.logs)
-      // One tail for every source: oldest first, the newest SERVICE_LOG_CAP kept.
-      log.sort((a, b) => a.ts - b.ts)
-      if (log.length > SERVICE_LOG_CAP) log.splice(0, log.length - SERVICE_LOG_CAP)
       // The main process's own event-loop stalls go on EVERY row: both ways
       // the snapshot leaves (the push and the GET handler) come through here.
       // A child's own stalls arrive on its row over its heartbeat.
@@ -359,8 +332,6 @@ export function createServiceRegistry(sources: ServiceRegistrySources): ServiceR
       return {
         capturedAt,
         services: services.map((s) => ({ ...s, mainLoopStallsLastMin: mainStalls })),
-        log,
-        ...(pty ? { pty: pty.snapshot } : {}),
         ...(watchdog ? { watchdog } : {}),
         ...(freezes && freezes.length > 0 ? { freezes } : {}),
         ...(hang ? { hang } : {}),

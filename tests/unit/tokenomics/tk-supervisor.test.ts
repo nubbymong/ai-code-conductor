@@ -475,11 +475,11 @@ describe('usage index: its Services row', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => { h?.sup.shutdown(); h = undefined; vi.useRealTimers() })
 
-  it('is one Tokenomics row on a utility process, with no log of its own', () => {
+  it('is one Tokenomics row on a utility process, with no list of lines of its own', () => {
     h = harness()
     const snap = h.sup.getDiagnosticsSnapshot()
     expect(snap.services).toHaveLength(1)
-    expect(snap.log).toEqual([])
+    expect('log' in snap).toBe(false)
     const r = snap.services[0]
     expect([r.id, r.label, r.host]).toEqual(['tokenomics', 'Tokenomics', 'utility-process'])
   })

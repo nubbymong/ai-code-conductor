@@ -47,7 +47,7 @@ const WEEK = [{ cause: CAUSE, times: 13, ms: 178_000 }]
 const CALM: DiagnosticsSnapshot = { capturedAt: NOW, services: [{ ...createInitialHealth('hooks', 'Hooks gateway', 'utility-process'), state: 'listening' }], log: [] }
 /** A cause that keeps coming back and that Services has not been opened on: its part says Slow. */
 const RAISED = { ...CALM, week: WEEK, raise: [CAUSE] } as DiagnosticsSnapshot
-const HELPERS: HelperHealthSnapshot = { capturedAt: NOW, since: NOW - 86_400_000, machines: [], events: [] }
+const HELPERS: HelperHealthSnapshot = { capturedAt: NOW, since: NOW - 86_400_000, machines: [] }
 const STATUS = { id: 'this-computer', name: 'This computer', helper: { state: 'ready', version: '0.3.0' }, sessions: [], system: { kind: 'windows', name: 'Windows 11', arch: 'x86-64' } } as MachineStatus
 const snapOf = (findings: unknown[] = []): SentinelStateSnapshot => ({
   lastSeenCcVersion: '2.1.300', analyzing: false, lastAnalysisAt: NOW, lastAnalysisError: null, findings: findings as never,

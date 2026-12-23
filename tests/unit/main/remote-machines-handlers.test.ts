@@ -61,7 +61,8 @@ vi.mock('../../../src/main/remote-helper/manifest', async (importOriginal) => ({
   readBundledHostHelpers: async () => ({ ok: true, helpers: [h.HELPER] }),
 }))
 
-const { registerRemoteMachinesHandlers, REMOTE_NOT_AVAILABLE, REMOTE_STATE_UNREAD, REMOTE_REMOVE_TIMEOUT_MS } = await import('../../../src/main/ipc/remote-machines-handlers')
+const { registerRemoteMachinesHandlers, logMachines, REMOTE_NOT_AVAILABLE, REMOTE_STATE_UNREAD, REMOTE_REMOVE_TIMEOUT_MS } = await import('../../../src/main/ipc/remote-machines-handlers')
+const { setLogNames, forgetLogFacts, lineFacts } = await import('../../../src/main/log-facts')
 const { MACHINES_NOT_APP } = await import('../../../src/main/ipc/machines-handlers')
 const { RemoteMachines } = await import('../../../src/main/remote-helper/machines')
 const { remoteHelperPty, setRemoteMachinesUnavailable } = await import('../../../src/main/remote-helper')
@@ -143,6 +144,21 @@ describe('registerRemoteMachinesHandlers', () => {
       IPC.UPGRADE_MOVE_PLAN, IPC.UPGRADE_MOVE_ANSWER,
     ].sort())
     expect([...handlers.keys()].filter((c) => !c.startsWith('upgrade:move:')).every((c) => c.startsWith('machines:remote:'))).toBe(true)
+  })
+})
+
+describe('the machines the app log names (#849)', () => {
+  it('are read again once the list is there, though a line was written before it', () => {
+    const fields = (): string => lineFacts('[remote-helper] dev@rocky.lan:22 answered', { clean: (t) => t }).fields
+    // As at the app's start: the log is handed the list, and writes a line while the list is empty.
+    h.stored = { v: 1, installId: 'f'.repeat(32), machines: [] }
+    register()
+    setLogNames({ machines: logMachines, accounts: () => [] })
+    expect(fields()).toBe('')
+    h.stored = { v: 1, installId: 'f'.repeat(32), machines: [record()] }
+    register()
+    expect(fields()).toBe('machine=Rocky')
+    forgetLogFacts()
   })
 })
 

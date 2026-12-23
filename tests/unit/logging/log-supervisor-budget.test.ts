@@ -6,6 +6,17 @@ import { LogSupervisor } from '../../../src/main/logging/log-supervisor'
 import type { ForkedTranscriptsWorker } from '../../../src/main/logging/fork-transcripts-worker'
 import { FakeTranscriptsWorkerTransport } from '../../../src/main/logging/log-worker-transport'
 import { IPC } from '../../../src/shared/ipc-channels'
+import { logError, logInfo, logWarn } from '../../../src/main/debug-logger'
+
+/** The app log's lines as written (the suite's stand-in logger), each with its level, oldest first (#849: what the
+ *  service says is a line of the log, one an event; a change of state alone is the state line's, not the supervisor's). */
+const said: Array<[level: string, line: string]> = []
+beforeEach(() => {
+  said.length = 0
+  for (const [f, level] of [[logInfo, 'info'], [logWarn, 'warn'], [logError, 'error']] as const) {
+    vi.mocked(f).mockImplementation((...a: unknown[]) => { said.push([level, a.map(String).join(' ')]) })
+  }
+})
 
 const STABLE_MS = 5 * 60_000
 
@@ -53,7 +64,7 @@ describe('logging service: the restart budget recovers (B9)', () => {
     vi.advanceTimersByTime(1)
     expect(h.health().restartCount).toBe(0)
     expect(h.health().state).toBe('listening')
-    expect(h.sup.getDiagnosticsSnapshot().log.at(-1)?.code).toBe('budget-restored')
+    expect(said.at(-1)).toEqual(['info', '[logs] transcripts worker stable; restart budget restored'])
     expect(h.emitted.some((e) => e.channel === IPC.SERVICE_HEALTH_UPDATE)).toBe(true)
   })
 
@@ -160,7 +171,7 @@ describe('logging service: a replaced worker\'s late ready', () => {
     expect(h.emitted).toEqual([])
     vi.advanceTimersByTime(STABLE_MS + 10) // (worker 3 never says ready: at 2 minutes it is named not answering and is sent pings, which the last check leaves out)
     expect(h.health().restartCount).toBe(2)
-    expect(h.sup.getDiagnosticsSnapshot().log.map((l) => l.code)).not.toContain('budget-restored')
+    expect(said.map((s) => s[1]).filter((l) => l.includes('restart budget restored'))).toEqual([])
     h.ready()                                         // the current worker's own ready is taken
     expect(h.health().state).toBe('listening')
     expect(h.last().t.workerMessages.map((m) => m.type).filter((t) => t !== 'ping')).toEqual(['open', 'run-end'])
@@ -204,9 +215,7 @@ describe('logging service: a fork that fails', () => {
     expect(h.kids[0].kills).toBe(1)
     expect(h.health().state).toBe('crashed')
     expect(h.health().lastError?.message).toBe('fork failed: no fork')
-    expect(h.sup.getDiagnosticsSnapshot().log.at(-1)).toMatchObject({
-      level: 'error', code: 'fork-failed', message: 'transcripts worker could not be forked: no fork',
-    })
+    expect(said.at(-1)).toEqual(['error', '[logs] transcripts worker could not be forked: no fork'])
     vi.advanceTimersByTime(300)
     expect(h.fork).toHaveBeenCalledTimes(3)
     expect(h.health().state).toBe('restarting')
@@ -219,9 +228,7 @@ describe('logging service: a fork that fails', () => {
     h.ready()
     h.last().exit()
     expect(h.health().lastError?.message).toBe('worker exited')
-    expect(h.sup.getDiagnosticsSnapshot().log.at(-1)).toMatchObject({
-      level: 'error', code: 'crashed', message: 'transcripts worker exited unexpectedly',
-    })
+    expect(said).toEqual([])   // an ordinary crash is the state line's
   })
 })
 
@@ -237,6 +244,7 @@ describe('logging service: once degraded, nothing from the dead worker is taken'
     const before = h.sup.getDiagnosticsSnapshot()
     expect(before.services[0].state).toBe('degraded')
     h.emitted.length = 0
+    const written = said.length
     h.last().t.emitToMain({ type: 'health', inFlight: 3, tailing: 1, messagesTotal: 99, dbBytes: 5 })
     h.last().t.emitToMain({ type: 'error', message: 'late' })
     h.last().t.emitToMain({ type: 'log', entry: { level: 'warn', message: 'late' } })
@@ -244,18 +252,18 @@ describe('logging service: once degraded, nothing from the dead worker is taken'
     expect(h.emitted).toEqual([])
     const after = h.sup.getDiagnosticsSnapshot()
     expect(after.services).toEqual(before.services)
-    expect(after.log).toEqual(before.log)
+    expect(said).toHaveLength(written)
   })
 })
 
-// 2.1.3-beta.42 (#824, review finding): the Services overlay draws the service's event log lines and the
-// errors of its queries as they are written, and the row above them already says Transcripts. So the lines
-// say transcripts worker and indexing, never logging.
-describe('the transcripts service says Transcripts and Indexing in what the Services overlay draws (#824)', () => {
+// 2.1.3-beta.42 (#824, review finding): the service's lines and the errors of its queries are read by the
+// user as they are written, and its row already says Transcripts. So the lines say transcripts worker and
+// indexing, never logging.
+describe('the transcripts service says Transcripts and Indexing in its lines and errors (#824)', () => {
   let h: ReturnType<typeof harness> | undefined
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => { h?.sup.shutdown(); h = undefined; vi.useRealTimers() })
-  const lines = () => h!.sup.getDiagnosticsSnapshot().log.map((l) => l.message)
+  const lines = () => said.map((s) => s[1])
 
   it('the lines of a worker that starts, crashes, comes back and keeps running', () => {
     h = harness()
@@ -264,14 +272,7 @@ describe('the transcripts service says Transcripts and Indexing in what the Serv
     vi.advanceTimersByTime(300)
     h.ready()
     vi.advanceTimersByTime(STABLE_MS)
-    expect(lines()).toEqual([
-      'transcripts worker forked (restart 0)',
-      'transcripts worker ready (DB open)',
-      'transcripts worker exited unexpectedly',
-      'transcripts worker forked (restart 1)',
-      'transcripts worker ready (DB open)',
-      'transcripts worker stable; restart budget restored',
-    ])
+    expect(lines()).toEqual(['[logs] transcripts worker stable; restart budget restored'])
   })
 
   it('the line of a worker that is given up on says indexing is degraded, and that runs will not be recorded', () => {
@@ -280,18 +281,13 @@ describe('the transcripts service says Transcripts and Indexing in what the Serv
     h.last().exit(); vi.advanceTimersByTime(300); h.ready()
     h.last().exit(); vi.advanceTimersByTime(5000)
     expect(h.health().state).toBe('degraded')
-    expect(h.sup.getDiagnosticsSnapshot().log.at(-1)).toMatchObject({
-      level: 'error', code: 'degraded',
-      message: 'transcripts worker failed to recover after 1 restarts; indexing degraded (runs will not be recorded)',
-    })
+    expect(said.at(-1)).toEqual(['error', '[logs] transcripts worker failed to recover after 1 restarts; indexing degraded (runs will not be recorded)'])
   })
 
   it('the line of a buffer that overflowed while the worker was down', () => {
     h = harness({ bufferCapBytes: 600 })
     for (const id of ['a', 'b', 'c']) h.sup.runStart({ sessionId: id } as never)
-    expect(h.sup.getDiagnosticsSnapshot().log.at(-1)).toMatchObject({
-      level: 'warn', code: 'buffer-overflow', message: 'while-down buffer exceeded 600B: dropped 1 oldest message(s)',
-    })
+    expect(said.at(-1)).toEqual(['warn', '[logs] while-down buffer exceeded 600B: dropped 1 oldest message(s)'])
   })
 
   it('the errors of a query: the worker is not there, it ran out of time, it exited with the query in flight, the app is quitting', async () => {

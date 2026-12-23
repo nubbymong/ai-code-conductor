@@ -50,11 +50,9 @@ import {
 import {
   HELPER_HEALTH_ASK_TIMEOUT_MS,
   HELPER_HEALTH_CLOSED_EVERY_MS,
-  HELPER_HEALTH_EVENTS_MAX,
   HELPER_HEALTH_OPEN_EVERY_MS,
   HELPER_HEALTH_THIS_COMPUTER,
   HELPER_HEALTH_WATCH_MS,
-  type HelperHealthEvent,
   type HelperHealthMachine,
   type HelperHealthSnapshot,
 } from '../shared/service-health'
@@ -190,7 +188,10 @@ export interface HelperHealthOptions {
   /** When a tab gave up its link to each machine (linksGivenUp, the default). */
   givenUp?: () => ReadonlyMap<string, number>
   now?: () => number
+  /** A warning: a helper that gives no report, a pass that failed. */
   log?: (line: string) => void
+  /** A line that says all is well: a machine's first report, and its report back. */
+  note?: (line: string) => void
 }
 
 function keyOf(link: HolderLink): string {
@@ -220,16 +221,17 @@ export class HelperHealthCollector {
   /** When each machine last had a link open (HELPER_HEALTH_THIS_COMPUTER or a device id). */
   private readonly linked = new Map<string, number>()
   private readonly hadReport = new Map<string, boolean>()
-  private events: HelperHealthEvent[] = []
   private watchedAt = Number.NEGATIVE_INFINITY
   private timer: ReturnType<typeof setTimeout> | undefined
   private readonly now: () => number
   private readonly log: (line: string) => void
+  private readonly note: (line: string) => void
   private readonly since: number
 
   constructor(private readonly o: HelperHealthOptions) {
     this.now = o.now ?? (() => Date.now())
     this.log = o.log ?? (() => { /* none */ })
+    this.note = o.note ?? (() => { /* none */ })
     this.since = this.now()
   }
 
@@ -317,7 +319,7 @@ export class HelperHealthCollector {
     }
     const waits = [...this.holders.values()].map((h) => h.waiting).filter((w): w is Promise<void> => w !== null)
     await Promise.all(waits)
-    this.noteEvents()
+    this.noteReports()
   }
 
   private ask(h: HolderState, now: number): void {
@@ -378,18 +380,17 @@ export class HelperHealthCollector {
     void wait.then(() => { if (h.waiting === wait) h.waiting = null })
   }
 
-  /** A machine's first report this run, its reports gone, and back. */
-  private noteEvents(): void {
-    const ts = this.now()
+  /** A machine's first report this run and its report back, as lines; its reports gone is said by the holder that gave
+   *  none (noReport). What is kept is whether it had a report and has none now (the snapshot's stoppedReporting). */
+  private noteReports(): void {
     for (const m of this.machines()) {
       if (m.holders === 0 || m.holders === m.older) continue
       const has = m.answered > 0
       const before = this.hadReport.get(m.id)
-      const kind: HelperHealthEvent['kind'] | null = has && before === undefined ? 'first-report' : has && before === false ? 'report-back' : !has && before === true ? 'no-report' : null
       if (before !== undefined || has) this.hadReport.set(m.id, has)
-      if (kind) this.events.push({ ts, machine: m.id, kind, held: m.held })
+      if (has && before === undefined) this.note(`[helper-health] ${m.id}: first report`)
+      if (has && before === false) this.note(`[helper-health] ${m.id}: reporting again`)
     }
-    if (this.events.length > HELPER_HEALTH_EVENTS_MAX) this.events = this.events.slice(-HELPER_HEALTH_EVENTS_MAX)
   }
 
   private machines(): HelperHealthMachine[] {
@@ -435,6 +436,7 @@ export class HelperHealthCollector {
         history: { cpu: addHistories(reports.map((r) => r.history.cpu)), mem: addHistories(reports.map((r) => r.history.mem)) },
         linkedAt: this.linked.get(id) ?? null,
         lostAt: this.lostAt(id, given),
+        stoppedReporting: this.hadReport.get(id) === false,
       }
     })
   }
@@ -454,7 +456,7 @@ export class HelperHealthCollector {
   /** The figures as they stand: this computer first, then each machine. */
   snapshot(): HelperHealthSnapshot {
     this.refresh()
-    return { capturedAt: this.now(), since: this.since, machines: this.machines(), events: [...this.events] }
+    return { capturedAt: this.now(), since: this.since, machines: this.machines() }
   }
 
   /** Asks in the background at the closed cadence (or the open one while the

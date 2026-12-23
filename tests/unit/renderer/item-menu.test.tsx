@@ -1172,7 +1172,7 @@ function services(): void {
     watchdog: { activeSessions: 0, waitingSessions: 0, silentSessions: 0, throttle: { stallsLastMin: 0, tickMs: 5000 }, sessions: [] },
   } as unknown as DiagnosticsSnapshot
   const helpers = {
-    capturedAt: NOW, since: NOW - 86_400_000, events: [],
+    capturedAt: NOW, since: NOW - 86_400_000,
     machines: [{ id: 'this-computer', holders: 1, answered: 1, older: 0, held: 1, cpu: 5, mem: 1, up: 1000, started: NOW - 1000, errors: 0, version: [0, 3, 0], readAt: NOW, history: { cpu: [], mem: [] }, linkedAt: NOW, lostAt: null }],
   } as unknown as HelperHealthSnapshot
   ;(window as any).electronAPI = {

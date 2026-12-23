@@ -94,7 +94,7 @@ import { registerConfigHandlers } from './ipc/config-handlers'
 import { registerAccountProfilesHandlers } from './ipc/account-profiles-handlers'
 import { registerAccountsHandlers } from './ipc/accounts-handlers'
 import { migrateProfilesToHomeLayout, cleanupSessionHomes, syncPrimaryCredentialsWithGlobal, repairSharedProjectJunctions, startOwnerOnlyCredentialFolders, hardenDirsAheadOfExit, getPrimaryProfileId, getProfilesRoot, getProfileConfigDir, isValidProfileId } from './account-profiles'
-import { updateProfilesStrict } from './account-profiles'
+import { listProfiles, updateProfilesStrict } from './account-profiles'
 import { initSessionAccounts, SESSION_ACCOUNTS_FILE } from './session-accounts'
 import { initConfigAccounts, seedConfigAccountsOnLoad, forgetConfigsNotIn, CONFIG_ACCOUNTS_FILE } from './config-accounts'
 import { initTabLaunchAccounts, TAB_LAUNCH_ACCOUNTS_FILE } from './remote-helper/tab-launch-account'
@@ -116,11 +116,11 @@ import { registerGitHubHandlers } from './ipc/github-handlers'
 import { registerHooksHandlers } from './ipc/hooks-handlers'
 import { registerServiceHealthHandlers } from './ipc/service-health-handlers'
 import { registerMachinesHandlers, getMachinesSource } from './ipc/machines-handlers'
-import { registerRemoteMachinesHandlers } from './ipc/remote-machines-handlers'
+import { logMachines, registerRemoteMachinesHandlers } from './ipc/remote-machines-handlers'
 import { initSessionHelper, setClaudeVersionSource, applySessionHelperSettings, noteSessionHelperTabs, noteSessionHelperWindow, shutdownSessionHelper, holdQuitForSessionHelper, sessionHelperServiceState, sessionHelperKeptIds, sessionHelperKeptHookFolders, loadOrHelperRecords } from './session-helper/app-wiring'
 import { endLeftoverConsoleHostsAtStart } from './console-host-leftovers'
 import { createServiceRegistry, createServiceStateLog } from './services/service-registry'
-import { PtyIntegrityMonitor, setPtyIntegrityMonitor, getPtyIntegrityMonitor } from './services/pty-integrity-monitor'
+import { PtyIntegrityMonitor, setPtyIntegrityMonitor } from './services/pty-integrity-monitor'
 import { registerProviderAccountsHandlers } from './ipc/provider-accounts-handlers'
 import { registerProgramUpdateHandlers } from './ipc/program-update-handlers'
 import { registerCodexReviewHandlers } from './ipc/codex-review-handlers'
@@ -185,8 +185,12 @@ import { PROVIDER_IDS } from '../shared/providers/ids'
 
 import { migrateRegistryKeys } from './registry'
 import { installGlobalErrorHandlers, logInfo, logWarn, logError, closeDebugLogger, getLogDir, writeLogNow } from './debug-logger'
+import { logAt } from './log-at'
 import { createCloseCoordinator, onAllWindowsClosed } from './window-close-coordinator'
 import { trackIpcCalls, watchIpcMessages } from './ipc-call-tracking'
+import { logNamesChanged, setLogNames } from './log-facts'
+import { accountAliasesOf } from './remote-helper/host-accounts'
+import { canonicaliseEmail } from '../shared/account-chip-color'
 
 // Install global error handlers that log to file
 installGlobalErrorHandlers()
@@ -736,6 +740,7 @@ if (!gotTheLock) {
         // check the profile handlers' Make inactive makes).
         legacyRecordInUse: (id, legacyId) => id === 'claude' && sessionsOnProfile(legacyId).length > 0,
       })
+      getAccountsService()?.subscribe(logNamesChanged)
       // A resources directory chosen after start (first-run setup) moves the
       // registry with it before anything reads or reconciles it.
       onResourcesDirectoryChanged((dir) => { void followResourcesDirectory(dir) })
@@ -745,6 +750,19 @@ if (!gotTheLock) {
     } catch (err) {
       logError('[main] accounts service start failed:', err)
     }
+    // #849: the names the app log says for machines and accounts.
+    setLogNames({
+      machines: logMachines,
+      accounts: () => {
+        const settings = readConfigChecked<Record<string, unknown>>('settings', { quarantineUnparseable: false, kept: true })
+        const aliases = settings.outcome === 'ok' ? accountAliasesOf(settings.value) : undefined
+        const snapshot = getAccountsService()?.snapshot()
+        return [
+          ...listProfiles().map((p) => ({ id: p.id, name: p.name, address: p.accountEmail, alias: p.accountEmail ? aliases?.[canonicaliseEmail(p.accountEmail)] : undefined })),
+          ...(snapshot?.accounts ?? []).map((a) => ({ id: a.id, name: snapshot?.identities.find((i) => i.id === a.identityId)?.friendlyName })),
+        ]
+      },
+    })
     // 2.1.3-beta.31 (#534): the record of the sessions the app started and
     // the account each runs on (session-accounts.ts), before any window can
     // save its tabs. Nothing is read until something asks.
@@ -1022,6 +1040,7 @@ if (!gotTheLock) {
       // #266 MAJOR-2: unticking the watchdog must tear down RUNNING watchers.
       // Each in its own try: a failure in one never skips the other.
       onSettingsSaved: () => {
+        logNamesChanged() // the account names the user gave live in the settings (#849)
         try { getWatchdogManager()?.applySettings() } catch (err) { logError('[main] watchdog settings apply failed:', err) }
         // WP2 6d: a provider's saved on/off may have changed (the Providers
         // switch, onboarding, Settings): the accounts snapshot says so now, and
@@ -1217,9 +1236,6 @@ if (!gotTheLock) {
       // The MCP server row also says where Vision's browser is (2.1.3-beta.42, #787): Idle while nothing has needed it.
       mcp: () => ({ ...mcpKeeper.state(), browser: visionBrowserState() }),
       mcpRelaunch: () => mcpKeeper.relaunch(),
-      // PTY-integrity monitor (D1 diagnostics). Lives in main; not a service
-      // row, a block of its own in the same snapshot.
-      pty: () => getPtyIntegrityMonitor()?.diagnostics() ?? null,
       // The session helper (2.1.3-beta.6): its state and how many terminals it holds.
       helper: () => sessionHelperServiceState(),
       // Today's freezes (2.1.3-beta.34): every build from 2.1.3-beta.40 (freeze-record.ts).
@@ -1239,7 +1255,7 @@ if (!gotTheLock) {
     }
     // The browser starts at a vision call and ends when it is not used (vision-switch.ts): each change is pushed to Services.
     onVisionBrowserChange(() => { try { pushDiagnostics() } catch { /* the next push carries it */ } })
-    const ptyMonitor = new PtyIntegrityMonitor({ emit: pushDiagnostics })
+    const ptyMonitor = new PtyIntegrityMonitor({ say: logAt })
     setPtyIntegrityMonitor(ptyMonitor)
     // Before any tab can spawn (this callback runs through without a wait):
     // with the setting on, terminals a crash left held are kept for their tabs.

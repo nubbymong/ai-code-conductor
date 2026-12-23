@@ -1,6 +1,5 @@
 import { HooksGateway } from '../hooks/hooks-gateway'
 import { LoopStallMonitor } from './loop-stall-monitor'
-import { SERVICE_ID } from '../../shared/service-health'
 import type { HooksGatewayOptions } from '../hooks/hooks-gateway'
 import type { HostTransport } from './service-transport'
 import type { HookEvent, HooksGatewayStatus } from '../../shared/hook-types'
@@ -59,11 +58,10 @@ export function createHooksHost(transport: HostTransport, opts?: CreateHooksHost
   })
   gateway.subscribe((entry) => { transport.post({ type: 'event', entry }) })
 
-  // Forward a small set of operationally-useful child events to the diagnostics
-  // ring. Metadata-only (never hook bodies). `Date.now()` is fine here -- this is
-  // a real child process, NOT a workflow script.
+  // Forward a small set of operationally-useful child events to main's log.
+  // Metadata-only (never hook bodies).
   const postLog = (level: 'info' | 'warn' | 'error', code: string, message: string) =>
-    transport.post({ type: 'log', entry: { ts: Date.now(), serviceId: SERVICE_ID.hooks, level, code, message } })
+    transport.post({ type: 'log', entry: { level, code, message } })
 
   // Declared ahead of the message handler so the 'stop' case can tear them
   // down explicitly (review nit on 3bddbaa: unref alone leaves the monitor
@@ -106,7 +104,7 @@ export function createHooksHost(transport: HostTransport, opts?: CreateHooksHost
           if (s.listening && s.port != null) {
             transport.post({ type: 'bound', port: s.port, pid: process.pid })
           } else {
-            postLog('error', 'bind-failed', s.error ?? 'bind-failed')
+            // Main writes the line for it (service-supervisor.ts), so no log entry goes with it.
             transport.post({ type: 'bind-failed', error: s.error ?? 'bind-failed' })
           }
         })

@@ -34,7 +34,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
-import type { DiagnosticsSnapshot, HelperHealthEvent, HelperHealthMachine, HelperHealthSnapshot } from '../../../src/shared/service-health'
+import type { DiagnosticsSnapshot, HelperHealthMachine, HelperHealthSnapshot } from '../../../src/shared/service-health'
 import { createInitialHealth, HELPER_HEALTH_THIS_COMPUTER } from '../../../src/shared/service-health'
 import type { MachineStatus } from '../../../src/shared/machines'
 import type { RemoteMachineView } from '../../../src/shared/remote-machines'
@@ -49,7 +49,7 @@ const NOW = 1_765_200_000_000
 function reading(over: Partial<HelperHealthMachine> & { id: string }): HelperHealthMachine {
   return {
     holders: 0, answered: 0, older: 0, held: 0, cpu: null, mem: null, up: null, started: null, errors: 0, version: null, readAt: null,
-    history: { cpu: [], mem: [] }, linkedAt: over.holders ? NOW : null, lostAt: null,
+    history: { cpu: [], mem: [] }, linkedAt: over.holders ? NOW : null, lostAt: null, stoppedReporting: false,
     ...over,
   }
 }
@@ -66,15 +66,12 @@ function status(): MachineStatus {
   return { id: 'this-computer', name: 'This computer', helper: { state: 'ready', version: '0.3.0' }, sessions: [], system: { kind: 'windows', name: 'Windows 11', arch: 'x86-64' } } as MachineStatus
 }
 
-const event = (machine: string, kind: HelperHealthEvent['kind']): HelperHealthEvent => ({ ts: NOW - 1000, machine, kind, held: 1 })
-
 /** The cards for a computer whose own helper answers, and the given machines and readings. */
-function cardsOf(o: { machines?: RemoteMachineView[]; readings?: HelperHealthMachine[]; events?: HelperHealthEvent[]; local?: Partial<HelperHealthMachine>; endedTabs?: ReadonlyMap<string, number> } = {}) {
+function cardsOf(o: { machines?: RemoteMachineView[]; readings?: HelperHealthMachine[]; local?: Partial<HelperHealthMachine>; endedTabs?: ReadonlyMap<string, number> } = {}) {
   const helpers: HelperHealthSnapshot = {
     capturedAt: NOW,
     since: NOW - 86_400_000,
     machines: [reading({ id: HELPER_HEALTH_THIS_COMPUTER, holders: 1, answered: 1, held: 1, ...o.local }), ...(o.readings ?? [])],
-    events: o.events ?? [],
   }
   return helperCards({ helpers, status: status(), machines: o.machines ?? [], platform: 'win32', ...(o.endedTabs ? { endedTabs: o.endedTabs } : {}) })
 }
@@ -271,7 +268,7 @@ describe('This computer\'s card that needs the user, with a held tab', () => {
     // A row that is down says not installed where the status does, else failed (liveHelperState).
     const helperRow = { ...createInitialHealth('helper', 'Session helper', 'utility-process'), state: 'crashed' } as never
     const cards = helperCards({
-      helpers: { capturedAt: NOW, since: NOW - 86_400_000, machines: [], events: [] },
+      helpers: { capturedAt: NOW, since: NOW - 86_400_000, machines: [] },
       status: { ...status(), helper: { state: live, version: '0.3.0' } } as MachineStatus,
       machines: [],
       helperRow,
@@ -289,37 +286,37 @@ describe('a helper that stops reporting', () => {
   const cardOf = (cards: ReturnType<typeof cardsOf>, key = 'did-build') => cards.find((x) => x.key === key)!
 
   it('reads "not reporting" on its card once it has reported and no holder answers now', () => {
-    const cards = cardsOf({ machines, readings: [silent()], events: [event('did-build', 'first-report'), event('did-build', 'no-report')] })
+    const cards = cardsOf({ machines, readings: [silent({ stoppedReporting: true })] })
     expect(cardOf(cards).state).toEqual({ tone: 'needs', word: 'not reporting' })
   })
 
   it('gives the amber machine part "Not reporting" with a tab there, and none without one', () => {
-    const cards = cardsOf({ machines, readings: [silent()], events: [event('did-build', 'no-report')] })
+    const cards = cardsOf({ machines, readings: [silent({ stoppedReporting: true })] })
     expect(partsOf(cards, [], machines)).toEqual([])
     expect(partsOf(cards, [REMOTE_TAB], machines)).toMatchObject([{ key: 'did-build', state: 'not-reporting', word: 'Not reporting', tabs: [{ id: 't1', name: 'demo-session' }] }])
   })
 
-  it('is not news before the first report has been read (no event yet)', () => {
-    const cards = cardsOf({ machines, readings: [silent()], events: [] })
+  it('is not news before the first report has been read', () => {
+    const cards = cardsOf({ machines, readings: [silent()] })
     expect(cardOf(cards).state).toEqual({ tone: 'ok', word: 'healthy' })
     expect(partsOf(cards, [REMOTE_TAB], machines)).toEqual([])
   })
 
   it('a report back clears it', () => {
-    const cards = cardsOf({ machines, readings: [silent({ answered: 1, held: 1 })], events: [event('did-build', 'no-report'), event('did-build', 'report-back')] })
+    const cards = cardsOf({ machines, readings: [silent({ answered: 1, held: 1 })] })
     expect(cardOf(cards).state).toEqual({ tone: 'ok', word: 'healthy' })
     expect(partsOf(cards, [REMOTE_TAB], machines)).toEqual([])
   })
 
   it('is not an older helper that never offered a report, nor a helper that answers', () => {
-    const older = cardsOf({ machines, readings: [silent({ older: 1 })], events: [event('did-build', 'no-report')] })
+    const older = cardsOf({ machines, readings: [silent({ older: 1, stoppedReporting: true })] })
     expect(cardOf(older).state.word).toBe('healthy')
-    const answering = cardsOf({ machines, readings: [silent({ answered: 1 })], events: [event('did-build', 'no-report')] })
+    const answering = cardsOf({ machines, readings: [silent({ answered: 1, stoppedReporting: true })] })
     expect(cardOf(answering).state.word).toBe('healthy')
   })
 
   it('on this computer: the machine part only with a tab whose link its helper holds', () => {
-    const cards = cardsOf({ local: { answered: 0 }, events: [event(HELPER_HEALTH_THIS_COMPUTER, 'no-report')] })
+    const cards = cardsOf({ local: { answered: 0, stoppedReporting: true } })
     expect(cardOf(cards, HELPER_HEALTH_THIS_COMPUTER).state).toEqual({ tone: 'needs', word: 'not reporting' })
     expect(partsOf(cards, [LOCAL_TAB], [])).toEqual([])
     expect(partsOf(cards, [LOCAL_TAB], [], { t2: { terminal: 1, off: false, pressed: false } })).toMatchObject([
@@ -328,14 +325,14 @@ describe('a helper that stops reporting', () => {
   })
 
   it('Unreachable (a tab that gave up its link) outranks Not reporting on a machine', () => {
-    const cards = cardsOf({ machines, readings: [silent()], events: [event('did-build', 'no-report')] })
+    const cards = cardsOf({ machines, readings: [silent({ stoppedReporting: true })] })
     const parts = machinePartsOf({ incidents: { t1: { word: 'gaveup', terminal: 1, since: NOW, shown: true } }, sessions: [REMOTE_TAB], machines, heldLinks: {}, cards, platform: 'win32' })
     expect(parts).toMatchObject([{ state: 'unreachable' }])
   })
 
   it('a card that says unreachable while a holder answers is no Not reporting either: a machine whose Check failed but whose link is up says nothing', () => {
     const lost = [added({ did: 'did-build', reachable: false })]
-    const cards = cardsOf({ machines: lost, readings: [silent()], events: [event('did-build', 'no-report')] })
+    const cards = cardsOf({ machines: lost, readings: [silent({ stoppedReporting: true })] })
     expect(cardOf(cards).state).toEqual({ tone: 'needs', word: 'unreachable' })
     expect(partsOf(cards, [ENDED_TAB], lost)).toEqual([])
   })
@@ -350,8 +347,8 @@ describe('the Services part and a card that needs the user', () => {
   })
 
   function mockApi(machines: RemoteMachineView[]): void {
-    const snap: DiagnosticsSnapshot = { capturedAt: 1, services: [{ ...createInitialHealth('hooks', 'Hooks gateway', 'utility-process'), state: 'listening' }, { ...createInitialHealth('helper', 'Session helper', 'utility-process'), state: 'listening' }], log: [] }
-    const held: HelperHealthSnapshot = { capturedAt: NOW, since: NOW - 86_400_000, machines: [reading({ id: HELPER_HEALTH_THIS_COMPUTER, holders: 1, answered: 1, held: 1 })], events: [] }
+    const snap: DiagnosticsSnapshot = { capturedAt: 1, services: [{ ...createInitialHealth('hooks', 'Hooks gateway', 'utility-process'), state: 'listening' }, { ...createInitialHealth('helper', 'Session helper', 'utility-process'), state: 'listening' }] }
+    const held: HelperHealthSnapshot = { capturedAt: NOW, since: NOW - 86_400_000, machines: [reading({ id: HELPER_HEALTH_THIS_COMPUTER, holders: 1, answered: 1, held: 1 })] }
     ;(globalThis as any).window.electronAPI = {
       serviceHealth: { get: vi.fn().mockResolvedValue(snap), restart: vi.fn(), onUpdate: vi.fn().mockReturnValue(() => {}), helpers: vi.fn().mockResolvedValue(held) },
       machines: { status: vi.fn().mockResolvedValue(status()), remote: { state: vi.fn().mockResolvedValue({ machines }) } },

@@ -10,16 +10,15 @@
  *  - a press while a relaunch runs, or while the server runs, starts nothing;
  *  - each change of the row is pushed to the Services view.
  *
- * 2.1.3-beta.38 (Agent tools and Services events): the keeper keeps a short
- * log of its own, in the supervised rows' shape and under their cap (a start
- * that worked with its port, a start that failed with the row's reason,
- * Relaunch asked, relaunched, stopped), counts the relaunches that worked and
- * keeps the time of the last start: the row's Restarts and Up.
+ * 2.1.3-beta.38 (Agent tools and Services events): the keeper counts the
+ * relaunches that worked and keeps the time of the last start: the row's
+ * Restarts and Up. What happened to the server is a line of the app log
+ * (#849): the server says its own start, the keeper a start that failed and a
+ * Relaunch asked or done, and the row's state line the rest.
  */
 import { describe, it, expect, vi } from 'vitest'
 import { createMcpKeeper, mcpStartReason, type McpKeeperDeps } from '../../../src/main/services/mcp-relaunch'
-import { SERVICE_LOG_CAP } from '../../../src/shared/service-health'
-import { createServiceRegistry, mcpServerRow } from '../../../src/main/services/service-registry'
+import { createServiceRegistry, createServiceStateLog, mcpServerRow } from '../../../src/main/services/service-registry'
 
 const inUse = (port: number) => Object.assign(new Error(`listen EADDRINUSE: address already in use 127.0.0.1:${port}`), { code: 'EADDRINUSE' })
 
@@ -167,33 +166,33 @@ describe('the MCP server keeper: Relaunch', () => {
   })
 })
 
-describe('the MCP server keeper: its log, its restarts and its start time (2.1.3-beta.38)', () => {
-  /** A rig whose clock the test moves. */
+describe('the MCP server keeper: its restarts and its start time (2.1.3-beta.38)', () => {
+  /** A rig whose clock the test moves, with every line the keeper writes. */
   function timed() {
     let clock = 5_000
-    const r = rig({ now: () => clock })
-    return { ...r, at: (t: number) => { clock = t } }
+    const lines: string[] = []
+    const r = rig({ now: () => clock, logInfo: (line) => lines.push(line), logError: (line) => lines.push(line) })
+    return { ...r, lines, at: (t: number) => { clock = t } }
   }
-  const lines = (r: ReturnType<typeof rig>) => r.keeper.state().log!.map((e) => [e.ts, e.serviceId, e.level, e.code, e.message])
 
-  it('a start that works: one line with its port; Up counts from it, and no restart is counted', async () => {
+  it('a start that works: Up counts from it, no restart is counted, and the keeper writes no line of its own', async () => {
     const r = timed()
     const started = r.keeper.start()
     r.at(6_000)
     r.settle().ok()
     await started
-    expect(lines(r)).toEqual([[6_000, 'mcp', 'info', 'started', 'on port 43917']])
+    expect(r.lines).toEqual([])   // the server says its own start (conductor-mcp-server.ts)
     expect(r.keeper.state()).toMatchObject({ startedAt: 6_000, restarts: 0 })
     const row = mcpServerRow(r.keeper.state())
     expect([row.startedAt, row.restartCount]).toEqual([6_000, 0])
   })
 
-  it('a start that fails: one line with the reason the row shows, and no start time', async () => {
+  it('a start that fails: one line with the reason, and no start time', async () => {
     const r = timed()
     const started = r.keeper.start()
     r.settle().fail(inUse(43917))
     await started
-    expect(lines(r)).toEqual([[5_000, 'mcp', 'error', 'start-failed', 'Port 43917 is in use']])
+    expect(r.lines).toEqual(['[main] Conductor MCP server startup failed: listen EADDRINUSE: address already in use 127.0.0.1:43917'])
     expect(r.keeper.state().startedAt).toBeNull()
     expect(mcpServerRow(r.keeper.state()).startedAt).toBeNull()
   })
@@ -203,6 +202,7 @@ describe('the MCP server keeper: its log, its restarts and its start time (2.1.3
     const first = r.keeper.start()
     r.settle().fail(inUse(43917))
     await first
+    r.lines.length = 0
     r.at(7_000)
     expect(r.keeper.relaunch()).toEqual({ ok: true })
     expect(r.keeper.relaunch()).toEqual({ ok: false, reason: 'busy' })
@@ -215,81 +215,33 @@ describe('the MCP server keeper: its log, its restarts and its start time (2.1.3
     r.settle().ok()
     await flush()
     expect(r.keeper.relaunch()).toEqual({ ok: false, reason: 'running' })
-    expect(lines(r)).toEqual([
-      [5_000, 'mcp', 'error', 'start-failed', 'Port 43917 is in use'],
-      [7_000, 'mcp', 'info', 'relaunch', 'asked'],
-      [7_000, 'mcp', 'error', 'start-failed', 'Port 43917 is in use'],
-      [8_000, 'mcp', 'info', 'relaunch', 'asked'],
-      [9_000, 'mcp', 'info', 'relaunched', 'on port 43917'],
+    expect(r.lines).toEqual([
+      '[mcp] Conductor MCP server relaunch asked',
+      '[main] Conductor MCP server relaunch failed: listen EADDRINUSE: address already in use 127.0.0.1:43917',
+      '[mcp] Conductor MCP server relaunch asked',
+      '[mcp] Conductor MCP server relaunched on port 43917',
     ])
     expect(r.keeper.state()).toMatchObject({ restarts: 1, startedAt: 9_000 })
     const row = mcpServerRow(r.keeper.state())
     expect([row.state, row.port, row.startedAt, row.restartCount]).toEqual(['listening', 43917, 9_000, 1])
   })
 
-  it('a server that stops while the app runs: one stopped line at the next read, none for a read that changes nothing; no Up while it is down', async () => {
+  it('a server that stops while the app runs: the next read shows it stopped, with no Up', async () => {
     const r = timed()
     const started = r.keeper.start()
     r.settle().ok()
     await started
-    // The server stops at 10 s; nothing tells the keeper, which sees it at the
-    // next read (12 s), so the line carries the read's time, not the stop's.
-    r.at(10_000)
     r.setUp(false)
-    r.at(12_000)
-    r.keeper.state()
-    r.keeper.state()
-    expect(lines(r).slice(1)).toEqual([[12_000, 'mcp', 'warn', 'stopped', 'on port 43917']])
     const row = mcpServerRow(r.keeper.state())
     expect([row.state, row.startedAt, row.restartCount]).toEqual(['stopped', null, 0])
-    expect(lines(r)).toHaveLength(2)
-  })
-
-  // The panel draws a line as its code, then its message ("started on port
-  // 19333"): a message that opens with its own code reads the word twice.
-  it('no line says its code twice: each message adds only what the code does not', async () => {
-    const r = timed()
-    const first = r.keeper.start()
-    r.settle().ok()
-    await first
+    // Its line is the state line of the next push (createServiceStateLog, as index.ts wires it).
+    const states: string[] = []
+    const state = createServiceStateLog((line) => states.push(line))
+    r.setUp(true)
+    state([mcpServerRow(r.keeper.state())])
     r.setUp(false)
-    r.keeper.state()
-    expect(r.keeper.relaunch()).toEqual({ ok: true })
-    r.settle().fail(inUse(43917))
-    await flush()
-    expect(r.keeper.relaunch()).toEqual({ ok: true })
-    r.settle().ok()
-    await flush()
-    const drawn = r.keeper.state().log!.map((e) => `${e.code} ${e.message}`)
-    expect(drawn).toEqual([
-      'started on port 43917',
-      'stopped on port 43917',
-      'relaunch asked',
-      'start-failed Port 43917 is in use',
-      'relaunch asked',
-      'relaunched on port 43917',
-    ])
-    for (const e of r.keeper.state().log!) expect(e.message.toLowerCase().startsWith(e.code), `${e.code} ${e.message}`).toBe(false)
-  })
-
-  it('keeps the newest lines under the supervised rows\' cap', async () => {
-    expect(SERVICE_LOG_CAP).toBe(200)
-    const r = timed()
-    const first = r.keeper.start()
-    r.settle().fail(inUse(43917))
-    await first
-    // 1 + 2 a relaunch: 301 lines.
-    for (let i = 1; i <= 150; i++) {
-      r.at(5_000 + i)
-      expect(r.keeper.relaunch()).toEqual({ ok: true })
-      r.settle().fail(inUse(43917))
-      await flush()
-    }
-    const log = r.keeper.state().log!
-    expect(log).toHaveLength(SERVICE_LOG_CAP)
-    // The oldest 101 went: the first kept is the 51st Relaunch asked.
-    expect([log[0].ts, log[0].code]).toEqual([5_051, 'relaunch'])
-    expect([log[199].ts, log[199].code]).toEqual([5_150, 'start-failed'])
+    state([mcpServerRow(r.keeper.state())])
+    expect(states.at(-1)).toBe('[services] mcp: listening -> stopped')
   })
 })
 
@@ -307,5 +259,45 @@ describe('the reason a start failed, in the row\'s words', () => {
     for (const err of [null, undefined, {}, { message: 7 }, new Error(''), '', '   ', 42]) {
       expect(mcpStartReason(err, 1), String(err)).toBe('Did not start')
     }
+  })
+})
+
+describe('the lines the app log gets for the server (#849)', () => {
+  /** Every line the keeper writes, and the row's state lines as index.ts wires them (each change of the row pushed). */
+  function logged() {
+    const lines: string[] = []
+    const state = createServiceStateLog((line) => lines.push(line))
+    const holder: { keeper?: ReturnType<typeof rig>['keeper'] } = {}
+    const r = rig({
+      logInfo: (line) => lines.push(line),
+      logError: (line) => lines.push(line),
+      changed: () => state([mcpServerRow(holder.keeper!.state())]),
+    })
+    holder.keeper = r.keeper
+    return { r, lines }
+  }
+
+  it('a restart asked for is one line, beside the state line', async () => {
+    const { r, lines } = logged()
+    const started = r.keeper.start()
+    r.settle().fail(inUse(43917))
+    await started
+    lines.length = 0
+    r.keeper.relaunch()
+    expect(lines).toEqual(['[mcp] Conductor MCP server relaunch asked', '[services] mcp: crashed -> restarting'])
+    lines.length = 0
+    r.settle().ok()
+    await flush()
+    expect(lines).toEqual(['[mcp] Conductor MCP server relaunched on port 43917', '[services] mcp: restarting -> listening'])
+  })
+
+  it('a press that starts nothing writes nothing', async () => {
+    const { r, lines } = logged()
+    const started = r.keeper.start()
+    r.settle().ok()
+    await started
+    lines.length = 0
+    expect(r.keeper.relaunch()).toEqual({ ok: false, reason: 'running' })
+    expect(lines).toEqual([])
   })
 })

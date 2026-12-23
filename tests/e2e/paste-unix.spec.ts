@@ -141,6 +141,7 @@ import { resolveCdpPort } from '../../src/shared/cdp-ports'
 import { claudePromptBox, claudeScreenAtRest } from './helpers/claude-ready'
 import { hostPipeIo, hostSweepIo, identityOf, readPipeHolders, readSweepRows, runSweep, startIdentity, type Identity } from './helpers/leftover-sweep'
 import { createLocalClaudeConfig } from './helpers/config-editor'
+import { withoutFields } from './helpers/log-line'
 
 /** GitHub compares the dispatch input without case (ci.yml), so it is read in lower case. */
 const MODE = (process.env.PASTE_E2E ?? '').toLowerCase()
@@ -310,7 +311,7 @@ async function launch(name: string): Promise<{ claudeProject: string; codexProje
   })
   const appPid = ctx.app.process().pid
   if (appPid) starts.push(startIdentity(appPid))
-  ctx.app.on('console', (m) => { mainLines.push(m.text()) })
+  ctx.app.on('console', (m) => { mainLines.push(withoutFields(m.text())) })
   const area = await ctx.app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
   await (await ctx.app.browserWindow(ctx.page)).evaluate((w, b) => w.setBounds(b), { x: area.x, y: area.y, width: Math.min(1280, area.width), height: Math.min(800, area.height) })
   // What the app's login shell finds by name (it starts both CLIs through it), for a cause.

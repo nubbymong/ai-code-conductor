@@ -42,6 +42,7 @@ import path from 'path'
 import { STEPS, ONBOARDING_VERSION } from '../../src/renderer/onboarding/steps'
 import { currentTrainingVersion } from '../../src/renderer/training-steps'
 import { isolatedLaunchEnv } from './helpers/isolated-env'
+import { withoutFields } from './helpers/log-line'
 import { closeIsolatedApp, keepAppLines, seedCleanConfig } from './helpers/electron-app'
 
 const APP_PATH = path.resolve(__dirname, '../../out/main/index.js')
@@ -135,7 +136,7 @@ async function start(tag: string): Promise<void> {
   const userData = path.join(dataDir, 'electron-userdata')
   app = await electron.launch({ args: [APP_PATH, `--user-data-dir=${userData}`], env: isolatedLaunchEnv(dataDir) })
   keepAppLines(app)
-  app.on('console', (m) => { mainLines.push(m.text()) })
+  app.on('console', (m) => { mainLines.push(withoutFields(m.text())) })
   page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
   note(`${tag}-started`, true)

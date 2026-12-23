@@ -420,6 +420,7 @@ import { launchPathAppLog, launchPathMainLines, localEvidenceScrub, scrubEvidenc
 import { claudePromptBox, claudeScreenAtRest } from './helpers/claude-ready'
 import { RED_WAIT_READ_MS, medianMs, nextSlowing, overlayWaitLine, overlayWaitOutcome, redWaitLookOnMs, scaledWaitMs, slowingFactor, unreachedLine, type SlowingReading, type SlowingTry } from './helpers/cpu-slowing'
 import { REFERENCE_FRAMES, REFERENCE_TRIES, pictureUntil, referenceFrames } from './helpers/menu-reference'
+import { withoutFields } from './helpers/log-line'
 
 /** A Claude Code the app supports (CLAUDE_MIN_MANAGED_CLI_VERSION, as
  *  onboarding-provider-select.spec.ts's stand-in answers). */
@@ -604,7 +605,7 @@ const jpegInfo = (app: ElectronApplication, file: string) => app.evaluate(({ nat
  *  reach the test. */
 type Mark = { console: number; fileLines: number }
 const appLogLines = (): string[] => {
-  try { return fs.readFileSync(path.join(ctx!.dataDir, 'debug', 'app.log'), 'utf8').split(/\r?\n/) } catch { return [] }
+  try { return fs.readFileSync(path.join(ctx!.dataDir, 'debug', 'app.log'), 'utf8').split(/\r?\n/).map(withoutFields) } catch { return [] }
 }
 const mark = (): Mark => ({ console: mainLines.length, fileLines: appLogLines().length })
 
@@ -1448,7 +1449,7 @@ test.describe('Snap on Windows', () => {
     })
     readings.launchMs = Math.round(performance.now() - started)
     ctx.app.on('console', (m) => {
-      const text = m.text()
+      const text = withoutFields(m.text())
       mainLines.push(text)
       part1Main.push({ at: Date.now(), text })
     })
@@ -2162,7 +2163,7 @@ test.describe('Snap into a Codex tab on Windows while Codex shows its warning co
       }),
     })
     readings.codexLaunchMs = Math.round(performance.now() - started)
-    ctx.app.on('console', (m) => { mainLines.push(m.text()) })
+    ctx.app.on('console', (m) => { mainLines.push(withoutFields(m.text())) })
     readings.codexAppWindow = await placeAppWindow()
   })
 
@@ -2528,7 +2529,7 @@ async function launchCodexPasteApp(name: string): Promise<{ port: number; standI
       ...coldPowerShellEnv(dataDir),
     }),
   })
-  ctx.app.on('console', (m) => { mainLines.push(m.text()) })
+  ctx.app.on('console', (m) => { mainLines.push(withoutFields(m.text())) })
   await placeAppWindow()
   readings[`paste_${name}_launched`] = true
   return { port, standIn, projectDir }
@@ -2615,7 +2616,7 @@ async function launchClaudePasteApp(name: string, held = false): Promise<{ stand
       // No coldPowerShellEnv: the runner's own, warmed cache (see the header).
     }),
   })
-  ctx.app.on('console', (m) => { mainLines.push(m.text()) })
+  ctx.app.on('console', (m) => { mainLines.push(withoutFields(m.text())) })
   if (held) {
     // The unpackaged app reads its session helper beside out/main (app.getAppPath(); install.ts bundledHelperPath).
     const appPath = await ctx.app.evaluate(({ app }) => app.getAppPath())

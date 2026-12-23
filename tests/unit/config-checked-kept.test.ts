@@ -289,7 +289,7 @@ describe('who asks for it', () => {
   ]
   const callsOf = (text: string): string[] => text.split('\n').filter((l) => /readConfigChecked(?:<[^(]*>)?\(\s*'settings'/.test(l))
 
-  it('every call of readConfigChecked(\'settings\', ...) in the eight readers carries kept: true', () => {
+  it('every one of the nine calls of readConfigChecked(\'settings\', ...) in these files carries kept: true', () => {
     let total = 0
     for (const rel of KEPT_READERS) {
       const calls = callsOf(read(rel))
@@ -297,7 +297,8 @@ describe('who asks for it', () => {
       for (const line of calls) expect(line, `${rel}: ${line.trim()}`).toMatch(/kept:\s*true/)
       total += calls.length
     }
-    expect(total).toBe(8)
+    // Nine since 2.1.3-beta.43: index.ts reads the account names the app log writes (#849).
+    expect(total).toBe(9)
   })
 
   it('persist-latch and the read before a write must see the file: they never ask for the kept text', () => {

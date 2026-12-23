@@ -44,7 +44,6 @@ const helpers: HelperHealthSnapshot = {
     id: HELPER_HEALTH_THIS_COMPUTER, holders: 2, answered: 2, older: 0, held: 2, cpu: 3, mem: 1000, up: 60, started: NOW - 60_000, errors: 0, version: [0, 4, 0], readAt: NOW - 1000,
     history: { cpu: [], mem: [] }, linkedAt: NOW - 60_000, lostAt: null,
   } as never],
-  events: [],
 }
 const cardsOf = (sessions: HeldSession[], machines: RemoteMachineView[] = []) => helperCards({ helpers, status: status(sessions), machines, platform: 'win32' })
 const local = (sessions: HeldSession[]) => cardsOf(sessions)[0]

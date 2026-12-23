@@ -5005,11 +5005,12 @@ describe('2.1.3-beta.38: the Agent tools page', () => {
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toMatch(/on the Conductor MCP page|Start browser on /)
   })
 
-  it('the Services card names the MCP server row\'s Port, Up and Restarts, and the events the MCP server and This computer\'s card list', () => {
+  it('the Services card names the MCP server row\'s Port, Up and Restarts, and says what the services do is in app.log, with no log on the page', () => {
     const s = body('services')
     expect(s).toContain('The MCP server row keeps Port, Up (since its last start) and Restarts (its relaunches that worked).')
-    expect(s).toContain('The MCP server lists its own events there: each start, with its port; a start that failed, with its reason; Relaunch; and a stop.')
-    expect(s).toContain("This computer's card lists its session helper's: starting, ready, failed or not installed, with the reason, and off.")
+    expect(s).toContain("What the services do (starts, failures with their reason, restarts, a helper's first report and its reports gone or back) is in app.log, not on this page.")
+    // #849: the Services page's event log, PTY integrity and Session Watchdog blocks and Show log went.
+    expect(s).not.toMatch(/Show log|Event log|PTY integrity|Session Watchdog's list/)
   })
 
   // Only the page was renamed: where the guide says Conductor MCP it means

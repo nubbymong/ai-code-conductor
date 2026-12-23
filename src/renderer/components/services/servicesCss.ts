@@ -178,22 +178,11 @@ export const SERVICES_CSS = `
 .svc-panel .svc-keeps { margin: 0 0 4px; padding: 0; list-style: none; display: grid; gap: 1px; }
 .svc-panel .svc-keeps li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Advanced: the second column. The two lists stand first, the log last and growing. */
+/* Advanced: the second column. */
 .svc-panel .svc-b .svc-sec { flex: none; display: flex; flex-direction: column; min-height: 0; }
-.svc-panel .svc-b .svc-sec--log { flex: 1; }
 .svc-panel .svc-b .svc-tray { min-height: 0; }
-.svc-panel .svc-sec--log .svc-tray { flex: 1; gap: 0; padding: 5px 0; overflow: hidden auto; }
-.svc-panel .svc-ev-r { display: grid; grid-template-columns: 34px minmax(0, 1fr); column-gap: 6px; padding: 2px 10px; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px; line-height: 14px; color: var(--text-secondary); white-space: normal; overflow-wrap: anywhere; }
-.svc-panel .svc-ev-t { color: color-mix(in srgb, var(--color-lavender) 72%, var(--text-muted)); }
-.svc-panel .svc-ev-c { color: color-mix(in srgb, var(--color-blue) 75%, var(--text-muted)); }
-.svc-panel .svc-ev[data-level="warn"] .svc-ev-c { color: var(--color-yellow); }
-.svc-panel .svc-ev[data-level="warn"] .svc-ev-m { color: var(--text-primary); }
-.svc-panel .svc-ev[data-level="error"] :is(.svc-ev-c, .svc-ev-m) { color: var(--status-danger); }
-.svc-panel .svc-none { padding: 2px 10px; }
 .svc-panel .svc-tbl { display: block; padding: 2px 0 3px; max-height: 140px; overflow: hidden auto; }
 .svc-panel .svc-tr { display: grid; column-gap: 6px; align-items: center; height: 17px; padding: 0 9px 0 10px; }
-.svc-panel .svc-tbl--pty .svc-tr { grid-template-columns: minmax(0, 1fr) 40px 24px 50px 22px; }
-.svc-panel .svc-tbl--dog .svc-tr { grid-template-columns: minmax(0, 1fr) 58px 34px; }
 .svc-panel .svc-tbl--frz .svc-tr { grid-template-columns: 36px 52px minmax(0, 1fr); }
 .svc-panel .svc-tbl--frz .svc-tr > span:first-child { text-align: left; }
 .svc-panel .svc-tbl--wk .svc-tr { grid-template-columns: minmax(0, 1fr) 38px 52px; }
@@ -204,11 +193,8 @@ export const SERVICES_CSS = `
 .svc-panel .svc-label > .svc-act { margin-left: auto; height: 16px; padding: 0 7px; font-size: 10px; line-height: 12px; }
 .svc-panel .svc-tr > span { min-width: 0; text-align: right; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px; line-height: 14px; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .svc-panel .svc-tr > .svc-td-n { text-align: left; font-family: inherit; font-size: 11px; color: var(--card-name); }
-/* A table's header cells are all the small muted type, the first (Session) too: it is a .svc-td-n, which the row rule above would make 11px and bright. */
+/* A table's header cells are all the small muted type, a name's column too: it is a .svc-td-n, which the row rule above would make 11px and bright. */
 .svc-panel .svc-th > span, .svc-panel .svc-th > .svc-td-n { font-family: inherit; font-size: 9px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); }
-.svc-panel .svc-b .svc-kv { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; padding: 6px 10px 3px; }
-.svc-panel .svc-b .svc-kv-i { flex: none; }
-.svc-panel .svc-tr > span[data-quiet] { color: var(--text-muted); }
 .svc-panel .svc-tr > span[data-hot] { color: var(--status-warning); }
 
 /* The menus (an item's dots, a right click) are the one menu part's
@@ -220,8 +206,8 @@ export const SERVICES_CSS = `
 .svc-panel .svc-scroll[data-more] { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 34px), transparent calc(100% - 6px)); mask-image: linear-gradient(to bottom, #000 calc(100% - 34px), transparent calc(100% - 6px)); }
 
 /* The page's scrollbar track is transparent, so only the thumb shows; the app's own is the mantle colour,
-   which is a black band down the panel when the sections scroll. The panel's three scrollers (and the panel). */
-.svc-panel::-webkit-scrollbar-track, .svc-panel .svc-scroll::-webkit-scrollbar-track, .svc-panel .svc-sec--log .svc-tray::-webkit-scrollbar-track, .svc-panel .svc-tbl::-webkit-scrollbar-track { background: transparent; }
+   which is a black band down the panel when the sections scroll. The panel's two scrollers (and the panel). */
+.svc-panel::-webkit-scrollbar-track, .svc-panel .svc-scroll::-webkit-scrollbar-track, .svc-panel .svc-tbl::-webkit-scrollbar-track { background: transparent; }
 
 /* v4, Advanced: whose figures a card's line gives, first. It is always there and eases in and out with
    the view (width and opacity, as the panel's width does), out of sight and out of the reading order in

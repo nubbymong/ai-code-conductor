@@ -22,7 +22,7 @@ const ROOT = join(__dirname, '..', '..', '..')
 const PRIVATE = /^(prompt|input|content|body|text|line|args|command|data|output|stdout|stderr|answer|shown)s?$|[a-z0-9](Prompt|Input|Content|Body|Text|Line|Args|Command|Data|Output|Stdout|Stderr|Answer|Shown)s?$/
 const ADDRESS = /^(email|address)$|Email$|EmailAddress$/
 /** The names a module gives the function it writes its lines with. */
-const WRITERS = /^(logInfo|logWarn|logError|writeLogNow|quitLog|log|logFn|logw|note|warn|say)$/
+const WRITERS = /^(logInfo|logWarn|logError|logAt|writeLogNow|quitLog|log|logFn|logw|note|warn|say)$/
 
 interface Call { key: string; source: string }
 type Node = { type: string; start: number; end: number; [k: string]: any }
@@ -104,6 +104,35 @@ function callsIn(text: string, at: string, rule: RegExp): Call[] {
   return found
 }
 
+/** A cut of this many characters or more: ids and hashes are shown shorter. */
+const LONG = 40
+const boundOf = (a: Node | undefined): number => (!a ? 0 : a.type === 'NumericLiteral' ? a.value
+  : a.type === 'UnaryExpression' && a.operator === '-' ? boundOf(a.argument)
+    : a.type === 'Identifier' && /^[A-Z][A-Z0-9_]+$/.test(a.name) ? LONG : 0)
+
+/** Whether an expression cuts a value itself, where the sink's own cut comes after it has cleaned. */
+function cutsItself(node: Node): boolean {
+  if (isCall(node) && isMember(node.callee) && /^(slice|substring|substr)$/.test(node.callee.property.name) &&
+    node.arguments.some((a: Node) => boundOf(a) >= LONG)) return true
+  return children(node).some(cutsItself)
+}
+
+/** The log calls of one file that cut what they hand on. */
+function cutsIn(text: string, at: string): string[] {
+  const found: string[] = []
+  const ast = parse(text, { sourceType: 'module', plugins: ['typescript'] }) as unknown as Node
+  const aliases = aliasesIn(ast)
+  const visit = (node: Node): void => {
+    if (isCall(node) && callees(node.callee).some((c) => {
+      const name = calledName(c)
+      return !!name && (WRITERS.test(name) || aliases.has(name)) && !(isMember(c) && c.object.name === 'console')
+    }) && node.arguments.some(cutsItself)) found.push(`${at} | ${headOf(node.arguments[0]).slice(0, 48)}`)
+    for (const c of children(node)) visit(c)
+  }
+  visit(ast)
+  return found
+}
+
 /** Every such call of src/main, but for the sink's own: what it is handed, it cleans. */
 function scan(rule: RegExp): Call[] {
   return sources(join(ROOT, 'src', 'main')).flatMap((file) => {
@@ -139,7 +168,7 @@ const LISTED: Array<[string, number, string]> = [
   ['ipc/github-handlers.ts | line | ', 1, OWN],
   ['ipc/paste-handlers.ts | line | ', 1, OWN],
   ['ipc/program-update-handlers.ts | line | [program-update] the install step of ', 1, CUT],
-  ['ipc/service-health-handlers.ts | line | ', 2, OWN],
+  ['ipc/service-health-handlers.ts | line | ', 3, OWN],
   ['main-thread-ops.ts | line | ', 1, OWN],
   ['managed-launch-diagnostics.ts | line | ', 2, OWN],
   ['providers/codex/cli-runner.ts | line | ', 1, OWN],
@@ -187,6 +216,22 @@ describe('no log call hands on a person\'s or a program\'s text', () => {
     expect(callsIn(made, 'made.ts', PRIVATE).map((c) => c.key)).toEqual([
       'made.ts | output | [a] ', 'made.ts | body | [b] ', 'made.ts | stderr | [c] ', 'made.ts | answer | warn', 'made.ts | shown | ',
     ])
+  })
+
+  it('a log call hands its text to the one place that cleans it, which cuts after it has cleaned', () => {
+    const made = [
+      'logInfo(`[a] ${why.slice(0, 300)}`)',
+      'logError("[b] ", tail.slice(-500))',
+      'log(`[c] ${id.slice(0, 8)} ${names.join(", ")}`)',
+      'logWarn(`[d] ${text.substring(0, MAX_TEXT)}`)',
+      'other(why.slice(0, 300))',
+    ].join('\n')
+    expect(cutsIn(made, 'made.ts')).toEqual(['made.ts | [a] ', 'made.ts | [b] ', 'made.ts | [d] '])
+    const found = sources(join(ROOT, 'src', 'main')).flatMap((file) => {
+      const at = relative(join(ROOT, 'src', 'main'), file).split(sep).join('/')
+      return at === 'debug-logger.ts' ? [] : cutsIn(readFileSync(file, 'utf8'), at)
+    })
+    expect(found).toEqual([])
   })
 
   it('every call that does is listed with its reason, and no entry has outlived its call', () => {

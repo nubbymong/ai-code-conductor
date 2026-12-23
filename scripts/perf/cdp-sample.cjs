@@ -128,8 +128,9 @@ async function evaluate(cdp, expression) {
 }
 
 /** The Services rows (pid, state, counts, the measured block), main's PTY counts per session (the
- *  snapshot's pty block), and what the window shows: terminals, the Running tab, visibility, focus and
- *  the motion mark the page sets when hidden or unfocused (lib/windowMotion.ts). */
+ *  snapshot's pty block: builds up to 2.1.3-beta.42 only, null after, so main's chunk rates are not
+ *  read from a later build), and what the window shows: terminals, the Running tab, visibility, focus
+ *  and the motion mark the page sets when hidden or unfocused (lib/windowMotion.ts). */
 const PAGE_STATE = `(async () => {
   let services = null
   let pty = null
@@ -238,12 +239,14 @@ async function installReactHook(timeoutSec = 60, p = port()) {
   }, p)
 }
 
-/** The bridge counters (lib/page-probes.cjs installBridgeProbe) for every session main's PTY block
- *  lists now; again later adds the sessions it has not seen. */
+/** The bridge counters (lib/page-probes.cjs installBridgeProbe) for every session with a terminal
+ *  now (main's PTY block on a build that has one, else the window's terminal panes); again later adds
+ *  the sessions it has not seen. */
 async function installBridge(p = port()) {
   return withPage((cdp) => evaluate(cdp, `(async () => {
     let ids = []
     try { const s = await window.electronAPI.serviceHealth.get(); ids = ((s && s.pty && s.pty.sessions) || []).map((x) => x.sessionId) } catch {}
+    if (!ids.length) ids = Array.from(document.querySelectorAll('[data-terminal-session]'), (e) => e.getAttribute('data-terminal-session'))
     return ${PP.call(PP.installBridgeProbe, ['window', 'ids'])}
   })()`), p)
 }

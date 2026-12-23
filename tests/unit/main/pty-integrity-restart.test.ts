@@ -133,10 +133,17 @@ const fakeWin = {
 } as unknown as Parameters<typeof spawnPty>[0]
 
 let monitor: InstanceType<typeof PtyIntegrityMonitor>
+/** The lines the monitor wrote, and each session end that found a record (the id). */
+let said: string[] = []
+let sessionEnds: string[] = []
 beforeEach(() => {
   try { killPty(SID) } catch { /* none */ }
   try { killPty(PID) } catch { /* none */ }
-  monitor = new PtyIntegrityMonitor({ emit: () => {}, emitDebounceMs: 0 })
+  said = []
+  sessionEnds = []
+  monitor = new PtyIntegrityMonitor({ say: (level, line) => said.push(`${level} ${line}`) })
+  const end = monitor.endSession.bind(monitor)
+  monitor.endSession = (id) => { if (monitor.countsForTest(id)) sessionEnds.push(id); end(id) }
   setPtyIntegrityMonitor(monitor)
   h.procs.length = 0
 })
@@ -164,8 +171,9 @@ function spawn(id = SID, start: () => void = () => spawnPty(fakeWin, id, spawnOp
   return { data: (d) => { for (const cb of proc.data) cb(d) } }
 }
 const report = (bytesReceived: number, id = SID) =>
-  monitor.recordRendererReport({ sessionId: id, bytesReceived, bytesWritten: 0, strippedBytes: 0, cols: 80, rows: 24, resizeCount: 0 })
-const row = (id = SID) => monitor.snapshot().sessions.find((s) => s.sessionId === id)
+  monitor.recordRendererReport({ sessionId: id, bytesReceived, cols: 80 })
+const row = (id = SID) => monitor.countsForTest(id)
+const gapLines = () => said.filter((l) => /\d bytes unaccounted \(/.test(l))
 
 describe('the PTY byte count across a Restart (P3.16, M5)', () => {
   it('a Restart (kill, then spawn the id again) starts the count with the new process: no gap of the bytes before it', () => {
@@ -182,9 +190,9 @@ describe('the PTY byte count across a Restart (P3.16, M5)', () => {
     report(3_000)
     expect(row()?.bytesFromPty).toBe(3_000)
     expect(row()?.byteGap).toBe(0)
-    expect(monitor.diagnostics().logs.filter((l) => l.code === 'pty-byte-gap')).toEqual([])
-    // P3.16 round 1 (N8): a Restart is not the session's end: no "session ended" event.
-    expect(monitor.snapshot().recentEvents.some((e) => e.kind === 'end')).toBe(false)
+    expect(gapLines()).toEqual([])
+    // P3.16 round 1 (N8): a Restart is not the session's end: the record is kept.
+    expect(sessionEnds).toEqual([])
   })
 
   it('a respawn of the id without a kill first (spawnPty ends the PTY it replaces) does the same', () => {
@@ -203,7 +211,7 @@ describe('the PTY byte count across a Restart (P3.16, M5)', () => {
     first.data('x'.repeat(10_000))
     report(2_000)
     expect(row()?.byteGap).toBe(8_000)
-    expect(monitor.diagnostics().logs.map((l) => l.code)).toContain('pty-byte-gap')
+    expect(gapLines()).toHaveLength(1)
   })
 })
 
@@ -213,8 +221,8 @@ describe('the PTY byte count across a Restart (P3.16, M5)', () => {
 // after it. The renderer says the kill is a Restart's: the exit then restarts
 // the count quietly, with no "session ended" event. A close is the session's
 // end: one event, whether its process ends then or had ended before.
-describe('a Restart is not the session\'s end on the Services page (P3.16a round 2, Q5)', () => {
-  const ends = (id = SID) => monitor.snapshot().recentEvents.filter((e) => e.kind === 'end' && e.sessionId === id)
+describe('a Restart is not the session\'s end for the terminal watch (P3.16a round 2, Q5)', () => {
+  const ends = (id = SID) => sessionEnds.filter((e) => e === id)
   const exitOf = (i: number) => { for (const cb of [...h.procs[i].exit]) cb({ exitCode: 0 }) }
 
   it('a Restart whose next process has not started yet (the partner view): the exit logs no "session ended", and the count waits at 0', () => {
@@ -287,8 +295,6 @@ describe('a Restart is not the session\'s end on the Services page (P3.16a round
     report(6_553)
     resizePty(SID, 100, 30)
     expect(row()).toBeUndefined()
-    const events = monitor.snapshot().recentEvents.filter((e) => e.sessionId === SID)
-    expect(events.slice(events.findIndex((e) => e.kind === 'end')).map((e) => e.kind)).toEqual(['end'])
     killPty(SID, { reason: 'close' })
     expect(ends()).toHaveLength(1)
     expect(row()).toBeUndefined()

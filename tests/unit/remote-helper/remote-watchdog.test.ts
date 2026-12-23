@@ -309,7 +309,7 @@ describe('the Watchdog of a tab through the session helper on another machine', 
     clock += 60_000
     for (const run of timers.splice(0)) run()
     await until('the retry typed into the holder', () => typed.join('').includes('continue\r'))
-    expect(H.logs.some((l) => l.includes(`[watchdog:${id}]`))).toBe(true)
+    expect(H.logs.some((l) => l.includes(`[watchdog] ${id}:`))).toBe(true)
     tab!.kill()
     await until('the holder to end', () => holder.ended)
   })
@@ -345,7 +345,7 @@ describe('the Watchdog of a tab through the session helper on another machine', 
       for (const run of timers.splice(0)) run()
       await until('the retry typed into the holder', () => typed.join('').includes('continue\r'))
       expect(typed.join('').split('continue\r')).toHaveLength(2)
-      expect(H.logs.filter((l) => l.includes(`[watchdog:${id}] Retry deferred`))).toEqual([])
+      expect(H.logs.filter((l) => l.includes(`[watchdog] ${id}: Retry deferred`))).toEqual([])
       tab!.kill()
       await until('the holder to end', () => holder.ended)
     })

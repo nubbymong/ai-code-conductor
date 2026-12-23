@@ -50,6 +50,7 @@ import type { ChildProcess, SpawnOptions } from 'node:child_process'
 import { logInfo } from '../../debug-logger'
 import { timedStart } from '../../main-thread-ops'
 import { isCodexModelId } from '../../../shared/model-registry'
+import { cleanLogHead } from '../../log-clean'
 
 export type CodexCliOperation = 'version' | 'status' | 'logout' | 'login-browser' | 'login-device' | 'login-api-key' | 'review' | 'app-server' | 'models' | 'account-models' | 'analysis' | 'insights' | 'sandbox-mxc' | 'sandbox-mxc-deny'
 
@@ -1039,7 +1040,7 @@ export function makeCodexKillTree(
         let stderr = ''
         k.stderr?.on('data', (c: Buffer | string) => { if (stderr.length < 2000) stderr += String(c) })
         const said = (code: number | null) => {
-          const why = stderr.replace(/\s+/g, ' ').trim().slice(0, 300)
+          const why = cleanLogHead(stderr.replace(/\s+/g, ' ').trim(), 300)
           try { log(`[codex] leftover kill of ${pids.join(',')}: taskkill exit ${code ?? 'none'}${why ? `: ${why}` : ''}`) } catch { /* a log never breaks the cleanup */ }
         }
         k.on('error', (e) => { said(null); void e; resolve() })

@@ -8,6 +8,7 @@ import { isAllowedBrowserUrl, isAllowedBrowserScheme, type WebviewNavState } fro
 import { attachPaneView, detachPaneView } from './pane-slot'
 import { hold } from './sessions/release-table'
 import { isOpenTab } from './sessions/session-directory'
+import { cleanLogHead } from './log-clean'
 
 interface ManagedView {
   view: WebContentsView
@@ -107,7 +108,7 @@ function hardenPartitionSession(ses: ElectronSession): void {
       sesWithFlag.__cccDownloadsBlocked = true
       ses.on('will-download', (event, item) => {
         event.preventDefault()
-        logError(`[webview] blocked download: ${String(item?.getURL?.() ?? '').slice(0, 200)}`)
+        logError(`[webview] blocked download: ${cleanLogHead(String(item?.getURL?.() ?? ''), 200)}`)
       })
     }
   } catch (err) {
@@ -203,7 +204,7 @@ export async function openWebview(
     const guardScheme = (label: string) => (event: { preventDefault: () => void }, target: string) => {
       if (!isAllowedBrowserScheme(target)) {
         event.preventDefault()
-        logError(`[webview] blocked ${label} to disallowed scheme: ${String(target).slice(0, 200)}`)
+        logError(`[webview] blocked ${label} to disallowed scheme: ${cleanLogHead(String(target), 200)}`)
       }
     }
     view.webContents.on('will-navigate', guardScheme('will-navigate'))
@@ -244,7 +245,7 @@ export async function openWebview(
       if (isAllowedBrowserScheme(openUrl)) {
         try { view.webContents.loadURL(new URL(openUrl).href) } catch { /* view gone */ }
       } else {
-        logError(`[webview] blocked window.open to disallowed scheme: ${String(openUrl).slice(0, 200)}`)
+        logError(`[webview] blocked window.open to disallowed scheme: ${cleanLogHead(String(openUrl), 200)}`)
       }
       return { action: 'deny' }
     })

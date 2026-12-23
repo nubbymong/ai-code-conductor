@@ -6,14 +6,14 @@
  * The approved mockup is Services v3 (canvas 3a630ec365a28249cda4d8c6, review
  * R3; R1 and R2 notes): a Simple view with one line per service and one card
  * per machine's session helper, and an Advanced switch that opens every item
- * and adds a column with PTY integrity, the Watchdog's list and the event
- * log. Every state is one word, every action one to three words;
+ * and adds a column with today's freezes and the week's causes. Every state is
+ * one word, every action one to three words;
  * a reason line is data (the words main or the system gave) or one of
  * D57's lines (src/shared/machine-reason-words.ts).
  */
 import { SERVICE_ID, HELPER_HEALTH_RECONNECT_MS, HELPER_HEALTH_THIS_COMPUTER, VISION_BROWSER_WORD, VISION_BROWSER_HINT } from '../../../shared/service-health'
 import type {
-  AppUsage, HelperHealthEvent, HelperHealthMachine, MachineUsage, UsageFigure, HelperHealthSnapshot, ServiceHealth, ServiceId, ServiceLogEntry,
+  AppUsage, HelperHealthMachine, MachineUsage, UsageFigure, HelperHealthSnapshot, ServiceHealth, ServiceId,
 } from '../../../shared/service-health'
 import type { HeldSession, HelperState, MachineStatus } from '../../../shared/machines'
 import { machineShownName } from '../../../shared/container-rows'
@@ -56,14 +56,6 @@ export function memText(bytes: number): string {
   const mb = bytes / (1024 * 1024)
   if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`
   return `${Math.max(0, Math.round(mb))} MB`
-}
-
-/** A count of bytes, short: "512", "21.7K", "48.2M". */
-export function bytesText(n: number): string {
-  if (!Number.isFinite(n) || n < 1000) return String(Math.max(0, Math.round(Number.isFinite(n) ? n : 0)))
-  if (n < 1e6) return `${(n / 1e3).toFixed(1)}K`
-  if (n < 1e9) return `${(n / 1e6).toFixed(1)}M`
-  return `${(n / 1e9).toFixed(1)}G`
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -507,16 +499,14 @@ export function tabMachineKey(session: MachineTabSession, machines: readonly Rem
 
 /** The machines whose helper stopped reporting (2.1.3-beta.40): it holds
  *  sessions the app is linked to, none of its holders is an older helper that
- *  never offered a report, none answers now, and the last thing main noted of
- *  it is that its reports went (helper-health.ts noteEvents: 'no-report', not
- *  followed by 'report-back'). A first read that has not come is not that. */
+ *  never offered a report, none answers now, and main had a report of it
+ *  earlier this run (HelperHealthMachine.stoppedReporting). A first read that
+ *  has not come is not that. */
 export function silentMachines(snap: HelperHealthSnapshot | null): Set<string> {
   const out = new Set<string>()
   if (!snap) return out
-  const last = new Map<string, HelperHealthEvent['kind']>()
-  for (const e of snap.events) last.set(e.machine, e.kind)
   for (const m of snap.machines) {
-    if (m.holders > 0 && m.holders !== m.older && m.answered === 0 && last.get(m.id) === 'no-report') out.add(m.id)
+    if (m.holders > 0 && m.holders !== m.older && m.answered === 0 && m.stoppedReporting) out.add(m.id)
   }
   return out
 }
@@ -687,50 +677,11 @@ export function sparkPaths(values: ReadonlyArray<number | null>): { line: string
   return { line, area }
 }
 
-// ── The event log ──────────────────────────────────────────────────────────
-
-export interface LogLine {
-  ts: number
-  /** The item it belongs to: 'svc:<id>' or 'helper:<machine>'. */
-  item: string
-  level: 'info' | 'warn' | 'error'
-  code: string
-  message: string
-}
+// ── The items' keys ──────────────────────────────────────────────────────
 
 /** The item key of a service and of a machine's helper. */
 export const serviceKey = (id: string) => `svc:${id}`
 export const helperKey = (machine: string) => `helper:${machine}`
-
-function heldText(n: number): string {
-  return n === 1 ? '1 session held' : `${n} sessions held`
-}
-
-/** The registry's log and the helpers' events as one list, newest first. A
- *  helper event names its machine by the card's own name; one whose machine
- *  has no card is left out. The Session helper row's lines belong to This
- *  computer's card. */
-export function logLines(log: readonly ServiceLogEntry[], events: readonly HelperHealthEvent[], names: ReadonlyMap<string, string>): LogLine[] {
-  const out: LogLine[] = []
-  for (const e of log) {
-    out.push({
-      ts: e.ts,
-      item: e.serviceId === SERVICE_ID.helper ? helperKey(HELPER_HEALTH_THIS_COMPUTER) : serviceKey(e.serviceId),
-      level: e.level === 'warn' || e.level === 'error' ? e.level : 'info',
-      code: reasonDataText(e.code),
-      message: reasonDataText(e.message),
-    })
-  }
-  for (const e of events) {
-    const name = names.get(e.machine)
-    if (!name) continue
-    const message = e.kind === 'first-report' ? `${name}: first report, ${heldText(e.held)}`
-      : e.kind === 'report-back' ? `${name}: report back, ${heldText(e.held)}`
-      : `${name}: no report`
-    out.push({ ts: e.ts, item: helperKey(e.machine), level: e.kind === 'no-report' ? 'warn' : 'info', code: 'helper-report', message })
-  }
-  return out.sort((a, b) => b.ts - a.ts)
-}
 
 // ── Usage, read only when it is opened (2.1.3-beta.36, lane SVB) ───────────
 //
@@ -774,8 +725,7 @@ export interface NamedTab { id: string; label: string; customName?: string }
  * partner terminal (multi-spawn-rule partnerPtyIdOf) that name and
  * "terminal"; this computer's partner of a tab on another machine (Command
  * buttons v1) adds where it runs, This computer. Null where no open tab has
- * that id or it has no name. The Usage lines and the PTY integrity list both
- * use it, so one terminal has one name.
+ * that id or it has no name. The Usage lines name each terminal by it.
  */
 export function terminalName<T extends NamedTab>(id: string, tabs: readonly T[]): { name: string; tab: T } | null {
   const place = partnerPlaceOfPtyId(id)

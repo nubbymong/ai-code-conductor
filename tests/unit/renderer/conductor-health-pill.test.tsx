@@ -305,7 +305,6 @@ function helpersSnap(...linked: string[]): HelperHealthSnapshot {
     capturedAt: NOW,
     since: NOW - 86_400_000,
     machines: [reading({ id: 'this-computer', holders: 1, answered: 1, held: 1 }), ...linked.map((id) => reading({ id, holders: 1, answered: 1, held: 1 }))],
-    events: [],
   }
 }
 

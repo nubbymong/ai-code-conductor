@@ -145,10 +145,10 @@ export const RELEASE_ROWS = [
   // Kill tail (T4).
   /** A close with no process left to report its end (it ended before, or a
    *  Restart's exit restarted its count and no next process started) is the
-   *  session's end on the Services page now (P3.16a Q5). */
+   *  session's end for the terminal check too (P3.16a Q5). */
   {
     row: 'integrityEnd', block: 'kill-tail',
-    fixed: 'a close with no process left ends the Services record with its event: more than a let-go, and its ' +
+    fixed: 'a close with no process left ends the Services record: more than a let-go, and its ' +
       'block reads what the run\'s end read',
   },
   // Process gone, before the session's end: run by the exit of THAT process (never by session id), in the order their
@@ -185,10 +185,10 @@ export const RELEASE_ROWS = [
     fixed: 'the renderer\'s rename takes a name for any id, bounded at 512 with the oldest evicted; a holding ' +
       'per id would not be bounded with it',
   },
-  /** The Services record: a Restart's mark restarts its count quietly; any other end ends it, with its event. */
+  /** The Services record: a Restart's mark restarts its count quietly; any other end ends it. */
   {
     row: 'servicesRecord', block: 'session-end',
-    fixed: 'the session\'s end restarts the record quietly or ends it with its event (resetSession or ' +
+    fixed: 'the session\'s end restarts the record quietly or ends it (resetSession or ' +
       'endSession, in the order test\'s releases)',
   },
   /** The gateway token and the three per-session files (each carries a token), unless an update keeps them. Keyed. */

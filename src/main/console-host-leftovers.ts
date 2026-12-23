@@ -36,6 +36,7 @@ import { app } from 'electron'
 import { atomicWriteFileSync } from './atomic-write'
 import { bundledHelperPath, instanceRecordPath } from './session-helper/install'
 import { logError, logInfo } from './debug-logger'
+import { cleanLogHead } from './log-clean'
 
 /** The record of this run, in this run's data folder (runRecordPath). */
 export const RUN_RECORD_FILE = 'app-run.json'
@@ -140,7 +141,7 @@ export async function endLeftoverConsoleHosts(ports: LeftoverPorts): Promise<voi
     const run = await ports.runHelper(helper, args)
     const notes = run.stderr.trim().slice(0, 1000)
     if (!run.ok) {
-      ports.log(`[console-hosts] The session helper could not look for console hosts of an earlier run (${(run.why || notes || 'no reason given').slice(0, 300)}); this run is not recorded`)
+      ports.log(`[console-hosts] The session helper could not look for console hosts of an earlier run (${cleanLogHead(run.why || notes || 'no reason given', 300)}); this run is not recorded`)
       return
     }
     const answer = parseConsoleHostsAnswer(run.stdout)

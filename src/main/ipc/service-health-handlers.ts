@@ -6,7 +6,7 @@ import { HelperHealthCollector } from '../helper-health'
 import { createMachineUsageReader } from '../helper-usage'
 import { createAppUsageReader } from '../services/app-usage'
 import { openHolderLinks } from '../session-helper/connection'
-import { logWarn } from '../debug-logger'
+import { logInfo, logWarn } from '../debug-logger'
 
 /** What the helpers' channel needs of the collector (src/main/helper-health.ts). */
 export type HelperHealthSource = Pick<HelperHealthCollector, 'read'>
@@ -25,7 +25,7 @@ let helpers: HelperHealthCollector | null = null
  *  made at the handlers' registration, and asking in the background from then. */
 function helperHealth(): HelperHealthCollector {
   if (!helpers) {
-    helpers = new HelperHealthCollector({ links: openHolderLinks, log: (line) => logWarn(line) })
+    helpers = new HelperHealthCollector({ links: openHolderLinks, log: (line) => logWarn(line), note: (line) => logInfo(line) })
     helpers.start()
   }
   return helpers

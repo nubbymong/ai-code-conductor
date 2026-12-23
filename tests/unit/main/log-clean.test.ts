@@ -167,6 +167,21 @@ const SECRETS: Case[] = [
   c('a list as the console prints one', `{ secret: [ '${made(12, 16)}', '${made(12, 28)}' ], port: 22 }`, [made(12, 16), made(12, 28)], ['secret', 'port']),
   c('an object under a secret name in a text that is JSON', JSON.stringify({ credentials: { user: made(12, 5), pass: made(12, 17) }, port: 22 }), [made(12, 5), made(12, 17)], ['credentials', 'port']),
   c('a bare option value at the end of an object', JSON.stringify({ run: `tool --token ${made(20, 17)}` }), [made(20, 17)], ['--token [REDACTED]"}']),
+  c('an authorization header, written another way 1', JSON.stringify({ authorization: `${made(8, 14)}"${made(12, 22)}`, port: 22 }), [made(8, 14), made(12, 22)], ['authorization', 'port']),
+  c('an authorization header, written another way 2', `Authorization: Digest username="u", response="${made(20, 2)}"`, [made(20, 2)], ['Authorization']),
+  c('an authorization header, written another way 3', `Authorization: AWS4-HMAC-SHA256 Credential=u/x, Signature=${made(30, 3)}`, [made(30, 3)], ['Authorization']),
+  c('an authorization header, written another way 4', `curl -H "Authorization: Custom ${made(24, 4)}" https://api.example.com/v1`, [made(24, 4)], ['curl', 'Authorization', 'https://api.example.com/v1']),
+  c('an authorization header, written another way 5', JSON.stringify({ Authorization: `Custom ${made(24, 6)}`, port: 22 }), [made(24, 6)], ['Authorization', 'port']),
+  c('an authorization header with no value, in JSON', '{"authorization":null,"port":22}', [], ['"authorization":null,"port":22']),
+  c('a password, written another way 1', `password=${made(8, 9)}''${made(12, 1)} was set`, [made(8, 9), made(12, 1)], ['was set']),
+  c('a password, written another way 2', `password=${made(8, 10)}'"${made(12, 3)} was set`, [made(8, 10), made(12, 3)], ['was set']),
+  c('a password, written another way 3', `password=${made(8, 11)}'\\${made(12, 5)} was set`, [made(8, 11), made(12, 5)], ['was set']),
+  c('a password option, written another way 1', `run tool --password 'it'\\''s ${made(14, 2)}' --yes`, [made(14, 2)], ['--password', '--yes']),
+  c('a password, written another way 4', `password='it'\\''s ${made(14, 4)}' was set`, [made(14, 4)], ['was set']),
+  c('a password option, written another way 2', `run tool --password 'it''s ${made(14, 7)}' --yes`, [made(14, 7)], ['--password', '--yes']),
+  c('a password, written another way 5', `password='it''s ${made(14, 11)}' was set`, [made(14, 11)], ['was set']),
+  c('a password option, written another way 3', `run tool --token ${made(8, 12)},${made(12, 8)} --yes`, [made(8, 12), made(12, 8)], ['--token', '--yes']),
+  c('a list as the console prints one, written another way', `{ secret: [ '${made(8, 13)}]${made(12, 19)}', '${made(12, 28)}' ], port: 22 }`, [made(8, 13), made(12, 19), made(12, 28)], ['secret', 'port']),
 ]
 
 const ADDRESSES: Case[] = [
@@ -310,7 +325,8 @@ describe('the size of a record', () => {
 
   it('a text made to be slow to read is still cleaned quickly', () => {
     const shapes = ['a.', 'a@', 'a\u0301', 'a@latest:', '@', ':', '://', 'eyJ', 'password', 'password=', '--token ', '\u001b[', '\u001b]', '-----BEGIN PRIVATE KEY-----', 'Bearer ', '1.', '[a:', '"', '\\"', '\\', 'password\\', 'password="', 'password\\"', 'authorization\\', '--token \\', 'cookie: ', 'cookie: a=',
-      '--token "', "--token '", '--token \\"', '--token a"', '--token a\\', "password=a'", 'secret:[', 'secret:{', 'secret:["', 'secret:["a",', 'secret:["]",', 'secret:[\n', 'secret:[\\"', "secret:['"]
+      '--token "', "--token '", '--token \\"', '--token a"', '--token a\\', "password=a'", 'secret:[', 'secret:{', 'secret:["', 'secret:["a",', 'secret:["]",', 'secret:[\n', 'secret:[\\"', "secret:['",
+      "token:{'\\'\n\\'", 'authorization: "', 'authorization=a', '"authorization: ', "password='a'\\''", "password='a''", '--token a,']
     // One start, then a long run of what its value may hold.
     const runs = [['secret:[', '\\'], ['secret:[\\\\\\"', '\\'], ['secret:[', '"a",'], ['secret:{', '"a":1,'], ['--token "', '\\'], ['--token a', '"a'], ['password=a', "'a"]]
     const texts: Array<[string, string]> = [
@@ -326,6 +342,11 @@ describe('the size of a record', () => {
       if (took > 500) slow.push(`${JSON.stringify(label)} took ${Math.round(took)} ms`)
     }
     expect(slow).toEqual([])
+  })
+
+  it('a list longer than the list rule reads is still cut to the end of its line', () => {
+    logInfo('[t]', `secret: [${'1,'.repeat(5000)}'${made(20, 3)}'] then`)
+    for (const piece of piecesOf(made(20, 3))) expect(writes.join('').includes(piece)).toBe(false)
   })
 
   it('a private key block that the cut goes through leaves nothing of the key', () => {

@@ -32,13 +32,11 @@ const DIAG: DiagnosticsSnapshot = {
     { ...createInitialHealth('hooks', 'Hooks gateway', 'utility-process'), state: 'listening' },
     { ...createInitialHealth('helper', 'Session helper', 'helper'), state: 'listening' },
   ],
-  log: [],
 }
 const HELPERS: HelperHealthSnapshot = {
   capturedAt: NOW,
   since: NOW - 86_400_000,
   machines: [],
-  events: [],
 }
 const STATUS = { id: 'this-computer', name: 'This computer', helper: { state: 'ready', version: '0.3.0' }, sessions: [], system: { kind: 'windows', name: 'Windows 11', arch: 'x86-64' } } as MachineStatus
 const MACHINE = {
@@ -98,7 +96,7 @@ describe('the title bar carries onOpenMachine to the Services overlay', () => {
   it('a machine\'s card has Open machine, and choosing it closes the overlay and shows that machine', async () => {
     const onOpenMachine = vi.fn()
     await menuOf(onOpenMachine, DID)
-    expect(items()).toEqual(['Check now', 'Open machine', 'Show log', 'Copy report'])
+    expect(items()).toEqual(['Check now', 'Open machine', 'Copy report'])
     await click(Array.from(document.querySelectorAll('[role="menuitem"]')).find((b) => b.textContent === 'Open machine') ?? null)
     expect(onOpenMachine).toHaveBeenCalledOnce()
     expect(onOpenMachine).toHaveBeenCalledWith(DID)
@@ -116,7 +114,7 @@ describe('the title bar carries onOpenMachine to the Services overlay', () => {
 
   it('with nothing to open a machine with, no Open machine is drawn (never one that does nothing)', async () => {
     await menuOf(undefined, DID)
-    expect(items()).toEqual(['Check now', 'Show log', 'Copy report'])
+    expect(items()).toEqual(['Check now', 'Copy report'])
   })
 
   // A closed overlay stays mounted for its 200 ms fade (CLOSE_FADE_MS in TitleBar) and then goes. A run that reads it

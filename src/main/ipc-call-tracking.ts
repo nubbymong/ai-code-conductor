@@ -27,6 +27,7 @@
  */
 import type { IpcMain, WebContents } from 'electron'
 import { logInfo } from './debug-logger'
+import { forTab } from './log-scope'
 import { ipcChannelName, mainThreadClock, noteIpcCall, noteMainThreadOp } from './main-thread-ops'
 
 /** A handler whose synchronous part held the main thread longer than this is logged. */
@@ -63,7 +64,10 @@ export function trackIpcCalls(ipc: Pick<IpcMain, 'handle'> & Partial<Pick<IpcMai
   const handle = ipc.handle.bind(ipc)
   ipc.handle = (channel, listener) => handle(channel, (event, ...args) => {
     noteIpcCall(channel)
-    return timedHandler(channel, () => listener(event, ...args))
+    // #849: a handler for one tab writes its lines as that tab's.
+    const first = args[0] as { sessionId?: unknown } | string | undefined
+    const tab = typeof first === 'string' ? first : first?.sessionId
+    return timedHandler(channel, () => forTab(tab, () => listener(event, ...args)))
   })
   if (typeof ipc.emit === 'function') {
     const emit = ipc.emit.bind(ipc) as (event: string | symbol, ...args: unknown[]) => boolean

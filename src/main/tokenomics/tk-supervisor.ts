@@ -473,8 +473,7 @@ export class TokenomicsSupervisor {
   }
 
   /** The Services row (src/main/services/service-registry.ts): where the
-   *  worker is now. This service keeps no log ring of its own (its lines go to
-   *  the main debug log), so the snapshot's log is empty. */
+   *  worker is now. */
   getDiagnosticsSnapshot(): DiagnosticsSnapshot {
     const row = createInitialHealth(SERVICE_ID.tokenomics, SERVICE_LABEL.tokenomics, 'utility-process')
     row.state = this.rowState()
@@ -493,7 +492,7 @@ export class TokenomicsSupervisor {
     row.pid = this.worker ? this.workerPid() : null
     const measured = this.measured()
     if (measured) row.measured = measured
-    return { capturedAt: this.now(), services: [row], log: [] }
+    return { capturedAt: this.now(), services: [row] }
   }
 
   /** The OS process id of the current worker, once the app knows it (a

@@ -9,8 +9,8 @@
 //  - every .ts and .tsx file under src/renderer and src/shared (the changelog is history and is not read), and the five
 //    main files that write a word a user reads: the hook feed's too-large line, the export folder's name, the
 //    transcripts worker's divider ("Not indexed while ..."), which is drawn in an open conversation, the
-//    supervisor's event log lines and errors, which the Services overlay draws as written, and the handlers' own error
-//    when there is no supervisor at all;
+//    supervisor's lines and errors (an error is drawn on its row as written), and the handlers' own error when there
+//    is no supervisor at all;
 //  - each JSX text, and each string or template that has a space in it or starts with a capital letter (a user-read
 //    string, not an id: `logs`, `logs-view` and `logging-off` are ids and stay), but not a line for the app's own log (a
 //    console call, or a string that starts with its [tag]) and not a class, a selector or an import;
@@ -67,7 +67,7 @@ function selectorCall(parent: N | null): boolean {
 
 /** The app's OWN log, by the words that name it: it keeps the word log wherever it is written. A pattern counts only where it
  *  overlaps the find, so "the app log and the Logs page" still fails on the Logs. A menu's words that are NOT named by a phrase
- *  of this kind ("Open logs", "Show log") are not here: a hover that borrows them would pass in any file. They are ALLOWED
+ *  of this kind ("Open logs") are not here: a hover that borrows them would pass in any file. They are ALLOWED
  *  entries of the files that own them. */
 const OWN_LOG: readonly RegExp[] = [
   /\bapp(?:'s| own|'s own)? logs?\b/i,                    // the app log, the app's log, the app's own log
@@ -148,13 +148,12 @@ const MARKDOWN_FILES = ['README.md', 'PRIVACY.md', 'docs/USER_GUIDE.md']
 const OWN = 'the app\'s own log or its data folder, not a conversation'
 const OLD_NAME = 'the old name once, beside the new, so the Feature Guide, the tips and Ask Conductor find the page by it'
 const HISTORY = 'a dated What\'s New line: history, as the changelog is'
-const MENU = 'the word of the Services and Sentinel menus (Open logs, Show log): the app\'s own log, not a conversation'
+const MENU = 'the word of the Services menu (Open logs): the app\'s own log, not a conversation'
 const ALLOWED: Record<string, Array<[string, string]>> = {
   'src/renderer/components/CapturedRunModal.tsx': [['Stop showing this log', 'the output of a command the user ran, not a conversation']],
   'src/renderer/components/SetupDialog.tsx': [['session configs and logs', OWN], ['Terminal logs', OWN]],
   'src/shared/feature-map/settings.ts': [['Logs before 2.1.3', 'the feature map\'s name for the Settings group\'s hover: the old name once']],
-  'src/renderer/components/ui/menuWords.ts': [['Open logs', MENU], ['Show log', MENU]],
-  'src/renderer/components/services/servicesCss.ts': [['svc-sec--log', 'the class of the Event log section, CSS'], ['the log last', 'a CSS comment about the Event log section']],
+  'src/renderer/components/ui/menuWords.ts': [['Open logs', MENU]],
   'src/renderer/components/settings/LogsSettings.tsx': [['Logs before 2.1.3', 'the Settings group\'s hover: the old name once, so a search for logs finds where the group went']],
   'src/renderer/components/settings/AccountLogFoldersPanel.tsx': [
     ['keeps its own logs', 'an assistant\'s own log files, in the account\'s log folder'],
@@ -172,16 +171,16 @@ const ALLOWED: Record<string, Array<[string, string]>> = {
   'src/renderer/training-steps.ts': [['watch logs', 'a user\'s own logs, watched in a side shell'], ['called Logs before 2.1.3', OLD_NAME], ['called Logging before 2.1.3', OLD_NAME]],
   'src/shared/app-knowledge.ts': [
     ['sign-in log', 'an assistant\'s own log file'], ['its session log', 'an assistant\'s own log file'],
-    ['called Logs before 2.1.3', OLD_NAME], ['called Logging before 2.1.3', OLD_NAME], ['Open logs', MENU], ['Show log', MENU],
+    ['called Logs before 2.1.3', OLD_NAME], ['called Logging before 2.1.3', OLD_NAME], ['Open logs', MENU],
     ['logs nothing from it', 'the verb: the app writes nothing of it to its log'], ['now logs the rule', 'the verb: the app writes it to its own log'],
     ['(sessions, logs and configuration', OWN], ['sessions and logs from before', OWN], ['(sessions, logs, CONFIG', OWN], ['sessions, logs and resources folders', OWN],
   ],
-  'docs/USER_GUIDE.md': [['logs nothing from it', 'the verb: the app writes nothing of it to its log'], ['sessions and logs from before', OWN], ['`logs`, `CONFIG`', OWN], ['called Logs before 2.1.3', OLD_NAME], ['called Logging before 2.1.3', OLD_NAME], ['**Open logs**', MENU], ['**Show log**', MENU]],
+  'docs/USER_GUIDE.md': [['logs nothing from it', 'the verb: the app writes nothing of it to its log'], ['sessions and logs from before', OWN], ['`logs`, `CONFIG`', OWN], ['called Logs before 2.1.3', OLD_NAME], ['called Logging before 2.1.3', OLD_NAME], ['**Open logs**', MENU]],
   'README.md': [['called Logs before 2.1.3', OLD_NAME]],
   'PRIVACY.md': [['logs nothing from that file', 'the verb: the app writes nothing of it to its log'], ['logs nothing from it', 'the verb: the app writes nothing of it to its log'], ['- application logs', 'the app\'s own log files'], ['writes it to disk or to a log', 'the app\'s own log: the sign-in secret is never written to it']],
 }
 /** The most entries ALLOWED may hold: a new entry raises it here, where a reviewer sees it. */
-const MAX_ALLOWED = 51
+const MAX_ALLOWED = 46
 
 function allFinds(): Find[] {
   const out: Find[] = []
@@ -227,12 +226,13 @@ describe('no screen, tip or guide calls conversations logs', () => {
   // Two ways a guard like this lets a wrong word through, each tried with a text a person could write.
   const leftOf = (text: string, file: string): Find[] => findsIn(text, file, 1).filter((f) => !allowedBy(f))
 
-  it('"Open logs" and "Show log" are words of the app\'s own menus: only the files that own them may say them', () => {
+  it('"Open logs" is a word of the app\'s own menus: only the files that own it may say it', () => {
     // the session's button hover, written as the menus' words: the guard must not let it by
     expect(leftOf('Open logs', 'src/renderer/components/LogsButton.tsx').map((f) => f.word)).toEqual(['logs'])
     expect(leftOf('Show log', 'src/renderer/components/LogsPane.tsx').map((f) => f.word)).toEqual(['log'])
     expect(leftOf('Open logs', 'src/renderer/components/ui/menuWords.ts')).toEqual([])
-    expect(leftOf('Show log', 'src/renderer/components/ui/menuWords.ts')).toEqual([])
+    // Show log went with the Services page's event log (#849): a word the menus no longer have is not excused.
+    expect(leftOf('Show log', 'src/renderer/components/ui/menuWords.ts').map((f) => f.word)).toEqual(['log'])
   })
 
   it('an allowed phrase excuses the word it contains and no other near it', () => {

@@ -5,6 +5,7 @@ import { FakeTranscriptsWorkerTransport } from '../../../src/main/logging/log-wo
 import type { ToTranscriptsWorker, FromTranscriptsWorker } from '../../../src/main/logging/log-worker-transport'
 import { IPC } from '../../../src/shared/ipc-channels'
 import type { DiagnosticsSnapshot } from '../../../src/shared/service-health'
+import { logError, logWarn } from '../../../src/main/debug-logger'
 
 /** A fake ForkedTranscriptsWorker whose transport the test drives directly:
  *  - `transport` records main->worker posts (workerMessages) and lets the test
@@ -234,15 +235,11 @@ describe('LogSupervisor', () => {
     expect(lastSnapshot(h.emitted)?.services[0].dbBytes).toBe(99999)
   })
 
-  it('a log message appends to the diagnostics ring (capped) with serviceId logging', () => {
+  it('a log message from the worker is a line of the app log, at its level', () => {
     const h = makeHarness()
     h.sup.start()
     h.current().emit({ type: 'log', entry: { level: 'warn', message: 'disk slow' } })
-    const log = h.sup.getDiagnosticsSnapshot().log
-    const found = log.find((l) => l.message === 'disk slow')
-    expect(found).toBeDefined()
-    expect(found?.serviceId).toBe('logging')
-    expect(found?.level).toBe('warn')
+    expect(vi.mocked(logWarn)).toHaveBeenCalledWith('[logs] disk slow')
   })
 
   // ---------------------------------------------------------------------------
@@ -271,7 +268,7 @@ describe('LogSupervisor', () => {
     await expect(p).rejects.toThrow(/bad query/)
   })
 
-  it('an error WITHOUT an id appends an error log + sets lastError (does not reject queries)', async () => {
+  it('an error WITHOUT an id is an error line + sets lastError (does not reject queries)', async () => {
     const h = makeHarness()
     h.sup.start()
     h.current().emit({ type: 'ready' })
@@ -280,7 +277,7 @@ describe('LogSupervisor', () => {
     h.current().emit({ type: 'error', message: 'worker hiccup' })
     const svc = h.sup.getDiagnosticsSnapshot().services[0]
     expect(svc.lastError?.message).toContain('worker hiccup')
-    expect(h.sup.getDiagnosticsSnapshot().log.some((l) => l.message.includes('worker hiccup'))).toBe(true)
+    expect(vi.mocked(logError)).toHaveBeenCalledWith('[logs] transcripts worker: worker hiccup')
     // the unrelated pending query is still resolvable (was not rejected)
     h.current().emit({ type: 'query-result', id: q.id, rows: [] })
     await expect(p).resolves.toEqual([])
@@ -500,7 +497,7 @@ describe('LogSupervisor', () => {
     const svc = h.sup.getDiagnosticsSnapshot().services[0]
     expect(svc.state).toBe('degraded')
     expect(svc.dropsTotal).toBeGreaterThanOrEqual(1)
-    expect(h.sup.getDiagnosticsSnapshot().log.some((l) => l.level !== 'info')).toBe(true)
+    expect(vi.mocked(logWarn)).toHaveBeenCalledWith('[logs] while-down buffer exceeded 600B: dropped 1 oldest message(s)')
     // flush: the oldest ('a') was dropped, so only b + c reach the worker
     h.current().emit({ type: 'ready' })
     const starts = h.current().posts.filter((m) => m.type === 'run-start') as Extract<ToTranscriptsWorker, { type: 'run-start' }>[]

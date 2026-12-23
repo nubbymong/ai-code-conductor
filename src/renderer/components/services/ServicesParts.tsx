@@ -5,8 +5,8 @@ import { WaitEdge } from '../ui/Waiting'
 import { SLOW_WORD } from '../../lib/week-raise'
 import type { DiagnosticsSnapshot, ServiceHealth } from '../../../shared/service-health'
 import {
-  HELPER_ACTION, KEEPS_INLINE_MAX, SPARK_H, SPARK_W, bytesText, clockText, freezeLengthText, freezesCopyText, relaunchOf, restartOf, serviceFigures, serviceReason, serviceState, sparkPaths, spanText, weekCopyText, weekLengthText,
-  type Figure, type HelperCardModel, type ItemState, type LogLine, type UsageGroupModel,
+  HELPER_ACTION, KEEPS_INLINE_MAX, SPARK_H, SPARK_W, clockText, freezeLengthText, freezesCopyText, relaunchOf, restartOf, serviceFigures, serviceReason, serviceState, sparkPaths, weekCopyText, weekLengthText,
+  type Figure, type HelperCardModel, type ItemState, type UsageGroupModel,
 } from './servicesModel'
 import { UsageBlock, UsageChevron } from './UsageBlock'
 
@@ -250,10 +250,8 @@ export function HelperCard({ c, busy, onAct, usage, ...p }: ItemProps & { c: Hel
   )
 }
 
-/** Advanced's second column: PTY integrity, the Watchdog's list, today's
- *  freezes (every build, with one Copy report for the list) and the week's causes
- *  (betas: main sends them only there) and the event log (for the open item
- *  alone while one is open).
+/** Advanced's second column: today's freezes (every build, with one Copy report
+ *  for the list) and the week's causes (betas: main sends them only there).
  *
  *  2.1.3-beta.40 (FRZ40 PR 4): This week, under Freezes today: the same table
  *  (Cause, Times, Length), a New mark on a cause the week before did not have,
@@ -267,74 +265,12 @@ export function HelperCard({ c, busy, onAct, usage, ...p }: ItemProps & { c: Hel
  *  holding the cause, which the panel scrolls to when it is opened from the part (the row Slow was said for first). The
  *  mark stays for as long as the cause is in the snapshot's raise, seen or not: it is the one list, `raise`, compared by
  *  cause. */
-export function AdvancedColumn({ snap, lines, scope, sessionName, onCopyText }: { snap: DiagnosticsSnapshot | null; lines: LogLine[]; scope: { key: string; name: string } | null; sessionName: (id: string) => string; onCopyText?: (text: string) => void }) {
-  const pty = snap?.pty
-  const dog = snap?.watchdog
+export function AdvancedColumn({ snap, onCopyText }: { snap: DiagnosticsSnapshot | null; onCopyText?: (text: string) => void }) {
   const freezes = snap?.freezes ?? []
   const week = snap?.week ?? []
   const raised = new Set(snap?.raise ?? [])
-  const shown = (scope ? lines.filter((l) => l.item === scope.key) : lines).slice(0, 200)
   return (
     <div className="svc-b" data-testid="services-advanced">
-      {pty && (
-        <section className="svc-sec" aria-label="PTY integrity">
-          <div className="svc-label"><span className="svc-label-t">PTY integrity</span></div>
-          <div className="svc-tray">
-            <div className="svc-kv">
-              <FigureCell f={{ k: 'Sessions', v: String(pty.totals.activeSessions), title: 'Active sessions' }} />
-              <FigureCell f={{ k: 'In', v: bytesText(pty.totals.bytesFromPty), title: 'Bytes read from the shells' }} />
-              <FigureCell f={{ k: 'Resizes', v: String(pty.totals.resizes), title: 'Terminal size changes' }} />
-              <FigureCell f={{ k: 'Desyncs', v: String(pty.totals.desyncs), title: 'Times the app and a shell disagreed on the width', hot: pty.totals.desyncs > 0 }} />
-            </div>
-            {pty.sessions.length > 0 ? (
-              <div className="svc-tbl svc-tbl--pty" role="table" aria-label="PTY integrity by session">
-                <div className="svc-tr svc-th" role="row"><span className="svc-td-n">Session</span><span title="Bytes in">In</span><span title="Bytes unaccounted">Gap</span><span title="Columns: app / shell">Cols</span><span title="Width desyncs">Dsy</span></div>
-                {pty.sessions.map((s) => {
-                  const cols = `${s.appliedCols ?? '-'}/${s.rendererCols ?? '-'}`
-                  const off = s.appliedCols != null && s.rendererCols != null && s.appliedCols !== s.rendererCols
-                  return (
-                    <div className="svc-tr" role="row" key={s.sessionId} data-session={s.sessionId}>
-                      <span className="svc-td-n" title={sessionName(s.sessionId)}>{sessionName(s.sessionId)}</span>
-                      <span>{bytesText(s.bytesFromPty)}</span>
-                      <span data-quiet={s.byteGap === 0 ? '' : undefined} data-hot={s.byteGap !== 0 ? '' : undefined}>{s.byteGap}</span>
-                      <span data-hot={off ? '' : undefined}>{cols}</span>
-                      <span data-quiet={s.widthDesyncCount === 0 ? '' : undefined} data-hot={s.widthDesyncCount > 0 ? '' : undefined}>{s.widthDesyncCount}</span>
-                    </div>
-                  )
-                })}
-              </div>
-            ) : <div className="svc-none svc-meta">No sessions</div>}
-          </div>
-        </section>
-      )}
-      {dog && (
-        <section className="svc-sec" aria-label="Session Watchdog">
-          <div className="svc-label"><span className="svc-label-t">Session Watchdog</span></div>
-          <div className="svc-tray">
-            <div className="svc-kv">
-              <FigureCell f={{ k: 'Watched', v: String(dog.activeSessions), title: 'Sessions watched' }} />
-              <FigureCell f={{ k: 'Waiting', v: String(dog.waitingSessions), title: 'Sessions waiting out a retry' }} />
-              <FigureCell f={{ k: 'Silent', v: String(dog.silentSessions), title: 'Sessions with no output' }} />
-              <FigureCell f={{ k: 'Tick', v: `${Math.round(dog.throttle.tickMs / 1000)}s`, title: 'How often it looks' }} />
-            </div>
-            {dog.sessions.length > 0 ? (
-              <div className="svc-tbl svc-tbl--dog" role="table" aria-label="Watchdog by session">
-                <div className="svc-tr svc-th" role="row"><span className="svc-td-n">Session</span><span>Status</span><span>Idle</span></div>
-                {dog.sessions.map((s) => {
-                  const word = s.gaveUp ? 'gave up' : s.silent ? 'silent' : (s.status || 'watching')
-                  return (
-                    <div className="svc-tr" role="row" key={s.sessionId} data-session={s.sessionId}>
-                      <span className="svc-td-n" title={sessionName(s.sessionId)}>{sessionName(s.sessionId)}</span>
-                      <span data-quiet={!s.gaveUp && !s.silent ? '' : undefined} data-hot={s.gaveUp ? '' : undefined}>{word}</span>
-                      <span>{spanText(s.idleMs / 1000)}</span>
-                    </div>
-                  )
-                })}
-              </div>
-            ) : <div className="svc-none svc-meta">No sessions</div>}
-          </div>
-        </section>
-      )}
       {freezes.length > 0 && (
         <section className="svc-sec" aria-label="Freezes today" data-testid="services-freezes">
           <div className="svc-label">
@@ -379,19 +315,6 @@ export function AdvancedColumn({ snap, lines, scope, sessionName, onCopyText }: 
           </div>
         </section>
       )}
-      <section className="svc-sec svc-sec--log" aria-label="Event log">
-        <div className="svc-label"><span className="svc-label-t">Event log</span><span className="svc-label-n" data-log-scope>{scope ? scope.name : ''}</span></div>
-        <div className="svc-tray" role="log" data-testid="services-log">
-          {shown.length === 0 ? <div className="svc-none svc-meta">No entries</div> : shown.map((l, i) => (
-            <div className="svc-ev" data-level={l.level} data-item={l.item} key={`${l.ts}-${i}`}>
-              <div className="svc-ev-r">
-                <span className="svc-ev-t">{clockText(l.ts)}</span>
-                <span className="svc-ev-m" data-reason><span className="svc-ev-c">{l.code} </span>{l.message}</span>
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
     </div>
   )
 }

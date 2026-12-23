@@ -109,20 +109,6 @@ export const VISION_BROWSER_HINT: Record<VisionBrowserState, string> = {
   off: 'Vision is off',
 }
 
-/** The Services event log keeps the newest this many lines: a supervised
- *  row's own, the merged tail the panel reads, and the MCP server's and the
- *  session helper's. One number, so the tail is never cut shorter than a row's
- *  log or kept longer. */
-export const SERVICE_LOG_CAP = 200
-
-export interface ServiceLogEntry {
-  ts: number
-  serviceId: string
-  level: 'info' | 'warn' | 'error'
-  code: string
-  message: string
-}
-
 /** Per-session watchdog monitor state surfaced to the services view (#235). */
 export interface WatchdogSessionMonitor {
   sessionId: string
@@ -213,8 +199,6 @@ export interface WeekRow {
 export interface DiagnosticsSnapshot {
   capturedAt: number
   services: ServiceHealth[]
-  log: ServiceLogEntry[]
-  pty?: PtyIntegritySnapshot
   watchdog?: WatchdogMonitorSnapshot
   /** Today's freezes, oldest first: every build from 2.1.3-beta.40 (they were
    *  betas only), for the Services list and for Slow in the title bar. */
@@ -232,42 +216,11 @@ export interface DiagnosticsSnapshot {
   weekRead?: true
 }
 
-export interface PtyIntegrityEvent {
-  ts: number
-  kind: 'resize' | 'desync' | 'byte-gap' | 'end'
-  sessionId: string
-  detail: string
-}
-
-export interface PtySessionIntegrity {
-  sessionId: string
-  bytesFromPty: number       // bytes main read from node-pty and sent
-  bytesReceived: number      // bytes the renderer received over IPC
-  bytesWritten: number       // bytes the renderer wrote to xterm
-  strippedBytes: number      // bytes stripCursorSequences removed
-  byteGap: number            // bytesFromPty - bytesReceived (loss signal; 0 until renderer reports)
-  chunksFromPty: number
-  appliedCols: number | null // last cols main applied to the PTY
-  rendererCols: number | null// last cols the renderer reported
-  resizeCount: number
-  widthDesyncCount: number
-}
-
-export interface PtyIntegritySnapshot {
-  sessions: PtySessionIntegrity[]
-  totals: { activeSessions: number; bytesFromPty: number; resizes: number; desyncs: number }
-  recentEvents: PtyIntegrityEvent[]
-}
-
 /** Renderer -> main per-session integrity report (throttled). */
 export interface PtyIntegrityReport {
   sessionId: string
   bytesReceived: number
-  bytesWritten: number
-  strippedBytes: number
   cols: number
-  rows: number
-  resizeCount: number
   /** The TerminalView mount the counts are from: a new opaque id each time the
    *  view's terminal effect starts (its counts start from 0 there). Main
    *  restarts its byte count for the session when it changes (a re-key that
@@ -338,8 +291,6 @@ export const HELPER_HEALTH_ASK_TIMEOUT_MS = 3_000
 /** The overlay reads every HELPER_HEALTH_OPEN_EVERY_MS while it is open; it
  *  counts as open this long after its last read. */
 export const HELPER_HEALTH_WATCH_MS = 15_000
-/** The most events the snapshot carries, newest last. */
-export const HELPER_HEALTH_EVENTS_MAX = 50
 /** How often the overlay reads while it is open: a little past
  *  HELPER_HEALTH_OPEN_EVERY_MS, so a read that lands a few ms early on the
  *  timer still finds each holder due (and the report at most ~10 s old),
@@ -397,17 +348,9 @@ export interface HelperHealthMachine {
    *  the machine reads unreachable until a link opens again or a Check
    *  answers after it. */
   lostAt: number | null
-}
-
-export interface HelperHealthEvent {
-  ts: number
-  /** HELPER_HEALTH_THIS_COMPUTER, or an added machine's device id. */
-  machine: string
-  /** first-report: its holders answered for the first time this run;
-   *  no-report: none answered where one did before; report-back: they answer again. */
-  kind: 'first-report' | 'no-report' | 'report-back'
-  /** The sessions held as of that read. */
-  held: number
+  /** Its holders gave a report earlier this run and give none now
+   *  (helper-health.ts noteReports); a first read that has not come is not that. */
+  stoppedReporting: boolean
 }
 
 export interface HelperHealthSnapshot {
@@ -418,7 +361,6 @@ export interface HelperHealthSnapshot {
   /** This computer first, then each added machine the app has a holder
    *  connection to now, or had one to earlier this run (with `holders` 0). */
   machines: HelperHealthMachine[]
-  events: HelperHealthEvent[]
 }
 
 // -- usage, read only when it is opened (2.1.3-beta.36, lane SVB) -------------

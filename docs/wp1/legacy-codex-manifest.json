@@ -4256,6 +4256,13 @@
       "lineCount": 6
     },
     {
+      "path": "src/shared/feature-map/writers.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 10
+    },
+    {
       "path": "src/shared/github-types.ts",
       "predicates": [
         "P14"
@@ -5612,6 +5619,13 @@
       "lineCount": 4
     },
     {
+      "path": "tests/unit/architecture/log-writers.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
+    },
+    {
       "path": "tests/unit/architecture/menus-register-over-native-panes.test.ts",
       "predicates": [
         "P13"
@@ -6883,6 +6897,13 @@
         "P13"
       ],
       "lineCount": 2
+    },
+    {
+      "path": "tests/unit/main/log-facts.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
     },
     {
       "path": "tests/unit/main/logging-switch-wiring.test.ts",

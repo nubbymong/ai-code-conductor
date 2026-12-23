@@ -28,6 +28,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
 import { logInfo, logError, logWarn } from './debug-logger'
+import { forTab } from './log-scope'
 import { atomicWriteFileSync, isRenameStageFailure } from './atomic-write'
 import { tryGetProvider } from './providers'
 import { getGlobalManager, startGlobalVision, launchBrowser } from './vision-manager'
@@ -72,6 +73,7 @@ import { allSessionMeta } from './session-registry'
 import { APP_STATE_TOOL, offerAppStateTool, registerAppStateTool } from './ask-conductor/app-state-tool'
 import { REMOTE_TOOLS, remoteToolRefusal, servedToRemote, type RemoteToolRow } from './remote-helper/remote-tools'
 import type { PasteSessionWhere } from './paste'
+import { cleanLogHead } from './log-clean'
 
 /** P7.7.10: Parse the `cccSessionId` query string from the SSE request URL.
  *  The per-session --mcp-config writer bakes the CCC session id into the
@@ -1146,7 +1148,7 @@ export async function startMcpServer(
       const handlerIdx = toolArgs.length - 1
       const originalHandler = toolArgs[handlerIdx]
       if (typeof originalHandler === 'function') {
-        toolArgs[handlerIdx] = function (this: unknown, ...handlerArgs: any[]) {
+        const called = function (this: unknown, ...handlerArgs: any[]) {
           const sid = boundSessionId ?? 'unresolved'
           const startedAt = Date.now()
           noteAgentToolCall(boundSessionId, toolName, admittedLaunch) // the Agent tools page's rows (2.1.3-beta.38)
@@ -1177,6 +1179,10 @@ export async function startMcpServer(
           }
           answered(result)
           return sessionEndedFor() ? endedAnswer(toolName) : result
+        }
+        // #849: what a tool call writes is the line of the session that called it.
+        toolArgs[handlerIdx] = function (this: unknown, ...handlerArgs: any[]) {
+          return forTab(boundSessionId, () => called.apply(this, handlerArgs))
         }
       }
       return rawTool(...toolArgs)
@@ -1582,7 +1588,7 @@ export async function startMcpServer(
         if (!authWarnedForPort.has(port)) {
           authWarnedForPort.add(port)
           const ua = req.headers['user-agent']
-          logWarn(`[vision-mcp] Rejected unauthenticated request on port ${port} (method=${req.method} ua="${typeof ua === 'string' ? ua.slice(0, UA_MAX_LEN) : 'unknown'}"); suppressing further auth warnings for this port.`)
+          logWarn(`[vision-mcp] Rejected unauthenticated request on port ${port} (method=${req.method} ua="${typeof ua === 'string' ? cleanLogHead(ua, UA_MAX_LEN) : 'unknown'}"); suppressing further auth warnings for this port.`)
         }
         res.writeHead(401, { 'Content-Type': 'text/plain; charset=utf-8' })
         res.end('Unauthorized')

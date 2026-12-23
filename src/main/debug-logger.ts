@@ -2,6 +2,9 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { getDataDirectory } from './data-paths'
 import { LOG_RECORD_MAX, cleanLogText, cleanLogValue } from './log-clean'
+import { lineFacts, type AboutLine } from './log-facts'
+import { currentLineScope } from './log-scope'
+import { featureOfTag } from '../shared/feature-map/writers'
 
 // Lazy-initialized: can't call getDataDirectory() at module load time
 let LOG_DIR: string | null = null
@@ -167,6 +170,20 @@ function objectText(value: object | null): string {
   try { return JSON.stringify(value, cleanLogValue) ?? String(value) } catch { return String(value) }
 }
 
+/** What a line is about (log-facts.ts), read from its text once the secrets are out of it. A fact that cannot be
+ *  read is left out, and the line is written as it stands. */
+function aboutLine(said: string): AboutLine {
+  try {
+    const tag = /^\[([^\]\r\n]{1,40})\]/.exec(said)?.[1]
+    const about = lineFacts(said, { tag, scope: currentLineScope(), clean: cleanLogText })
+    // The last field: the feature whose tag the line begins with.
+    const feature = tag === undefined ? undefined : featureOfTag(tag)
+    return feature ? { ...about, fields: about.fields ? `${about.fields} feature=${feature}` : `feature=${feature}` } : about
+  } catch {
+    return { text: said, fields: '', rename: (under) => under }
+  }
+}
+
 function formatMessage(level: string, ...args: unknown[]): string {
   const head = `[${new Date().toISOString()}] [${level}] `
   try {
@@ -178,10 +195,14 @@ function formatMessage(level: string, ...args: unknown[]): string {
       }
       return typeof arg === 'object' ? objectText(arg) : String(arg)
     }).join(' ')
-    const message = stripRecordBreaks(cleanLogText(said))
-    const stack = stacks.length ? cleanLogText(stacks.join('\n'), Math.max(1024, LOG_RECORD_MAX - message.length)) : ''
+    let about: AboutLine = { text: '', fields: '', rename: (under) => under }
+    const cleaned = cleanLogText(said, LOG_RECORD_MAX, (text) => (about = aboutLine(text)).text)
+    // " | " is where the fields begin, so a text holds none of its own.
+    const message = stripRecordBreaks(cleaned).replace(/ \|(?= )/g, ' /')
+    // What stands under the line is cut, cleaned and named as the line is.
+    const stack = stacks.length ? cleanLogText(stacks.join('\n'), Math.max(1024, LOG_RECORD_MAX - message.length), about.rename) : ''
     const under = stack ? stack.split(/\r\n|\r|\n/).map((line) => `    ${line}\n`).join('') : ''
-    return `${head}${message}\n${under}`
+    return `${head}${message}${about.fields ? ` | ${about.fields}` : ''}\n${under}`
   } catch {
     const tag = typeof args[0] === 'string' ? /^\[[\w:.-]{1,40}\]/.exec(args[0])?.[0] : undefined
     return `${head}${tag ? `${tag} ` : ''}[line not written: could not be cleaned]\n`

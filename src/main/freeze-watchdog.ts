@@ -53,6 +53,7 @@ import { noticeOf } from './hang-notice'
 import { COUNTS_FILE, setSyncCountsOn, takeSyncCountsLine, type HourlyExtras } from './sync-call-counts'
 import type { HangNotice } from '../shared/service-health'
 import type { PcLoad } from './freeze-record'
+import { cleanLogHead } from './log-clean'
 
 /** How often the main thread moves the beat. */
 export const BEAT_MS = 250
@@ -270,7 +271,7 @@ export function startFreezeWatchdog(opts: FreezeWatchdogOptions): boolean {
       state = { unavailable: String(a.reason ?? 'unknown').slice(0, MAX_TEXT) }
       log(`[freeze] the stack watchdog cannot capture: ${state.unavailable}`)
     } else if (a.kind === 'said' && typeof a.text === 'string') {
-      log(a.text.slice(0, 300))
+      log(cleanLogHead(a.text, 300))
     } else if (a.kind === 'previous') {
       const n = noticeOf(a.heartbeat, now())
       if (!n) return
@@ -292,7 +293,7 @@ export function startFreezeWatchdog(opts: FreezeWatchdogOptions): boolean {
   })
   worker.on('error', (e: unknown) => {
     state = { unavailable: 'the worker failed' }
-    log(`[freeze] the watchdog's worker failed: ${String((e as Error)?.message ?? e).slice(0, MAX_TEXT)}`)
+    log(`[freeze] the watchdog's worker failed: ${cleanLogHead(String((e as Error)?.message ?? e), MAX_TEXT)}`)
   })
   worker.on('exit', () => {
     worker = null

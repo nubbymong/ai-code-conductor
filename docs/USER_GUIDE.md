@@ -523,9 +523,15 @@ Click the **Services** pill in the title bar. **Simple** gives each of the
 app's services one row (its state, and **Restart** where it can restart on
 its own) and the session helper on each machine a card: This computer, then
 every machine you added, with its sessions and the CPU and memory its helper
-reports. **Advanced** opens them all, with each helper's last half hour,
-PTY integrity, the Session Watchdog and the event log; on a beta it also lists
-*Freezes today* and *This week* (see below). The overlay opens in the view you chose last.
+reports. **Advanced** opens them all, with each helper's last half hour; on a
+beta it also lists *Freezes today* and *This week* (see below). The overlay
+opens in the view you chose last.
+
+What the services do (starts, failures with their reason, restarts, a helper's
+reports gone or back) is written to `app.log`. Each line says what it is about,
+naming a tab by a short id and its config, machine and account by their names,
+never by an address, and ends with the part of the app that wrote it.
+**Open logs**, in the overlay's menu, opens its folder.
 
 In **Advanced**, a card's line of figures starts with **Helper**: those are
 its session helper's own. The chevron after **App**, or after a machine's
@@ -552,7 +558,7 @@ is short, the sections scroll under the overlay's head.
   names on This computer's card (a count, with the names in its fold, beyond
   three).
 - **A card's menu** has **Open machine**, which shows that machine on the
-  Machines page, **Show log** and **Copy report**.
+  Machines page. It also has **Copy report**.
 - **A server that could not start** says why (for example *Port 19333 is in
   use*), and the MCP server has **Relaunch**, which starts it again without
   restarting the app.
@@ -568,10 +574,7 @@ is short, the sections scroll under the overlay's head.
   it, up to 30 seconds) and ends 15 minutes after the last vision call, once no
   session that holds a page in it is working; while it starts the row draws a
   moving line. A browser you started with Start stays until Stop, until Vision
-  or Agent tools go off, or until the app quits. The event log lists its starts with their port, a start that failed
-  and why, Relaunch and a stop, and, under This computer, the session
-  helper's own: starting, ready, failed or not installed with the reason, and
-  off.
+  or Agent tools go off, or until the app quits.
 - **Freezes.** The app records each freeze, its main process held for 2 s or
   more or its window not answering, as one line in `freezes.jsonl` beside
   `app.log` (**Open logs**, in the overlay's menu). An error box waiting for

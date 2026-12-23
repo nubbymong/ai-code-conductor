@@ -27,6 +27,7 @@ import { forgetMachineReach, noteMachineChecked, setRemoteHelperDeps, setRemoteM
 import { accountsLeftText, adoptRemoteAccounts, readRemoteAccounts, remoteAccountsState, signOutForRemove, signOutRemoteAccount } from '../remote-helper'
 import { REMOVE_SIGN_OUT_EXEC_MS, SIGN_OUT_EXEC_MS, forgetHostAccounts, setHostAccountsListener } from '../remote-helper/host-accounts'
 import { listProfiles } from '../account-profiles'
+import { logNamesChanged, type LogMachine } from '../log-facts'
 import { getAuthMethod } from '../account-web/session-store'
 import { isValidProfileId } from '../../shared/profile-id'
 import { forgetAccountSettingsPlace } from '../managed-launch-state'
@@ -258,6 +259,12 @@ function savedSettings(): Record<string, unknown> | null {
   }
 }
 
+let listMachines: (() => readonly LogMachine[]) | null = null
+/** The added machines, for the names the app log says (#849). */
+export function logMachines(): readonly LogMachine[] {
+  return listMachines?.() ?? []
+}
+
 export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | null, platform: NodeJS.Platform = process.platform): void {
   const trusted = appWindowSender(getWindow)
   const where = { isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath() }
@@ -341,8 +348,12 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     // remote cutover: every start, with no switch to wait for). Asked after
     // this returns, and never able to fail the doors' registration.
     void Promise.resolve().then(() => runner.version()).then((v) => signIn.noteVersion(v), () => { /* read again at the first exec */ })
+    // #849: a change of the list is a change of the names the app log says.
+    const records = fileStore(recordsFile, keptFileIo('remote-machines'))
+    listMachines = () => machines?.list().map((m) => ({ did: m.did, name: m.label, user: m.user, host: m.host, port: m.port })) ?? []
     machines = new RemoteMachines({
-      runner, store: fileStore(recordsFile, keptFileIo('remote-machines')), bundled: () => readBuildHelpers(where), inUse: remoteTabsOn, log: logInfo,
+      runner, store: { ...records, write: (f) => { const done = records.write(f); logNamesChanged(); return done } },
+      bundled: () => readBuildHelpers(where), inUse: remoteTabsOn, log: logInfo,
       // 2.1.3-beta.20 section 3.1.8: Remove signs out each account signed in there first, or names where to end each.
       signOutAccounts: signOutForRemove, accountsLeft: accountsLeftText,
       // A machine off the list goes with what the app keeps of it: its
@@ -363,6 +374,8 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       // 2.1.3-beta.32 (plan D41, D56): a machine's own password, under its id.
       machinePassword: { available: machineCredentialStoreAvailable, read: readMachineCredential, save: saveMachineCredential, remove: deleteMachineCredential },
     })
+    // A line written before this read the list as empty: the names are read again now that it is there.
+    logNamesChanged()
     registerUpgradeMoveHandlers({ trusted, machines: () => machines, runner, recordsFile, version: () => app.getVersion(), log: logInfo })
     // 2.1.3-beta.20 section 3.1.6: each read of a machine's accounts reaches the renderer as it lands.
     setHostAccountsListener((m) => {

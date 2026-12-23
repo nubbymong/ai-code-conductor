@@ -29,12 +29,12 @@ function render(snap: DiagnosticsSnapshot, onCopyText?: (t: string) => void): HT
   host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
-  act(() => root!.render(<AdvancedColumn snap={snap} lines={[]} scope={null} sessionName={(id) => id} onCopyText={onCopyText} />))
+  act(() => root!.render(<AdvancedColumn snap={snap} onCopyText={onCopyText} />))
   return host
 }
 
 const T = new Date(2026, 11, 17, 14, 5, 0).getTime()
-const base: DiagnosticsSnapshot = { capturedAt: T, services: [], log: [] }
+const base: DiagnosticsSnapshot = { capturedAt: T, services: [] }
 const WEEK: WeekRow[] = [
   { cause: 'readFileSync of settings.json from tick', times: 13, ms: 178_000 },
   { cause: 'readFileSync of settings.json, no stack', times: 2, ms: 56_000, isNew: true },
@@ -70,10 +70,10 @@ describe('This week', () => {
     expect(c.querySelector('[data-new-mark]')!.textContent).toBe('New')
   })
 
-  it('under Freezes today and above the event log', () => {
+  it('under Freezes today, and nothing under it', () => {
     const c = render({ ...base, freezes: [FROZE], week: WEEK })
     const order = [...c.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'))
-    expect(order).toEqual(['Freezes today', 'This week', 'Event log'])
+    expect(order).toEqual(['Freezes today', 'This week'])
   })
 
   it('without freezes today the week still shows; with no week (a stable build, or none), no section', () => {

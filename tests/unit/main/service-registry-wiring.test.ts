@@ -40,8 +40,9 @@ describe('main wires the service registry', () => {
       'logging: () => getLogSupervisor(),',
       'tokenomics: () => getTokenomicsSupervisor(),',
       'watchdog: () => getWatchdogManager(),',
-      'pty: () => getPtyIntegrityMonitor()?.diagnostics() ?? null,',
     ]) expect(sourcesBlock, source).toContain(source)
+    // The terminal watch is no source: its findings are lines of the app log (#849).
+    expect(sourcesBlock).not.toContain('getPtyIntegrityMonitor')
   })
 
   it('the MCP server row is read from its keeper, and its Relaunch goes there', () => {
@@ -77,7 +78,7 @@ describe('main wires the service registry', () => {
       'new ServiceSupervisor({ forkChild: forkHooksChild, defaultPort: hooksPort, emit: emitWithMerge,',
       'initLogging({ emit: emitWithMerge,',
       'initTokenomics({ emit: emitWithMerge',
-      'new PtyIntegrityMonitor({ emit: pushDiagnostics })',
+      'new PtyIntegrityMonitor({ say: logAt })',
       'onHealthChange: () => pushDiagnostics(),',
     ]) expect(flat(indexSource), owner).toContain(owner)
   })

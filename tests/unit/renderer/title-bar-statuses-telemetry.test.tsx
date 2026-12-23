@@ -51,7 +51,7 @@ const listening = (): DiagnosticsSnapshot => ({
   ],
   log: [],
 })
-const HELPERS: HelperHealthSnapshot = { capturedAt: NOW, since: NOW - 86_400_000, machines: [], events: [] }
+const HELPERS: HelperHealthSnapshot = { capturedAt: NOW, since: NOW - 86_400_000, machines: [] }
 const STATUS = { id: 'this-computer', name: 'This computer', helper: { state: 'ready', version: '0.3.0' }, sessions: [], system: { kind: 'windows', name: 'Windows 11', arch: 'x86-64' } } as MachineStatus
 const well = (id: string) => ({ id, label: id, status: 'operational' })
 const providerStatus = {

@@ -14,9 +14,8 @@
  * - services-app-usage.png (1600 by 1000): Advanced, the App head's chevron
  *   pressed: the app's own read, REAL (getAppMetrics in this built app,
  *   read twice 400 ms apart): the AICC app's total, then main, window and
- *   GPU, with the time it was read; each card's line led by Helper. Before
- *   it (2.1.3-beta.38), the event log lists the MCP server's start at
- *   launch under its row, with its port (reading mcp-start-line).
+ *   GPU, with the time it was read; each card's line led by Helper. The
+ *   column has no event log (#849: what the services say is the app log's).
  * - services-machine-usage.png (1600 by 1000): This computer's chevron
  *   pressed: its Helper, then Sessions, their total and one line each, each
  *   with its sidebar colour (two tabs are restored from a seeded session
@@ -334,8 +333,8 @@ function helpers(): Record<string, unknown> {
     machines: [{
       id: 'this-computer', holders: 2, answered: 2, older: 0, held: 2, cpu: 30, mem: 76 * MB, up: 3600, started: now - 3_600_000,
       errors: 0, version: [0, 4, 0], readAt: now - 1000, history: { cpu: [], mem: [] }, linkedAt: now - 3_600_000, lostAt: null,
+      stoppedReporting: false,
     }],
-    events: [],
   }
 }
 
@@ -421,13 +420,8 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await panel().locator('[data-testid="services-view-advanced"]').click()
     await expect(panel()).toHaveAttribute('data-view', 'advanced')
     await expect(panel().locator('[data-testid="svc-helper-this-computer-stats-who"]')).toHaveText('Helper', { timeout: 15_000 })
-    // 2.1.3-beta.38: the MCP server row's own log, from this built app's
-    // keeper: its start at launch is listed under its item, with its port.
-    const mcpStart = panel().locator('[data-testid="services-log"] .svc-ev[data-item="svc:mcp"]').filter({ hasText: /started on port \d+/ })
-    await expect(mcpStart).toHaveCount(1, { timeout: 15_000 })
-    // The line reads "started on port N": its code and its message, the word once.
-    await expect(mcpStart.locator('.svc-ev-m')).toHaveText(/^started on port \d+$/)
-    record('mcp-start-line', await mcpStart.locator('.svc-ev-m').textContent())
+    // #849: no event log on the page; what the services say is the app log's.
+    await expect(panel().locator('[data-testid="services-log"]')).toHaveCount(0)
     const head = panel().locator('[data-testid="svc-app-expand"]')
     await expect(head).toHaveAttribute('aria-expanded', 'false')
     await head.click()
@@ -655,10 +649,10 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
   const part = (): Locator => bar().locator('[data-testid="status-out-machine"]')
   const heldLink = (id: string, link: 'up' | 'none'): Promise<void> => send('pty:heldLink', { sessionId: id, terminal: STAND_IN_TERMINAL, link })
   const retry = (word: 'retrying' | 'back' | 'gaveup', id: string = TABS[0].id): Promise<void> => send('pty:linkRetry', { sessionId: id, terminal: STAND_IN_TERMINAL, word })
-  /** The helper's report as main holds it when it has stopped answering: sessions held, none answering, the last event a no-report. */
+  /** The helper's report as main holds it when it has stopped answering: sessions held, none answering, reports seen earlier and none now. */
   function silentHelpers(): Record<string, unknown> {
     const h = helpers() as { machines: Array<Record<string, unknown>> }
-    return { ...h, machines: [{ ...h.machines[0], answered: 0, readAt: Date.now() - 600_000 }], events: [{ ts: Date.now() - 60_000, machine: 'this-computer', kind: 'no-report', held: 2 }] }
+    return { ...h, machines: [{ ...h.machines[0], answered: 0, readAt: Date.now() - 600_000, stoppedReporting: true }] }
   }
   /** Where every part of the capsule is, from its own right edge, and whether it draws all it has (nothing cut by the capsule or its own box). */
   async function fits(): Promise<{ cap: number; items: Array<{ id: string; fromRight: number; whole: boolean }> }> {

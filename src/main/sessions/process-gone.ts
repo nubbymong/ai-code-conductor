@@ -43,6 +43,7 @@
  */
 import type { IPty } from 'node-pty'
 import { logInfo, logWarn } from '../debug-logger'
+import { forRun, noteRunOfStart } from '../log-scope'
 import { exitCallRan } from '../node-pty-exit-call'
 import { processGone } from '../process-alive'
 import { heldRows, SESSION_END_BLOCKS, walkGrace, walkKeys, walkProcessGone, type ProcessGoneCalls } from './release-table'
@@ -159,7 +160,7 @@ function confirmGone(end: ProcessEnd, asked: number): void {
       : pending
         ? 'a start of the tab is pending, so its exit waits on that start (a stale exit if it lands, the session\'s end if not)'
         : 'a newer start of the tab goes on, and its exit is a stale one'
-    logWarn(`[pty] Session ${id}: its process ${pid} is still there ${Math.round((EXIT_GRACE_MS + asked * GONE_RECHECK_MS) / 60_000)} min after its kill, its exit never reported; ${what}, held until then: ${held}`)
+    forRun(run, () => logWarn(`[pty] Session ${id}: its process ${pid} is still there ${Math.round((EXIT_GRACE_MS + asked * GONE_RECHECK_MS) / 60_000)} min after its kill, its exit never reported; ${what}, held until then: ${held}`))
     return
   }
   const timer = setTimeout(() => confirmGone(end, asked + 1), GONE_RECHECK_MS)
@@ -182,8 +183,10 @@ export function confirmEndAtGrace(run: Run): void {
 /** The session's own exit point (pty-manager.ts, right after the adoption: S2.6 H3): its exit reaches `exited` between
  *  the head and the tail rows. A listener that cannot be added throws to the caller, as the session's own onExit did. */
 export function armSessionExit(run: Run, onExit: (exitCode: number) => void): void {
+  // #849: the run is told which start it came from, and its exit, whenever it comes, is that run's work.
+  noteRunOfStart(run)
   listen(run.end)
-  run.end.sessionExit = onExit
+  run.end.sessionExit = (exitCode) => forRun(run, () => onExit(exitCode))
 }
 
 /** The session's end was walked for this run before its exit was (S2.6: a launch that failed after its adoption, H3; a

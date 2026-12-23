@@ -11,7 +11,7 @@ import type { MachineStatus } from '../../shared/machines'
 import type { RemoteMachineView } from '../../shared/remote-machines'
 import { SERVICES_CSS } from './services/servicesCss'
 import {
-  HELPER_ACTION, SERVICES_MACHINES_EVERY_READS, appUsageGroups, endedTabsByMachine, helperCards, helperKey, logLines, machineUsageGroups, reachStatesOf, restartOf, serviceKey, servicesViewOf, terminalName, uniqueSlugs, usageSlug, waitStarts,
+  HELPER_ACTION, SERVICES_MACHINES_EVERY_READS, appUsageGroups, endedTabsByMachine, helperCards, helperKey, machineUsageGroups, reachStatesOf, restartOf, serviceKey, servicesViewOf, terminalName, uniqueSlugs, usageSlug, waitStarts,
   type HelperCardModel, type UsageName,
 } from './services/servicesModel'
 import { AdvancedColumn, HelperCard, ServiceRow, type HelperCardUsage } from './services/ServicesParts'
@@ -40,10 +40,9 @@ import { setWeekDrawn } from '../stores/titleStatusStore'
 //    machine's session helper (This computer, then each added machine by its
 //    own name), each a state word and at most one short action.
 //  - Advanced: every item open (its counters, or its helper's half hour,
-//    uptime, errors and report), and a second column with PTY integrity, the
-//    Watchdog's list and the event log. The panel grows to the right.
-//  - A click on an item opens it (its light on); in Advanced the log shows
-//    that item's lines alone.
+//    uptime, errors and report), and a second column with today's freezes and
+//    the week's causes. The panel grows to the right.
+//  - A click on an item opens it (its light on).
 // The helpers' figures are what main read of their own reports
 // (src/main/helper-health.ts): the figures held at once as it opens, then
 // asked every 10 s while it is open. The states follow the live reads: This
@@ -316,7 +315,6 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
       reach: reachStatesOf(reach),
     })
   }, [helpers, status, machines, snap, sessions, reach])
-  const names = useMemo(() => new Map(cards.map((c) => [c.key, c.name] as const)), [cards])
   // Each card's id part, unique in this list (the usage block's id and test ids).
   const slugs = useMemo(() => uniqueSlugs(cards.map((c) => usageSlug(c.name) || usageSlug(c.key) || 'machine')), [cards])
 
@@ -475,19 +473,6 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     reveal.current = null
     revealNow(key)
   }, [measure, placeOf, revealNow])
-  const lines = useMemo(() => logLines(snap?.log ?? [], helpers?.events ?? [], names), [snap, helpers, names])
-  // The PTY integrity list names a terminal as Usage does: its tab's name, and
-  // a partner terminal's as that name and "terminal".
-  const sessionName = useCallback((id: string) => terminalName(id, sessions)?.name ?? id.slice(0, 8), [sessions])
-
-  const scope = useMemo(() => {
-    if (!openKey) return null
-    const svc = services.find((s) => serviceKey(s.id) === openKey)
-    if (svc) return { key: openKey, name: svc.label }
-    const card = cards.find((c) => helperKey(c.key) === openKey)
-    return card ? { key: openKey, name: card.name } : null
-  }, [openKey, services, cards])
-
   // A service's Restart, and the MCP server's Relaunch (2.1.3-beta.34): one
   // route in main (serviceHealth:restart; for the MCP server it starts that
   // server again while it is down, and a press while one runs starts nothing,
@@ -531,11 +516,6 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     setMenu(null)
     setOpenKey((k) => (k === key ? null : key))
   }
-  const showLog = (key: string) => {
-    setView('advanced')
-    setOpenKey(key)
-  }
-
   // A press on the dots of the open menu closes it (the one menu part).
   const openMenu = (key: string, label: string, items: MenuEntry[], at: MenuAt) => {
     if (menu?.key === key && at instanceof HTMLElement) { setMenu(null); return }
@@ -616,7 +596,6 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
                 const r = restartOf(s)
                 const items = serviceRowMenu(r, {
                   restart: () => restart(s.id),
-                  showLog: () => showLog(key),
                   copyReport: () => { void copy(s) },
                   ...(s.id === SERVICE_ID.mcp ? { browser: { start: () => browser('start'), stop: () => browser('stop'), startWhy: startBrowserWhy } } : {}),
                 })
@@ -643,12 +622,11 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
             <div className="svc-cards">
               {cards.map((c, i) => {
                 const key = helperKey(c.key)
-                // v3: the state's action while it is not ok (needs you, or on its way), else Check now; then Open machine, Show log, Copy report.
+                // v3: the state's action while it is not ok (needs you, or on its way), else Check now; then Open machine, Copy report.
                 const items = helperCardMenu(c.lead ? HELPER_ACTION[c.lead].label : null, {
                   lead: () => check(c, true),
                   checkNow: () => check(c, false),
                   openMachine: onOpenMachine ? () => { onClose(); onOpenMachine(c.remote ? c.key : null) } : null,
-                  showLog: () => showLog(key),
                   copyReport: () => { void copy({ name: c.name, state: c.state.word, sessions: c.sessions, report: c.report, unreported: c.unreported }) },
                 })
                 const read = usageReads.get(machineRead(c.key))
@@ -682,7 +660,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
           </div>
         </div>
 
-        <AdvancedColumn snap={snap} lines={lines} scope={advanced ? scope : null} sessionName={sessionName} onCopyText={(t) => void copyText(t)} />
+        <AdvancedColumn snap={snap} onCopyText={(t) => void copyText(t)} />
       </div>
       {menu && <ItemMenu label={menu.label} items={menu.items} at={menu.at} onClose={closeMenu} testId="services-menu" />}
     </>

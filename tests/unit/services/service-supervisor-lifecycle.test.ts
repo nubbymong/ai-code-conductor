@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { ServiceSupervisor } from '../../../src/main/services/service-supervisor'
 import { FakeChildTransport } from '../../../src/main/services/service-transport'
+import { logWarn } from '../../../src/main/debug-logger'
 
 describe('ServiceSupervisor lifecycle', () => {
   let sup: ServiceSupervisor | undefined
@@ -149,10 +150,11 @@ describe('ServiceSupervisor lifecycle', () => {
       onExit: (cb: () => void) => { exitCb = cb },
     }))
     sup = new ServiceSupervisor({ forkChild: fork, defaultPort: 0, emit: () => {}, maxRestarts: 1 })
+    vi.mocked(logWarn).mockClear()
     sup.start()
     for (let i = 0; i < 2; i++) { exitCb?.(); vi.advanceTimersByTime(5000) }
     expect(sup.getProxy()?.isInProcessFallback()).toBe(true)
-    const fallbackLogs = sup.getDiagnosticsSnapshot().log.filter((l) => l.code === 'fallback')
+    const fallbackLogs = vi.mocked(logWarn).mock.calls.filter((c) => c[0] === '[hooks] falling open to in-process gateway')
     expect(fallbackLogs).toHaveLength(1)   // the kill-triggered re-entry was ignored
   })
 

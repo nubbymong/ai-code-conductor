@@ -19,6 +19,7 @@ import { bucketPastReset, withWindowTime } from '../../shared/usage-labels'
 import { PROVIDER_IDS, type ProviderId } from '../../shared/providers/ids'
 import type { RateLimitExtra, StatuslineData } from '../../shared/types'
 import type { UsageBucket } from '../../shared/usage-types'
+import { cleanLogHead } from '../log-clean'
 
 /**
  * The usage one status line carries for its account:
@@ -202,7 +203,7 @@ function noteStepThrew(step: GuardedStep, error: unknown): void {
   throwLogged.add(step)
   try {
     const why = error instanceof Error ? error.message : String(error)
-    logWarn(`[status-fan-out] The ${step} threw; the rest of the fan-out still ran (logged once per run): ${why.slice(0, 200)}`)
+    logWarn(`[status-fan-out] The ${step} threw; the rest of the fan-out still ran (logged once per run): ${cleanLogHead(why, 200)}`)
   } catch { /* the log must not break fan-out */ }
 }
 

@@ -8,6 +8,7 @@ import { deleteCredential } from '../credential-store'
 import { isValidConfigsPayload, sshCredentialKeysToInvalidate } from '../config-save-guard'
 import { logInfo, logWarn } from '../debug-logger'
 import { refreshTokenomicsConfigs } from '../tokenomics/tokenomics-service'
+import { cleanLogHead } from '../log-clean'
 
 export interface ConfigHandlerHooks {
   /** Fired after the 'settings' config persists, so main-side services whose
@@ -37,7 +38,7 @@ export function registerConfigHandlers(hooks: ConfigHandlerHooks = {}): void {
   // writing conductor-secret.json or ssh-credentials.json.
   ipcMain.handle('config:save', async (_event, key: unknown, data: unknown) => {
     if (!isRendererConfigKey(key)) {
-      logWarn(`[config-handlers] config:save refused for key ${JSON.stringify(typeof key === 'string' ? key.slice(0, 64) : typeof key)}`)
+      logWarn(`[config-handlers] config:save refused for key ${JSON.stringify(typeof key === 'string' ? cleanLogHead(key, 64) : typeof key)}`)
       return false
     }
     // The 'configs' value gets two extra guards the other renderer keys don't

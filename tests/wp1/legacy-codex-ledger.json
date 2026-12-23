@@ -536,6 +536,11 @@
       "path": "tests/unit/renderer/input-diagnostics.test.ts",
       "disposition": "delete",
       "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.43 deleted this baseline test with the input diagnosis it tested, whose question (#145) is answered"
+    },
+    {
+      "path": "tests/unit/renderer/ConductorServicesPanel.pty.test.tsx",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.43 deleted this baseline test with the Services page's PTY integrity block it tested; what the terminal check finds is written to app.log, pinned by tests/unit/services/pty-integrity-monitor.test.ts"
     }
   ],
   "entries": [
@@ -6671,6 +6676,16 @@
       "note": "file names in a count table; no Codex code path, nothing here starts or reads Codex"
     },
     {
+      "path": "src/shared/feature-map/writers.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 file (src/shared/feature-map/writers.ts): which feature of the map wrote a line of the app log, by the tag the line begins with; its tags that name the second harness are data, one row each (WP1.68); tests/unit/architecture/log-writers.test.ts",
+      "note": "created by 2.1.3-beta.43 lane LOGV43 PR 2; a table and one lookup, nothing here starts or reads Codex"
+    },
+    {
       "path": "src/shared/github-types.ts",
       "predicates": [
         "P14"
@@ -8553,6 +8568,16 @@
       "note": "created by 2.1.3-beta.43 lane LOGV43 PR 1; it reads source files only, starts no process and writes nothing; Codex is named in three of its listed entries"
     },
     {
+      "path": "tests/unit/architecture/log-writers.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 test (tests/unit/architecture/log-writers.test.ts): reads the text of src/main and holds that every log tag names one row of the writers table and that no row is left unused (WP1.2)",
+      "note": "created by 2.1.3-beta.43 lane LOGV43 PR 2; it reads source files only, starts no process and writes nothing; Codex is named in two of its listed source files"
+    },
+    {
       "path": "tests/unit/architecture/menus-register-over-native-panes.test.ts",
       "predicates": [
         "P13"
@@ -10331,6 +10356,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.43 test (tests/unit/main/log-clean.test.ts): made-up texts driven through logInfo, logWarn, logError and a line of a worker say what may stand in app.log, package names with their versions staying as written (WP1.2)",
       "note": "created by 2.1.3-beta.43 lane LOGV43 PR 1; every value in it is made up and assembled at run time; a Codex package name and option are among its texts"
+    },
+    {
+      "path": "tests/unit/main/log-facts.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 test (tests/unit/main/log-facts.test.ts): the real logger over the real session directory, with made-up tabs, machines and accounts, says what each line of app.log is about (WP1.2)",
+      "note": "created by 2.1.3-beta.43 lane LOGV43 PR 2; every value in it is made up; one of its lines carries a Codex pricing tag"
     },
     {
       "path": "tests/unit/main/logging-switch-wiring.test.ts",

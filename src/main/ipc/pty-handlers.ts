@@ -29,6 +29,8 @@ import type { ConversationCarryNotice } from '../../shared/providers'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
 import { forgetCanvasMarkers } from '../canvas/canvas-marker-delivery'
 import { logInfo } from '../debug-logger'
+import { forStart } from '../log-scope'
+import type { StartAsked } from '../log-facts'
 import { loadCredential } from '../credential-store'
 import { readConfig } from '../config-manager'
 import { collectCommandSecrets } from '../command-secrets'
@@ -854,6 +856,18 @@ export function withKeptAtStart<R>(result: R, kept: boolean): R | { started: tru
   if (result === undefined || result === null) return { started: true as const, keptAtStart: true as const }
   if (typeof result === 'object' && (result as { started?: unknown }).started === true) return { ...(result as object), keptAtStart: true } as R
   return result
+}
+
+/** #849: what a start was asked with, for the app log's fields. The account is the one the request names. A start
+ *  that names none says none: which it runs on the start itself decides, and the tab's record says once it has. */
+function startAsked(options: { ssh?: RendererSSHOptions; configLabel?: string; profileId?: string; providerAccountId?: string } | undefined): StartAsked {
+  if (!options || typeof options !== 'object') return {}
+  const ssh = options.ssh
+  return {
+    config: typeof options.configLabel === 'string' ? options.configLabel : undefined,
+    ...(ssh ? { remote: { user: ssh.username, host: String(ssh.host), port: ssh.port } } : { machine: 'local' }),
+    account: options.providerAccountId ?? options.profileId,
+  }
 }
 
 export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void {
@@ -1861,7 +1875,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     }
   }
 
-  ipcMain.handle('pty:spawn', async (_event, sessionId: string, options?: Parameters<typeof spawnSession>[2]) => {
+  ipcMain.handle('pty:spawn', (_event, sessionId: string, options?: Parameters<typeof spawnSession>[2]) => forStart(sessionId, startAsked(options), async () => {
     const claim: SpawnClaim = {}
     try {
       // S34: only a spawn pty-manager took says
@@ -1883,7 +1897,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         else discardConfigLaunch(claim.ticket)
       }
     }
-  })
+  }))
 
   ipcMain.on('pty:write', (_event, sessionId: string, data: string) => {
     // #853: what the app typed is never typed again once the user has pressed a key since.

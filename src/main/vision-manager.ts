@@ -35,6 +35,7 @@ import {
 } from './vision-browser-owner'
 import type { GlobalVisionConfig } from '../shared/types'
 import { visionPageGoneWords } from '../shared/agent-tools'
+import { cleanLogHead } from './log-clean'
 
 export { VisionPortHeldError, VisionStartCancelledError }
 
@@ -1462,7 +1463,7 @@ async function startThroughHelper(executable: string, args: string[], headless: 
   const helperArgs = ['start', ...(headless ? ['--hide'] : []), '--cwd', path.win32.dirname(executable), '--', executable, ...args]
   return new Promise((resolve, reject) => {
     const startedNothing = (why: string) => {
-      logInfo(`[vision] The session helper could not start the vision browser (${why.slice(0, 300)}); it is started directly`)
+      logInfo(`[vision] The session helper could not start the vision browser (${cleanLogHead(why, 300)}); it is started directly`)
       resolve(null)
     }
     // The helper never ran, so Node's message ("Command failed: <helper> start
@@ -1472,7 +1473,7 @@ async function startThroughHelper(executable: string, args: string[], headless: 
       resolve(null)
     }
     const noAnswer = (why: string) => {
-      logInfo(`[vision] The session helper did not say whether it started the vision browser (${why.slice(0, 300)}); it is not started again, and the next launch ends it if it runs`)
+      logInfo(`[vision] The session helper did not say whether it started the vision browser (${cleanLogHead(why, 300)}); it is not started again, and the next launch ends it if it runs`)
       reject(new Error('the session helper did not say whether it started the vision browser; vision was not started'))
     }
     try {

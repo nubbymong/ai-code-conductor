@@ -75,6 +75,7 @@ import { ASKPASS_MIN_SSH, type LeaseOptions, type SignInLease, type SshSignIn } 
 import { REMOTE_USER_MAX, REMOTE_USER_RULE, remoteUserNameProblem } from '../../shared/remote-names'
 import { REMOTE_KEY_FILE_MAX } from '../../shared/remote-machines'
 import { isFinalReach, type ReachState, type SignInMissed } from '../../shared/machine-reach'
+import { cleanLogHead } from '../log-clean'
 
 /** A host as a saved SSH config names it: its name or address, port and user. */
 export interface SshTarget {
@@ -404,7 +405,7 @@ export const SSH_NOT_STARTED = 'ssh could not be started on this computer (is Op
  *  nothing else (no environment, no command line), on one line, bounded. It
  *  tells a blocked ssh.exe from a missing one. */
 export function notStartedLogLine(host: string, error: string): string {
-  return `[remote-helper] ${host}: ssh could not be started on this computer: ${error.replace(/\s+/g, ' ').trim().slice(0, 300)}`
+  return `[remote-helper] ${host}: ssh could not be started on this computer: ${cleanLogHead(error.replace(/\s+/g, ' ').trim(), 300)}`
 }
 
 /** The most standard output a one-shot exec keeps; more ends it. */

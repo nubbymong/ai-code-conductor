@@ -438,6 +438,9 @@ describe('windows-install-check: the install job and the update paths (L10.5, L1
     const line = '[upgrade] old configs: machines 8, configs 25, left-running 1, left elsewhere 1, skipped entries 2, switch never saved; page due'
     expect(countsLineOf(`a\n[2026-12-13 10:00:00.000] [INFO] ${line}\nb`)).toBe(line)
     expect(countsLineOf('nothing here')).toBeNull()
+    // The app ends a line with what it is about (#849): that is not the counts line's own words.
+    expect(countsLineOf(`[2026-12-23T10:00:00.000Z] [INFO] ${line} | feature=updates.app\r\nb`)).toBe(line)
+    expect(countsLineProblems(countsLineOf(`x ${line} | machine="Build box" feature=updates.app`))).toEqual([])
     expect(countsLineProblems(line)).toEqual([])
     expect(countsLineProblems(null)).toEqual(['the updated app wrote no counts line ([upgrade] old configs:) to its log'])
     for (const bad of [line.replace('machines 8', 'machines dev@linux1.example'), line.replace('configs 25', 'configs 10.0.0.1'), `${line} linux1.example`]) {

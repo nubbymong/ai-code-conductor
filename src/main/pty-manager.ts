@@ -23,6 +23,7 @@ import { resumeUnlessFresh, onFreshStart } from './fresh-conversation'
 import { buildResumeTranscriptPath, quoteArgForShell, expandResumeTargetCwd } from './spawn-claude-command'
 import { forgetSessionName } from './logging/session-name-sidecar'
 import { logInfo, logError, logWarn } from './debug-logger'
+import { forRun } from './log-scope'
 import { checkDeployedScript } from './script-folders'
 import { bundledConptyFailed, BUNDLED_EARLY_EXIT_MS } from './bundled-conpty'
 import { guardPtyIo, PTY_IO_FAILED_GRACE_MS, PTY_IO_FAILED_TEXT } from './pty-input-guard'
@@ -512,9 +513,13 @@ export async function endAgentRunsInFolder(folder: string, timeoutMs: number): P
   // The runs' folders are on their processes' end records in the session directory (plan S2.5.2), each until its exit.
   const runs = runFolders().filter((end) => end.folder !== null && sameFolderForEnding(end.folder, folder))
   for (const end of runs) {
-    if (end.sessionId !== null && currentRun(end.sessionId)?.ptyProcess === end.proc) {
-      logInfo(`[pty] Session ${end.sessionId} runs in the help folder; it is ended before the folder is rebuilt`)
-      endRun(end.sessionId, 'folder')
+    const run = end.sessionId === null ? null : currentRun(end.sessionId)
+    if (end.sessionId !== null && run?.ptyProcess === end.proc) {
+      const id = end.sessionId
+      forRun(run, () => {
+        logInfo(`[pty] Session ${id} runs in the help folder; it is ended before the folder is rebuilt`)
+        endRun(id, 'folder')
+      })
     }
   }
   if (runs.length === 0) return true
@@ -2318,7 +2323,8 @@ function letGoOfParkedKeys(parked: ParkedEnd): void {
  *  end of the run whose exit was parked, once. */
 function finishParkedEnd(parked: ParkedEnd): void {
   for (const run of parked.later?.splice(0) ?? []) letGoOfRunKeys(run)
-  finishSession(parked.run, parked.exitCode)
+  // #849: the parked run's work, inside the start that did not land.
+  forRun(parked.run, () => finishSession(parked.run, parked.exitCode))
 }
 
 /** P3.16a round 2 (Q5): a session a Restart killed whose next process has not
@@ -2360,7 +2366,8 @@ export function killPty(sessionId: string, opts: KillPtyOptions = {}): void {
       waiting.window.webContents.send(`pty:exit:${sessionId}`, -1)
     }
   }
-  endRun(sessionId, opts.reason ?? 'replaced')
+  // #849: a run's end is that run's work, often inside a newer start's.
+  forRun(currentRun(sessionId), () => endRun(sessionId, opts.reason ?? 'replaced'))
 }
 
 /** Why a run ends (plan 2.4). Only `close` and `restart` change what happens; `replaced` covers every kill with no reason (a

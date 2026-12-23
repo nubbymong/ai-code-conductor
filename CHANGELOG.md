@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - One place cleans every line of the log before it is written. The Verbose switch is gone, and what it wrote with it. Settings, General, App log has one button, Open logs folder.
+- A line of the app log now says what it is about: the session, its config, machine and account, and the part of the app that wrote it. A line names an account and a machine by their names, never by an address.
+- Services, Advanced no longer draws PTY integrity, Session Watchdog or the event log, and its menus no longer have Show log. What the services did, and what the terminal check finds, is in the app log: Open logs, in the Services menu, opens its folder.
 - When a prompt sent to many sessions misses exactly one, the tab you pressed in now names it, for example Not delivered to api, where it said Not delivered to 1 session, so it is not taken for the tab you are reading.
 
 ### Fixed

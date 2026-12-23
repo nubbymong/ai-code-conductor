@@ -289,6 +289,7 @@ import { clickKept } from './helpers/launch-stall'
 import { remoteFolderRefusal } from '../../src/shared/remote-names'
 import { DRIVE_PATH_NEEDS_MACHINE } from '../../src/shared/remote-os'
 import { editorMachineRow, editorOf, editorSave, fillEditorFolder, fillEditorName, openEditorGroup, openNewConfigEditor, pickEditorHarness } from './helpers/config-editor'
+import { onMachine, withoutFields } from './helpers/log-line'
 import { approvalMarkerLineFor } from '../../src/shared/canvas-marker-line'
 import { CLAUDE_NOT_READY_WHYS, claudeWhyOfTag } from '../../src/shared/claude-screen'
 import { commandSecretEnvName, commandSecretKey } from '../../src/shared/command-secret'
@@ -695,7 +696,7 @@ function seed(dir: string): void {
 }
 
 function watch(app: ElectronApplication): void {
-  app.on('console', (m) => { mainLines.push(m.text()) })
+  app.on('console', (m) => { mainLines.push(withoutFields(m.text())) })
   // Chromium's lines on its storage back end (Linux, where the relaunch turns its log on).
   app.process().stderr?.on('data', (b: Buffer) => {
     for (const l of String(b).split('\n')) if (/os_crypt|OSCrypt|key_storage|[Ll]ibsecret|[Kk]eyring/.test(l)) storageLines.push(l.trim().slice(0, 300))
@@ -911,12 +912,6 @@ async function routeOf(ptyId: string, from = 0, ms = 60_000): Promise<{ line: st
 
 /** The main process's remote-helper lines (the post-connect command and the password are never among them). */
 const remoteLines = () => mainLines.filter((l) => l.includes('[remote-helper]'))
-
-/** What a route line says of its machine since the app log cleans it (src/main/log-clean.ts): the user at the host
- *  reads "an address", and the port and the machine's short id stand after it. A user name with a space keeps its
- *  first words. A pattern, for a RegExp. */
-const onMachine = (port: number | string, did: string): string =>
-  `through the session helper on (?:[^@()]* )?an address:${port} \\(${did.slice(0, 8)}\\)`
 
 /** Watch the Machines page's toast (2.1.3-beta.32, lane L6): every one it shows from now on, in order (each action's toast is a new line; data-ok says how it went). */
 async function watchNotice(page: Page): Promise<void> {
@@ -1448,7 +1443,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     const route = await routeOf(id, from)
     note('E2-route', route.line)
     expect(route.line, 'not kept until it is ended (an SSH Persistent tab on a machine that keeps it)').toContain(', kept until it is ended')
-    expect(route.line).toMatch(new RegExp(onMachine(hosts.port, run.did!)))
+    expect(route.line).toMatch(new RegExp(onMachine(run.did!)))
     run.helperSid = route.helperSid
     await shows(page, id, 'FAKE-CLI READY', 'E2-banner', 60_000)
     await type(page, id, 'hello\r')
@@ -1482,7 +1477,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     const partner = `${id}-partner`
     const route = await routeOf(partner, from)
     note('E6-route', route.line)
-    expect(route.line).toMatch(new RegExp(`${escape(partner)}: a partner terminal ${onMachine(hosts.port, run.did!)}`))
+    expect(route.line).toMatch(new RegExp(`${escape(partner)}: a partner terminal ${onMachine(run.did!)}`))
     await sleep(IS_WIN ? 3000 : 1500)
     await type(page, partner, `${SAY.partner()}\r`)
     // On Windows the folder as the shell names it (the typed line names none), its letters in either case.
@@ -2073,7 +2068,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       const id = await openSession(page, DIALOG_LABEL)
       const route = await routeOf(id, from)
       note('E13-route', route.line)
-      expect(route.line).toMatch(new RegExp(onMachine(hosts.port, run.did!)))
+      expect(route.line).toMatch(new RegExp(onMachine(run.did!)))
       await shows(page, id, 'FAKE-CLI READY', 'E13-banner', 60_000)
       await type(page, id, 'pwd\r')
       // A Windows path's letters in either case.
@@ -2357,7 +2352,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       const id = await launchConfig(page, DIALOG_LABEL)
       const route = await routeOf(id, from)
       note('E14-route', route.line)
-      expect(route.line).toMatch(new RegExp(onMachine(hosts.port, did)))
+      expect(route.line).toMatch(new RegExp(onMachine(did)))
       await shows(page, id, 'FAKE-CLI READY', 'E14-banner', 60_000)
       await type(page, id, 'pwd\r')
       // A Windows path's letters in either case.
@@ -2377,7 +2372,6 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       test.setTimeout(600_000)
       let page = pageOf()
       const storage = await storageOf(live!.app)
-      const port = passwordPort
       /** What the app's storage is, in one line for the job's summary (written once the storage is known). */
       let backendLine = ''
       if (IS_LINUX) {
@@ -2461,7 +2455,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       const id = await launchConfig(page, PASSWORD.label)
       const route = await routeOf(id, from)
       note('password-route', route.line)
-      expect(route.line).toMatch(new RegExp(`${escape(id)}: a Terminal only tab ${onMachine(port, did)}`))
+      expect(route.line).toMatch(new RegExp(`${escape(id)}: a Terminal only tab ${onMachine(did)}`))
       await sleep(IS_WIN ? 3000 : 1500)
       await type(page, id, `${SAY.password()}\r`)
       // On Windows the account's name as its shell says it (the typed line names it not), its letters in either case.
@@ -2917,7 +2911,7 @@ if (HOSTS) {
       } finally {
         watch.stop()
       }
-      rc1App.app.on('console', (m) => { rc1Lines.push(m.text()) })
+      rc1App.app.on('console', (m) => { rc1Lines.push(withoutFields(m.text())) })
     })
 
     test.afterAll(async () => {
@@ -3247,7 +3241,7 @@ async function directProfileLine(dataDir: string, ms: number): Promise<string | 
     let text = ''
     try { text = fs.readFileSync(path.join(dataDir, 'debug', 'app.log'), 'utf8') } catch { /* not written yet */ }
     const fromFile = /\[login-env\] ([^\r\n]*)/.exec(text)
-    if (fromFile) return fromFile[1]
+    if (fromFile) return withoutFields(fromFile[1])
     if (Date.now() >= until) return null
     await sleep(250)
   }
@@ -3383,7 +3377,7 @@ async function directPhase(held: boolean): Promise<void> {
     watch.stop()
   }
   directDataDirs.push(directApp.dataDir)
-  directApp.app.on('console', (m) => { directLines.push(m.text()) })
+  directApp.app.on('console', (m) => { directLines.push(withoutFields(m.text())) })
   const page = directApp.page
   await collectHookEvents(page)
   // The profile reading main does once at its start (login-env.ts): its one line, before the first tab is launched.

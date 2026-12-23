@@ -37,6 +37,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { logWarn } from './debug-logger'
 import { isPlainScriptFile, isRealScriptFolder, deployFailedThisRun } from './script-deploy'
+import { cleanLogHead } from './log-clean'
 
 /** One folder's answer from the rule (owner-only-folders.ts
  *  OwnerOnlyFolderResult). `unread`: the call gave no read of this folder at
@@ -211,7 +212,7 @@ export async function secureScriptFolders(resourcesDir: string, secure: SecureSc
   }
   for (const { name, why } of refused) {
     const skipped = name === 'lib' ? 'the resume list that loads its helper is not used' : "the app's status line, the resume lists and the hook scripts deployed there are not used"
-    logWarn(`[scripts] the ${name} folder in the resources folder could not be made this user's alone (${withoutPaths(why, resourcesDir).slice(0, DETAIL_MAX)}), so ${skipped} this run; sessions still start`)
+    logWarn(`[scripts] the ${name} folder in the resources folder could not be made this user's alone (${cleanLogHead(withoutPaths(why, resourcesDir), DETAIL_MAX)}), so ${skipped} this run; sessions still start`)
   }
   phase = 'deploying'
 }

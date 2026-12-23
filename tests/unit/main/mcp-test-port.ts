@@ -27,6 +27,7 @@ export const MCP_TEST_PORT_RANGES = {
   'conductor-mcp-sse-timeout': 29000,
   'conductor-mcp-token-epoch': 26000,
   'conductor-mcp-update-refusal-log': 28000,
+  'log-scope': 18000,
 } as const
 
 export type McpTestFile = keyof typeof MCP_TEST_PORT_RANGES

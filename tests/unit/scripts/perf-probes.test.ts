@@ -692,6 +692,15 @@ describe('the lines added to app.log, and their commonest shapes', () => {
     expect(AL.shapeOf('x'.repeat(300)).length).toBeLessThanOrEqual(120)
   })
 
+  it('leaves out the fields a line ends with, so one event is one shape whichever tab it is about', () => {
+    const exit = (id: string, fields: string) => AL.shapeOf(line(1, `[pty] Session ${id} exited | ${fields}`))
+    const one = exit('2f48bd02c1a94e7755d03b1a', 'machine="Build box" config="C:\\work\\shop" start=3 session=2f48bd02 account=Work feature=sessions.terminal')
+    expect(one).toBe('[INFO] [pty] Session <id> exited')
+    expect(exit('9ac1ffeec1a94e7755d03b1a', 'machine=this-computer session=9ac1ffee account=Home feature=sessions.terminal')).toBe(one)
+    // A bar that begins no field is the line's own words.
+    expect(AL.shapeOf(line(1, 'a table | with | bars'))).toBe('[INFO] a table | with | bars')
+  })
+
   it('counts the lines added since it began, and ranks the commonest shapes', () => {
     const fsx = logFs({ 'app.log': line(0, 'old line before the run') })
     const tally = AL.createLogTally('C:\\data\\debug', fsx, () => 1000)

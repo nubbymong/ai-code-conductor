@@ -38,8 +38,7 @@ import { heldAgentSessionId, heldIdKind, heldSessionId } from '../../../src/main
 import { versionFolderName } from '../../../src/main/session-helper/install'
 import { PTY_IO_FAILED_GRACE_MS, PTY_IO_FAILED_TEXT } from '../../../src/main/pty-input-guard'
 import { _resetBundledConptyForTest, bundledConptyChoice } from '../../../src/main/bundled-conpty'
-import { sessionHelperRow } from '../../../src/main/services/service-registry'
-import { SERVICE_LOG_CAP } from '../../../src/shared/service-health'
+import { createServiceStateLog, sessionHelperRow } from '../../../src/main/services/service-registry'
 import { FakeHelper, FakeHolder } from './session-helper-fake-holder'
 import { buildHelperHooksBlock, buildHooksBlock, switchHooksToHelper, type HelperHookTarget } from '../../../src/main/hooks/session-hooks-writer'
 import { HOOK_ARGS_MIN_CLAUDE } from '../../../src/main/hooks/helper-hook-commands'
@@ -355,6 +354,21 @@ describe('the helper copy: checked before every holder start', () => {
     expect(status.helper.detailCode).toBe('helper-copy-differs')
     // And the next terminal does not even try.
     expect(spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdef09' }, SHELL, [], opts())).not.toBeInstanceOf(HelperPty)
+  })
+
+  it('a helper that is not installed is one line with the reason, beside the state line (#849)', async () => {
+    rmSync(bundled)
+    const lines: string[] = []
+    const state = createServiceStateLog((line) => lines.push(line))
+    const m = makeManager({ log: (line) => lines.push(line) })
+    m.onChange(() => state([sessionHelperRow(m.serviceState())]))
+    await m.start({ atStartup: true })
+    await until(() => m.serviceState().state === 'not-installed', 'not installed')
+    expect(lines).toEqual([
+      '[services] helper: unknown -> starting',
+      `[session-helper] ${HELPER_SENTENCES.notInstalled}`,
+      '[services] helper: starting -> crashed',
+    ])
   })
 
   it('no helper in the installation reads not installed; a failed self-test reads failed until one passes', async () => {
@@ -1422,87 +1436,52 @@ describe('which terminals, and the hold step', () => {
   })
 })
 
-// 2.1.3-beta.38 (Agent tools and Services events): the Session helper row
-// answered an empty log. The manager now says each change of the state the
-// row is read from, once: starting, ready, failed or not installed with the
-// reason, off. The terminals it holds stay a figure, never a line.
-describe('the Services row\'s log: one line each time its state changes', () => {
-  const said = (m: SessionHelperManager) => m.serviceState().log!.map((e) => [e.serviceId, e.level, e.code, e.message])
-  const line = (message: string, level = 'info') => ['helper', level, 'helper-state', message]
-
-  it('starting, then ready; a read that changes nothing adds none; switched off: off; on again: ready', async () => {
+// 2.1.3-beta.43 (#849): what the Session helper row kept in a list of its own
+// is the app log's: one state line each time the row's state changes
+// (createServiceStateLog, as index.ts and app-wiring.ts wire it), and a
+// failure's reason in the manager's own [session-helper] line (above). The
+// terminals it holds stay a figure, never a line.
+describe('this computer\'s helper in the app log: one state line each time the row\'s state changes', () => {
+  /** A manager with the app's push wired, and the state lines it writes. `push` is the next push of any other row. */
+  function wired() {
+    const states: string[] = []
+    const state = createServiceStateLog((line) => states.push(line))
     const m = makeManager()
-    // A helper that stays off says nothing.
-    expect(said(m)).toEqual([])
-    expect(said(m)).toEqual([])
+    const push = () => state([sessionHelperRow(m.serviceState())])
+    m.onChange(push)
+    return { m, states, push }
+  }
+
+  it('starting, then ready; a push that changes nothing adds none; switched off: stopped; on again: listening', async () => {
+    const { m, states, push } = wired()
     await started(m)
-    for (let i = 0; i < 3; i++) m.serviceState()
-    expect(said(m)).toEqual([line('starting'), line('ready')])
+    for (let i = 0; i < 3; i++) push()
+    expect(states).toEqual(['[services] helper: unknown -> starting', '[services] helper: starting -> listening'])
     m.stopRouting()
-    m.serviceState()
-    expect(said(m)).toEqual([line('starting'), line('ready'), line('off')])
+    push()
+    expect(states.slice(2)).toEqual(['[services] helper: listening -> stopped'])
     await m.start({ atStartup: false })
     await until(() => m.serviceState().state === 'ready', 'ready again')
-    expect(said(m)).toEqual([line('starting'), line('ready'), line('off'), line('ready')])
-    // Each line is stamped with the manager's clock.
-    expect(m.serviceState().log!.every((e) => typeof e.ts === 'number' && e.ts > 0)).toBe(true)
+    push()
+    expect(states.at(-1)).toBe('[services] helper: stopped -> listening')
   })
 
-  it('keeps the newest lines under the supervised rows\' cap', async () => {
-    const m = await started(makeManager())
-    // The first start says starting and ready; each switch off and on again
-    // says off and ready: 2 + 110 x 2 lines, over the cap.
-    for (let i = 0; i < 110; i++) {
-      m.stopRouting()
-      m.serviceState()
-      await m.start({ atStartup: false })
-      await until(() => m.serviceState().state === 'ready', 'ready again')
-    }
-    const log = m.serviceState().log!
-    expect(log).toHaveLength(SERVICE_LOG_CAP)
-    // Only the newest are kept: the run ends on the latest ready.
-    expect(log.at(-1)).toMatchObject({ code: 'helper-state', message: 'ready' })
-  })
-
-  it('a failed self-test: one failed line with its reason, and ready once a test passes', async () => {
-    helper.selfTestOk = false
-    const m = makeManager()
-    await m.start({ atStartup: true })
-    await until(() => m.serviceState().state === 'failed', 'the failed self-test')
-    m.serviceState()
-    const failed = m.serviceState().log!.filter((e) => e.message.startsWith('failed'))
-    expect(failed).toHaveLength(1)
-    expect(failed[0]).toMatchObject({ serviceId: 'helper', level: 'error', code: 'helper-state', message: `failed: ${m.serviceState().lastError!.message}` })
-    expect(failed[0].message).toContain('local-transport')
-    helper.selfTestOk = true
-    expect(await m.runSelfTest()).toMatchObject({ ok: true })
-    expect(said(m).at(-1)).toEqual(line('ready'))
-  })
-
-  it('no helper in the installation: one not installed line with its reason', async () => {
-    rmSync(bundled)
-    const m = makeManager()
-    await m.start({ atStartup: true })
-    await until(() => m.serviceState().state === 'not-installed', 'not installed')
-    const last = m.serviceState().log!.at(-1)!
-    expect([last.level, last.code]).toEqual(['error', 'helper-state'])
-    expect(last.message).toBe(`not installed: ${m.serviceState().lastError!.message}`)
-    expect(said(m).filter((l) => String(l[3]).startsWith('not installed'))).toHaveLength(1)
-  })
-
-  it('the terminals it holds stay a figure: one held, switched off while held, then let go of, says only off at the end', async () => {
-    const m = await started(makeManager())
+  it('the terminals it holds stay a figure: one held, switched off while held, then let go of, says only stopped at the end', async () => {
+    const { m, states, push } = wired()
+    await started(m)
     setSessionHelper(m)
     spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdef5a' }, SHELL, [], opts())
     const sid = heldSessionId('abcdef0123456789abcdef5a')
     await until(() => !!helper.holders.get(sid)?.attached, 'attached')
     expect(m.serviceState().held).toBe(1)
     m.stopRouting()
+    push()
     expect(m.serviceState()).toMatchObject({ state: 'ready', held: 1 })
-    expect(said(m)).toEqual([line('starting'), line('ready')])
+    expect(states).toEqual(['[services] helper: unknown -> starting', '[services] helper: starting -> listening'])
     expect(await m.endSession(sid)).toEqual({ ok: true })
     await until(() => m.serviceState().state === 'off', 'off once nothing is held')
-    expect(said(m)).toEqual([line('starting'), line('ready'), line('off')])
+    push()
+    expect(states.slice(2)).toEqual(['[services] helper: listening -> stopped'])
   })
 })
 
