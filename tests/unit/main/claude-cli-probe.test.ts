@@ -516,7 +516,7 @@ describe('a login shell whose profile prints (POSIX)', () => {
     expect(await kept()).toBe('/opt/homebrew/bin:/usr/bin')
   })
 
-  it('the question asks command -v and prints the shell\'s PATH, and exits with command -v\'s status', async () => {
+  it('the question asks command -v and prints the shell\'s PATH, and ends with command -v\'s status', async () => {
     const p = probeClaudeCli()
     answer(0, marked('/opt/homebrew/bin/claude', '/usr/bin'))
     await p
@@ -524,7 +524,7 @@ describe('a login shell whose profile prints (POSIX)', () => {
     expect(calls()[0].args[0]).toBe('-lc')
     expect(command).toContain('command -v claude')
     expect(command).toContain('"$PATH" __CCC_LOGIN_PATH_END__')
-    expect(command.endsWith('exit $s')).toBe(true)
+    expect(command.endsWith('(exit $s)')).toBe(true)
   })
 
   it('a plain not found stays one, whatever the profile printed, and the PATH it gave is kept', async () => {

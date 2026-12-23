@@ -140,12 +140,13 @@ export function extractLoginShellPath(out: string): string | null {
 
 /** What a sh-family login shell runs to say where `program` is and which PATH
  *  it looked in: `command -v`'s answer and then the PATH, between the
- *  markers; it exits with `command -v`'s status, so a plain "not found" stays
- *  one. `if` keeps a profile's `set -e` from ending the shell before it has
- *  printed. */
+ *  markers; it ends with `command -v`'s status, so a plain "not found" stays
+ *  one, set by a subshell's `exit`: an `exit` in the login shell itself runs
+ *  the user's ~/.bash_logout. `if` keeps a profile's `set -e` from ending the
+ *  shell before it has printed. */
 export function loginShellFindCommand(program: string): string {
   if (!/^[A-Za-z0-9._-]+$/.test(program) || !plainProgramName(program)) throw new Error('loginShellFindCommand: not a plain program name')
-  return `if p=$(command -v ${program}); then s=0; else s=$?; fi; printf '%s%s%s%s%s' ${LOGIN_PATH_BEGIN} "$p" ${LOGIN_PATH_NEXT} "$PATH" ${LOGIN_PATH_END}; exit $s`
+  return `if p=$(command -v ${program}); then s=0; else s=$?; fi; printf '%s%s%s%s%s' ${LOGIN_PATH_BEGIN} "$p" ${LOGIN_PATH_NEXT} "$PATH" ${LOGIN_PATH_END}; (exit $s)`
 }
 
 /** What loginShellFindCommand printed, read between the markers only: what

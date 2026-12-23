@@ -233,6 +233,12 @@ describe('the question a sh-family login shell is put for a program', () => {
     expect(readLoginShellFind(`${BEGIN}/a/claude${NEXT}/a`)).toBeNull()
   })
 
+  // A bash login shell runs ~/.bash_logout on `exit`: the status is set by a
+  // subshell instead.
+  it('ends with command -v\'s status, set without an `exit` in the login shell itself', () => {
+    expect(loginShellFindCommand('claude').endsWith('; (exit $s)')).toBe(true)
+  })
+
   it('names a plain program only', () => {
     expect(() => loginShellFindCommand('claude; rm -r x')).toThrow(/plain program name/)
     expect(() => loginShellFindCommand('../claude')).toThrow(/plain program name/)
