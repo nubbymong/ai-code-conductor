@@ -1098,9 +1098,9 @@ export function codexQuestionReading(lines: ScreenLine[] | null | undefined, mod
   if (screen === 'ready' || screen === 'busy') return { shows: 'none', composer: true }
   if (screen === 'unrecognised') return { shows: null, composer: true }
   if (screen !== 'blocked') return { shows: null }
-  // The typing rule takes a question's words wherever they stand; whether the composer stands on its footer under them is read apart.
+  // The typing rule takes a question's words wherever they stand; whether the composer is still under them is read apart.
   const under = composerLayout(lines as ScreenLine[], models).screen
-  return { shows: 'question', ...(under === 'ready' || under === 'busy' || under === 'unrecognised' ? { composer: true as const } : {}) }
+  return under === 'no-prompt' ? { shows: 'question' } : { shows: 'question', composer: true }
 }
 
 /** The index of the composer row: the last row with the prompt glyph. */
