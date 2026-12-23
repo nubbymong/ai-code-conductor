@@ -163,7 +163,8 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => ({
 }))
 
 import {
-  hardenDirAclWindows, hardenCredentialDir, forgetHardenedDir, atomicWriteSecure, copyCredentialFile,
+  hardenDirAclWindows, hardenCredentialDir, forgetHardenedDir, atomicWriteSecure,
+  upsertProfile, setPrimaryProfile, syncPrimaryCredentialsWithGlobal, _setRootsForTest,
   _icaclsCallsForTest, _resetAclStateForTest, REPROOF_FAILED_LOG,
 } from '../../../src/main/account-profiles'
 import { writeConfig, ensureConfigDir, getConfigDir, proveConfigDirOffThread } from '../../../src/main/config-manager'
@@ -517,13 +518,29 @@ describe.runIf(process.platform === 'win32')('a write into a remembered folder t
     expect(started(() => expect(hardenDirAclWindows(dir)).toBe(true)), 'after a write that failed').toBe(1)
   })
 
-  it('a credential file copy that fails forgets its folder', () => {
+  it('a sign-in write that fails forgets its folder', () => {
     learnPair()
-    const { dir } = remembered('credentials')
-    const src = path.join(root, 'source.json')
-    fs.writeFileSync(src, '{}')
-    expect(() => copyCredentialFile(src, taken(dir, '.credentials.json'))).toThrow()
-    expect(started(() => expect(hardenDirAclWindows(dir)).toBe(true))).toBe(1)
+    // The app's one write of a sign-in into a profile from outside it: this
+    // computer's own, brought to the primary account when it is the newer one.
+    const id = 'profile-mabc123-a1b2c3'
+    const own = path.join(root, 'own', '.claude')
+    const email = '{"oauthAccount":{"emailAddress":"a@example.com"}}'
+    _setRootsForTest({ resourcesDir: root, sharedRoot: own })
+    try {
+      fs.mkdirSync(path.join(root, 'account-profiles', id), { recursive: true })
+      fs.mkdirSync(own, { recursive: true })
+      upsertProfile({ id, name: '', accountEmail: 'a@example.com', createdAt: 1 })
+      setPrimaryProfile(id)
+      fs.writeFileSync(path.join(root, 'account-profiles', id, '.claude.json'), email)
+      fs.writeFileSync(path.join(root, 'own', '.claude.json'), email)
+      fs.writeFileSync(path.join(own, '.credentials.json'), '{"claudeAiOauth":{"expiresAt":1}}')
+      const { dir } = remembered(path.join('account-profiles', id, '.claude'))
+      taken(dir, '.credentials.json')
+      expect(syncPrimaryCredentialsWithGlobal()).toBe('none')
+      expect(started(() => expect(hardenDirAclWindows(dir)).toBe(true))).toBe(1)
+    } finally {
+      _setRootsForTest(null)
+    }
   })
 
   /** The app's CONFIG folder, made and remembered as owner-only. */
