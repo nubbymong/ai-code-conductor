@@ -388,6 +388,8 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
     if (!change.screens && !owed) { done('the PC woke'); arm('hold', HOME_HOLD_MS, hold); return }
     if (deps.places) {
       if (win.isMinimized()) { owed = true; return done('the screens settled') }
+      // Shown now: it is put where it belongs here, so nothing is owed any more.
+      owed = false
       if (!change.restoring && change.puts < PUTS_MAX && !atHome(home, display)) {
         change.restoring = true
         change.puts += 1
