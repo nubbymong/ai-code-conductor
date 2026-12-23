@@ -269,6 +269,28 @@ describe('beside another question', () => {
     expect(s.marked()).toBe(true)
   })
 
+  it('the screen may show both: the open question stays the one kept', async () => {
+    const s = session()
+    s.send(...refused())
+    s.shows(S.BOX)
+    s.send(ev('PermissionRequest', { agent: 'agent-b', tool: 'Bash' }))
+    await later()
+    await drawn()
+    expect(kinds()).toEqual(['approval'])
+  })
+
+  it('with nothing refused, a screen that reads as the box raises nothing after a question is answered', async () => {
+    const s = session()
+    s.shows(screens.TOOL_QUESTION)
+    s.send(ev('PreToolUse', { tool: 'Bash', call: 'c5' }), ev('PermissionRequest', { tool: 'Bash' }))
+    await later()
+    s.shows(S.BOX)
+    s.key('1')
+    await drawn()
+    expect(kinds()).toEqual([])
+    expect(s.marked()).toBe(false)
+  })
+
   it('a question only a notification tells of is not taken for a repeat of the box', async () => {
     const s = session()
     await blockedTurn(s)
