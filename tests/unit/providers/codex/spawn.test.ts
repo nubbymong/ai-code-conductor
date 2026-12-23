@@ -254,20 +254,43 @@ describe('CodexProvider', () => {
       expect(execFileSync).not.toHaveBeenCalled()
     })
 
-    // nvm's own usual place is .zshrc or .bashrc, which a `-l -c` question
-    // does not read.
-    it('a sh-family shell that names none is asked once more as an interactive one', async () => {
-      const { loginShellFindCommand, _resetKeptLoginShellPathForTest } = await import('../../../../src/main/login-shell')
+    /** The next interactive question (spawn) prints `out` and ends; the
+     *  arguments it was started with are recorded. */
+    const interactiveAnswers = async (out: string): Promise<string[][]> => {
       const { EventEmitter } = await import('events')
       const asked: string[][] = []
-      shellAnswers((done) => done(Object.assign(new Error('exit 1'), { code: 1 }), shellSays('', '/usr/bin'), ''))
       vi.mocked(spawn).mockImplementationOnce(((_f: string, args: string[]) => {
         asked.push(args)
         const stdout = Object.assign(new EventEmitter(), { setEncoding: () => {}, destroy: () => {} })
         const child = Object.assign(new EventEmitter(), { stdout, pid: undefined, kill: () => true })
-        queueMicrotask(() => { stdout.emit('data', shellSays('/ccc-none/nvm/bin/codex', '/ccc-none/nvm/bin')); child.emit('exit'); child.emit('close') })
+        queueMicrotask(() => { stdout.emit('data', out); child.emit('exit'); child.emit('close') })
         return child
       }) as never)
+      return asked
+    }
+    // A stand-in a failed case never used does not answer the next one.
+    afterEach(() => { vi.mocked(spawn).mockReset() })
+
+    // The resume list's node is looked for the same way as codex.
+    it('a sh-family shell that names no node is asked once more as an interactive one', async () => {
+      const { loginShellFindCommand, _resetKeptLoginShellPathForTest } = await import('../../../../src/main/login-shell')
+      shellAnswers((done) => done(Object.assign(new Error('exit 1'), { code: 1 }), shellSays('', '/usr/bin'), ''))
+      const asked = await interactiveAnswers(shellSays('/ccc-none/nvm/bin/node', '/ccc-none/nvm/bin'))
+      try {
+        await warmNodeExeOnPosix({ platform: 'linux', env: SHELL_ENV })
+        expect(resolveNodeExe()).toBe('/ccc-none/nvm/bin/node')
+        expect(asked).toEqual([['-l', '-i', '-c', loginShellFindCommand('node')]])
+      } finally {
+        _resetKeptLoginShellPathForTest()
+      }
+    })
+
+    // nvm's own usual place is .zshrc or .bashrc, which a `-l -c` question
+    // does not read.
+    it('a sh-family shell that names none is asked once more as an interactive one', async () => {
+      const { loginShellFindCommand, _resetKeptLoginShellPathForTest } = await import('../../../../src/main/login-shell')
+      shellAnswers((done) => done(Object.assign(new Error('exit 1'), { code: 1 }), shellSays('', '/usr/bin'), ''))
+      const asked = await interactiveAnswers(shellSays('/ccc-none/nvm/bin/codex', '/ccc-none/nvm/bin'))
       try {
         expect(await resolveCodexBinaryAsync({ env: SHELL_ENV })).toEqual({ cmd: '/ccc-none/nvm/bin/codex', args: [] })
         expect(asked).toEqual([['-l', '-i', '-c', loginShellFindCommand('codex')]])
