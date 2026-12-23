@@ -153,7 +153,7 @@ function result(nonce: string, lines: Record<string, string>, end = 'ok'): strin
 /**
  * 2.1.3-beta.43: what ssh's standard error holds for the first contact under cmd.exe. Its command is
  * `/bin/sh -s` and three values, with no character cmd.exe reads as its own, so cmd.exe only finds no
- * `/bin/sh` and ends with 1 (the live reading `dialog-cmd-sh-probe`, RUNREF).
+ * `/bin/sh` and ends with 1 (the live reading `dialog-cmd-sh-probe`, run 51451635731, both Windows legs).
  */
 const CMD_SH_STDERR = 'The system cannot find the path specified.\r\n'
 /**
