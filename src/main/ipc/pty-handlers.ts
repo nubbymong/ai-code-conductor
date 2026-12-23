@@ -865,7 +865,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   startSshProgramLookup()
 
   // 2.1.3-beta.15, plan section C8 (planned for beta.14): a restored terminal
-  // whose tab did not reach its holder's size is told that size and its
+  // whose tab is at another size than its holder is told that size and its
   // replay's length just before the replay, on the window its output goes to
   // (the one its spawn was given), so the tab writes the replay at that size
   // and is fitted after it.

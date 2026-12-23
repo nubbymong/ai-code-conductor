@@ -47,35 +47,37 @@
  * keeps the modes its program set.
  *
  * A Windows console's output is right only at the size it was made for, and a
- * restored tab's first size can differ for a moment from the one it settles
- * at (2.1.3-beta.13, plan section A1). So a take-over
- * whose holder offers the screen reads asks the holder's size first
- * (`screen.read`), and while the program runs its replay, cut or whole, is
- * held until it is all in and the tab is at that size, or until the size
- * wait's own cap (SIZE_WAIT_MAX_MS); meanwhile the tab's size is not sent,
- * so the holder never redraws for a size the tab only passes through. At
- * that cap (the window changed size between the two runs) the tab is told
- * the holder's size with the replay, so its terminal writes the replay at
- * that size and is fitted to the tab after it; the holder hears the tab's
- * size only once the tab gives it after that fit, or FIT_WAIT_MAX_MS later
- * (2.1.3-beta.15, plan section C8 (planned for beta.14)). With no tab to tell
+ * restored tab can be another width than the one its holder ran at (the window
+ * changed size between the two runs). So a take-over whose holder offers the
+ * screen reads asks the holder's size first (`screen.read`). The tab starts at
+ * the width its own pane has, shown or not (2.1.3-beta.43, #877:
+ * renderer/components/terminal/terminalSize.ts gives every tab its width), so
+ * a tab at the holder's size has its replay shown as it comes, and one at
+ * another size has it written at the holder's size: it is held until it is all
+ * in, told to the tab with that size just before it, so the tab's terminal
+ * writes it at that size and is fitted to the tab after it, and the holder
+ * hears the tab's size only once the tab gives it after that fit, or
+ * FIT_WAIT_MAX_MS later (2.1.3-beta.15, plan section C8 (planned for
+ * beta.14)). Nothing waits for the tab to reach the holder's size (until
+ * beta.43 a tab at another width waited 3 s for a size it never took, and was
+ * written at the old one all the same), and the program draws once, for the
+ * size the tab has. With no tab to tell
  * (setReplayAtHolderSizeNotice unset) the replay is shown at the tab's size,
  * as before. A whole replay is shown as it is, with no notice. A holder
- * without the screen reads and a read that fails are shown as before, with no
- * wait for the size. A program that is over waits as one still running
- * does, and its exit follows its replay (2.1.3-beta.13, plan section A4). A
- * replay after a gap shown with the tab at its holder's size, or written at
- * that size after the cap, and nothing shown before it, has its rows counted
- * with the cursor's row followed (2.1.3-beta.13, plan section A2): a
- * console's wrapped line counts the 3 rows the tab gives it, not 5, so the
- * tab is shown about as much of it as it keeps. What is shown then starts on
- * the tab's last row, where the count has the console's cursor, with the
- * notice on the row above it, and the empty rows above the notice are
- * dropped from the scrollback once they have left the screen (plan section
- * A4): the notice is the tab's first row, the first kept line its second. A
- * replay written at the holder's size into a narrower tab is kept to what
- * still leaves the notice in the tab's scrollback once the fit has rewrapped
- * it (showHeld).
+ * without the screen reads and a read that fails are shown as they come. A
+ * program that is over is shown as one still running is, and its exit follows
+ * its replay (2.1.3-beta.13, plan section A4). A replay after a gap shown with
+ * the tab at its holder's size, or written at that size, and nothing shown
+ * before it, has its rows counted with the cursor's row followed
+ * (2.1.3-beta.13, plan section A2): a console's wrapped line counts the 3 rows
+ * the tab gives it, not 5, so the tab is shown about as much of it as it
+ * keeps. What is shown then starts on the tab's last row, where the count has
+ * the console's cursor, with the notice on the row above it, and the empty
+ * rows above the notice are dropped from the scrollback once they have left
+ * the screen (plan section A4): the notice is the tab's first row, the first
+ * kept line its second. A replay written at the holder's size into a narrower
+ * tab is kept to what still leaves the notice in the tab's scrollback once the
+ * fit has rewrapped it (showHeld).
  *
  * A take-over's replay was shown already, by the app that ran before, up to
  * where that app stopped, and its tab answered the terminal queries in it
@@ -335,20 +337,10 @@ const CUT_CHARACTER_MAX = 3
  *  the one way the notice can still go out of reach: a rest that comes after
  *  the cap and is longer than the tab keeps is not trimmed. */
 export const HOLD_MAX_MS = 2_000
-/** A take-over's replay waits at most this long for the tab to reach the
- *  holder's size, from when that size is known; then it is written at the
- *  holder's size and the tab fitted after it, and the log
- *  says both sizes. Set from the longest
- *  wait the VM's restores saw, with margin (2.1.3-beta.13, plan sections A2
- *  and A4): counted from the spawn, 1,417 ms in A2's line and 1,334 ms in
- *  A4's, where 3 of 14 restores took over 1.3 s. 2,000 ms left too little
- *  room for a slower PC. Each restore logs how long its tab took (from the
- *  spawn), so a later line can set it again. */
-export const SIZE_WAIT_MAX_MS = 3_000
 /** A replay written at its holder's size waits at most this long, from when
  *  it is shown, for the tab's size, which the tab gives once it has written
- *  the replay and fitted itself; then what the size wait put off goes out at
- *  the tab's last size, and the log says so (a tab torn down meanwhile gives
+ *  the replay and fitted itself; then what was held for it goes out at the
+ *  tab's last size, and the log says so (a tab torn down meanwhile gives
  *  none). 2.1.3-beta.15, plan section C8 (planned for beta.14). */
 export const FIT_WAIT_MAX_MS = 3_000
 
@@ -362,8 +354,8 @@ export type ReplayAtHolderSizeNotice = (sessionId: string, notice: ReplayAtHolde
 let replayAtHolderSizeNotice: ReplayAtHolderSizeNotice | undefined
 
 /** Set once by the PTY handlers, with the app's window, for every terminal
- *  of the process. Unset (a test), a tab that did not reach its holder's
- *  size is shown its replay at its own size, as before. */
+ *  of the process. Unset (a test), a tab at another size than its holder's
+ *  is shown its replay at its own size, as before. */
 export function setReplayAtHolderSizeNotice(notice: ReplayAtHolderSizeNotice | undefined): void {
   replayAtHolderSizeNotice = notice
 }
@@ -526,10 +518,10 @@ class Emitter<T> {
 type AttachMode = 'launch' | 'adopt' | 'again'
 
 /** A replay held after a gap (fromTheMiddle), or a take-over's whole replay
- *  held for the holder's size (holdWhole): its text so far, the offset it
- *  ends at (moved on by an attach again with no new gap), and the HOLD_MAX_MS
- *  timer. `due` once it is all in or that cap passed: it is shown then,
- *  unless the size wait still holds it. */
+ *  held to be written at the holder's size (holdWhole): its text so far, the
+ *  offset it ends at (moved on by an attach again with no new gap), and the
+ *  HOLD_MAX_MS timer. `due` once it is all in or that cap passed: it is shown
+ *  then. */
 interface Hold {
   end: number
   parts: string[]
@@ -537,13 +529,6 @@ interface Hold {
   /** From the holder's first byte: nothing was left out, so no notice and no cut. */
   whole: boolean
   due: boolean
-}
-
-/** A take-over waiting for its tab to reach the holder's size, and its cap. */
-interface SizeWait {
-  cols: number
-  rows: number
-  timer: ReturnType<typeof setTimeout>
 }
 
 export class HelperPty implements IPty {
@@ -603,33 +588,19 @@ export class HelperPty implements IPty {
   /** Shown from the middle of its output: the replay's text, held until the
    *  offset reaches `end` (the reply's ring_end), then shown by showHeld. */
   private held: Hold | undefined
-  /** A take-over whose tab is not at its holder's size yet (startSizeWait). */
-  private sizeWait: SizeWait | undefined
-  /** The size wait saw the tab reach its holder's size, and the tab's size
-   *  has not changed since: a replay shown before anything else is then
-   *  counted with the cursor's row followed (showHeld). A wait its cap ended,
-   *  or none, leaves it false. */
+  /** A take-over found its tab at its holder's size (noteHolderSize), and the
+   *  tab's size has not changed since: a replay shown before anything else is
+   *  then counted with the cursor's row followed (showHeld). False otherwise. */
   private atHolderSize = false
-  /** The size wait's cap passed with the tab at another size and its replay
-   *  still held, and a tab can be told: that replay is
-   *  shown at this size, its holder's, and no size goes to the holder before
-   *  it. showHeld takes it. */
+  /** A take-over found its tab at another size than its holder's, and a tab
+   *  can be told: its replay is written at this size, the holder's, and no
+   *  size goes to the holder before it. showHeld takes it. */
   private replayAt: { cols: number; rows: number } | undefined
-  /** That replay was shown and the tab told: what the size wait put off (the
+  /** That replay was shown and the tab told: what is held for it (the
    *  redraw, else the tab's size) waits for the tab's next size, which the tab
    *  gives once the replay is written and it is fitted; FIT_WAIT_MAX_MS at
    *  most (endFitWait). */
   private fitWait: ReturnType<typeof setTimeout> | undefined
-  /** When this terminal was spawned, and when the tab last gave its size
-   *  (the spawn's, until a resize), on the driver's clock: the log says how
-   *  long a take-over's tab took to reach its holder's size. */
-  private readonly bornAt: number
-  private sizeAt: number
-  /** The size the tab started at (the spawn's): the size wait's log line names it. */
-  private readonly bornSize: { cols: number; rows: number }
-  /** A program over before its attach waits for the size wait's end to end
-   *  its holder (exitAfterReplay): what the wait's end runs then. */
-  private afterSizeWait: (() => void) | undefined
   /** Bytes at the replay's very start that continue a character cut in half
    *  are dropped: at most this many more. */
   private cutBytes = 0
@@ -678,9 +649,6 @@ export class HelperPty implements IPty {
     this.provider = opts.provider
     this.noCodeExit = opts.exitWithoutCode ?? 0
     this.size = { cols: opts.spec.cols, rows: opts.spec.rows }
-    this.bornSize = { ...this.size }
-    this.bornAt = this.now()
-    this.sizeAt = this.bornAt
     this.ended = new Promise<void>((r) => { this.resolveEnded = r })
     this.adoption = new Promise<boolean>((r) => {
       this.resolveAdoption = (held) => {
@@ -788,18 +756,9 @@ export class HelperPty implements IPty {
     if (!Number.isFinite(c) || !Number.isFinite(r)) return
     if (c !== this.size.cols || r !== this.size.rows) this.atHolderSize = false
     this.size = { cols: c, rows: r }
-    this.sizeAt = this.now()
-    // A take-over waiting for its holder's size: a size on the way there is
-    // not sent, and the holder's own ends the wait.
-    const w = this.sizeWait
-    if (w) {
-      this.sizeChanged = true
-      if (c === w.cols && r === w.rows) this.endSizeWait(true)
-      return
-    }
     // A replay still to be shown at its holder's size: no size goes before
     // it. Once it is shown, the tab's next size is its own after the write and
-    // the fit, and what the wait put off goes with it.
+    // the fit, and what was held for it goes with it.
     if (this.replayAt) { this.sizeChanged = true; return }
     if (this.fitWait !== undefined) { this.endFitWait(true); return }
     if (this.attached && this.conn) this.sendResize()
@@ -890,7 +849,6 @@ export class HelperPty implements IPty {
     // Cleared first, so the connection's own close finds nothing to do here.
     this.conn = undefined
     // A replay still held is shown before the holder is let go of.
-    this.stopSizeWait()
     this.showHeld()
     this.setDetached()
     this.stopRedraw()
@@ -1022,11 +980,11 @@ export class HelperPty implements IPty {
     }
     this.useConnection(conn)
     if (this.ending) { void this.endHolder(null); return }
-    // The holder's size, before the attach, so its replay can wait for the
-    // tab to be at it. A kill meanwhile sent the end already.
+    // The holder's size, before the attach, so a replay for another size is
+    // written at it. A kill meanwhile sent the end already.
     const holder = await this.holderSizeOf(conn)
     if (this.ending || this.exited) return
-    if (holder) this.startSizeWait(holder)
+    if (holder) this.noteHolderSize(holder)
     // Typed before the terminal came back: meant for a new shell, not this one.
     this.queued = []
     this.queuedBytes = 0
@@ -1050,52 +1008,26 @@ export class HelperPty implements IPty {
     }
   }
 
-  /** The take-over waits for its tab to reach the holder's size, at most
-   *  SIZE_WAIT_MAX_MS: none when the tab is at it already. */
-  private startSizeWait(holder: { cols: number; rows: number }): void {
-    const timer = setTimeout(() => this.endSizeWait(false), SIZE_WAIT_MAX_MS)
-    this.sizeWait = { ...holder, timer }
-    if (this.size.cols === holder.cols && this.size.rows === holder.rows) this.endSizeWait(true)
-  }
-
   /**
-   * The size wait ends: the tab reached the holder's size (`reached`), or the
-   * cap passed. One log line either way, naming the tab and the size it
-   * started at. At the cap, a replay still held is shown at the holder's
-   * size, with the tab told, when a tab can be told (replayAt);
-   * else at the tab's size, as before. A held replay that
-   * is all in is shown now, then what the wait put off goes out: the redraw
-   * after a gap, else the tab's size; for a replay shown at the holder's
-   * size, or still to be, it goes once the tab gives its size after the fit
-   * (endFitWait), or, for one still to be that turns out to have nothing to
-   * show, when it comes due (showHeld); for a program that is over, nothing,
-   * and its end follows (exitAfterReplay).
+   * The take-over's holder size, as read, against the size the tab started at:
+   * a tab at it needs nothing more (atHolderSize); one at another size, when a
+   * tab can be told, has its replay written at the holder's size and is fitted
+   * to its own after it (replayAt). Nothing waits: the tab was spawned at the
+   * width its pane has. One log line either way, naming the tab and both
+   * sizes.
    */
-  private endSizeWait(reached: boolean): void {
-    const w = this.sizeWait
-    if (!w) return
-    this.stopSizeWait()
+  private noteHolderSize(holder: { cols: number; rows: number }): void {
     const { cols, rows } = this.size
-    const born = this.bornSize
-    this.atHolderSize = reached
-    if (!reached && this.held && replayAtHolderSizeNotice) this.replayAt = { cols: w.cols, rows: w.rows }
-    this.driver.log(reached
-      ? `[session-helper] ${this.sid} (tab ${this.label}): the tab is at its holder's size ${cols}x${rows}, ${Math.max(0, this.sizeAt - this.bornAt)} ms after it started at ${born.cols}x${born.rows}`
-      : `[session-helper] ${this.sid} (tab ${this.label}): the tab did not reach its holder's size ${w.cols}x${w.rows} within ${SIZE_WAIT_MAX_MS} ms (it is ${cols}x${rows}, and started at ${born.cols}x${born.rows}), so its replay is ${this.replayAt ? "written at the holder's size, then the tab is fitted to its own" : "shown at the tab's size"}`)
-    if (this.held?.due) this.showHeld()
-    const after = this.afterSizeWait
-    this.afterSizeWait = undefined
-    if (after) { after(); return }
-    const conn = this.conn
-    if (!conn || !this.attached || this.ending || this.exited) return
-    if (this.replayAt || this.fitWait !== undefined) return
-    if (this.redraw) this.redrawOnce(conn)
-    else if (this.sizeChanged) this.sendResize()
+    this.atHolderSize = cols === holder.cols && rows === holder.rows
+    if (!this.atHolderSize && replayAtHolderSizeNotice) this.replayAt = holder
+    this.driver.log(this.atHolderSize
+      ? `[session-helper] ${this.sid} (tab ${this.label}): the tab is at its holder's size ${cols}x${rows}`
+      : `[session-helper] ${this.sid} (tab ${this.label}): the tab is ${cols}x${rows} and its holder ${holder.cols}x${holder.rows}, so its replay is ${this.replayAt ? "written at the holder's size, then the tab is fitted to its own" : "shown at the tab's size"}`)
   }
 
   /**
    * The tab gave its size after its replay at the holder's size (`given`),
-   * or FIT_WAIT_MAX_MS passed: what the size wait put off goes out now, at
+   * or FIT_WAIT_MAX_MS passed: what was held for it goes out now, at
    * the tab's size: the redraw after a gap, else that size. A terminal no
    * longer attached sends it on its attach again (sizeChanged).
    */
@@ -1117,13 +1049,6 @@ export class HelperPty implements IPty {
     clearTimeout(this.fitWait)
     this.fitWait = undefined
     this.sizeChanged = true
-  }
-
-  /** No size wait from here on, and nothing it put off is sent from it. */
-  private stopSizeWait(): void {
-    if (!this.sizeWait) return
-    clearTimeout(this.sizeWait.timer)
-    this.sizeWait = undefined
   }
 
   /** The driver's `appPid` for `conn`, read before `what` is sent; a driver
@@ -1168,7 +1093,7 @@ export class HelperPty implements IPty {
           return
         }
         if (this.held) this.holdOn(m)
-        else if (this.sizeWait) this.holdWhole(m)
+        else if (this.replayAt) this.holdWhole(m)
         if (this.redrawOwed !== undefined) this.redrawStillOwed(conn, m)
       })
     } catch (err) {
@@ -1272,15 +1197,14 @@ export class HelperPty implements IPty {
       return
     }
     // After a gap the redraw ends at the tab's size, so this one is not sent
-    // as well; while the size wait is on, the wait's end sends it, and while
-    // a replay still waits to be shown at its holder's size, the tab's size
-    // after it does.
-    if (this.sizeChanged && !this.redraw && !this.sizeWait && !this.replayAt && this.fitWait === undefined) this.sendResize()
+    // as well, and while a replay still waits to be shown at its holder's
+    // size, the tab's size after it does.
+    if (this.sizeChanged && !this.redraw && !this.replayAt && this.fitWait === undefined) this.sendResize()
     this.flushQueued(conn)
     // The replay may have been shown already, before this attach was settled.
     // One held to its end that nothing else shows now (it is empty, and no
-    // redraw or size wait follows) goes here.
-    if (this.held?.due && !this.sizeWait) this.showHeld()
+    // redraw follows) goes here.
+    if (this.held?.due) this.showHeld()
     this.redrawOnce(conn)
   }
 
@@ -1364,12 +1288,10 @@ export class HelperPty implements IPty {
    * shown first and a new one starts. A hold ends at the replay's end, when
    * the connection is replaced, when the terminal ends, starts the usual way
    * or is let go of for an update, or HOLD_MAX_MS after it started; whichever
-   * way, what was held is shown, the same way, once. A take-over still
-   * waiting for its tab to reach the holder's size (startSizeWait) keeps a
-   * hold that is all in, or past HOLD_MAX_MS, until that wait ends, and sends
-   * no size meanwhile. Bytes at the replay's very start that continue a
-   * character cut in half are still dropped before decoding. Typed input goes
-   * out during a hold as at any time, and so do resizes outside that wait. A
+   * way, what was held is shown, the same way, once. Bytes at the replay's
+   * very start that continue a character cut in half are still dropped before
+   * decoding. Typed input goes out during a hold as at any time, and so do
+   * resizes, except while a replay waits to be shown at its holder's size. A
    * program still running is asked to redraw once the replay is shown
    * (redrawOnce), after the held text. Nothing clears the view or resets the
    * terminal, and no mode is set but those the left-out part of the replay
@@ -1385,14 +1307,14 @@ export class HelperPty implements IPty {
     this.cutBytes = CUT_CHARACTER_MAX
     // An empty replay needs nothing more here: what follows the attach shows
     // it at once (redrawOnce for a program still running, exitAfterReplay for
-    // one that is over), or the size wait's end does.
+    // one that is over).
     this.held = this.newHold(reply, false)
     this.awaitReplayEnd(conn, all, reply)
   }
 
-  /** A take-over's whole replay (no gap), held while the tab is not at its
-   *  holder's size: shown as it is once it is all in and the tab is at that
-   *  size, or at either cap, with no notice. */
+  /** A take-over's whole replay (no gap), held to be written at its holder's
+   *  size (replayAt): shown as it is once it is all in, or at the hold's cap,
+   *  with no notice. */
   private holdWhole(reply: Record<string, unknown>): void {
     this.held = this.newHold(reply, true)
   }
@@ -1404,11 +1326,11 @@ export class HelperPty implements IPty {
     const end = typeof reply.ring_end === 'number' && reply.ring_end >= start ? reply.ring_end : start
     const held: Hold = { end, parts: [], timer: undefined, whole, due: end <= start }
     held.timer = setTimeout(() => {
-      // All in already and held only for the holder's size: that wait's cap governs.
+      // All in already: what follows the attach shows it.
       if (this.held !== held || held.due) return
       held.due = true
-      this.driver.log(`[session-helper] ${this.sid}: its replay did not end within ${HOLD_MAX_MS} ms, so what came of it is shown ${this.sizeWait ? "once the tab is at its holder's size" : 'now'}`)
-      if (!this.sizeWait) this.showHeld()
+      this.driver.log(`[session-helper] ${this.sid}: its replay did not end within ${HOLD_MAX_MS} ms, so what came of it is shown now`)
+      this.showHeld()
     }, HOLD_MAX_MS)
     return held
   }
@@ -1438,11 +1360,10 @@ export class HelperPty implements IPty {
    * and a screen more of output (replay-tail.ts says how rows are counted and
    * where the cut can land). Held text that is the start of live output (a
    * frame that carries the replay's end and more) is part of the piece. A tab
-   * the size wait saw reach its holder's size, still at it and shown nothing
-   * yet, has the held text's rows counted with the cursor's row followed
-   * (2.1.3-beta.13, plan section A2), and so has one shown nothing yet whose
-   * terminal takes the holder's size for this piece after the size wait's cap
-   * (replayAt: counted at that size, the budget then kept
+   * found at its holder's size, still at it and shown nothing yet, has the
+   * held text's rows counted with the cursor's row followed (2.1.3-beta.13,
+   * plan section A2), and so has one shown nothing yet whose terminal takes
+   * the holder's size for this piece (replayAt: counted at that size, the budget then kept
    * to what a narrower tab keeps after its fit); what is shown then starts
    * on the tab's last row, with the notice on the row above it, and the
    * scrollback is cleared where the empty rows above the notice have just
@@ -1457,15 +1378,15 @@ export class HelperPty implements IPty {
     this.held = undefined
     clearTimeout(held.timer)
     const text = held.parts.join('')
-    // The size wait's cap passed with the tab at another size: shown at the
-    // holder's size, which the tab's terminal takes for it.
+    // The tab is at another size than the holder's: shown at the holder's
+    // size, which the tab's terminal takes for it.
     const at = this.replayAt
     this.replayAt = undefined
     // A whole replay left nothing out: shown as it is.
     if (held.whole) {
       if (text) this.showReplay(text, at)
       // Nothing to write at the holder's size, so the tab is told nothing and
-      // no fit follows: the size the wait put off goes now, as at the cap.
+      // no fit follows: the size held for it goes now.
       else if (at && this.sizeChanged && this.conn && this.attached && !this.ending && !this.exited && !this.replaced && !this.released) {
         this.driver.log(`[session-helper] ${this.sid} (tab ${this.label}): its replay had nothing to show, so nothing was written at its holder's size and the tab's size ${this.size.cols}x${this.size.rows} goes to the holder now`)
         this.sendResize()
@@ -1517,14 +1438,15 @@ export class HelperPty implements IPty {
    * What showHeld shows. At its holder's size (`at`): the tab is told that
    * size and this text's length first, so it writes this text, its next
    * output, at that size and is fitted after it; while
-   * the terminal goes on, what the size wait put off then waits for the tab's
+   * the terminal goes on, what is held for it then waits for the tab's
    * size (fitWait). A tab that could not be told is shown it as it comes.
    */
   private showReplay(text: string, at: { cols: number; rows: number } | undefined): void {
     if (at) {
       let told = false
       try { told = replayAtHolderSizeNotice?.(this.label, { cols: at.cols, rows: at.rows, length: text.length }) === true } catch { /* no window: shown as it comes */ }
-      if (told && this.conn && this.attached && !this.ending && !this.exited && !this.replaced && !this.released) {
+      // Attached or still attaching: a replay in before its attach is settled waits for the fit just the same, so no size goes to the holder with it.
+      if (told && this.conn && !this.ending && !this.exited && !this.replaced && !this.released) {
         clearTimeout(this.fitWait)
         this.fitWait = setTimeout(() => this.endFitWait(false), FIT_WAIT_MAX_MS)
       }
@@ -1571,9 +1493,6 @@ export class HelperPty implements IPty {
   private redrawOnce(conn: HolderConnection): void {
     const r = this.redraw
     if (!r || r.conn !== conn || this.conn !== conn || !this.attached || this.ending || this.exited || this.offset < r.end) return
-    // Not while the tab is on its way to the holder's size: the wait's end
-    // runs this.
-    if (this.sizeWait) return
     // The held replay ends where this redraw waits, so it is shown already;
     // were it not, it goes first all the same.
     this.showHeld()
@@ -1638,11 +1557,11 @@ export class HelperPty implements IPty {
       const held = this.held
       if (held) {
         // A frame that carries the replay's end and live output after it is
-        // held whole, and so is output while the size wait goes on.
+        // held whole.
         if (text) held.parts.push(text)
         if (this.offset >= held.end) {
           held.due = true
-          if (!this.sizeWait) this.showHeld()
+          this.showHeld()
         }
       } else if (text) this.show(text)
       // After the held text, never before it.
@@ -1657,7 +1576,6 @@ export class HelperPty implements IPty {
       if (this.conn !== conn) return
       if (code === 'replaced') {
         this.replaced = true
-        this.stopSizeWait()
         this.showHeld()
         this.stopRedraw()
         this.driver.log(`[session-helper] ${this.sid}: another connection took this terminal`)
@@ -1916,9 +1834,8 @@ export class HelperPty implements IPty {
 
   /**
    * The program ended while no tab showed it: show what it wrote, then end
-   * its holder. The end waits for the replay's last byte (at most 500 ms) and
-   * for a size wait still on (its own cap bounds it, SIZE_WAIT_MAX_MS), so
-   * the replay is shown at its holder's size as a running program's is
+   * its holder. The end waits for the replay's last byte (at most 500 ms); the
+   * replay still held is shown at its holder's size as a running program's is
    * (2.1.3-beta.13, plan section A4).
    */
   private exitAfterReplay(conn: HolderConnection, end: number, code: number): void {
@@ -1929,13 +1846,11 @@ export class HelperPty implements IPty {
       done = true
       clearTimeout(timer)
       conn.off('output', check)
-      if (this.afterSizeWait === check) this.afterSizeWait = undefined
       // endHolder shows a replay still held first (markEnding).
       void this.endHolder(code)
     }
     const timer = setTimeout(() => { late = true; check() }, 500)
-    const check = () => { if ((late || this.offset >= end) && !this.sizeWait) over() }
-    if (this.sizeWait) this.afterSizeWait = check
+    const check = () => { if (late || this.offset >= end) over() }
     conn.on('output', check)
     check()
   }
@@ -1943,7 +1858,6 @@ export class HelperPty implements IPty {
   private markEnding(): void {
     // Ending (closed, given up, or its program over): a replay still held is
     // shown first, whatever the tab's size.
-    this.stopSizeWait()
     this.showHeld()
     this.stopRedraw()
     this.stopFitWait()
@@ -2080,7 +1994,6 @@ export class HelperPty implements IPty {
     }
     this.conn = undefined
     // A replay still held goes to the tab before the new shell's output.
-    this.stopSizeWait()
     this.showHeld()
     this.setDetached()
     // A new shell from here on: the tab's launch lines are for it.
@@ -2195,7 +2108,6 @@ export class HelperPty implements IPty {
     this.exited = true
     this.resolveAdoption(true)
     // A replay still held goes to the tab before the exit.
-    this.stopSizeWait()
     this.showHeld()
     this.setDetached()
     this.stopRedraw()

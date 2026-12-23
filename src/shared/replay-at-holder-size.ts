@@ -3,10 +3,10 @@
  * plan section C8 (planned for beta.14)).
  *
  * A Windows console's output is right only at the size it was made for. A
- * restored tab that does not reach its holder's size within the size wait's
- * cap (its window changed size between the two runs) is told, on its own
- * channel (ptyReplayAtHolderSizeChannel), the holder's size and the length of
- * its next output chunk, which is that replay. The tab's terminal takes that
+ * restored tab at another size than its holder (its window changed size
+ * between the two runs) is told, on its own channel
+ * (ptyReplayAtHolderSizeChannel), the holder's size and the length of its
+ * next output chunk, which is that replay. The tab's terminal takes that
  * size for the chunk, writes it, and is fitted to the tab once it is parsed;
  * the tab then gives main its size, and the holder hears it only then
  * (main/session-helper/helper-pty.ts). Any other chunk is written as it comes.

@@ -857,7 +857,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     const integrityGeneration = generateId()
     let bytesReceived = 0, bytesWritten = 0, strippedBytes = 0, ptyResizeCount = 0
     // 2.1.3-beta.15, plan section C8 (planned for beta.14): a restored terminal
-    // whose tab did not reach its holder's size is told that size and the
+    // whose tab is at another size than its holder is told that size and the
     // length of its next chunk, its replay (replayAt). That chunk is written
     // with the terminal at the holder's size, and the terminal takes the rule's
     // size once xterm has parsed it (terminalSize.drawAt: no other size goes to

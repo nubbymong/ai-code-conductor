@@ -27,7 +27,7 @@
  *
  * Not checked here: off Windows (nothing is let go of there); a holder whose
  * screen read gives a size (session-helper-held-screen.test.ts owns the plain
- * take-over's size wait, which this one shares).
+ * take-over's holder size, which this one shares).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, readdirSync, readFileSync } from 'fs'

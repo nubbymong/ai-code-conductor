@@ -1,21 +1,22 @@
 /**
- * 2.1.3-beta.15, plan section C8 (planned for beta.14): a
- * take-over whose tab did not reach its holder's size within the size wait's
- * cap (its window changed size between the two runs) has its replay written
- * at the holder's size. The tab is told that size and the replay's length
- * just before the replay, so its terminal takes that size for the write and
- * is fitted to the tab after it; the holder hears the tab's size only once
- * the tab gives it after that fit, or FIT_WAIT_MAX_MS later. The paths that
- * are not the cap's (the tab at the holder's size, a holder with no screen
- * reads, a read that fails) are as before, with nothing told.
+ * 2.1.3-beta.15, plan section C8 (planned for beta.14), and 2.1.3-beta.43
+ * (#877): a take-over whose tab is at another size than its holder's (its
+ * window changed size between the two runs) has its replay written at the
+ * holder's size, as soon as it is all in: nothing is waited for, as the tab
+ * starts at the width its own pane has. The tab is told that size and the
+ * replay's length just before the replay, so its terminal takes that size for
+ * the write and is fitted to the tab after it; the holder hears the tab's size
+ * only once the tab gives it after that fit, or FIT_WAIT_MAX_MS later. The
+ * other paths (the tab at the holder's size, a holder with no screen reads, a
+ * read that fails) are as before, with nothing told.
  *
  * PURE: the real HelperPty and HolderConnection against the fake holder, in
  * memory, on vitest's clock (setTimeout and clearTimeout only). Where a test
  * checks what the tab shows, the tab's terminal is @xterm/headless, written
  * at the holder's size and then resized to the tab's, as the renderer does
  * (tests/unit/renderer/terminalview-replay-at-holder-size.test.tsx).
- * session-helper-flow.test.ts keeps the size wait's own tests, with no tab to
- * tell (the notice unset), which is the shape before this section.
+ * session-helper-flow.test.ts keeps the take-over's size tests with no tab to
+ * tell (the notice unset), where the replay is shown at the tab's size.
  */
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { Terminal } from '@xterm/headless'
@@ -24,7 +25,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import type { IPty } from 'node-pty'
 import { HolderConnection, HolderError } from '../../../src/main/session-helper/connection'
-import { FIT_WAIT_MAX_MS, HOLD_MAX_MS, HelperPty, SIZE_WAIT_MAX_MS, setReplayAtHolderSizeNotice, type HelperPtyDriver, type RedrawWay } from '../../../src/main/session-helper/helper-pty'
+import { FIT_WAIT_MAX_MS, HOLD_MAX_MS, HelperPty, setReplayAtHolderSizeNotice, type HelperPtyDriver, type RedrawWay } from '../../../src/main/session-helper/helper-pty'
 import { LAUNCH_LIMITS, heldSessionId } from '../../../src/main/session-helper/protocol'
 import { REPLAY_SIZE_MAX, readReplayAtHolderSize, type ReplayAtHolderSize } from '../../../src/shared/replay-at-holder-size'
 import { TERMINAL_SCROLLBACK_LINES } from '../../../src/shared/terminal-scrollback'
@@ -238,8 +239,8 @@ async function shownAfterFit(stream: string, holder: { cols: number; rows: numbe
   }
 }
 
-/** The cap's line, for a tab told the holder's size. */
-const capLine = (r: Rig, holder: string, tab: string) => `[session-helper] ${r.h.sid} (tab ${r.h.label}): the tab did not reach its holder's size ${holder} within ${SIZE_WAIT_MAX_MS} ms (it is ${tab}, and started at ${tab}), so its replay is written at the holder's size, then the tab is fitted to its own`
+/** The take-over's line, for a tab at another size than its holder's that can be told. */
+const sizeLine = (r: Rig, holder: string, tab: string) => `[session-helper] ${r.h.sid} (tab ${r.h.label}): the tab is ${tab} and its holder ${holder}, so its replay is written at the holder's size, then the tab is fitted to its own`
 
 describe("a take-over whose tab is at another width draws from the holder's size at once (2.1.3-beta.43, #877)", () => {
   it('the replay is written at the holder\'s size as soon as it is all in, with no wait for a size the tab will not reach; the holder hears the tab\'s size only after that', onFakeClock(async () => {
@@ -255,21 +256,18 @@ describe("a take-over whose tab is at another width draws from the holder's size
   }))
 })
 
-describe("the size wait's cap passed: the replay is written at the holder's size and the tab fitted after it (2.1.3-beta.15, plan section C8, planned for beta.14)", () => {
-  it("a tab at 93x27, its holder at 103x27, the start of its output gone: at the cap the tab is told 103x27 and the replay's length just before the replay, which is counted at 103x27 with the cursor's row followed and the notice above the last row; no size goes to the holder until the tab gives its own; then the redraw at the tab's size", onFakeClock(async () => {
+describe("a tab at another size than its holder's: the replay is written at the holder's size and the tab fitted after it (2.1.3-beta.15, plan section C8, planned for beta.14)", () => {
+  it("a tab at 93x27, its holder at 103x27, the start of its output gone: the tab is told 103x27 and the replay's length just before the replay, which is counted at 103x27 with the cursor's row followed and the notice above the last row; no size goes to the holder until the tab gives its own; then the redraw at the tab's size", onFakeClock(async () => {
     const total = 12_000
     const r = rig({ cols: 93, rows: 27, before: heldFrom(5000, numbered(total), 103, 27) })
     await settle(() => r.p.isAttached, 'the attach')
     await turns()
-    await vi.advanceTimersByTimeAsync(SIZE_WAIT_MAX_MS - 1)
-    expect(r.events).toEqual([])
-    await vi.advanceTimersByTimeAsync(1)
     await settle(() => r.seen().length > 0, 'the replay')
     // 10,000 less a screen (27 rows) and the notice's row is 9,972 rows; fitted to 93 columns, a row of 103 may take 2,
     // so half of that: 4,986 rows, the cursor's own and 4,985 lines.
     const kept = 4985
     expect(r.events).toEqual([{ told: { cols: 103, rows: 27, length: r.seen()[0].length } }, { shown: numberedAbove(total, kept, 27, 103) }])
-    expect(r.logs).toContain(capLine(r, '103x27', '93x27'))
+    expect(r.logs).toContain(sizeLine(r, '103x27', '93x27'))
     expect(r.logs).toContain(`[session-helper] ${r.h.sid}: the oldest ${total - kept} lines of its replay are not shown either, so the line saying so stays within the ${TERMINAL_SCROLLBACK_LINES} lines the tab keeps (rows counted at 103x27, the cursor's row followed)`)
     // The tab writes it and fits itself meanwhile: nothing goes to the holder, however long that takes within the cap,
     // and output after the replay asks for no redraw either.
@@ -301,7 +299,6 @@ describe("the size wait's cap passed: the replay is written at the holder's size
     const r = rig({ cols: 93, rows: 27, redraw: 'same-size', before: heldFrom(5000, numbered(12_000), 103, 27) })
     await settle(() => r.p.isAttached, 'the attach')
     await turns()
-    await vi.advanceTimersByTimeAsync(SIZE_WAIT_MAX_MS)
     await settle(() => r.seen().length > 0, 'the replay')
     expect(r.told()).toHaveLength(1)
     await turns()
@@ -318,7 +315,6 @@ describe("the size wait's cap passed: the replay is written at the holder's size
     const r = rig({ cols: 93, rows: 27, before: running('kept\r\n', 103, 27) })
     await settle(() => r.p.isAttached, 'the attach')
     await turns()
-    await vi.advanceTimersByTimeAsync(SIZE_WAIT_MAX_MS)
     await settle(() => r.seen().length > 0, 'the replay')
     expect(r.events).toEqual([{ told: { cols: 103, rows: 27, length: 6 } }, { shown: 'kept\r\n' }])
     await turns()
@@ -332,7 +328,6 @@ describe("the size wait's cap passed: the replay is written at the holder's size
     const r = rig({ cols: 93, rows: 27, before: heldFrom(5000, numbered(100), 103, 27) })
     await settle(() => r.p.isAttached, 'the attach')
     await turns()
-    await vi.advanceTimersByTimeAsync(SIZE_WAIT_MAX_MS)
     await settle(() => r.seen().length > 0, 'the replay')
     await vi.advanceTimersByTimeAsync(FIT_WAIT_MAX_MS - 1)
     await turns()
@@ -347,9 +342,9 @@ describe("the size wait's cap passed: the replay is written at the holder's size
     expect(r.sent.at(-1)).toMatchObject({ cols: 94, rows: 27 })
   }))
 
-  it("a size the tab gives after the cap, while its replay is still coming, is not sent: the replay, once in, is told and shown at the holder's size, and the first size after it goes", onFakeClock(async () => {
-    // The attach goes 1.5 s after the size was read, and its replay stalls: at the size wait's cap the replay's own cap
-    // (HOLD_MAX_MS from the attach) is still to come.
+  it("a size the tab gives while its replay is still coming is not sent: the replay, once in, is told and shown at the holder's size, and the first size after it goes", onFakeClock(async () => {
+    // The attach goes 1.5 s after the size was read, and its replay stalls: the replay's own cap (HOLD_MAX_MS from the
+    // attach) is still to come.
     let open!: () => void
     const gate = new Promise<void>((res) => { open = res })
     const r = rig({ cols: 93, rows: 27, before: (h) => { running('first half second half\r\n', 103, 27)(h); h.stallReplay = { at: 11 } }, attachGate: gate })
@@ -358,8 +353,7 @@ describe("the size wait's cap passed: the replay is written at the holder's size
     open()
     await settle(() => r.p.isAttached, 'the attach')
     await turns()
-    await vi.advanceTimersByTimeAsync(SIZE_WAIT_MAX_MS - 1500)
-    expect(r.logs).toContain(capLine(r, '103x27', '93x27'))
+    expect(r.logs).toContain(sizeLine(r, '103x27', '93x27'))
     expect(r.events).toEqual([])
     r.p.resize(120, 30)
     await turns()
@@ -374,9 +368,9 @@ describe("the size wait's cap passed: the replay is written at the holder's size
     expect(sizes(r)).toEqual([{ cols: 93, rows: 27 }])
   }))
 
-  it("a whole replay not yet in at the cap that turns out to have no text: the tab is told nothing, and the size the wait put off goes to the holder when the replay comes due (2.1.3-beta.15 A1's hand-built item)", onFakeClock(async () => {
-    // The attach goes 1.5 s after the size was read and its replay stalls before its first byte, so at the size
-    // wait's cap the replay is still to come; HOLD_MAX_MS from the attach it is due, with nothing in it.
+  it("a whole replay not yet in that turns out to have no text: the tab is told nothing, and the size held for it goes to the holder when the replay comes due (2.1.3-beta.15 A1's hand-built item)", onFakeClock(async () => {
+    // The attach goes 1.5 s after the size was read and its replay stalls before its first byte; HOLD_MAX_MS from
+    // the attach it is due, with nothing in it.
     let open!: () => void
     const gate = new Promise<void>((res) => { open = res })
     const r = rig({ cols: 93, rows: 27, before: (h) => { running('kept\r\n', 103, 27)(h); h.stallReplay = { at: 0 } }, attachGate: gate })
@@ -385,22 +379,20 @@ describe("the size wait's cap passed: the replay is written at the holder's size
     open()
     await settle(() => r.p.isAttached, 'the attach')
     await turns()
-    await vi.advanceTimersByTimeAsync(SIZE_WAIT_MAX_MS - 1500)
     expect(r.sent).toEqual([])
     await vi.advanceTimersByTimeAsync(HOLD_MAX_MS)
     await settle(() => r.sent.length === 1, "the tab's size")
     expect(r.events).toEqual([])
     expect(sizes(r)).toEqual([{ cols: 93, rows: 27 }])
-    // The cap's line said the replay would be written at the holder's size; the log says it was not.
+    // The take-over's line said the replay would be written at the holder's size; the log says it was not.
     expect(r.logs).toContain(`[session-helper] ${r.h.sid} (tab ${r.h.label}): its replay had nothing to show, so nothing was written at its holder's size and the tab's size 93x27 goes to the holder now`)
   }))
 
-  it('a program that is over at the cap: told and shown at the holder\'s size, then its exit; no size goes to the holder, and nothing waits after the end', onFakeClock(async () => {
+  it('a program that is over: told and shown at the holder\'s size, then its exit; no size goes to the holder, and nothing waits after the end', onFakeClock(async () => {
     const total = 12_000
     const r = rig({ cols: 93, rows: 27, before: (h) => { heldFrom(5000, numbered(total), 103, 27)(h); h.child = 'exited'; h.code = 7 } })
     await settle(() => r.p.isAttached || r.exits.length > 0, 'the attach')
     await turns()
-    await vi.advanceTimersByTimeAsync(SIZE_WAIT_MAX_MS)
     await settle(() => r.exits.length === 1, 'the exit')
     expect(r.told()).toEqual([{ cols: 103, rows: 27, length: r.seen()[0].length }])
     expect(r.seen()).toEqual([numberedAbove(total, 4985, 27, 103)])
@@ -416,7 +408,6 @@ describe("the size wait's cap passed: the replay is written at the holder's size
     const r = rig({ cols: 93, rows: 27, before: heldFrom(5000, numbered(100), 103, 27) })
     await settle(() => r.p.isAttached, 'the attach')
     await turns()
-    await vi.advanceTimersByTimeAsync(SIZE_WAIT_MAX_MS)
     await settle(() => r.seen().length > 0, 'the replay')
     r.p.kill()
     await settle(() => r.h.ended && r.exits.length === 1, 'the end')
@@ -430,7 +421,6 @@ describe("the size wait's cap passed: the replay is written at the holder's size
     const r = rig({ cols: 93, rows: 27, before: heldFrom(5000, numbered(100), 103, 27) })
     await settle(() => r.p.isAttached, 'the attach')
     await turns()
-    await vi.advanceTimersByTimeAsync(SIZE_WAIT_MAX_MS)
     await settle(() => r.sent.length === 1, 'the redraw')
     expect(r.told()).toHaveLength(1)
     expect(sizes(r)).toEqual([{ cols: 93, rows: 26 }])
@@ -442,13 +432,12 @@ describe('what the tab shows after the fit: every kept line whole, the notice it
   const PROMPT = 'PS C:\\Users\\user\\work>\x1b[1C'
   const replayAt = (cols: number, rows: number, from: number, to: number) => `${Array.from({ length: to - from + 1 }, (_, i) => consoleLine(longLine(from + i), cols, rows)).join('')}${PROMPT}`
 
-  /** The take-over through the cap, the tab's size given after the replay; answers what it was shown. */
+  /** The take-over, the tab's size given after the replay; answers what it was shown. */
   async function restore(holder: { cols: number; rows: number }, tab: { cols: number; rows: number }, ring: string): Promise<Rig> {
     const r = rig({ cols: tab.cols, rows: tab.rows, before: heldFrom(5000, ring, holder.cols, holder.rows) })
     await settle(() => r.p.isAttached, 'the attach')
-    // All of the replay in before the cap.
+    // All of the replay in.
     await turns(500)
-    await vi.advanceTimersByTimeAsync(SIZE_WAIT_MAX_MS)
     await settle(() => r.seen().length > 0, 'the replay')
     expect(r.told()).toEqual([{ ...holder, length: r.seen()[0].length }])
     expect(r.seen()).toHaveLength(1)
@@ -501,12 +490,9 @@ describe('what the tab shows after the fit: every kept line whole, the notice it
 })
 
 describe('the other paths, with a tab that can be told: as before, nothing told', () => {
-  it("a tab that reaches its holder's size before the cap: no notice, the piece at that size and the redraw, as before", onFakeClock(async () => {
+  it("a tab at the holder's size from its start, the start of its output gone: no notice, the piece at that size and the redraw, as before", onFakeClock(async () => {
     const total = 12_000
-    const r = rig({ cols: 93, rows: 27, before: heldFrom(5000, numbered(total), 103, 27) })
-    await settle(() => r.p.isAttached, 'the attach')
-    await turns()
-    r.p.resize(103, 27)
+    const r = rig({ cols: 103, rows: 27, before: heldFrom(5000, numbered(total), 103, 27) })
     await settle(() => r.sent.length > 0, 'the redraw')
     expect(r.told()).toEqual([])
     expect(r.seen()).toEqual([numberedAbove(total, TERMINAL_SCROLLBACK_LINES - 27 - 1 - 1, 27, 103)])
@@ -533,16 +519,15 @@ describe('the other paths, with a tab that can be told: as before, nothing told'
     }))
   }
 
-  it("no tab to tell (the notice unset): the cap shows the replay at the tab's size and sends the redraw at once, as before", onFakeClock(async () => {
+  it("no tab to tell (the notice unset): the replay is shown at the tab's size and the redraw sent, as before", onFakeClock(async () => {
     setReplayAtHolderSizeNotice(undefined)
     const r = rig({ cols: 93, rows: 27, before: heldFrom(5000, 'the last screen\r\n', 103, 27) })
     await settle(() => r.p.isAttached, 'the attach')
     await turns()
-    await vi.advanceTimersByTimeAsync(SIZE_WAIT_MAX_MS)
     await settle(() => r.sent.length > 0, 'the redraw')
     expect(r.seen()).toEqual([piece('the last screen\r\n')])
     expect(sizes(r)).toEqual([{ cols: 93, rows: 26 }])
-    expect(r.logs).toContain(`[session-helper] ${r.h.sid} (tab ${r.h.label}): the tab did not reach its holder's size 103x27 within ${SIZE_WAIT_MAX_MS} ms (it is 93x27, and started at 93x27), so its replay is shown at the tab's size`)
+    expect(r.logs).toContain(`[session-helper] ${r.h.sid} (tab ${r.h.label}): the tab is 93x27 and its holder 103x27, so its replay is shown at the tab's size`)
   }))
 })
 
