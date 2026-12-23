@@ -272,6 +272,8 @@ export function noteScreenQuestion(sid: string, reading: ScreenQuestionReading, 
   const onScreen = list.some((q) => q.kind === 'screen')
   // On a session this app did not start, only where the CLI's prompt is not on the screen: its words above a prompt are a reply's.
   const beside = reading.aboveComposer === true && (!!state.refused || state.unheard === true) && !list.some((q) => q.kind !== 'screen')
+  // A box seen counts as something refused from then on, so a question that takes its place does not lose it.
+  if (beside) state.refused ??= 'main'
   const raise = beside || reading.unhooked === true || (state.unheard === true && reading.shows === 'question' && !reading.composer)
   if (raise && !onScreen) {
     list = [...list, { kind: 'screen', seq: ++raised, ...(beside ? { aboveComposer: true as const } : {}) }]
