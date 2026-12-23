@@ -1413,6 +1413,13 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
 
   test.afterAll(async () => {
     test.setTimeout(60_000)
+    // #849: the app has been up for minutes. Its minute lines hold figures and counts only, and each ends with what the
+    // reading itself took on this runner.
+    try {
+      const minutes = fs.readFileSync(path.join(dataDir, 'debug', 'app.log'), 'utf8').split('\n').filter((l) => l.includes('[minute] '))
+      note('minute-lines', minutes.slice(-5))
+      console.log(`[minute lines] ${process.platform} ${process.arch}, ${minutes.length} written; the last:\n${minutes.slice(-5).join('\n')}`)
+    } catch { /* a start that wrote no log */ }
     const leaked = writeReadings()
     // As every isolated app is closed (a quit raced with 5 s, then the process
     // tree killed): a tab left open keeps the app from quitting by itself.
