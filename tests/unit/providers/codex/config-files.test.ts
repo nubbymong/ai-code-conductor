@@ -21,6 +21,12 @@ vi.mock('../../../../src/main/conductor-mcp-server', () => ({ getConductorMcpPor
 vi.mock('../../../../src/main/conductor-tools-switch', () => ({ readConductorToolSwitches: () => ({ master: false, switches: {} }) }))
 vi.mock('../../../../src/main/config-manager', () => ({ readConfig: () => ({}), readConfigChecked: () => ({ outcome: 'absent', value: null }), getConfigDir: () => '/cfg' }))
 vi.mock('../../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
+/** How often a launch asked what the files say. */
+const reader = vi.hoisted(() => ({ calls: 0 }))
+vi.mock('../../../../src/main/providers/codex/start-files', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../../src/main/providers/codex/start-files')>()
+  return { ...real, codexStartFilesSay: (...args: Parameters<typeof real.codexStartFilesSay>) => { reader.calls++; return real.codexStartFilesSay(...args) } }
+})
 
 const { buildCodexSpawn: buildParts, CODEX_SPAWN_PART } = await import('../../../../src/main/providers/codex/spawn')
 const build = flatLaunch(CODEX_SPAWN_PART, buildParts)
@@ -150,6 +156,48 @@ describe('what the files a new session reads say', () => {
     put(path.join(base, 'outer'), '.codex/config.toml', toml('low'))
     expect(codexStartFilesSay(home, cwd)).toEqual({ effort: 'high' })
   })
+  it('a folder on a network share is not looked at: nothing is read and both keys stay', () => {
+    const p = place(toml('high', 'user'))
+    const seen: string[] = []
+    // A share is never asked here, whatever the code does: the call is noted and answered as not there.
+    const note = <T extends (...a: never[]) => unknown>(real: T) => ((file: unknown, ...rest: unknown[]) => {
+      seen.push(String(file))
+      if (/^[\\/]{2}/.test(String(file))) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+      return (real as unknown as (...a: unknown[]) => unknown)(file, ...rest)
+    }) as unknown as T
+    // The real calls, taken before any is replaced.
+    const real = { stat: fsDefault.statSync, read: fsDefault.readFileSync, path: fsDefault.realpathSync.native }
+    const spies = [
+      vi.spyOn(fsDefault, 'statSync').mockImplementation(note(real.stat)),
+      vi.spyOn(fsDefault, 'readFileSync').mockImplementation(note(real.read)),
+      vi.spyOn(fsDefault.realpathSync, 'native').mockImplementation(note(real.path)),
+    ]
+    try {
+      expect(codexStartFilesSay(p.home, '//server/share/project')).toEqual({})
+      expect(codexStartFilesSay('//server/share/home', p.cwd)).toEqual({})
+      expect(seen).toEqual([])
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+    }
+  })
+  it('a folder that resolves to a network share keeps both keys, and the share is not looked into', () => {
+    const p = place(toml('high', 'user'))
+    const seen: string[] = []
+    const real = { stat: fsDefault.statSync, path: fsDefault.realpathSync.native }
+    const spies = [
+      vi.spyOn(fsDefault.realpathSync, 'native').mockImplementation(((file: fs.PathLike) => (String(file) === p.cwd ? '\\\\server\\share\\repo' : real.path(file))) as typeof fsDefault.realpathSync.native),
+      vi.spyOn(fsDefault, 'statSync').mockImplementation(((file: fs.PathLike, ...rest: unknown[]) => {
+        if (/^[\\/]{2}/.test(String(file))) { seen.push(String(file)); throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }) }
+        return (real.stat as (...a: unknown[]) => unknown)(file, ...rest)
+      }) as typeof fsDefault.statSync),
+    ]
+    try {
+      expect(codexStartFilesSay(p.home, p.cwd)).toEqual({})
+      expect(seen).toEqual([])
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+    }
+  })
   it('the account\'s own folder is not read as a project\'s', () => {
     const base = temp()
     const cwd = path.join(base, 'repo')
@@ -216,6 +264,25 @@ describe('the builder, every route of a launch here', () => {
     const both = ['model_reasoning_effort=high', 'approvals_reviewer=auto_review']
     expect(values(launch('0.178.0').args)).toEqual(both)
     expect(values(launch(null).args)).toEqual(both)
+  })
+  it('no file is read where no key could be left off', () => {
+    const read = (codexOptions: Partial<CodexOptions>, over: Record<string, unknown> = {}): number => {
+      reader.calls = 0
+      launch('0.180.0', over, codexOptions)
+      return reader.calls
+    }
+    for (const permissionsPreset of ['default', 'standard', 'read-only', 'plan'] as const) {
+      expect(read({ permissionsPreset }), permissionsPreset).toBe(0)
+      expect(read({ permissionsPreset, reasoningEffort: 'high' }), `${permissionsPreset} with an effort`).toBe(1)
+      // A resumed conversation keeps its own effort where no model is named.
+      expect(read({ permissionsPreset, reasoningEffort: 'high' }, { resume: true }), `${permissionsPreset} resumed`).toBe(0)
+    }
+    for (const permissionsPreset of ['approve-for-me', 'auto', 'unrestricted'] as const) {
+      expect(read({ permissionsPreset }), permissionsPreset).toBe(1)
+    }
+    // Resumed, only a choice that never asks can have its key left off.
+    expect(read({ permissionsPreset: 'approve-for-me' }, { resume: true })).toBe(0)
+    expect(read({ permissionsPreset: 'auto' }, { resume: true })).toBe(1)
   })
   it('the resume list keeps both keys', () => {
     expect(values(launch('0.180.0', { useResumePicker: true }).args)).toEqual(['model_reasoning_effort=high', 'approvals_reviewer=auto_review'])
