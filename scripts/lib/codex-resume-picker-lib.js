@@ -62,7 +62,6 @@ function isInjectedContext(trimmed) {
   return /^<[A-Za-z]/.test(trimmed) || /^# AGENTS\.md instructions\b/.test(trimmed)
 }
 
-// -- who started it -------------------------------------------------
 // The session_meta payload of a rollout's first line, or null.
 function sessionMetaOf(line) {
   try {
@@ -72,13 +71,10 @@ function sessionMetaOf(line) {
     return null
   }
 }
-// #878: Codex writes a rollout for every thread, its sub-agents' and its own
-// among them, and only the user's own conversation is one to list (Codex's own
-// /resume leaves the others out too). `source` is a word for the user (cli,
-// vscode, exec) and an object for a sub-agent or Codex itself;
-// `thread_source`, where it is written, is "user". A record of an older Codex
-// with neither stays in. Mirrors startedByUser in
-// src/main/providers/codex/rollout-lookup.ts.
+// #878: whether the user started this conversation; Codex writes a rollout for
+// its sub-agents and itself too. `source` is a word for the user (cli, vscode,
+// exec) and an object for those; `thread_source`, where written, is "user". An
+// older record with neither is the user's. The app reads by this rule too.
 function startedByUser(meta) {
   if (meta.source !== null && typeof meta.source === 'object') return false
   return meta.thread_source === undefined || meta.thread_source === null || meta.thread_source === 'user'

@@ -23,6 +23,9 @@ import { FIRST_LINE_MAX_BYTES, readBoundedFirstLine, type FirstLine } from '../.
 import { withPathWalkDeadline } from '../../windows-programs'
 import type { PickFolderIdentity } from '../types'
 
+/** Who started a conversation (#878): the resume list's own reading, in its library. */
+const { startedByUser } = require('../../../../scripts/lib/codex-resume-picker-lib.js') as { startedByUser(meta: Record<string, unknown>): boolean }
+
 /** A conversation id as Codex writes it and as a launch may name it: the
  *  canonical UUID form, the same one the spawn schema requires of a resume
  *  id (src/main/ipc/pty-handlers.ts) and the picker's isResumeId. */
@@ -59,16 +62,6 @@ export interface RolloutSessionMeta {
   timestamp: string
   /** The user started this conversation: not a sub-agent, not Codex itself. */
   byUser: boolean
-}
-
-/** #878: Codex writes a rollout for every thread, its sub-agents' and its own
- *  among them. `source` is a word for the user (cli, vscode, exec) and an
- *  object for a sub-agent or Codex itself; `thread_source`, where it is
- *  written, is "user". A record of an older Codex with neither counts as the
- *  user's. Mirrors startedByUser in scripts/lib/codex-resume-picker-lib.js. */
-function startedByUser(meta: Record<string, unknown>): boolean {
-  if (meta.source !== null && typeof meta.source === 'object') return false
-  return meta.thread_source === undefined || meta.thread_source === null || meta.thread_source === 'user'
 }
 
 /** The session_meta of a rollout's first line, or null when it is not one. */
