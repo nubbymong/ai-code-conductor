@@ -42,7 +42,8 @@ ADR-009 note, for the one pass over the release candidate: the account view's
 recall rule is narrowed for a view with no page only, and the navigation rules
 are unchanged; at most one setup terminal runs, and the window still names no
 program, argument or folder; the check's program gets no PATH the caller did not
-give; no new program start, timer or channel.
+give; no new program start or channel; the one timer more is the existing limit,
+now also round the read of the file.
 
 Left: a note that waits for the session's next turn end when the session ends is
 still kept in the record only, with Send again, as before. A note whose write was
