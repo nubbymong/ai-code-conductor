@@ -349,6 +349,24 @@ describe('the size of a record', () => {
     for (const piece of piecesOf(made(20, 3))) expect(writes.join('').includes(piece)).toBe(false)
   })
 
+  // Each start of this shape reads over every one behind it, and none of them is closed.
+  const NEVER_CLOSED = "token:{'\\'\n\\'"
+
+  it('a list over several lines behind a few never closed goes whole', () => {
+    logInfo('[t]', `${NEVER_CLOSED.repeat(20)}\n} secret: [\n'${made(20, 4)}',\n'${made(20, 5)}'\n] and on`)
+    const got = writes.join('')
+    for (const part of [made(20, 4), made(20, 5)]) for (const piece of piecesOf(part)) expect(got.includes(piece)).toBe(false)
+    expect(got).toContain('and on')
+  })
+
+  it('behind more never closed than one record reads, nothing of the text stays', () => {
+    logInfo('[t]', `before ${NEVER_CLOSED.repeat(1500)}\n} secret: [\n'${made(20, 6)}'\n] and on`)
+    const got = writes.join('')
+    expect(got).toContain('before ')
+    expect(got.includes('and on')).toBe(false)
+    for (const piece of piecesOf(made(20, 6))) expect(got.includes(piece)).toBe(false)
+  })
+
   it('a private key block that the cut goes through leaves nothing of the key', () => {
     logInfo('[t]', `${'word '.repeat(6540)}${pem('RSA ')}${' tail'.repeat(2000)}`)
     const got = writes.join('')
