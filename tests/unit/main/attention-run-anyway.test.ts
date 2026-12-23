@@ -100,6 +100,20 @@ describe('a refused command, a turn\'s end and the box on screen', () => {
     expect(kinds()).toEqual([])
   })
 
+  it('refused, the box gone, a reply that speaks of it stays: no mark', async () => {
+    const s = session()
+    await blockedTurn(s)
+    expect(s.marked()).toBe(true)
+    s.shows(S.REPLY_ABOUT_IT)
+    s.key('\x18d')
+    await drawn()
+    expect(s.marked()).toBe(false)
+    s.send(ev('Stop'))
+    for (let i = 0; i < 4; i++) await drawn()
+    expect(s.marked()).toBe(false)
+    expect(kinds()).toEqual([])
+  })
+
   it('with nothing refused, nothing is looked at, box or no box', async () => {
     const s = session()
     s.shows(S.BOX)
@@ -369,7 +383,9 @@ describe('a session this app did not start (after an update, or attached to on a
     expect(s.marked()).toBe(false)
   })
 
-  it.each([['no box', S.NO_BOX], ['the words further up', S.FURTHER_UP], ['a tool\'s output', S.IN_TOOL_OUTPUT]])('raises nothing with %s', async (_how, rows) => {
+  it.each([
+    ['no box', S.NO_BOX], ['the words further up', S.FURTHER_UP], ['a tool\'s output', S.IN_TOOL_OUTPUT], ['a reply that says where the box is', S.REPLY_ABOUT_IT],
+  ])('raises nothing with %s', async (_how, rows) => {
     const s = kept(rows)
     await drawn()
     s.key()

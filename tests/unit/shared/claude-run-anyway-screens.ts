@@ -97,3 +97,23 @@ export const IN_DRAFT: Row[] = [...TURN, namedRule, plain('>\u00a0Run anyway? Au
 export const UNDER_PROMPT: Row[] = [...TURN, ...PROMPT, ...inset(card())]
 /** The box with no prompt box under it (a picker, a history view). */
 export const NO_PROMPT: Row[] = [...TURN, ...card()]
+
+/** A reply's own rows: its mark and first words, a blank row, then the rest set in under it. */
+const reply = (first: string, ...rest: string[]): Row[] => above([plain(`${BULLET} ${first}`), plain(''), ...rest.map((text) => plain(text && `  ${text}`))])
+
+/** Replies that speak of the box, with no box on the screen. */
+export const REPLY_WRAPPED: Row[] = reply('I stopped there.', 'Claude Code asks Run anyway? above the prompt. Press', 'ctrl+x o there to allow it once.')
+export const REPLY_TWO_PARAGRAPHS: Row[] = reply('Auto mode blocked the delete.', 'If you want it, answer the "Run anyway?" box above your prompt.', '', 'ctrl+x o allows it once, ctrl+x d denies it.')
+export const REPLY_LIST: Row[] = reply('What to check in the app:', '1. The card reads Needs you while Run anyway? is up', '2. ctrl+x d takes it down')
+export const REPLY_CHANGELOG: Row[] = reply('From the changelog:', '- Run anyway? box shows Needs you', '- Added `ctrl+x d` to deny a blocked site or command')
+export const REPLY_FAR_APART: Row[] = reply('Summary', 'The Run anyway? box is read now.', ...Array.from({ length: 12 }, (_, i) => (i % 2 ? 'some text' : '')), 'I tested ctrl+x o.')
+export const REPLY_ABOUT_IT: Row[] = reply('Auto mode blocked the delete.', 'To run it, use the "Run anyway?" box above your prompt:', 'ctrl+x o runs it once.')
+/** The same with the reason's words in them: the question with them in one paragraph and the keys in the next, or in a list. */
+export const REPLY_REASON_PARAGRAPHS: Row[] = reply('Blocked.', 'Run anyway? Auto mode blocked it: x', '', 'ctrl+x o allows it once.')
+export const REPLY_REASON_LIST: Row[] = reply('Blocked.', '- Run anyway? Auto mode blocked it: x', '- ctrl+x o allows it once')
+/** Not the box's shape: no reason, no question, the question not first on its row, another row over it, a blank row in it. */
+export const NO_REASON: Row[] = above([plain('+ Run anyway?'), RUNS, KEY_ROW])
+export const NO_QUESTION: Row[] = above([plain('+ Auto mode blocked it: Undermining Oversight'), RUNS, KEY_ROW])
+export const QUESTION_NOT_FIRST: Row[] = above([plain('+ Claude asks: Run anyway? Auto mode blocked it: x'), RUNS, KEY_ROW])
+export const ROW_OVER_QUESTION: Row[] = above([plain('| an earlier row'), ...card()])
+export const BLANK_IN_BOX: Row[] = above([TITLE, plain(''), SAYS, RUNS, KEY_ROW])
