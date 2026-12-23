@@ -399,6 +399,17 @@ describe('the Codex checks at start (rows 39, 42)', () => {
     expect(harnessResult(s.getSentinelState()!.snapshot(), 'codex')).toMatchObject({ high: 0, warn: 0 })
   })
 
+  // #844: the same for a notice about the age of the shipped Codex list, which
+  // no build raises now.
+  it('a muted notice about the Codex list\'s age that the user unmutes closes at the next Re-run', async () => {
+    const id = 'models:codex-list-stale:2026-10-12'
+    const s = await sentinel({ findings: [{ id, kind: 'info', severity: 'info', title: 'The Codex model list has not been re-checked in a while', evidence: 'x', provider: 'codex', status: 'muted', createdAt: 1 }] })
+    s.sentinelSetStatus(id, 'open')
+    expect(ids(s)).toEqual([id])
+    await s.sentinelRerun('codex')
+    expect(ids(s)).not.toContain(id)
+  })
+
   // CXF38 (2.1.3-beta.38, ADR-052): a Re-run asks for a closed account's own
   // list first (the accounts service reads one only in an idle account), then
   // reads the bundled list, over which what is kept is laid. The start-up

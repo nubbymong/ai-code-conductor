@@ -218,10 +218,22 @@ describe('the Claude model check reads the page and says so when it cannot (#844
   // The notice about the age of the list shipped with a build (from 7 January
   // 2027 on the builds that raise it) is closed at the first start of one
   // that does not, before any read.
+  const old = (id: string, status: string) => ({ id, kind: 'info', severity: 'info', title: 'The published model list has not been re-checked in a while', evidence: 'x', status, createdAt: 1 })
+
   it('a notice an earlier build raised about the list\'s age is closed at start', async () => {
-    const old = (id: string, status: string) => ({ id, kind: 'info', severity: 'info', title: 'The published model list has not been re-checked in a while', evidence: 'x', status, createdAt: 1 })
     const s = await sentinel([old('models:fixture-stale:2026-10-08', 'open'), old('models:codex-list-stale:2026-10-12', 'open'), old('models:fixture-stale:2026-01-01', 'muted')])
     expect(openIds(s)).toEqual([])
     expect(snap(s).findings.map((f) => `${f.id}=${f.status}`)).toEqual(['models:fixture-stale:2026-01-01=muted'])
+  })
+
+  // A muted one is kept at start. Unmuted, it is open again, and a completed
+  // check closes it as a start does.
+  it('a muted one the user unmutes is closed by the next completed check, a Re-run included', async () => {
+    const ids = ['models:fixture-stale:2026-01-01', 'models:codex-list-stale:2026-09-29']
+    const s = await sentinel(ids.map((id) => old(id, 'muted')))
+    for (const id of ids) s.sentinelSetStatus(id, 'open')
+    expect(openIds(s)).toEqual(ids)
+    await s.sentinelRerun('claude')
+    expect(snap(s).findings).toEqual([])
   })
 })
