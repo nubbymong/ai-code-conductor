@@ -16,8 +16,9 @@ const HISTORY = new Set(['src/renderer/changelog.ts'])
 const sources = (dir: string): string[] => readdirSync(dir, { withFileTypes: true })
   .flatMap((e) => (e.isDirectory() ? sources(join(dir, e.name)) : /\.(css|html|[cm]?[jt]sx?)$/.test(e.name) ? [join(dir, e.name)] : []))
 
-/** A serif face by its name, or Tailwind's and CSS's own words for one. */
-const FACE = /\b(Georgia|Times New Roman|Cambria|Palatino|Garamond|Book Antiqua|Baskerville|Didot|Bodoni|Merriweather|Playfair|(Noto|DM|Source|Liberation|DejaVu|PT|IBM Plex) Serif)\b|\bui-serif\b|\bfont-serif\b|--(font-)?serif\b|(['"])Times\3/
+/** A serif face by its name, or Tailwind's and CSS's own words for one. Times alone is an everyday word, so it counts
+ *  only where a line sets a font. */
+const FACE = /\b(Georgia|Times New Roman|Cambria|Palatino|Garamond|Book Antiqua|Baskerville|Didot|Bodoni|Merriweather|Playfair|(Noto|DM|Source|Liberation|DejaVu|PT|IBM Plex) Serif)\b|\bui-serif\b|\bfont-serif\b|--(font-)?serif\b|\b[Ff]ont[A-Za-z-]*\s*[:=][^\n]*(['"])Times\3/
 /** The generic family: in a stylesheet any `serif` that is not `sans-serif`; in code, one that ends a list or a font value. */
 const GENERIC_CSS = /(?<![-\w])serif(?![-\w])/
 const GENERIC_CODE = /(,\s*|font(-family|Family)?\s*[:=]\s*['"`]?\s*)serif(?![-\w])/
