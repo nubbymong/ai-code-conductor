@@ -25,6 +25,8 @@ import type { MachineStatus } from '../../../src/shared/machines'
 import type { RemoteMachineView } from '../../../src/shared/remote-machines'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import { useSettingsStore } from '../../../src/renderer/stores/settingsStore'
+import { useLatestHelperCards } from '../../../src/renderer/components/services/latestHelperCards'
+import { SERVICES_MACHINES_EVERY_READS } from '../../../src/renderer/components/services/servicesModel'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -134,6 +136,8 @@ const tick = async (ms = HELPER_HEALTH_READ_EVERY_MS) => { await act(async () =>
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: false })
   vi.setSystemTime(NOW)
+  // What a test read of a machine is kept beside the cards: each case starts with nothing read.
+  useLatestHelperCards.setState({ cards: null, last: new Map() })
   useSessionStore.setState({
     sessions: [
       { id: 'tab-alpha', label: 'App Dev', color: '#c071e0', sessionType: 'local' },
@@ -179,6 +183,35 @@ describe.each(VIEWS)('a machine that does not answer (%s)', (v) => {
     expect(text(block(c, 'time'))).toBe(read)
     expect(q(x, '[data-testid="services-spark-cpu"] .sp-line')!.getAttribute('d')).toBe(curve)
     expect(api.machineUsage.mock.calls.filter((k) => k[0] === BOX)).toHaveLength(1)
+  })
+
+  it('lost while the page was open, then shut and opened again: its figures, their time and its curve are there', async () => {
+    const api = mockApi()
+    const c = await render(v)
+    const read = text(block(c, 'time'))
+    const curve = q(card(c), '[data-testid="services-spark-cpu"] .sp-line')!.getAttribute('d')
+    api.helpers.mockResolvedValue(snapshot(box({ holders: 0, answered: 0, held: 0, cpu: null, mem: null, linkedAt: NOW, history: { cpu: [], mem: [] } }), NOW + HELPER_HEALTH_RECONNECT_MS + HELPER_HEALTH_READ_EVERY_MS))
+    await tick()
+    // Shut: the title bar unmounts the panel once it has faded.
+    await act(async () => { root!.unmount() })
+    container!.remove()
+    const again = await render(v)
+    expect(card(again).getAttribute('data-tone')).not.toBe('ok')
+    expect(lines(block(again, 'helper'))).toEqual([['Helper', '0.1%', '13 MB']])
+    expect(lines(block(again, 'sessions'))).toEqual([['Sessions', '0.3%', '212 MB'], ['Build tab', '0.3%', '212 MB']])
+    expect(text(block(again, 'time'))).toBe(read)
+    expect(block(again, 'time').closest('.svc-use')!.hasAttribute('data-reading')).toBe(false)
+    expect(q(card(again), '[data-testid="services-spark-cpu"] .sp-line')!.getAttribute('d')).toBe(curve)
+    expect(api.machineUsage.mock.calls.filter((k) => k[0] === BOX)).toHaveLength(1)
+  })
+
+  it('what was kept of a machine goes when the machine is removed', async () => {
+    mockApi()
+    await render(v)
+    expect(useLatestHelperCards.getState().last?.has(BOX)).toBe(true)
+    ;(window as any).electronAPI.machines.remote.state.mockResolvedValue({ machines: [] })
+    for (let i = 0; i < SERVICES_MACHINES_EVERY_READS; i++) await tick()
+    expect(useLatestHelperCards.getState().last?.has(BOX)).toBe(false)
   })
 
   it('nothing was ever read of it: a dash in each figure of its helper and its sessions, the session by name, and not reachable', async () => {

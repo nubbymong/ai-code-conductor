@@ -19,7 +19,7 @@ function Cap({ open }: { open: boolean }) {
 }
 
 afterEach(() => {
-  useLatestHelperCards.setState({ cards: null })
+  useLatestHelperCards.setState({ cards: null, last: new Map() })
   seen = null
 })
 
@@ -32,6 +32,27 @@ describe('latestHelperCards', () => {
     await act(async () => { root.render(<Cap open={false} />) })
     expect(seen).not.toBeNull()
     expect(useLatestHelperCards.getState().cards).toBe(seen)
+    act(() => { root.unmount() })
+  })
+
+  // 2.1.3-beta.43 (#850): a helper's report read for the title bar, with Services shut, is kept for the page, and goes
+  // with its machine.
+  it('keeps the last report it read of each machine, until the machine is removed', async () => {
+    const report = { id: 'box-1', holders: 1, answered: 1 }
+    let machines = [{ did: 'box-1' }]
+    ;(globalThis as any).window.electronAPI = {
+      serviceHealth: { helpers: async () => ({ capturedAt: 5, since: 1, machines: [report] }) },
+      machines: { status: async () => null, remote: { state: async () => ({ machines }) } },
+    }
+    const root = createRoot(document.createElement('div'))
+    await act(async () => { root.render(<Cap open />) })
+    await act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve() })
+    expect(useLatestHelperCards.getState().last?.get('box-1')).toMatchObject({ report, reportAt: 5 })
+    machines = []
+    // Shutting the overlay reads all three at once.
+    await act(async () => { root.render(<Cap open={false} />) })
+    await act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve() })
+    expect(useLatestHelperCards.getState().last?.has('box-1')).toBe(false)
     act(() => { root.unmount() })
   })
 })
