@@ -2,18 +2,20 @@
 
 - `src/main/window-home.ts`, one per window. HOME is the display, the bounds and
   maximised or full screen as the user last left them: taken 2 s after a move or
-  resize, never within 10 s of a screen or power event. What the user did inside
-  those 10 s (a maximise, a snap, a drag) is looked at again when they are up;
-  while the window is away from its screen only a drag counts, and at once. A
-  place a change itself left the window in (fitted to a smaller screen) is not
-  taken for home.
+  resize, never within 10 s of a screen or power event. A maximise or a snap made
+  inside those 10 s is looked at again when they are up. A drag is the user's
+  own (`will-move`, `will-resize`) and waits for no such time: it is home once
+  held 2 s, or when a change settles, and a screen event drops it only when the
+  screen it was left on is gone or has other bounds or scale. While the window
+  is away from its screen only a drag counts. A place a change itself left the
+  window in (fitted to a smaller screen) is not taken for home.
 - A change of screen (display events, resume, unlock, or a move while the list
   of displays differs) is settled after 1.5 s with nothing, 10 s at the latest.
   Then the window is put back once, unless only a wake or an unlock made the
-  change (nothing moved the window) or the user has dragged it since the screens
-  last changed (that place is the new home). While its screen is gone the first
-  input only starts a wait of 8 s that the screen's return ends; only input
-  after it answers, with the size as it is.
+  change (nothing moved the window) or a drag of the user's stands (that place
+  is the new home). While its screen is gone the first input only starts a wait
+  of 8 s that the screen's return ends; only input after it answers, with the
+  size as it is.
 - Home's screen is the same display id; else one that never was listed beside it
   (two screens in one list are two screens), by label, size and scale, then by
   bounds and scale; where two look the same, only home's bounds say which.
@@ -62,7 +64,8 @@ Measured with twelve plain terminals, 1920x1080 to 1280x720 and back (run
 51220194582, a runner with no GPU): no stall of 500 ms or more in the main
 process (idle in its profile) and no long task of 500 ms or more in the page;
 four long tasks of 52, 54, 56 and 69 ms, with the terminal's reflow (`resize`,
-`copyCellsFrom`) the largest of the page's own work; no WebGL context lost.
+`copyCellsFrom`) the largest of the page's own work; nothing in the WebGL
+recovery.
 The cause of the four stalls of 1.0 to 1.5 s in #848 is NOT found: the runner
 has no GPU, and #848 stays open for that part. Windows put the window back by
 itself there, so that part shows cost and record, not the putting back.
@@ -71,6 +74,10 @@ An earlier run (51216333280) showed that moving the window the system had alread
 fitted to the smaller screen made Windows put it back at 1920x1088 before the
 window was returned home, one size more: a screen with no room for the window's
 place now leaves a fitted window alone.
+
+Left as it is: a maximise or a keyboard snap within about 1.5 s of a screen
+event is put back, and one made in the 10 s after is lost if the screens change
+again.
 
 Left for pull request 4: the width rule that asks `window:settled`, terminal
 sizes, shown sizes, the restore run.
