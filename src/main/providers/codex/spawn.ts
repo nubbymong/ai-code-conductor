@@ -12,6 +12,8 @@ import { readConductorToolSwitches } from '../../conductor-tools-switch'
 import { colorFgBgValue } from '../host-color-scheme'
 import { windowsFolderAsRun, windowsPathFolderIsFullyQualified } from '../windows-path-names'
 import { codexStartOf } from './codex-start'
+import { codexStartFilesSay } from './start-files'
+import { CODEX_C_WARNING_FROM, codexVersionAtLeast } from './cli-contract'
 import { CODEX_CONVERSATION_ID_RE, codexFolderIdentity, resolveCodexResume } from './rollout-lookup'
 import { codexHookCommand, codexHookConfigArgs, codexPlainWrapperDir, codexLocalAppData, verifyPlainCodexHookWrapper, CODEX_HOOK_FILE_ENV, CODEX_HOOK_SCRIPT, CODEX_HOOK_STALE_MS, CODEX_HOOK_WRAPPER } from './hooks'
 import { HOOK_MODE_ENV } from '../../session-helper/protocol'
@@ -880,7 +882,21 @@ function buildCodexSpawnCommand(opts: SpawnOptions, part: CodexSpawnPart, sandbo
   // (buildCodexSpawn), on every route below, so Codex's own sandbox menu and
   // the administrator setup it starts never come up by themselves in an app
   // tab.
-  const flags: string[] = codexLeadingFlags(co, { choice: sandboxChoice })
+  // P3.5 (rows 34, 35): an exact resume, as Claude's `claude --resume <uuid>`
+  // (resolveResumeLaunch): the conversation's rollout must be in THIS realm's
+  // sessions folder, and the CLI starts in the directory the conversation ran
+  // in when that still holds (resolveCodexResume). It bypasses the picker, as
+  // Claude's exact resume does. A miss falls back to the picker or a fresh
+  // start, never to another account's conversation.
+  const resumed = part.resume ? resolveCodexResume(part.resume, { sessionsDir: launch.sessionsDir, configuredCwd: opts.cwd ?? '', sessionId: opts.sessionId }) : null
+
+  // #879: a key config.toml already gives this start the same is left off the
+  // line, from the version that warns of it (codexLeadingFlags, files). Read
+  // where the CLI starts; the resume list keeps every key, as a conversation
+  // picked there keeps its own settings.
+  const fromFiles = codexVersionAtLeast(part.codexSandbox?.version, CODEX_C_WARNING_FROM) && (resumed !== null || !opts.useResumePicker)
+  const files = fromFiles ? { ...codexStartFilesSay(launch.env.CODEX_HOME, resumed?.cwd || opts.cwd), resumed: resumed !== null } : undefined
+  const flags: string[] = codexLeadingFlags(co, { choice: sandboxChoice }, files)
   // WP2 PR 4, P4.3 (row 53): an Ask Conductor session reads the app's own
   // AGENTS.md in the app's help folder whole (on Windows it carries the user
   // guide inline) and no parent folder's beside it, as the `analysis`
@@ -1039,14 +1055,6 @@ function buildCodexSpawnCommand(opts: SpawnOptions, part: CodexSpawnPart, sandbo
       hooksInstalled = true
     }
   }
-
-  // P3.5 (rows 34, 35): an exact resume, as Claude's `claude --resume <uuid>`
-  // (resolveResumeLaunch): the conversation's rollout must be in THIS realm's
-  // sessions folder, and the CLI starts in the directory the conversation ran
-  // in when that still holds (resolveCodexResume). It bypasses the picker, as
-  // Claude's exact resume does. A miss falls back to the picker or a fresh
-  // start, never to another account's conversation.
-  const resumed = part.resume ? resolveCodexResume(part.resume, { sessionsDir: launch.sessionsDir, configuredCwd: opts.cwd ?? '', sessionId: opts.sessionId }) : null
 
   // Section B1F: a session of the app runs Codex embedded; with an app `-c`
   // that already does so, the server's auto-start goes off too, so Codex does

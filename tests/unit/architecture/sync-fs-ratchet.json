@@ -90,6 +90,7 @@
   "src/main/providers/~/resume-picker.ts": 2,
   "src/main/providers/~/rollout-lookup.ts": 7,
   "src/main/providers/~/spawn.ts": 10,
+  "src/main/providers/~/start-files.ts": 3,
   "src/main/providers/~/telemetry.ts": 16,
   "src/main/providers/~/usage.ts": 4,
   "src/main/pty-manager.ts": 5,
