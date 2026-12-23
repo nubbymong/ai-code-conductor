@@ -1440,6 +1440,7 @@ if (!gotTheLock) {
         return answer
       },
       onWaiting: (sessionId, line, canvasId) => sayNote(sessionId, line, canvasId, false),
+      onOver: (sessionId, line, canvasId) => sayNote(sessionId, line, canvasId, true),
       // P4.1: a Codex marker the primitive did not deliver, a Claude marker
       // dropped untyped (its run ended, or refused; never one held past its
       // bound, 2.1.3-beta.37), or a marker the queue held when its session
