@@ -126,6 +126,12 @@ export interface AccountView {
   oldSignInLeft?: 'kept' | 'unavailable' | 'failed'
   /** A sign-in of this account runs now (its Sign in again). Absent otherwise. */
   signingIn?: true
+  /** Its latest sign in again that ran did not sign it in, in this run of the
+   *  app (until one does, or it is signed out). One refused before it started,
+   *  or cancelled, does not count. Sign out is offered for it,
+   *  though it reads signed out: a failed sign-in can leave a sign-in file
+   *  that only the tool's own sign-out clears. */
+  signInFailed?: true
   /** Sessions running on this account now. */
   runningSessions: number
   /** Reviewer invocations running on this account now. */

@@ -693,6 +693,13 @@ jobs:
         if: steps.scope.outputs.suite != 'false'
         run: npm run build
 
+      # FLT43: folder names through this runner's own registry, written and read
+      # back by the app's code (tests/live/registry-names.live.ts). It writes to
+      # HKCU under a key of its own, so it runs nowhere but on a CI machine.
+      - name: Folder names read back from the registry
+        if: steps.scope.outputs.suite != 'false'
+        run: node scripts/ci/run-live-check.mjs tests/live/registry-names.live.ts
+
   # The Windows half of the beta-testing artifact pipeline (see the macOS half
   # in the test job), in two jobs of their own from 2.1.3-beta.17: on a pull
   # request from a release/* branch, the installer is packaged, checked and
@@ -1879,6 +1886,18 @@ jobs:
       - name: The right press check did not touch the runner's own Codex home
         if: ${{ !cancelled() && steps.press_bin.outcome == 'success' }}
         run: node tests/integration/codex-conformance-ci.mjs own-home check "${{ runner.temp }}/own-codex-home.txt"
+
+      # FLT43: how this leg's Codex writes its sign-in file when the file or its
+      # folder is in each state (tests/live/codex-sign-in-file.live.mjs; a made-up
+      # key, no account). It comes after the checks of the runner's own Codex
+      # home: its last case uses the default home.
+      - name: "The Codex sign-in file: the real CLI, a made-up key"
+        if: ${{ !cancelled() && runner.os == 'Windows' && matrix.cli != 'rc' && steps.bin.outcome == 'success' }}
+        env:
+          CCC_CODEX_CONFORMANCE_BIN: ${{ steps.bin.outputs.bin }}
+          CCC_CODEX_CONFORMANCE_VERSION: ${{ steps.ver.outputs.version }}
+          CCC_CODEX_CONFORMANCE_OUT: ${{ runner.temp }}/codex-conformance
+        run: node tests/live/codex-sign-in-file.live.mjs
 
       - name: Upload the help captures and the run report
         if: always()
@@ -7678,6 +7697,17 @@ jobs:
             New-Item -ItemType Directory -Force -Path $to | Out-Null
             Copy-Item -Path (Join-Path $logs '*') -Destination $to -Force
           }
+
+      # FLT43: a plain terminal in which the user typed ssh, closed at the
+      # password prompt: how long node-pty's close holds the main thread
+      # (tests/live/plain-terminal-close.live.ts), against the password-only port.
+      - name: Time a plain terminal's close at ssh's password prompt (windows-x64 entry)
+        if: ${{ !cancelled() && matrix.leg == 'windows-x64' }}
+        shell: pwsh
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/windows-hosts.json
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: node scripts/ci/run-live-check.mjs tests/live/plain-terminal-close.live.ts $env:REMOTE_HELPER_OUT
 
       - name: List the set-up readings in the leg's summary
         if: always()

@@ -93,7 +93,7 @@
   "src/main/providers/~/telemetry.ts": 16,
   "src/main/providers/~/usage.ts": 4,
   "src/main/pty-manager.ts": 5,
-  "src/main/registry.ts": 1,
+  "src/main/registry.ts": 3,
   "src/main/remote-helper/askpass.ts": 5,
   "src/main/remote-helper/machines.ts": 1,
   "src/main/remote-helper/tab-launch-account.ts": 2,

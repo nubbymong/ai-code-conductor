@@ -1020,8 +1020,8 @@ if (!gotTheLock) {
     // Pre-emptive repo-rename handling: if the app has been renamed on GitHub
     // (claude-command-center -> ai-code-conductor) adopt + persist the new repo
     // for updates; else stay on the current one. Non-blocking, fail-safe.
-    // A registry that did not answer for GitHubRepo rejects it (registry.ts
-    // RegistryTimeoutError); nothing is written, and the line says why.
+    // A GitHubRepo the registry could not give rejects it (registry.ts
+    // RegistryUnreadableError); nothing is written, and the line says why.
     void adoptRenamedRepoIfLive().catch((err) => logWarn(`[github-update] renamed-repo check skipped: ${(err as Error)?.message ?? err}`))
     registerSetupHandlers()
     // getConfigDir, asked at each use: a read that ends after a Resources
