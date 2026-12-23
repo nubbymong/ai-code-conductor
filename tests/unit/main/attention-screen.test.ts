@@ -1168,6 +1168,19 @@ describe('a session this app did not start, its screen read by its package', () 
     s.end()
   })
 
+  // A resumed conversation can be taken over while its tool servers start: the start-up row stands above the composer.
+  it('Codex: an answer that quotes the words of a question above its start-up row raises nothing', async () => {
+    const s = codex()
+    const phrase = '  The deploy step needs your approval before it runs.'
+    const starting = [`${G} what did you do`, '', `${BULLET} Here is what I found.`, phrase, '', `${BULLET} Starting MCP servers (0/2)`, '', `${G} Explain this codebase`, '', CODEX_FOOTER]
+    await s.show(starting)
+    watchKeptScreen(SID)
+    await s.show(starting)
+    await s.show(codexReply(phrase))
+    expect(s.seen().slice(1)).toEqual([false, 0])
+    s.end()
+  })
+
   it.each(CLAUDE_PHRASES)('Claude Code: an answer that quotes "%s" above a ready prompt raises nothing and is read once', async (phrase) => {
     const s = claude()
     const reply = [screens.plain(`${BULLET} Here is what I found.`), screens.plain(phrase), screens.plain(''), ...screens.READY]
