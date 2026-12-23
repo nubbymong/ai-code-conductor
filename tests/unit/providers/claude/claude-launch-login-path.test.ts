@@ -11,6 +11,7 @@
 // shell runs here: child_process is mocked (the login shell's answer is the
 // test's), and so are the file tests.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { EventEmitter } from 'node:events'
 import { flatLaunch } from '../../../helpers/flat-launch'
 
 const h = vi.hoisted(() => ({
@@ -80,6 +81,21 @@ function childProcessMock(real: typeof import('child_process')): Record<string, 
   }
   return {
     ...real,
+    // An interactive question (fish) is started by spawn, in a session of its own:
+    // an exit status is its output and no error, a failure to run is an error.
+    spawn: (file: string, args: string[], opts: Record<string, unknown>) => {
+      h.async.push({ file, args, opts })
+      const r = reply(file, args)
+      const stdout = Object.assign(new EventEmitter(), { setEncoding: () => {}, destroy: () => {} })
+      const child = Object.assign(new EventEmitter(), { stdout, pid: undefined, kill: () => true })
+      queueMicrotask(() => {
+        if (r.err && typeof (r.err as { code?: unknown }).code !== 'number') { child.emit('error', r.err); return }
+        if (r.out) stdout.emit('data', r.out)
+        child.emit('exit')
+        child.emit('close')
+      })
+      return child
+    },
     execFile: (file: string, args: string[], opts: Record<string, unknown>, cb?: (e: unknown, out: unknown, err?: unknown) => void) => {
       h.async.push({ file, args, opts })
       const r = reply(file, args)
@@ -160,7 +176,7 @@ describe('a Claude session of a user whose login shell is not of the sh family',
   // it while the question is asked off the event loop
   // (claude-launch-walk.ts), so the launch is built with the answer kept; these
   // cases ask the question first, as that hold does.
-  const loginQuestions = () => h.async.filter((c) => c.args[0] === '-l' && c.args[2] === LOGIN_SHELL_PATH_COMMAND)
+  const loginQuestions = () => h.async.filter((c) => c.args[0] === '-l' && c.args[c.args.length - 1] === LOGIN_SHELL_PATH_COMMAND)
   const prepare = (source: NodeJS.ProcessEnv) => claudeInLoginShellPathAsync(source, h.platform)
 
   it('the launcher carries the PATH that login shell builds, reads no profile of its own, and the launch names the Claude Code found in it', async () => {
@@ -172,13 +188,14 @@ describe('a Claude session of a user whose login shell is not of the sh family',
       env: { ...source, ...APP_OWNED, PATH: OWN_PATH_ABSOLUTE },
     })
     expect(resolveClaudeBinary(undefined, source)).toEqual({ cmd: '/Users/u/.local/bin/claude', args: [] })
-    // The question went to the user's own login shell, as a login shell, from
-    // the home folder, off the event loop, and waits at most 8 s for its answer.
+    // The question went to the user's own login shell (fish: as an interactive
+    // login shell, in a session of its own), from the home folder, off the event
+    // loop.
     expect(h.sync).toEqual([])
     expect(loginQuestions()).toHaveLength(1)
     expect(h.async[0].file).toBe(FISH)
-    expect(h.async[0].args).toEqual(['-l', '-c', LOGIN_SHELL_PATH_COMMAND])
-    expect(h.async[0].opts).toMatchObject({ cwd: '/home/u', env: source, timeout: 8000 })
+    expect(h.async[0].args).toEqual(['-l', '-i', '-c', LOGIN_SHELL_PATH_COMMAND])
+    expect(h.async[0].opts).toMatchObject({ cwd: '/home/u', env: source, detached: true })
     expect(source).toEqual({ SHELL: FISH, PATH: APP_PATH, HOME: '/home/u' })
   })
 
@@ -190,6 +207,8 @@ describe('a Claude session of a user whose login shell is not of the sh family',
     expect(resolveClaudeBinary(undefined, source).cmd).toBe('/Users/u/.local/bin/claude')
     expect(h.sync).toEqual([])
     expect(loginQuestions().map((c) => [c.file, c.args])).toEqual([['/usr/bin/pwsh', ['-l', '-c', LOGIN_SHELL_PATH_COMMAND]]])
+    // It waits at most 8 s for its answer.
+    expect(loginQuestions()[0].opts).toMatchObject({ timeout: 8000 })
   })
 
   it('a launch with no answer kept starts no shell in place: it takes the sh-family login shell\'s own PATH, and the question it started is read by the next launch', async () => {
@@ -310,7 +329,8 @@ describe('a Claude session of a user whose login shell is not of the sh family',
     now += CLAUDE_LOOKUP_REUSE_MS
     expect(buildClaudeLocalSpawn({ ...BASE_OPTS }, source)).toMatchObject({ args: ['-l'] })
     await new Promise((r) => setTimeout(r, 0))
-    expect(loginQuestions()).toHaveLength(2)
+    // Asked again: an interactive fish that gave no PATH, then fish as a login shell.
+    expect(loginQuestions().map((c) => c.args.slice(0, -1))).toEqual([['-l', '-i', '-c'], ['-l', '-i', '-c'], ['-l', '-c']])
     expect(h.sync).toEqual([])
   })
 
@@ -357,7 +377,7 @@ describe('the CLI checks ask what the launch will run', () => {
     const check = h.handlers.get(IPC.CLI_CHECK)!
     h.async.length = 0
     expect(await check()).toBe(true)
-    expect(h.async.map((c) => [c.file, c.args])).toEqual([[FISH, ['-l', '-c', LOGIN_SHELL_PATH_COMMAND]]])
+    expect(h.async.map((c) => [c.file, c.args])).toEqual([[FISH, ['-l', '-i', '-c', LOGIN_SHELL_PATH_COMMAND]]])
   })
 
   it('the CLI check: none in that PATH -> the sh-family launcher\'s own login shell is asked, never the user\'s', async () => {

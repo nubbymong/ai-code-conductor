@@ -36,14 +36,14 @@
 // app's run; a missing one is asked again at the next press, so a program
 // installed after the hint (which says to install it, then press Alt+V) is
 // found.
-import { execFile, spawn, type ChildProcess, type SpawnOptions } from 'child_process'
+import { execFile, type ChildProcess } from 'child_process'
 import {
   extractLoginShellPath,
   findOnPosixPath,
   findOnPosixPathAsync,
   LOGIN_SHELL_PATH_COMMAND,
   LOGIN_SHELL_PATH_TIMEOUT_MS,
-  loginShellRun,
+  loginShellRun, execInOwnSession, type LoginShellExec,
   loginShellWithOwnPath,
   shFamilyLoginShell,
 } from '../../login-shell'
@@ -75,10 +75,6 @@ export const LOGIN_SHELL_TOOL_TIMEOUT_MS = 5000
  *  the output is closed at the timeout (execFile does this, and
  *  execInOwnSession). */
 const LOGIN_SHELL_TOOL_GRACE_MS = 1000
-/** The most output a question keeps (execFile's own default bound); past
- *  it the shell is stopped and the answer read from what was kept. */
-export const LOGIN_SHELL_TOOL_MAX_OUTPUT = 1024 * 1024
-
 /** The program Claude Code reads the clipboard with under this display:
  *  wl-paste when WAYLAND_DISPLAY is set and not empty, else xclip. */
 export function claudeLinuxClipboardTool(env: Env): ClaudeLinuxClipboardTool {
@@ -132,97 +128,12 @@ export function readLoginShellToolAnswer(tool: ClaudeLinuxClipboardTool, out: st
  *  `-l -i -c` (askLoginShell). */
 export type LoginShellQuestion = (shell: string, command: string, env: Env, interactive?: boolean) => Promise<string | null>
 
-type ExecOptions = { cwd: string; env: NodeJS.ProcessEnv; encoding: 'utf8'; timeout: number; windowsHide: boolean }
-type ExecFileLike = (
-  file: string,
-  args: string[],
-  opts: ExecOptions,
-  cb: (err: Error | null, stdout: string) => void,
-) => Pick<ChildProcess, 'kill'> | undefined
-
-/** What execInOwnSession starts and signals with (seams for the tests). */
-export interface OwnSessionDeps {
-  spawn: (file: string, args: string[], opts: SpawnOptions) => ChildProcess
-  /** A signal to every process in the process group `pgid`. */
-  killGroup: (pgid: number, signal: NodeJS.Signals) => void
-}
-
-const OWN_SESSION_DEPS: OwnSessionDeps = {
-  spawn: (file, args, opts) => spawn(file, args, opts),
-  killGroup: (pgid, signal) => { process.kill(-pgid, signal) },
-}
-
-/**
- * execFile's form for the interactive question, with the shell started in
- * a session of its own (spawn's `detached`: setsid), so it has no
- * controlling terminal. An interactive bash or zsh takes the terminal it
- * finds for job control (/dev/tty, when its output is not one): as a child
- * of an app started from a terminal, it would make itself that terminal's
- * foreground, and bash, when the app is a background job there, stops its
- * whole process group, the app with it, with SIGTTIN. With no terminal to
- * find it runs without job control. Its stdin reads nothing (a profile that
- * asks for input reads its end at once), and its error output is not kept.
- * Like execFile: the output whatever the exit status, an error with it when
- * the shell did not end by itself; at `opts.timeout`, or past
- * LOGIN_SHELL_TOOL_MAX_OUTPUT, the output is closed and the shell's process
- * group (the shell and what it started there) gets SIGTERM. The kill it
- * returns signals that group too, and nothing once the shell has ended, so
- * a pid freed by its end is never signalled. A group is only ever a pid
- * above 1; without one the shell itself is signalled.
- */
-export function execInOwnSession(
-  file: string,
-  args: string[],
-  opts: ExecOptions,
-  cb: (err: Error | null, stdout: string) => void,
-  deps: OwnSessionDeps = OWN_SESSION_DEPS,
-): Pick<ChildProcess, 'kill'> {
-  const child = deps.spawn(file, args, { cwd: opts.cwd, env: opts.env, detached: true, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: opts.windowsHide })
-  let out = ''
-  let exited = false
-  let done = false
-  let failure: Error | null = null
-  const stop = (signal: NodeJS.Signals): boolean => {
-    child.stdout?.destroy()
-    if (exited) return false
-    const pid = child.pid
-    if (typeof pid === 'number' && Number.isInteger(pid) && pid > 1) {
-      try { deps.killGroup(pid, signal); return true } catch { /* the group is gone */ }
-    }
-    try { return child.kill(signal) } catch { return false }
-  }
-  const timer = setTimeout(() => {
-    failure ??= new Error('the login shell did not answer in time')
-    stop('SIGTERM')
-  }, opts.timeout)
-  const finish = (err: Error | null): void => {
-    if (done) return
-    done = true
-    clearTimeout(timer)
-    cb(err ?? failure, out)
-  }
-  child.stdout?.setEncoding('utf8')
-  child.stdout?.on('data', (chunk: string) => {
-    if (out.length + chunk.length > LOGIN_SHELL_TOOL_MAX_OUTPUT) {
-      out += chunk.slice(0, LOGIN_SHELL_TOOL_MAX_OUTPUT - out.length)
-      failure ??= new Error('the login shell printed too much')
-      stop('SIGTERM')
-      return
-    }
-    out += chunk
-  })
-  child.once('exit', () => { exited = true })
-  child.once('error', (err: Error) => finish(err))
-  child.once('close', () => finish(null))
-  return { kill: (signal?: NodeJS.Signals | number) => stop(typeof signal === 'string' ? signal : 'SIGKILL') }
-}
-
 /** How askLoginShell asks (each a seam for the tests, but `interactive`). */
 export interface LoginShellAsk {
   /** `-l -i -c` (loginShellRun), as the launcher runs, in a session of its
    *  own (execInOwnSession); else `-l -c` through execFile. */
   interactive?: boolean
-  exec?: ExecFileLike
+  exec?: LoginShellExec
   timeoutMs?: number
 }
 
@@ -236,7 +147,7 @@ export interface LoginShellAsk {
  *  ignores SIGTERM is killed (SIGKILL) at the end of the grace and left. */
 export function askLoginShell(shell: string, command: string, env: Env, o: LoginShellAsk = {}): Promise<string | null> {
   const interactive = o.interactive === true
-  const exec = o.exec ?? (interactive ? execInOwnSession : (execFile as unknown as ExecFileLike))
+  const exec = o.exec ?? (interactive ? execInOwnSession : (execFile as unknown as LoginShellExec))
   const timeoutMs = o.timeoutMs ?? LOGIN_SHELL_TOOL_TIMEOUT_MS
   const run = loginShellRun(shell, command, env as NodeJS.ProcessEnv, interactive)
   return new Promise((resolve) => {

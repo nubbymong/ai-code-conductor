@@ -81,7 +81,7 @@ const claude = await import('../../../src/main/providers/claude/clipboard-paste'
 const tools = await import('../../../src/main/providers/claude/linux-clipboard-tools')
 const { CODEX_CLIPBOARD_PASTE } = await import('../../../src/main/providers/codex/clipboard-paste')
 const { PASTE_NOTES, SNAP_RECTANGLE_SENTENCE } = await import('../../../src/shared/clipboard-paste')
-const { LOGIN_SHELL_PATH_COMMAND, LOGIN_SHELL_PATH_TIMEOUT_MS } = await import('../../../src/main/login-shell')
+const { LOGIN_SHELL_PATH_COMMAND, LOGIN_SHELL_PATH_TIMEOUT_MS, LOGIN_SHELL_MAX_OUTPUT, execInOwnSession } = await import('../../../src/main/login-shell')
 const childProcess = await import('child_process')
 import type { NativeImage } from 'electron'
 
@@ -541,7 +541,7 @@ describe('the own-session runner (the interactive question)', () => {
       spawn: (file: string, args: string[], o: Record<string, unknown>) => { spawned.push([file, args, o]); return child as never },
       killGroup: (pgid: number, signal: NodeJS.Signals) => { groups.push([pgid, signal]) },
     }
-    const handle = tools.execInOwnSession('/bin/bash', ['-l', '-i', '-c', XCLIP], opts, ((err, out) => { results.push([err, out]) }) as Cb, deps as never)
+    const handle = execInOwnSession('/bin/bash', ['-l', '-i', '-c', XCLIP], opts, ((err, out) => { results.push([err, out]) }) as Cb, deps as never)
     return { child, groups, spawned, results, handle }
   }
 
@@ -602,11 +602,11 @@ describe('the own-session runner (the interactive question)', () => {
 
   it('output past the bound: kept to the bound, and the shell stopped', () => {
     const r = runner(4303)
-    r.child.stdout.emit('data', 'x'.repeat(tools.LOGIN_SHELL_TOOL_MAX_OUTPUT + 10))
+    r.child.stdout.emit('data', 'x'.repeat(LOGIN_SHELL_MAX_OUTPUT + 10))
     expect(r.groups).toEqual([[4303, 'SIGTERM']])
     r.child.emit('exit', null, 'SIGTERM')
     r.child.emit('close', null, 'SIGTERM')
-    expect(r.results[0][1]).toHaveLength(tools.LOGIN_SHELL_TOOL_MAX_OUTPUT)
+    expect(r.results[0][1]).toHaveLength(LOGIN_SHELL_MAX_OUTPUT)
   })
 })
 

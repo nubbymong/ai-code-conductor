@@ -28,6 +28,8 @@ const asked = vi.hoisted(() => ({ files: [] as string[] }))
 vi.mock('child_process', async (importOriginal) => ({
   ...(await importOriginal<typeof import('child_process')>()),
   execFileSync: (file: string) => { asked.files.push(file); throw new Error('no answer in this test') },
+  // An interactive question (fish) is started by spawn.
+  spawn: (file: string) => { asked.files.push(file); throw new Error('no answer in this test') },
   execFile: (file: string, _a: unknown, _o: unknown, cb?: (e: unknown) => void) => { asked.files.push(file); cb?.(new Error('no answer in this test')); return { pid: 1 } },
 }))
 

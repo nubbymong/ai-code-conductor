@@ -1,4 +1,4 @@
-import { execFile } from 'child_process'
+import { execFile, spawn, type ChildProcess, type SpawnOptions } from 'child_process'
 import { accessSync, constants as fsConstants, existsSync, statSync, promises as fsPromises } from 'fs'
 import { homedir } from 'os'
 import { posix as posixPath } from 'path'
@@ -232,9 +232,96 @@ export function loginShellRun(shell: string, command: string, env: NodeJS.Proces
   return { file: shell, args: interactive ? ['-l', '-i', '-c', command] : ['-l', '-c', command], cwd: homedir(), env }
 }
 
-/** How the PATH question is put to `shell` (loginShellRun). */
-function loginShellPathRun(shell: string, env: NodeJS.ProcessEnv): { file: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv } {
-  return loginShellRun(shell, LOGIN_SHELL_PATH_COMMAND, env)
+/** The most output an own-session question keeps (execFile's own default
+ *  bound); past it the shell is stopped and the answer read from what was
+ *  kept. */
+export const LOGIN_SHELL_MAX_OUTPUT = 1024 * 1024
+
+export type LoginShellExecOptions = { cwd: string; env: NodeJS.ProcessEnv; encoding: 'utf8'; timeout: number; windowsHide: boolean; killSignal?: NodeJS.Signals }
+/** execFile's form, as execInOwnSession has it too. */
+export type LoginShellExec = (
+  file: string,
+  args: string[],
+  opts: LoginShellExecOptions,
+  cb: (err: Error | null, stdout: string) => void,
+) => Pick<ChildProcess, 'kill'> | undefined
+
+/** What execInOwnSession starts and signals with (seams for the tests). */
+export interface OwnSessionDeps {
+  spawn: (file: string, args: string[], opts: SpawnOptions) => ChildProcess
+  /** A signal to every process in the process group `pgid`. */
+  killGroup: (pgid: number, signal: NodeJS.Signals) => void
+}
+
+const OWN_SESSION_DEPS: OwnSessionDeps = {
+  spawn: (file, args, opts) => spawn(file, args, opts),
+  killGroup: (pgid, signal) => { process.kill(-pgid, signal) },
+}
+
+/**
+ * execFile's form for an interactive question, with the shell started in
+ * a session of its own (spawn's `detached`: setsid), so it has no
+ * controlling terminal. An interactive bash or zsh takes the terminal it
+ * finds for job control (/dev/tty, when its output is not one): as a child
+ * of an app started from a terminal, it would make itself that terminal's
+ * foreground, and bash, when the app is a background job there, stops its
+ * whole process group, the app with it, with SIGTTIN. With no terminal to
+ * find it runs without job control. Its stdin reads nothing (a profile that
+ * asks for input reads its end at once), and its error output is not kept.
+ * Like execFile: the output whatever the exit status, an error with it when
+ * the shell did not end by itself; at `opts.timeout`, or past
+ * LOGIN_SHELL_MAX_OUTPUT, the output is closed and the shell's process group
+ * (the shell and what it started there) gets `opts.killSignal` (SIGTERM when
+ * none is given). The kill it returns signals that group too, and nothing
+ * once the shell has ended, so a pid freed by its end is never signalled. A
+ * group is only ever a pid above 1; without one the shell itself is signalled.
+ */
+export function execInOwnSession(
+  file: string,
+  args: string[],
+  opts: LoginShellExecOptions,
+  cb: (err: Error | null, stdout: string) => void,
+  deps: OwnSessionDeps = OWN_SESSION_DEPS,
+): Pick<ChildProcess, 'kill'> {
+  const child = deps.spawn(file, args, { cwd: opts.cwd, env: opts.env, detached: true, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: opts.windowsHide })
+  let out = ''
+  let exited = false
+  let done = false
+  let failure: Error | null = null
+  const stop = (signal: NodeJS.Signals): boolean => {
+    child.stdout?.destroy()
+    if (exited) return false
+    const pid = child.pid
+    if (typeof pid === 'number' && Number.isInteger(pid) && pid > 1) {
+      try { deps.killGroup(pid, signal); return true } catch { /* the group is gone */ }
+    }
+    try { return child.kill(signal) } catch { return false }
+  }
+  const end = opts.killSignal ?? 'SIGTERM'
+  const timer = setTimeout(() => {
+    failure ??= new Error('the login shell did not answer in time')
+    stop(end)
+  }, opts.timeout)
+  const finish = (err: Error | null): void => {
+    if (done) return
+    done = true
+    clearTimeout(timer)
+    cb(err ?? failure, out)
+  }
+  child.stdout?.setEncoding('utf8')
+  child.stdout?.on('data', (chunk: string) => {
+    if (out.length + chunk.length > LOGIN_SHELL_MAX_OUTPUT) {
+      out += chunk.slice(0, LOGIN_SHELL_MAX_OUTPUT - out.length)
+      failure ??= new Error('the login shell printed too much')
+      stop(end)
+      return
+    }
+    out += chunk
+  })
+  child.once('exit', () => { exited = true })
+  child.once('error', (err: Error) => finish(err))
+  child.once('close', () => finish(null))
+  return { kill: (signal?: NodeJS.Signals | number) => stop(typeof signal === 'string' ? signal : 'SIGKILL') }
 }
 
 /** The longest a login shell outside the sh family is given to report the
@@ -248,27 +335,49 @@ export const LOGIN_SHELL_PATH_TIMEOUT_MS = 8000
  *  answer, a stop or a start that failed is not. */
 export type LoginShellPathRead = { outcome: 'path'; path: string } | { outcome: 'none' } | { outcome: 'silent' }
 
-/** The PATH `shell` (a login shell outside the sh family) builds, asked off
- *  the event loop (at most `timeoutMs`), with what the question got
- *  (LoginShellPathRead). Never rejects. */
-export function loginShellPathReadAsync(shell: string, env: NodeJS.ProcessEnv, timeoutMs = LOGIN_SHELL_PATH_TIMEOUT_MS): Promise<LoginShellPathRead> {
-  const run = loginShellPathRun(shell, env)
+/** The share of the limit an interactive fish is given before fish is asked
+ *  again as a plain login shell. */
+const FISH_INTERACTIVE_TIMEOUT_MS = 5000
+
+/** One PATH question to `shell` (loginShellRun), ended with SIGKILL at its
+ *  limit: a shell that ignores SIGTERM cannot hold the wait. An interactive
+ *  one runs in a session of its own (execInOwnSession). Its input is ended. */
+function askLoginShellPath(shell: string, env: NodeJS.ProcessEnv, interactive: boolean, timeoutMs: number): Promise<LoginShellPathRead> {
+  const run = loginShellRun(shell, LOGIN_SHELL_PATH_COMMAND, env, interactive)
+  const opts: LoginShellExecOptions = { cwd: run.cwd, env: run.env, encoding: 'utf8', timeout: timeoutMs, killSignal: 'SIGKILL', windowsHide: true }
   return new Promise((resolve) => {
+    const answered = (err: Error | null, stdout: string): void => {
+      if (err) {
+        const e = err as { code?: unknown; killed?: unknown }
+        resolve(typeof e.code === 'number' && e.killed !== true ? { outcome: 'none' } : { outcome: 'silent' })
+        return
+      }
+      const path = extractLoginShellPath(String(stdout ?? ''))
+      keepLoginShellPath(path)
+      resolve(path === null ? { outcome: 'none' } : { outcome: 'path', path })
+    }
     try {
-      execFile(run.file, run.args, { cwd: run.cwd, env: run.env, encoding: 'utf8', timeout: timeoutMs, killSignal: 'SIGKILL', windowsHide: true }, (err, stdout) => {
-        if (err) {
-          const e = err as { code?: unknown; killed?: unknown }
-          resolve(typeof e.code === 'number' && e.killed !== true ? { outcome: 'none' } : { outcome: 'silent' })
-          return
-        }
-        const path = extractLoginShellPath(String(stdout ?? ''))
-        keepLoginShellPath(path)
-        resolve(path === null ? { outcome: 'none' } : { outcome: 'path', path })
-      })
+      if (interactive) execInOwnSession(run.file, run.args, opts, answered)
+      else execFile(run.file, run.args, opts, answered)?.stdin?.end()
     } catch {
       resolve({ outcome: 'silent' })
     }
   })
+}
+
+/** The PATH `shell` (a login shell outside the sh family) builds, asked off
+ *  the event loop, within `timeoutMs` in all, with what the question got
+ *  (LoginShellPathRead). fish is asked as an interactive login shell first,
+ *  since much of what puts a folder on its PATH (nvm.fish among it) runs only
+ *  there, and as a plain login shell only when that gave no PATH. Never
+ *  rejects. */
+export async function loginShellPathReadAsync(shell: string, env: NodeJS.ProcessEnv, timeoutMs = LOGIN_SHELL_PATH_TIMEOUT_MS): Promise<LoginShellPathRead> {
+  if (posixPath.basename(shell) !== 'fish') return askLoginShellPath(shell, env, false, timeoutMs)
+  const deadline = Date.now() + timeoutMs
+  const first = await askLoginShellPath(shell, env, true, Math.min(FISH_INTERACTIVE_TIMEOUT_MS, timeoutMs))
+  const left = deadline - Date.now()
+  // Never a limit of 0: execFile reads it as none.
+  return first.outcome === 'path' || left <= 0 ? first : askLoginShellPath(shell, env, false, left)
 }
 
 /** The PATH `shell` (a login shell outside the sh family) builds, asked off
