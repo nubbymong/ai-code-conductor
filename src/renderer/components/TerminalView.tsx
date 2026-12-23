@@ -1803,6 +1803,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 // #852: a session that was kept launched nothing, so the tab keeps
                 // the preset, and the version, it had for that run.
                 if (provider === 'codex' && !shellOnly && !keptAtStart) updateSession(sessionId, { launchedCodexPreset: nothingStarted ? undefined : launchedPreset, ...(nothingStarted || !ssh ? { launchedCliVersion: ranVersion } : {}) })
+                // #877: a kept session launched nothing, so no resume replay is to be settled: it is not nudged to draw again.
+                if (keptAtStart) {
+                  resumeNudgesLeft = 0
+                  if (resumeNudgeTimer) { clearTimeout(resumeNudgeTimer); resumeNudgeTimer = null }
+                }
                 // #877: a session that runs on (kept here over an update, or kept on its machine) has its card as it was to come.
                 if (!nothingStarted && (keptAtStart || reattaches)) markTakenOver(sessionId)
                 settleOwnStart(nothingStarted ? 'nothing-started' : 'started', endText)

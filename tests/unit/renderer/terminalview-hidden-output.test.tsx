@@ -381,6 +381,18 @@ describe('the lines the app writes itself come after the queued output', () => {
     expect(shrink).toBeGreaterThan(-1)
     expect(o.slice(0, shrink)).toEqual([['write', 'replay one replay two']])
   })
+
+  // #877: a start that took a kept session over launched nothing, so there is no resume to settle: the session is told its size once, and
+  // draws once.
+  it('a start that took a kept session over is not nudged: no size but the tab\'s goes to it', async () => {
+    await mount({ isActive: false, running: false, session: claudeSession({ resumeUuid: '0b9c3c62-2f0a-4c55-9a64-4b1f1d1a1e7f', resumeCwd: 'C:/proj' }) })
+    send('the screen it had')
+    await act(async () => { settles[0].resolve({ started: true, keptAtStart: true }) })
+    H.log.length = 0
+    send('drawn at the tab\'s size')
+    advance(5_000)
+    expect(order().filter((e) => e[0] === 'resize')).toEqual([])
+  })
 })
 
 describe('a screen read and the unmount', () => {
