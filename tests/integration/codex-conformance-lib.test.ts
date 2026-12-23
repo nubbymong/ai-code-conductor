@@ -538,9 +538,10 @@ describe('every Codex the conformance suites start is told git may not ask', () 
   })
 
   it('every environment built for a start on a terminal carries it', () => {
-    for (const [name, text] of [['real', real], ['rights', rights]]) {
-      const built = [...text.matchAll(/Object\.assign\(env, \{[^}]*\bCODEX_HOME:[^}]*\}\)/g)].map((m) => m[0])
-      expect(built.length, name).toBeGreaterThan(0)
+    // A start's environment is the one that names the home folders first.
+    for (const [name, text, starts] of [['real', real, 4], ['rights', rights, 1]] as const) {
+      const built = [...text.matchAll(/Object\.assign\(env, \{\s*HOME:[^}]*\}\)/g)].map((m) => m[0])
+      expect(built.length, name).toBe(starts)
       for (const block of built) expect(block, `${name}: ${block.slice(0, 100)}`).toContain('...NO_GIT_ASK')
     }
   })
