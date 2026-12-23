@@ -133,8 +133,10 @@ export const SERVICES_CSS = `
 .svc-panel .svc-act:hover { background: color-mix(in srgb, var(--text-primary) 15%, var(--surface-raised)); }
 .svc-panel .svc-act:disabled { opacity: .45; cursor: default; }
 
-/* The week in one line (Services v2): its label, its two figures and one Copy, below the two sections. */
-.svc-panel .svc-wk { flex-direction: row; align-items: center; gap: 16px; height: 30px; margin-top: 12px; padding: 0 5px 0 7px; white-space: nowrap; }
+/* The week in one line (Services v2): its label, its two figures and one Copy, below the two sections.
+   Its scroll margin is the fade's height (.svc-scroll[data-more]): brought into view (opened from Slow) it stands clear
+   of the fade wherever it is in the list, and where it is last the box scrolls to its end and the fade is off. */
+.svc-panel .svc-wk { flex-direction: row; align-items: center; gap: 16px; height: 30px; margin-top: 12px; padding: 0 5px 0 7px; white-space: nowrap; scroll-margin-bottom: 34px; }
 .svc-panel .svc-wk :is(.svc-use-l, .svc-kv-i) { flex: none; }
 .svc-panel .svc-wk .svc-use-l { line-height: 16px; }
 .svc-panel .svc-wk .svc-act { margin-left: auto; }

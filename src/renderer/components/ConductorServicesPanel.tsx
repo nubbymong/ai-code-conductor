@@ -91,6 +91,9 @@ function rejectionReason(err: unknown): string | undefined {
 
 interface MenuState { key: string; label: string; items: MenuEntry[]; at: MenuAt }
 
+/** The week's line, wherever in the panel it stands (none in Simple). */
+const lineOf = (within: HTMLElement | null): HTMLElement | null => within?.querySelector<HTMLElement>('[data-testid="services-week"]') ?? null
+
 export default function ConductorServicesPanel({ open = true, onClose, onOpenMachine, returnFocusTo }: {
   open?: boolean
   onClose: () => void
@@ -244,6 +247,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
 
   const setView = (v: 'simple' | 'advanced') => {
     if (v === view) return
+    dropLine()
     setViewState(v)
     // config-saver retries a failed write and records it itself; the switch holds either way.
     void updateSettings({ servicesView: v })
@@ -252,21 +256,32 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   // 2.1.3-beta.40: opened from Slow (the title bar), for either reason (a freeze that is slow now, STAT40; a cause the week
   // raised, FRZ40 PR 4), it opens in Advanced with the week's line in view and focused (2.1.3-beta.43, #850). The view is not
   // kept: it is the user's to choose.
+  // The cards and rows arrive after the panel is shown and push the line down, so the ask to have it in view stays open
+  // (keepLine, told of each growth by the observer below) until the first press, key or scroll in the panel, a change of
+  // view, or the panel shutting. No timer judges the content settled. Focus goes to the line once.
   const [toLine, setToLine] = useState(false)
+  const lineAsked = useRef(false)
+  const keepLine = useCallback(() => { if (lineAsked.current) lineOf(scrollRef.current)?.scrollIntoView?.({ block: 'nearest' }) }, [])
+  const dropLine = useCallback(() => { lineAsked.current = false }, [])
   useEffect(() => {
-    if (!open || !takeWeekFocus()) return
+    if (!open) { dropLine(); return }
+    if (!takeWeekFocus()) return
+    lineAsked.current = true
     setViewState('advanced')
     setToLine(true)
-  }, [open])
+  }, [open, dropLine])
   useEffect(() => {
     // Once it is shown: a hidden panel cannot take focus, and the frame gives the panel its own first.
     if (!toLine || !entered || view !== 'advanced') return
-    const line = ref.current?.querySelector<HTMLElement>('[data-testid="services-week"]')
+    const line = lineOf(scrollRef.current)
     if (!line) return
-    line.scrollIntoView?.({ block: 'nearest' })
-    line.focus({ preventScroll: true })
     setToLine(false)
-  }, [toLine, entered, view])
+    if (!lineAsked.current) return
+    keepLine()
+    // Never away from something the user has focused since.
+    const at = document.activeElement
+    if (at === ref.current || !ref.current?.contains(at)) line.focus({ preventScroll: true })
+  }, [toLine, entered, view, keepLine])
 
   // 2.1.3-beta.42 (#827): a raised cause is SEEN when the week is on show while this is open, so the title bar's store is told which
   // causes the line on show stands for: this snapshot's week while open in Advanced (the line is not drawn in Simple), none
@@ -379,7 +394,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   useEffect(() => {
     window.addEventListener('resize', measure)
     const sc = scrollRef.current
-    const watch = sc && typeof ResizeObserver === 'function' ? new ResizeObserver(() => measure()) : null
+    const watch = sc && typeof ResizeObserver === 'function' ? new ResizeObserver(() => { keepLine(); measure() }) : null
     if (sc && watch) {
       watch.observe(sc)
       for (const child of Array.from(sc.children)) watch.observe(child)
@@ -388,7 +403,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
       window.removeEventListener('resize', measure)
       watch?.disconnect()
     }
-  }, [measure])
+  }, [measure, keepLine])
   /** A read's place, and its usage fold. */
   const placeOf = useCallback((key: string): { host: HTMLElement; fold: HTMLElement | null } | null => {
     const sc = scrollRef.current
@@ -517,6 +532,9 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
         data-view={view}
         data-open={entered ? 'true' : 'false'}
         style={{ left: `calc(100% - ${PANEL_W}px)` }}
+        onPointerDownCapture={dropLine}
+        onWheelCapture={dropLine}
+        onKeyDownCapture={dropLine}
         onKeyDown={(e) => {
           if (e.key !== 'Escape') return
           // Prevented too, so no other listener acts on it.
