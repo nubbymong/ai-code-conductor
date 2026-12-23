@@ -90,7 +90,8 @@ describe('the tips library', () => {
     expect(t.platforms).toBeUndefined()
     expect(t.variants.primary.body).toContain('right-click on the input line')
     expect(t.variants.primary.body).toContain('never pastes')
-    expect(t.variants.primary.body).toContain('Classic terminal copy/paste')
+    // #875 (2.1.3-beta.43): the switch is named as Settings now names it.
+    expect(t.variants.primary.body).toContain('Select and right-click to copy, instead of the assistant taking the mouse')
   })
 
   it('the remote sessions tip names Codex, and the Check it describes removes ended sessions\' files', () => {

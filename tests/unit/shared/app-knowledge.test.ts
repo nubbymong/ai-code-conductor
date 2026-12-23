@@ -3865,10 +3865,13 @@ describe('right-click paste only on the input line', () => {
     expect(shortcuts()).toContain('Text of several lines going to a prompt that would run each line as it arrives (one that has not turned on bracketed paste) opens the menu first, so nothing runs unasked.')
     expect(shortcuts()).not.toContain('going to a plain shell prompt')
   })
-  it('the Settings help line for Classic terminal copy/paste says the same, and no longer that any right-click pastes', () => {
+  // #875 (2.1.3-beta.43): the switch is named for what it does, and its help cut to what a user must know.
+  it('the Settings help line for the copy and paste switch says the same, and no longer that any right-click pastes', () => {
     const settings = fs.readFileSync(path.join(__dirname, '../../../src/renderer/components/SettingsPage.tsx'), 'utf8')
-    expect(settings).toContain('with nothing selected, right-click on the input line (the prompt, or the box drawn around it) to paste. A right-click anywhere else in the terminal opens the menu, with Paste in it, so a stray click never pastes.')
+    expect(settings).toContain('Select and right-click to copy, instead of the assistant taking the mouse')
+    expect(settings).toContain('With nothing selected, a right-click pastes on the input line only, and opens the menu anywhere else.')
     expect(settings).not.toContain('right-click with nothing selected to paste')
+    expect(shortcuts()).toContain('That switch, Clickable question options, Disable background tasks and Start in PowerShell reach Claude Code only, and a line under each says so: Codex keeps its own mouse, has no clickable answers and no such detach, and starts directly.')
   })
 })
 

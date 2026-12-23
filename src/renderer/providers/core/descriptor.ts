@@ -89,6 +89,21 @@ export const EVERY_TERMINAL_SETTINGS = [
  *  instead, in a few words that follow its name. */
 export type TerminalSettingAnswer = true | { readonly instead: string }
 
+/** #875: the line under a Terminal switch: which assistants it reaches, then
+ *  what each other one does instead. '' where it reaches every one. */
+export function terminalSettingReach(assistants: readonly { readonly name: string; readonly answer: TerminalSettingAnswer }[]): string {
+  const reached: string[] = []
+  const others: string[] = []
+  for (const { name, answer } of assistants) {
+    if (answer === true) reached.push(name)
+    else others.push(`${name} ${answer.instead}.`)
+  }
+  if (others.length === 0) return ''
+  const last = reached.pop()
+  const only = last === undefined ? [] : [`${reached.length ? `${reached.join(', ')} and ` : ''}${last} only.`]
+  return [...only, ...others].join(' ')
+}
+
 export type SetupStepKind = 'detect' | 'install' | 'auth' | 'verify'
 export interface SetupStepDescriptor {
   id: string

@@ -4,7 +4,7 @@ export type {
   ProviderCopy, ProviderActionContext, ProviderActionKind, ProviderActionRequest, RendererModelControl, RendererModeControl, ProviderRightPress, ProviderWheelScroll, ProviderScreenRow, ConversationRights,
   AssistantTerminalSetting, TerminalSettingAnswer,
 } from './descriptor'
-export { defaultProviderActions, ASSISTANT_TERMINAL_SETTINGS, EVERY_TERMINAL_SETTINGS } from './descriptor'
+export { defaultProviderActions, ASSISTANT_TERMINAL_SETTINGS, EVERY_TERMINAL_SETTINGS, terminalSettingReach } from './descriptor'
 export type { ArgWarning, ConfigForm, FormHostInput, FormValues, PermissionChoice, RendererConfigForm, RowWhere } from './config-form'
 export {
   registerRendererProvider, getRendererProvider, tryGetRendererProvider, listRendererProviders,
