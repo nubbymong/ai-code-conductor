@@ -156,14 +156,19 @@ describe('CXSB: the sandbox entry of a review on a Windows machine', () => {
 })
 
 describe('a review on the machine runs ADR-031\'s argv there, never here', () => {
-  for (const choice of [{}, { effort: 'high' }, { model: 'gpt-host-1' }, { model: 'gpt-host-1', effort: 'low' }, { model: 'gpt-host-2', effort: 'xhigh' }] as Array<{ model?: string; effort?: string }>) {
-    it(`the host argv is the local one for ${JSON.stringify(choice)}, after the machine's Codex`, async () => {
+  // The machine's Codex version decides the words there as this computer's does here (#879): the flags `codex exec`
+  // has from 0.179.0 and 0.180.0 in place of their -c keys.
+  for (const version of ['0.178.0', '0.179.0', '0.180.0']) for (const choice of [{}, { effort: 'high' }, { model: 'gpt-host-1' }, { model: 'gpt-host-1', effort: 'low' }, { model: 'gpt-host-2', effort: 'xhigh' }] as Array<{ model?: string; effort?: string }>) {
+    it(`the host argv is the local one for ${JSON.stringify(choice)} on Codex ${version}, after the machine's Codex`, async () => {
       const f = fake()
+      f.machine.value = { ...MACHINE, codex: { ...MACHINE.codex!, version } }
       const r = await review(f, choice)
       expect(r.isError, r.text).toBe(false)
-      const local = codexReviewCommandLine('/x/codex', { effort: 'medium', ...choice }, 'linux', {})
+      const local = codexReviewCommandLine('/x/codex', { effort: 'medium', ...choice }, 'linux', {}, version)
       if ('refused' in local) throw new Error(local.refused)
       expect(spec(f).argv).toEqual([MACHINE.codex!.path, ...local.args])
+      expect(spec(f).argv.includes('--effort'), 'the effort by its own flag').toBe(version === '0.180.0')
+      expect(spec(f).argv.includes('--no-subagents'), 'sub-agents off by its own flag').toBe(version !== '0.178.0')
       // In the tab's folder there, on the machine's own environment, the prompt on its standard input.
       expect(spec(f).cwd).toBe('/home/dev/proj')
       expect(spec(f).env).toEqual({ HOME: '/home/dev', PATH: MACHINE.path, LANG: 'C.UTF-8' })
