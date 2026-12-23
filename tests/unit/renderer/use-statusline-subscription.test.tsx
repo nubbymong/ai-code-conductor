@@ -282,6 +282,14 @@ describe('useStatuslineSubscription -- the level before Persistent belongs to on
     expect(held().reasoningEffortBefore).toBe('low')
   })
 
+  it('a level of the conversation\'s own that a later report brings takes the place of the footer\'s', () => {
+    renderHook(() => useStatuslineSubscription('s1'))
+    act(() => { cb!({ sessionId: 's1', conversationId: 'resumed', reasoningEffort: 'persistent' }) })
+    act(() => { cb!({ sessionId: 's1', conversationId: 'resumed', reasoningEffort: 'persistent', reasoningEffortBefore: 'low' }) })
+    expect(held().codexFooter?.before).toBeUndefined()
+    expect(held().reasoningEffortBefore).toBe('low')
+  })
+
   it('a first conversation whose record gives none keeps what the footer showed', () => {
     renderHook(() => useStatuslineSubscription('s1'))
     act(() => { cb!({ sessionId: 's1', conversationId: 'new', reasoningEffort: 'persistent' }) })
