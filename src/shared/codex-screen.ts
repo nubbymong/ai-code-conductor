@@ -578,11 +578,12 @@ const POPUP_ROW_RE = /^ {1,8}\/[a-z][\w-]*(?: |$)/
  *  0.155.1): with a draft typed while a turn runs, the queue hint stands IN
  *  PLACE of the footer, the context left at the right of the row; in Plan mode
  *  the mode's name stands after the hint. The readers take it for the footer
- *  of that composer. */
-const QUEUE_FOOTER_RE = new RegExp(`^ {1,8}tab to queue message(?: ${MIDDLE_DOT} Plan mode)? {2,}(?:100|[1-9]?\\d)% context left$`)
+ *  of that composer. In a very narrow pane the hint is shorter ("tab to queue"),
+ *  or has only one space before the context left. */
+const QUEUE_FOOTER_RE = new RegExp(`^ {1,8}tab to queue(?: message)?(?: ${MIDDLE_DOT} Plan mode)? +(?:100|[1-9]?\\d)% context left$`)
 /** The queue hint in a row under the composer: a turn runs (it stands in the
  *  footer's place, or in the row under it, 0.153.4 to 0.179.0). */
-const QUEUE_HINT_RE = new RegExp(`^ {1,8}tab to queue message(?:$| ${MIDDLE_DOT}| {2})`)
+const QUEUE_HINT_RE = new RegExp(`^ {1,8}tab to queue(?: message)?(?:$| ${MIDDLE_DOT}| {2}| (?:100|[1-9]?\\d)% context left$)`)
 /** `text` is the row the composer stands on: the footer, or (in a turn) the
  *  queue hint where Codex draws it in the footer's place. */
 const standsOn = (text: string, footer: RegExp): boolean => footer.test(text) || QUEUE_FOOTER_RE.test(text)

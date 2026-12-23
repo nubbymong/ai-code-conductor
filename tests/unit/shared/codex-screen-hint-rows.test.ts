@@ -207,7 +207,7 @@ describe("Codex's hint rows under the footer, as P19's second run recorded them 
     expect(codexComposerRows(overWrapped)).toBe(2)
     expect(readCodexScreen(overWrapped).screen).toBe('busy')
     for (const [what, under] of Object.entries({
-      'a row not recorded': [footerRow(QUEUED), plain('  tab to queue')],
+      'the short hint of a narrow pane': [footerRow(QUEUED), plain('  tab to queue')],
       'the hint at 4': [footerRow(QUEUED), hint(4, 'tab to queue message')],
       'the hint at 0': [footerRow(QUEUED), hint(0, 'tab to queue message')],
       'the hint twice': [footerRow(QUEUED), lastRow(QUEUED), lastRow(QUEUED)],
@@ -297,7 +297,6 @@ describe("Codex's hint rows under the footer, as P19's second run recorded them 
       `  ${ARROW} for agents ${DOT} f7 for shortcuts`,
       `  ${ARROW} for agents ? for shortcuts`,
       '  tab to queue message.',
-      '  tab to queue',
       '  ? for shortcuts                                                                                   100% context left',
       `  ? for shortcuts${' '.repeat(36)}junk${' '.repeat(38)}${WARN} 1 warning ${DOT} f2 to view`,
       `  ? for shortcuts${' '.repeat(78)}${WARN} 1 warning`,
