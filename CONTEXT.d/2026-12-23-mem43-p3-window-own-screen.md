@@ -77,7 +77,9 @@ place now leaves a fitted window alone.
 
 Left as it is: a maximise or a keyboard snap within about 1.5 s of a screen
 event is put back, and one made in the 10 s after is lost if the screens change
-again.
+again. On macOS `will-move` probably comes once, as a drag starts (not checked
+on a Mac): a drag from one screen to another is then judged by the screen it
+began on, so unplugging that screen within about 2 s loses the drag.
 
 Left for pull request 4: the width rule that asks `window:settled`, terminal
 sizes, shown sizes, the restore run.
