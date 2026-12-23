@@ -1,0 +1,567 @@
+/**
+ * The window's own screen (issue #848; lane MEM43, pull request 3):
+ * src/main/window-home.ts on a fake screen, clock, power monitor and window.
+ *
+ * The app remembers the display and the bounds the user gave the window. When
+ * displays go off and come back it puts the window back there once, and it
+ * answers the window's one question, "has the size settled?", once. Every time
+ * here is the fake clock's: no test waits for real.
+ */
+import { describe, it, expect, afterEach, vi } from 'vitest'
+import { EventEmitter } from 'node:events'
+import {
+  createWindowHome,
+  ASK_QUIET_MS,
+  CHANGE_CAP_MS,
+  INPUT_WAIT_MS,
+  QUIET_MS,
+  type HomeDisplay,
+  type Rect,
+  type WindowHome,
+} from '../../../src/main/window-home'
+
+const screenOf = (id: number, label: string, x: number, width = 2560, height = 1440, scaleFactor = 1): HomeDisplay => ({
+  id, label, scaleFactor,
+  bounds: { x, y: 0, width, height },
+  workArea: { x, y: 0, width, height: height - 40 },
+  size: { width, height },
+})
+
+/** The laptop's own panel and the large screen beside it. */
+const PANEL = screenOf(1, 'Panel', 0, 1920, 1080)
+const LARGE = screenOf(2, 'Large', 1920)
+/** A window the user placed on the large screen. */
+const HOME_BOUNDS: Rect = { x: 2100, y: 100, width: 1800, height: 1100 }
+const ELSEWHERE: Rect = { x: 100, y: 60, width: 1600, height: 900 }
+
+class FakeScreen extends EventEmitter {
+  displays: HomeDisplay[] = [PANEL, LARGE]
+  cursor = { x: 500, y: 500 }
+  getAllDisplays(): HomeDisplay[] { return this.displays }
+  getCursorScreenPoint(): { x: number; y: number } { return { ...this.cursor } }
+  /** The large screen goes, or comes back (under another id when said). */
+  goes(id = LARGE.id): void { const gone = this.displays.find((d) => d.id === id)!; this.displays = this.displays.filter((d) => d.id !== id); this.emit('display-removed', {}, gone) }
+  comes(d: HomeDisplay = LARGE): void { this.displays = [...this.displays, d]; this.emit('display-added', {}, d) }
+}
+
+class FakeWindow extends EventEmitter {
+  webContents = new EventEmitter()
+  bounds: Rect = { ...HOME_BOUNDS }
+  normal: Rect = { ...HOME_BOUNDS }
+  maximized = false
+  fullScreen = false
+  minimized = false
+  destroyed = false
+  /** How many of the next setBounds calls land 40 px off. */
+  wrong = 0
+  /** A system that refuses a position: setBounds changes nothing. */
+  refuses = false
+  sets: Rect[] = []
+  isDestroyed(): boolean { return this.destroyed }
+  isMaximized(): boolean { return this.maximized }
+  isFullScreen(): boolean { return this.fullScreen }
+  isMinimized(): boolean { return this.minimized }
+  getBounds(): Rect { return { ...this.bounds } }
+  getNormalBounds(): Rect { return { ...this.normal } }
+  setBounds(b: Rect): void {
+    this.sets.push({ ...b })
+    if (this.refuses) return
+    const at = this.wrong > 0 ? (this.wrong--, { ...b, x: b.x + 40 }) : { ...b }
+    this.bounds = at
+    this.normal = at
+    this.emit('move')
+    this.emit('resize')
+  }
+  maximize(): void { this.maximized = true; this.emit('maximize'); this.emit('resize') }
+  unmaximize(): void { this.maximized = false; this.bounds = { ...this.normal }; this.emit('unmaximize'); this.emit('resize') }
+  setFullScreen(on: boolean): void { this.fullScreen = on; this.emit(on ? 'enter-full-screen' : 'leave-full-screen'); this.emit('resize') }
+  /** The system moves the window itself (a display went). */
+  systemMoves(to: Rect): void { this.bounds = { ...to }; this.normal = { ...to }; this.emit('move'); this.emit('resize') }
+  /** The user drags it. */
+  userMoves(to: Rect): void { this.emit('will-move'); this.systemMoves(to) }
+}
+
+interface World {
+  screen: FakeScreen
+  power: EventEmitter
+  window: FakeWindow
+  home: WindowHome
+  records: string[]
+  /** Questions asked, and how many are answered. */
+  ask(): { done: boolean }
+  run(ms: number): Promise<void>
+  input(type: string): void
+  /** The pointer moved to another place on the screen, over the window. */
+  movePointer(): void
+}
+
+const made: WindowHome[] = []
+afterEach(() => {
+  for (const h of made.splice(0)) h.dispose()
+  vi.useRealTimers()
+})
+
+async function world(opts: { places?: boolean; window?: Partial<FakeWindow>; displays?: HomeDisplay[] } = {}): Promise<World> {
+  vi.useFakeTimers({ now: 1_000_000 })
+  const screen = new FakeScreen()
+  if (opts.displays) screen.displays = opts.displays
+  const power = new EventEmitter()
+  const window = Object.assign(new FakeWindow(), opts.window ?? {})
+  const records: string[] = []
+  const home = createWindowHome({
+    window,
+    screen,
+    power,
+    clock: { now: () => Date.now(), setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) },
+    places: opts.places ?? true,
+    record: {
+      changeStarted: () => records.push('started'),
+      changeSettled: () => records.push('settled'),
+      displayAfterInput: (ms) => records.push(`display ${ms} ms after input`),
+    },
+  })
+  made.push(home)
+  // The place the window has held for a while is its home.
+  await vi.advanceTimersByTimeAsync(20_000)
+  return {
+    screen, power, window, home, records,
+    ask: () => {
+      const q = { done: false }
+      void home.settled().then(() => { q.done = true })
+      return q
+    },
+    run: async (ms) => { await vi.advanceTimersByTimeAsync(ms) },
+    input: (type) => { window.webContents.emit('input-event', {}, { type }) },
+    movePointer: () => {
+      screen.cursor = { x: screen.cursor.x + 7, y: screen.cursor.y + 3 }
+      window.webContents.emit('input-event', {}, { type: 'mouseMove' })
+    },
+  }
+}
+
+/** The large screen goes and the system moves the window to the panel. */
+async function screenOff(w: World): Promise<void> {
+  w.screen.goes()
+  w.window.systemMoves(ELSEWHERE)
+  await w.run(CHANGE_CAP_MS)
+}
+
+describe('when nothing goes on', () => {
+  it('a question is answered after a short quiet, and a resize starts the quiet again', async () => {
+    const w = await world()
+    const q = w.ask()
+    await w.run(ASK_QUIET_MS - 1)
+    expect(q.done).toBe(false)
+    w.window.userMoves({ ...HOME_BOUNDS, width: 1700 })
+    await w.run(ASK_QUIET_MS - 1)
+    expect(q.done).toBe(false)
+    await w.run(1)
+    expect(q.done).toBe(true)
+    expect(w.window.sets).toEqual([])
+  })
+
+  it('a stream of resizes is answered all the same, by the cap', async () => {
+    const w = await world()
+    const q = w.ask()
+    for (let i = 0; i < 300 && !q.done; i++) { w.window.userMoves({ ...HOME_BOUNDS, width: 1500 + (i % 2) }); await w.run(50) }
+    expect(q.done).toBe(true)
+  })
+
+  it('a change of the work area alone (a taskbar, a dock) is no change of screen', async () => {
+    const w = await world()
+    w.screen.emit('display-metrics-changed', {}, LARGE, ['workArea'])
+    const q = w.ask()
+    await w.run(ASK_QUIET_MS)
+    expect(q.done).toBe(true)
+    expect(w.records).toEqual([])
+  })
+})
+
+describe('a display goes and comes back', () => {
+  it('the window comes home with one setBounds, one answer, and no answer before it: after 8 hours away', async () => {
+    const w = await world()
+    await screenOff(w)
+    const q = w.ask()
+    await w.run(8 * 3_600_000)
+    expect(q.done).toBe(false)
+    expect(w.window.sets).toEqual([])
+    w.screen.comes()
+    await w.run(QUIET_MS - 1)
+    expect(q.done).toBe(false)
+    await w.run(1)
+    expect(w.window.sets).toEqual([HOME_BOUNDS])
+    expect(q.done).toBe(false)
+    await w.run(QUIET_MS)
+    expect(q.done).toBe(true)
+    expect(w.window.getBounds()).toEqual(HOME_BOUNDS)
+    // Home is unchanged: a second round ends at the same place.
+    await screenOff(w)
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual(HOME_BOUNDS)
+  })
+
+  it('a window the system moved before it told of the display is not taken for the user\'s own move', async () => {
+    const w = await world()
+    w.screen.displays = [PANEL]
+    w.window.systemMoves(ELSEWHERE)
+    await w.run(400)
+    w.screen.emit('display-removed', {}, LARGE)
+    await w.run(30_000)
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual(HOME_BOUNDS)
+  })
+
+  it('a system move a few seconds after a change settled, with no event of its own, is not taken as home', async () => {
+    const w = await world()
+    w.screen.goes()
+    await w.run(QUIET_MS)
+    w.window.systemMoves(ELSEWHERE)
+    await w.run(30_000)
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual(HOME_BOUNDS)
+  })
+
+  it('a screen that flickers every second ends its change by the cap', async () => {
+    const w = await world()
+    const q = w.ask()
+    let answeredAt = -1
+    const from = Date.now()
+    for (let i = 0; i < 30; i++) {
+      w.screen.emit('display-metrics-changed', {}, LARGE, ['bounds'])
+      await w.run(1_000)
+      if (q.done && answeredAt < 0) answeredAt = Date.now() - from
+    }
+    expect(q.done).toBe(true)
+    expect(answeredAt).toBeLessThanOrEqual(CHANGE_CAP_MS + 1_000)
+  })
+
+  it('a first setBounds that lands wrong is made once more', async () => {
+    const w = await world()
+    await screenOff(w)
+    w.window.wrong = 1
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.sets).toEqual([HOME_BOUNDS, HOME_BOUNDS])
+    expect(w.window.getBounds()).toEqual(HOME_BOUNDS)
+  })
+
+  it('the same screen under a new id is known by its label, size and scale', async () => {
+    const w = await world()
+    await screenOff(w)
+    w.screen.comes({ ...LARGE, id: 77 })
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual(HOME_BOUNDS)
+  })
+
+  it('a screen that comes back at another place takes the window with it', async () => {
+    const w = await world()
+    await screenOff(w)
+    w.screen.comes({ ...LARGE, bounds: { ...LARGE.bounds, x: -2560 }, workArea: { ...LARGE.workArea, x: -2560 } })
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual({ ...HOME_BOUNDS, x: HOME_BOUNDS.x - LARGE.bounds.x - 2560 })
+  })
+
+  it('two equal screens under new ids: the one at the same bounds, else not known', async () => {
+    const twin = { ...LARGE, id: 3, bounds: { ...LARGE.bounds, x: 1920 + 2560 }, workArea: { ...LARGE.workArea, x: 1920 + 2560 } }
+    const w = await world({ displays: [PANEL, LARGE, twin] })
+    w.screen.goes(LARGE.id)
+    w.screen.goes(twin.id)
+    w.window.systemMoves(ELSEWHERE)
+    await w.run(CHANGE_CAP_MS)
+    w.screen.comes({ ...twin, id: 9 })
+    w.screen.comes({ ...LARGE, id: 8 })
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual(HOME_BOUNDS)
+    // Neither of the two at the home's bounds: nobody can say which is the home.
+    w.screen.goes(8)
+    w.screen.goes(9)
+    w.window.systemMoves(ELSEWHERE)
+    await w.run(CHANGE_CAP_MS)
+    const q = w.ask()
+    w.screen.comes({ ...LARGE, id: 10, bounds: { ...LARGE.bounds, x: 9000 }, workArea: { ...LARGE.workArea, x: 9000 } })
+    w.screen.comes({ ...LARGE, id: 11, bounds: { ...LARGE.bounds, x: 12000 }, workArea: { ...LARGE.workArea, x: 12000 } })
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual(ELSEWHERE)
+    expect(q.done).toBe(false)
+  })
+
+  it('a lower resolution keeps the window inside the screen, and the higher one gives it its own size back', async () => {
+    const w = await world()
+    const small = { ...LARGE, bounds: { ...LARGE.bounds, width: 1280, height: 720 }, workArea: { ...LARGE.workArea, width: 1280, height: 680 }, size: { width: 1280, height: 720 } }
+    w.screen.displays = [PANEL, small]
+    w.screen.emit('display-metrics-changed', {}, small, ['bounds', 'workArea'])
+    await w.run(CHANGE_CAP_MS)
+    const fitted = w.window.getBounds()
+    expect(fitted.x).toBeGreaterThanOrEqual(small.workArea.x)
+    expect(fitted.x + fitted.width).toBeLessThanOrEqual(small.workArea.x + small.workArea.width)
+    expect(fitted.y + fitted.height).toBeLessThanOrEqual(small.workArea.height)
+    await w.run(30_000)
+    w.screen.displays = [PANEL, LARGE]
+    w.screen.emit('display-metrics-changed', {}, LARGE, ['bounds', 'workArea'])
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual(HOME_BOUNDS)
+  })
+})
+
+describe('a wake while the screen is away', () => {
+  for (const [name, wake] of [['the pointer', (w: World) => w.movePointer()], ['a key', (w: World) => w.input('rawKeyDown')]] as const) {
+    for (const after of [1_000, 3_000, 5_000]) {
+      it(`${name} wakes the screens and the display comes ${after} ms later: one setBounds, one answer at the home size, none before it`, async () => {
+        const w = await world()
+        await screenOff(w)
+        const q = w.ask()
+        await w.run(3_600_000)
+        wake(w)
+        for (let t = 0; t < after; t += 250) { await w.run(250); wake(w) }
+        expect(q.done).toBe(false)
+        w.screen.comes()
+        await w.run(QUIET_MS)
+        expect(q.done).toBe(false)
+        await w.run(QUIET_MS)
+        expect(q.done).toBe(true)
+        expect(w.window.sets).toEqual([HOME_BOUNDS])
+        expect(w.records).toContain(`display ${after} ms after input`)
+      })
+    }
+  }
+
+  it('a resume of the PC in the wait ends it with no answer, and the display that follows takes the window home', async () => {
+    const w = await world()
+    await screenOff(w)
+    const q = w.ask()
+    w.movePointer()
+    await w.run(2_000)
+    w.power.emit('resume')
+    await w.run(1_000)
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+    expect(q.done).toBe(true)
+    expect(w.window.sets).toEqual([HOME_BOUNDS])
+  })
+
+  it('a display that never returns: no answer at the first input or any input in the wait, one at the first after it, the size as it is', async () => {
+    const w = await world()
+    await screenOff(w)
+    const q = w.ask()
+    w.input('mouseDown')
+    for (let t = 0; t < INPUT_WAIT_MS - 500; t += 500) { await w.run(500); w.movePointer(); w.input('rawKeyDown') }
+    expect(q.done).toBe(false)
+    await w.run(1_000)
+    expect(q.done).toBe(false)
+    w.input('mouseWheel')
+    await w.run(0)
+    expect(q.done).toBe(true)
+    expect(w.window.getBounds()).toEqual(ELSEWHERE)
+    expect(w.window.sets).toEqual([])
+  })
+
+  it('a pointer the window was moved under starts no wait', async () => {
+    const w = await world()
+    await screenOff(w)
+    const q = w.ask()
+    w.input('mouseMove')
+    w.input('mouseEnter')
+    await w.run(INPUT_WAIT_MS + 1_000)
+    w.input('mouseMove')
+    await w.run(1_000)
+    expect(q.done).toBe(false)
+    w.movePointer()
+    await w.run(INPUT_WAIT_MS + 1_000)
+    expect(q.done).toBe(false)
+    w.movePointer()
+    await w.run(0)
+    expect(q.done).toBe(true)
+  })
+
+  it('a change of screen while still away starts the wait again', async () => {
+    const w = await world()
+    await screenOff(w)
+    const q = w.ask()
+    w.input('mouseDown')
+    await w.run(INPUT_WAIT_MS + 100)
+    w.power.emit('unlock-screen')
+    await w.run(CHANGE_CAP_MS)
+    w.input('mouseDown')
+    await w.run(100)
+    expect(q.done).toBe(false)
+  })
+
+  it('a screen slower than the wait: the answer at the first input after it, and the window still goes home when it comes', async () => {
+    const w = await world()
+    await screenOff(w)
+    w.ask()
+    w.movePointer()
+    await w.run(INPUT_WAIT_MS + 500)
+    w.movePointer()
+    await w.run(3_000)
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual(HOME_BOUNDS)
+    expect(w.records).toContain(`display ${INPUT_WAIT_MS + 3_500} ms after input`)
+  })
+})
+
+describe('home', () => {
+  it('the user who moves the window while the screen is away gives it a new home, and the question is answered', async () => {
+    const w = await world()
+    await screenOff(w)
+    await w.run(30_000)
+    const q = w.ask()
+    w.window.userMoves({ x: 200, y: 100, width: 1500, height: 850 })
+    await w.run(3_000)
+    expect(q.done).toBe(true)
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual({ x: 200, y: 100, width: 1500, height: 850 })
+    expect(w.window.sets).toEqual([])
+  })
+
+  it('the user\'s drag soon after a change is remembered once the change is old enough', async () => {
+    const w = await world()
+    w.screen.emit('display-added', {}, LARGE)
+    await w.run(3_000)
+    const to = { ...HOME_BOUNDS, x: 2300 }
+    w.window.userMoves(to)
+    await w.run(20_000)
+    await screenOff(w)
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual(to)
+  })
+
+  it('a maximised window goes back to its screen, maximised', async () => {
+    const w = await world({ window: { maximized: true } as Partial<FakeWindow> })
+    w.screen.goes()
+    w.window.bounds = { x: 0, y: 0, width: 1920, height: 1040 }
+    w.window.normal = { ...ELSEWHERE }
+    w.window.emit('move')
+    w.window.emit('resize')
+    await w.run(CHANGE_CAP_MS)
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.isMaximized()).toBe(true)
+    expect(w.window.sets).toEqual([HOME_BOUNDS])
+  })
+
+  it('a full screen window goes back to its screen, full screen', async () => {
+    const w = await world({ window: { fullScreen: true } as Partial<FakeWindow> })
+    w.screen.goes()
+    w.window.fullScreen = false
+    w.window.systemMoves(ELSEWHERE)
+    await w.run(CHANGE_CAP_MS)
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.isFullScreen()).toBe(true)
+    expect(w.window.sets).toEqual([HOME_BOUNDS])
+  })
+
+  it('a minimised window is left alone and goes home when it is shown again', async () => {
+    const w = await world()
+    await screenOff(w)
+    w.window.minimized = true
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.sets).toEqual([])
+    w.window.minimized = false
+    w.window.emit('restore')
+    expect(w.window.sets).toEqual([HOME_BOUNDS])
+  })
+
+  it('a window off every display is left alone: it has no home', async () => {
+    const w = await world({ window: { bounds: { x: -10_000, y: -10_000, width: 1800, height: 1100 }, normal: { x: -10_000, y: -10_000, width: 1800, height: 1100 } } as Partial<FakeWindow> })
+    w.screen.goes()
+    const q = w.ask()
+    await w.run(CHANGE_CAP_MS)
+    expect(q.done).toBe(true)
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.sets).toEqual([])
+  })
+
+  it('a window moved off every display gives up its home', async () => {
+    const w = await world()
+    w.window.userMoves({ x: -10_000, y: -10_000, width: 1800, height: 1100 })
+    await w.run(3_000)
+    w.screen.goes()
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.sets).toEqual([])
+  })
+
+  it('a system that refuses positions is not asked to move, and the question is answered', async () => {
+    const w = await world({ places: false })
+    w.screen.goes()
+    w.screen.comes()
+    const q = w.ask()
+    await w.run(CHANGE_CAP_MS)
+    expect(q.done).toBe(true)
+    expect(w.window.sets).toEqual([])
+  })
+
+  it('a setBounds the system ignores is made twice and no more', async () => {
+    const w = await world()
+    await screenOff(w)
+    w.window.refuses = true
+    const q = w.ask()
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.sets).toHaveLength(2)
+    expect(q.done).toBe(true)
+  })
+
+  it('while the window is away from its home, home is what there is to save', async () => {
+    const w = await world()
+    expect(w.home.awayHome()).toBeNull()
+    await screenOff(w)
+    expect(w.home.awayHome()).toEqual({ ...HOME_BOUNDS, isMaximized: false })
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+    expect(w.home.awayHome()).toBeNull()
+  })
+})
+
+describe('sleep and the end of the window', () => {
+  it('a timer that fires long after its time (the PC slept) starts its wait again', async () => {
+    const w = await world()
+    await screenOff(w)
+    const q = w.ask()
+    w.input('mouseDown')
+    await w.run(1_000)
+    vi.setSystemTime(Date.now() + 3_600_000)
+    await w.run(INPUT_WAIT_MS)
+    w.input('mouseDown')
+    await w.run(0)
+    expect(q.done).toBe(false)
+    await w.run(INPUT_WAIT_MS)
+    w.input('mouseDown')
+    await w.run(0)
+    expect(q.done).toBe(true)
+  })
+
+  it('a closed window takes its questions with it and listens to nothing', async () => {
+    const w = await world()
+    await screenOff(w)
+    const q = w.ask()
+    w.window.destroyed = true
+    w.window.emit('closed')
+    await w.run(0)
+    expect(q.done).toBe(true)
+    expect(w.screen.listenerCount('display-added')).toBe(0)
+    expect(w.screen.listenerCount('display-removed')).toBe(0)
+    expect(w.screen.listenerCount('display-metrics-changed')).toBe(0)
+    expect(w.power.listenerCount('resume')).toBe(0)
+    expect(w.power.listenerCount('unlock-screen')).toBe(0)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a question asked of a disposed home is answered at once', async () => {
+    const w = await world()
+    w.home.dispose()
+    const q = w.ask()
+    await w.run(0)
+    expect(q.done).toBe(true)
+  })
+})
