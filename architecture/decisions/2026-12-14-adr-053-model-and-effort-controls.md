@@ -173,7 +173,8 @@ version the app does not know.
   where the program was stay reasons. A prompt button that sends, and Announce,
   type nothing over unsent text. The status strip's Compact, Model and Effort go
   into a running turn too. A canvas note still waits for the turn to end, and
-  its tab says so.
+  its tab says so. It also waits while auto mode's "Run anyway?" box stands
+  above the prompt (#882): a question, which the note's Enter would end.
 - **After a paste** the app says nothing unless it knows the picture did not
   arrive.
 - **Persistent.** Codex keeps the mode as a reasoning level in place of the

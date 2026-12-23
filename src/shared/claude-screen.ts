@@ -586,6 +586,9 @@ const CARD_BARE_ROW_RE = /^[\s|\u2500-\u257f\u23a1-\u23a6]*$/
 /** A row's indent and the mark of the box's frame. */
 const CARD_MARK_RE = /^\s*(?:[+|\u2500-\u257f\u23a1-\u23a6]\s*)?/
 
+/** What a canvas note held by that box answers, for the log: the window's reading and the session helper's alike. */
+export const CLAUDE_QUESTION_OVER_PROMPT = 'a question over the prompt'
+
 /** Whether auto mode's "Run anyway?" box stands above the screen's prompt box. */
 export function claudeRunAnywayBox(lines: readonly ScreenRow[] | null | undefined): boolean {
   const box = lines ? promptBox(lines) : null

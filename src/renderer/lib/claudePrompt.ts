@@ -28,7 +28,7 @@ import { CLAUDE_MARKER_REFUSED, canvasMarkerLineOk } from '../../shared/canvas-m
 import type { ClaudeMarkerAnswer } from '../../shared/types'
 import { readSessionScreen, type ScreenLine } from '../components/terminal/screenRegistry'
 import { writeSessionInput } from '../components/terminal/tmuxWheelScroll'
-import { claudeRunAnywayBox } from '../../shared/claude-screen'
+import { claudeRunAnywayBox, CLAUDE_QUESTION_OVER_PROMPT } from '../../shared/claude-screen'
 
 export const CLAUDE_NOT_AT_PROMPT = 'Claude Code is not at its prompt, so nothing was sent.'
 export const CLAUDE_BUSY_NOW = 'Claude Code is busy with a turn, so nothing was sent.'
@@ -119,7 +119,7 @@ function markerRefusal(sessionId: string, deps: ClaudePromptDeps): string | null
   const read = readClaudeForTyping(lines)
   // A canvas marker waits for the turn to end; a pick from the strip does not. It waits too while auto mode's "Run
   // anyway?" box stands (#882): a question, which the marker's Enter would end.
-  const refusal = read.screen === 'busy' ? CLAUDE_BUSY_NOW : claudePromptRefusal(sessionId, read, deps) ?? (claudeRunAnywayBox(lines) ? CLAUDE_NOT_AT_PROMPT : null)
+  const refusal = read.screen === 'busy' ? CLAUDE_BUSY_NOW : claudePromptRefusal(sessionId, read, deps) ?? (claudeRunAnywayBox(lines) ? CLAUDE_QUESTION_OVER_PROMPT : null)
   if (refusal === null || refusal === CLAUDE_SENT_JUST_NOW) return refusal
   const why = claudeReadyEmptyWhy(read)
   return why === null ? refusal : `${refusal} ${claudeWhyTag(why, read)}`

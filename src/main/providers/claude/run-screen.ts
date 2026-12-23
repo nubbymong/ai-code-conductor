@@ -26,7 +26,7 @@ import { randomId } from '../../../shared/id'
 import { readsHookReplyBy } from '../../canvas/decision-inbox'
 import { pasteKeyTakenWhy } from '../../../shared/clipboard-paste'
 import type { HookEvent } from '../../../shared/hook-types'
-import { claudeRunAnywayBox } from '../../../shared/claude-screen'
+import { claudeRunAnywayBox, CLAUDE_QUESTION_OVER_PROMPT } from '../../../shared/claude-screen'
 
 /** Each session's last retry, for the repeat window (REPEAT_WINDOW_MS, the
  *  window of the PTY manager's duplicate guard, which caught a repeated line
@@ -301,7 +301,7 @@ async function holderNotReady(read: () => Promise<HeldScreenRows>): Promise<stri
   const { lines } = await read()
   const r = readClaudeForTyping(lines)
   // #882: not under auto mode's "Run anyway?" box, a question which the marker's Enter would end.
-  if (r.screen === 'ready' && r.text === '') return claudeRunAnywayBox(lines) ? 'a question over the prompt' : null
+  if (r.screen === 'ready' && r.text === '') return claudeRunAnywayBox(lines) ? CLAUDE_QUESTION_OVER_PROMPT : null
   if (r.screen !== 'ready') return `${r.screen} ${claudeWhyTag(r.why ?? 'no-rows', r)}`
   return `text at the prompt ${claudeWhyTag('text-at-prompt', r)}`
 }
