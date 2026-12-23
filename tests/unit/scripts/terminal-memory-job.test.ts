@@ -152,6 +152,22 @@ describe('ci.yml: the Terminal memory job only reads, runs Playwright once per t
     expect(spec).toContain("'graphics-readings.json'")
   })
 
+  it("gives the job more time than the two specs' own limits and about 10 minutes of install and build", () => {
+    // Each `test.setTimeout` of a spec, in minutes; a form this does not read fails by the count below.
+    const limits = (file: string): number[] => {
+      const text = read(file)
+      const found = [...text.matchAll(/test\.setTimeout\((?:(\d+) \* )?60_000\)/g)].map((m) => Number(m[1] ?? 1))
+      expect(found.length, file).toBe(text.match(/test\.setTimeout\(/g)!.length)
+      return found
+    }
+    const sum = (n: number[]) => n.reduce((a, b) => a + b, 0)
+    // The graphics spec sets one limit for its close and one for the test it makes for each count of tabs.
+    const [close, each] = limits(GRAPHICS)
+    const tabCounts = read(GRAPHICS).match(/const TAB_COUNTS = \[([^\]]+)\]/)![1].split(',').length
+    const specs = sum(limits(SPEC)) + close + each * tabCounts
+    expect(job['timeout-minutes']).toBeGreaterThanOrEqual(10 + specs)
+  })
+
   it('runs its specs with retries off and one worker, and fails a retried or flaky run', () => {
     const run = step('Run the terminal memory check')
     const cmd = String(run.run).trim()
