@@ -39,8 +39,8 @@ export function useCardReads<A extends CardAsk, T>(open: boolean, ready: boolean
   const turns = useRef(new Map<string, number>())
   // Each card seen, with whether it was linked then.
   const linked = useRef(new Map<string, boolean>())
-  const latest = useRef({ cards, read })
-  latest.current = { cards, read }
+  const latest = useRef({ cards, read, open })
+  latest.current = { cards, read, open }
   const alive = useRef(true)
   useEffect(() => {
     alive.current = true
@@ -87,9 +87,10 @@ export function useCardReads<A extends CardAsk, T>(open: boolean, ready: boolean
     }
   }, [open, ready, cards, ask, drop])
 
+  // Nothing is read while the page is shut: a Check that ends during the fade asks no more.
   const reread = useCallback((key: string) => {
     const card = latest.current.cards.find((x) => x.key === key)
-    if (card && (card.app || card.linked)) ask(card)
+    if (latest.current.open && card && (card.app || card.linked)) ask(card)
   }, [ask])
 
   return { reads, reread }
