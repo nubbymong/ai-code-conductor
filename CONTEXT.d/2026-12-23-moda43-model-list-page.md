@@ -1,8 +1,9 @@
 ## 2026-12-23 -- The model check reads the page that lists the models (#844)
 
 The support article the app read named no model id any more, so every install
-fell back to the copy shipped with it, and from 7 January 2027 would have told
-its user that the copy was old: nothing a user can act on.
+with Sentinel on (it is off by default) fell back to the copy shipped with it.
+Builds from 2.1.1-beta.2 on would have told their user from 7 January 2027 that
+the copy was old, and older ones already do: nothing a user can act on.
 
 - **Source.** The "Model status" table of Anthropic's model deprecations page,
   in its plain-text form. Read on 2026-12-23 against the other pages that name
