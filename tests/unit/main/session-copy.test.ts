@@ -14,7 +14,7 @@ vi.mock('../../../src/main/debug-logger', () => ({
 }))
 
 const copy = await import('../../../src/main/session-copy')
-const { beginCopy, copyOutput, copySize, copyHolderSize, copyGap, copyOf, releaseCopy, copyHeldForTest, COPY_TAB_BYTES, COPY_ALL_BYTES, COPY_BLOCK_BYTES, COPY_WIDTHS, COPY_REPAINT_MS } = copy
+const { beginCopy, copyOutput, copySize, copyHolderSize, copyGap, copyOf, releaseCopy, copyHeldForTest, copyBytesForTest, copyPackedForTest, COPY_TAB_BYTES, COPY_ALL_BYTES, COPY_BLOCK_BYTES, COPY_WIDTHS, COPY_REPAINT_MS } = copy
 const { walkTabClose, walkCleanup, heldRows, RELEASE_ROWS } = await import('../../../src/main/sessions/release-table')
 const { emitSessionOutput, MAIN_LINE } = await import('../../../src/main/session-output')
 
@@ -42,6 +42,8 @@ afterEach(() => {
 })
 
 const parts = (id: string): EarlierPart[] => copyOf(id)!.parts
+/** Blocks of text enough to push one terminal past its bound. */
+const PAST_ONE_TAB = Math.ceil((9 * 1024 * 1024) / (64 * 1024))
 /** All the copy holds, as one string: the pieces of one chunk joined. */
 const all = (id: string): string => parts(id).map((p) => p.text).join('')
 const widths = (id: string): number[] => parts(id).map((p) => p.cols).filter((c, i, a) => i === 0 || c !== a[i - 1])
@@ -57,18 +59,19 @@ describe('what it keeps', () => {
     expect(parts(id)).toEqual([{ text: 'one\r\n\x1b[31mtwo\x1b[0m\r\n', cols: 103, rows: 27, at: 1_000_000, sized: false, asIs: false, more: false }])
   })
 
-  it('5 MiB in small chunks leave the newest 2 MiB, in whole blocks, and says so', () => {
+  it('20 MiB in small chunks leave the newest 8 MiB, in whole blocks, and says so', () => {
+    expect(COPY_TAB_BYTES).toBe(8 * 1024 * 1024)
     const id = tab()
     const chunks: string[] = []
     let sent = 0
-    for (let i = 0; sent < 5 * 1024 * 1024; i++) {
+    for (let i = 0; sent < 20 * 1024 * 1024; i++) {
       const c = `line ${i} ${'x'.repeat(180)}\r\n`
       chunks.push(c)
       sent += c.length
       copyOutput(id, c)
     }
     const kept = all(id)
-    expect(sent).toBeGreaterThan(5 * 1024 * 1024)
+    expect(sent).toBeGreaterThan(20 * 1024 * 1024)
     expect(kept.length).toBeLessThanOrEqual(COPY_TAB_BYTES)
     expect(kept.length).toBeGreaterThan(COPY_TAB_BYTES - 2 * COPY_BLOCK_BYTES)
     expect(chunks.join('').endsWith(kept)).toBe(true)
@@ -204,7 +207,7 @@ describe('the word said of it', () => {
     expect(copyOf(id)!.word).toBe('whole')
     copyGap(id)
     expect(copyOf(id)!.word).toBe('gap')
-    for (let i = 0; i < 40; i++) copyOutput(id, 'y'.repeat(COPY_BLOCK_BYTES))
+    for (let i = 0; i < PAST_ONE_TAB; i++) copyOutput(id, 'y'.repeat(COPY_BLOCK_BYTES))
     expect(copyOf(id)!.word).toBe('dropped')
     copyGap(id)
     expect(copyOf(id)!.word).toBe('dropped')
@@ -213,7 +216,7 @@ describe('the word said of it', () => {
 
 describe('the alternate screen switch that left with the oldest block', () => {
   /** Fills the copy with plain text until the first block is dropped. */
-  const pushOut = (id: string): void => { for (let i = 0; i < 34; i++) copyOutput(id, 'p'.repeat(COPY_BLOCK_BYTES)) }
+  const pushOut = (id: string): void => { for (let i = 0; i < PAST_ONE_TAB; i++) copyOutput(id, 'p'.repeat(COPY_BLOCK_BYTES)) }
 
   for (const [what, sequence, on] of [
     ['1049 entered', '\x1b[?1049h', true],
@@ -243,26 +246,98 @@ describe('the alternate screen switch that left with the oldest block', () => {
 })
 
 describe('its bounds', () => {
-  it(`all the copies together keep to ${COPY_ALL_BYTES / 1024 / 1024} MiB: the oldest text of the largest goes first`, () => {
-    const ids = Array.from({ length: 40 }, () => tab())
-    const chunk = 'z'.repeat(COPY_BLOCK_BYTES)
-    for (let i = 0; i < 40; i++) for (const id of ids) copyOutput(id, chunk)
-    const total = ids.reduce((sum, id) => sum + all(id).length, 0)
-    expect(total).toBeLessThanOrEqual(COPY_ALL_BYTES)
-    expect(total).toBeGreaterThan(COPY_ALL_BYTES - 40 * COPY_BLOCK_BYTES)
-    // Every copy still holds the newest of its own.
-    for (const id of ids) expect(all(id).length).toBeGreaterThan(COPY_BLOCK_BYTES)
-  })
+  /** Printable text no packing makes much smaller: seeded, so every run packs the same bytes. */
+  const noise = (seed: number): string => {
+    let x = seed
+    const codes = Array.from({ length: COPY_BLOCK_BYTES }, () => {
+      x = (Math.imul(x, 1_664_525) + 1_013_904_223) >>> 0
+      return 0x20 + ((x >>> 16) % 95)
+    })
+    return String.fromCharCode(...codes)
+  }
+  const held = (id: string): number => copyBytesForTest(id)!.held
+  const kept = (id: string): number => copyBytesForTest(id)!.text
 
-  it('a flood of size changes with a byte between each cannot grow the copy past its bound', () => {
+  it('a flood of text that packs well: each terminal keeps its 8 MiB, and all of them together hold far less than 64 MiB', async () => {
+    const ids = Array.from({ length: 12 }, () => tab())
+    const chunk = 'z'.repeat(COPY_BLOCK_BYTES)
+    for (let i = 0; i < PAST_ONE_TAB; i++) for (const id of ids) copyOutput(id, chunk)
+    await copyPackedForTest()
+    for (const id of ids) {
+      expect(kept(id)).toBeLessThanOrEqual(COPY_TAB_BYTES)
+      expect(all(id).length).toBeGreaterThan(COPY_TAB_BYTES - 2 * COPY_BLOCK_BYTES)
+    }
+    // 96 MiB of text, held packed: the bound for all is not reached.
+    expect(ids.reduce((sum, id) => sum + held(id), 0)).toBeLessThan(8 * 1024 * 1024)
+  }, 120_000)
+
+  it(`a flood of text that hardly packs: one terminal keeps its 8 MiB and holds most of it; all together hold no more than ${COPY_ALL_BYTES / 1024 / 1024} MiB, the oldest text of the largest going first`, async () => {
+    const one = tab()
+    const chunks = [1, 2, 3, 4].map(noise)
+    for (let i = 0; i < PAST_ONE_TAB; i++) copyOutput(one, chunks[i % 4])
+    await copyPackedForTest()
+    expect(kept(one)).toBeLessThanOrEqual(COPY_TAB_BYTES)
+    expect(kept(one)).toBeGreaterThan(COPY_TAB_BYTES - 2 * COPY_BLOCK_BYTES)
+    // Random printable characters pack to about four fifths, so the terminal holds nearly all of its text.
+    expect(held(one)).toBeGreaterThan(0.75 * COPY_TAB_BYTES)
+    releaseCopy(one)
+
+    const ids = Array.from({ length: 12 }, () => tab())
+    for (let i = 0; i < PAST_ONE_TAB; i++) for (const id of ids) copyOutput(id, chunks[i % 4])
+    await copyPackedForTest()
+    const total = ids.reduce((sum, id) => sum + held(id), 0)
+    expect(total).toBeLessThanOrEqual(COPY_ALL_BYTES)
+    expect(total).toBeGreaterThan(COPY_ALL_BYTES - 12 * 2 * COPY_BLOCK_BYTES)
+    // Every copy still holds the newest of its own, and none was let grow past the others.
+    const texts = ids.map(kept)
+    expect(Math.min(...texts)).toBeGreaterThan(3 * 1024 * 1024)
+    expect(Math.max(...texts) - Math.min(...texts)).toBeLessThan(4 * COPY_BLOCK_BYTES)
+  }, 120_000)
+
+  it('a flood of size changes with a little text between each cannot grow the copy past its bound', () => {
     const id = tab()
-    for (let i = 0; i < 20_000; i++) {
+    const text = 'a'.repeat(1000)
+    for (let i = 0; i < 12_000; i++) {
       copySize(id, 80 + (i % 2), 24, false)
-      copyOutput(id, 'a')
+      copyOutput(id, text)
     }
     // Each block costs its own text and a part of the bound for itself.
-    expect(parts(id).length).toBeLessThanOrEqual(COPY_TAB_BYTES / 257)
+    expect(kept(id)).toBeLessThanOrEqual(COPY_TAB_BYTES)
+    expect(parts(id).length).toBeLessThan(12_000)
+    expect(parts(id).length).toBeGreaterThan(COPY_TAB_BYTES / 1300)
     expect(widths(id).length).toBeLessThanOrEqual(COPY_WIDTHS)
+  }, 120_000)
+})
+
+describe('a full or closed block is held packed', () => {
+  const text = (n: number): string => `row ${n} ${'the same words again and again '.repeat(40)}\r\n`
+
+  it('the closed blocks are packed off the main thread and the open one stays plain; what is read is the same before and after', async () => {
+    const id = tab()
+    let sent = ''
+    for (let i = 0; i < 400; i++) { const t = text(i); sent += t; copyOutput(id, t) }
+    // Nothing is packed yet: a read in between gets the plain text.
+    const before = copyBytesForTest(id)!
+    expect(before.held).toBeGreaterThanOrEqual(before.text)
+    expect(all(id)).toBe(sent)
+    await copyPackedForTest()
+    expect(all(id)).toBe(sent)
+    const after = copyBytesForTest(id)!
+    expect(after.text).toBe(before.text)
+    // Only the open block (its buffer of one block) and each block's fixed cost are left as they were.
+    expect(after.held).toBeLessThan(COPY_BLOCK_BYTES + before.text / 5)
+  })
+
+  it('a copy let go of, or begun again, while its blocks wait to be packed holds nothing of them', async () => {
+    const id = tab()
+    for (let i = 0; i < 40; i++) copyOutput(id, 'w'.repeat(COPY_BLOCK_BYTES))
+    releaseCopy(id)
+    expect(copyBytesForTest(id)).toBeNull()
+    beginCopy(id, 80, 24)
+    for (let i = 0; i < 40; i++) copyOutput(id, 'v'.repeat(COPY_BLOCK_BYTES))
+    beginCopy(id, 80, 24)
+    await copyPackedForTest()
+    expect(copyBytesForTest(id)).toEqual({ text: 0, held: 0 })
   })
 })
 
