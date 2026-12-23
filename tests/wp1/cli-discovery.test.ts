@@ -3084,6 +3084,49 @@ describe('POSIX leftovers: the process group in the table', () => {
     expect(await endOfRun('darwin', during, ps([901, 1, ROOT, 1]))).toMatchObject({ groups: [ROOT], pids: [] })
   })
 
+  // A helper with pipes of its own holds none of the run's: the output closes and the run answers at once.
+  it.each(['linux', 'darwin'] as const)('%s: a helper with pipes of its own is ended by the same step, behind the run\'s answer, once', async (platform) => {
+    const groups: number[] = []
+    const run = Object.assign(new EventEmitter(), { pid: ROOT, exitCode: null as number | null, signalCode: null, kill: vi.fn(), stdout: new EventEmitter(), stderr: new EventEmitter(), stdin: null })
+    /** The read the end of the run makes, answered only when the test says so. */
+    let answer: ((t: CodexProcessEntry[]) => void) | null = null
+    const lister = () => (run.exitCode === null ? Promise.resolve([{ pid: ROOT, ppid: 1, pgid: ROOT, session: ROOT, name: 'codex', created: 100, startedAt: Date.now() }]) : new Promise<CodexProcessEntry[]>((res) => { answer = res }))
+    const tree = makeCodexKillTree(platform, (() => { throw new Error('no spawn') }) as never, undefined, lister, null, (g) => { groups.push(g) }, () => {})
+    const step = tree.leftovers!
+    let steps = 0
+    tree.leftovers = (c, w) => { steps++; return step(c, w) }
+    const answered = runCodexCli({ file: '/usr/bin/codex', args: ['exec'], verbatim: false, cwd: '/home/me/p' }, { env: {}, timeoutMs: 600_000, settleAfterExitMs: 2000, killScope: 'tree' }, { spawn: (() => run) as never, platform, killTree: tree })
+    await new Promise((r) => setTimeout(r, 5))
+    const started = Date.now()
+    run.exitCode = 1
+    run.emit('exit', 1, null)
+    run.emit('close', 1)
+    expect(await answered).toMatchObject({ exitCode: 1, timedOut: false })
+    expect(groups, 'answered before the step read the table').toEqual([])
+    await new Promise((r) => setTimeout(r, 5))
+    expect(answer, 'the step is reading').not.toBeNull()
+    // macOS reads a start as a time; Linux as ticks, with the time beside them.
+    answer!([{ pid: 902, ppid: 1, pgid: ROOT, session: ROOT, name: 'git', created: platform === 'linux' ? 200 : started, startedAt: started }])
+    await new Promise((r) => setTimeout(r, 5))
+    expect(groups).toEqual([ROOT])
+    run.emit('close', 1)
+    await new Promise((r) => setTimeout(r, 5))
+    expect(steps).toBe(1)
+  })
+
+  it('a run that keeps what it started (a sign-in) runs no step when its output closes, nor does any run on Windows', async () => {
+    for (const [platform, settleAfterExitMs] of [['linux', undefined], ['darwin', undefined], ['win32', 2000]] as const) {
+      const leftovers = vi.fn(async () => {})
+      const run = Object.assign(new EventEmitter(), { pid: ROOT, exitCode: null as number | null, signalCode: null, kill: vi.fn(), stdout: new EventEmitter(), stderr: new EventEmitter(), stdin: null })
+      const answered = runCodexCli({ file: 'codex', args: ['login'], verbatim: false, cwd: '.' }, { env: {}, timeoutMs: 600_000, ...(settleAfterExitMs === undefined ? {} : { settleAfterExitMs }) }, { spawn: (() => run) as never, platform, killTree: Object.assign(() => {}, { leftovers }) })
+      run.exitCode = 0
+      run.emit('exit', 0, null)
+      run.emit('close', 0)
+      expect(await answered, platform).toMatchObject({ exitCode: 0 })
+      expect(leftovers, platform).not.toHaveBeenCalled()
+    }
+  })
+
   it('Linux: the ticks are turned into time by the uptime read with them, and the session is the run\'s too', async () => {
     const UPTIME = 5_000
     const now = Date.now()
