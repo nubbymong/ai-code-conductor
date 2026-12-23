@@ -819,11 +819,17 @@ describe.each(ASSISTANTS)('a session this app did not start: %s', (_name, facts,
     let reads = 0
     let mark = false
     let raised = 0
+    let slow = 0
     let runs: (sessionId: string, open: boolean) => void = () => {}
     const opts = {
       assistantOf: () => facts,
       push: (_s: string, on: boolean) => { if (on) raised++; mark = on },
-      readScreen: async () => { reads++; return reading },
+      readScreen: async () => {
+        reads++
+        const seen = reading
+        if (slow) await new Promise((r) => setTimeout(r, slow))
+        return seen
+      },
       screenRuns: (sink: (sessionId: string, open: boolean) => void) => { runs = sink },
       setTimer: () => 0 as unknown as ReturnType<typeof setTimeout>,
       clearTimer: () => {},
@@ -835,6 +841,7 @@ describe.each(ASSISTANTS)('a session this app did not start: %s', (_name, facts,
     return {
       send: (...events: HookEvent[]) => { for (const e of events) routeAttentionEvent(e, opts) },
       shows: (r: ScreenQuestionReading | null) => { reading = r },
+      takes: (ms: number) => { slow = ms },
       run: (open: boolean) => runs(SID, open),
       reads: () => reads,
       marked: () => mark,
@@ -1017,6 +1024,26 @@ describe.each(ASSISTANTS)('a session this app did not start: %s', (_name, facts,
     s.send(call('PostToolUse'))
     await drawn()
     expect(s.marked()).toBe(false)
+  })
+
+  it('once a hook has told of a question, the screen raises none of its own: not from a reading asked before the answer, nor later', async () => {
+    for (const eventFirst of [true, false]) {
+      const s = kept()
+      s.takes(300)
+      s.shows(Q)
+      if (eventFirst) s.send(...asked())
+      watchKeptScreen(SID)
+      draw()
+      await later(QUESTION_READ_DELAY_MS)
+      expect(s.reads(), String(eventFirst)).toBe(1)
+      if (!eventFirst) s.send(...asked())
+      s.send(call('PostToolUse'))
+      expect(s.marked(), String(eventFirst)).toBe(false)
+      await later()
+      await drawn()
+      expect([s.marked(), pendingQuestions.has(SID)], String(eventFirst)).toEqual([false, false])
+      _resetAttentionSourceForTest()
+    }
   })
 
   it('an event reads the screen for a mark of the screen\'s own, drawn before the event or after it', async () => {
