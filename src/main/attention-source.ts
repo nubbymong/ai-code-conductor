@@ -280,6 +280,10 @@ export function noteScreenQuestion(sid: string, reading: ScreenQuestionReading, 
     keepQuestions(sid, list)
     logInfo(`[attention] ${sid}: its screen shows a question no hook tells of`)
     push(sid, true, true)
+  } else if (beside && list.some((q) => !q.aboveComposer)) {
+    // #882: the question kept from the screen alone is the box's now: one the user's prompt ends.
+    list = list.map((q) => (q.kind === 'screen' ? { ...q, aboveComposer: true as const } : q))
+    keepQuestions(sid, list)
   } else if (!raise && onScreen && (reading.shows !== null || reading.composer)) {
     list = list.filter((q) => q.kind !== 'screen')
     keepQuestions(sid, list)
