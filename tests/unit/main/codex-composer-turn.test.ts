@@ -744,9 +744,10 @@ describe('#885: a long text Codex took in parts', () => {
     expect(s.sent).toEqual([])
   })
 
-  it('parts that stop short of the end are not yet the text: no Enter until they are all of it', async () => {
+  it('parts that stop short of the end are its own but not the whole text: no Enter, and they are taken back', async () => {
     const s = codex({ drawsLong: (c) => `${placeholder(5_165)}${c.slice(5_165, 7_000)}`, turnEndsAt: 60_000 })
-    expect(await take(s, long)).toMatchObject({ delivered: false, typed: true })
+    expect(await take(s, long)).toMatchObject({ delivered: false })
     expect(s.sent).toEqual([])
+    expect(s.composer).toBe('')
   })
 })

@@ -985,6 +985,15 @@ export function codexTextTyped(lines: ScreenLine[] | null | undefined, text: str
   return read === want
 }
 
+/** #885: what the composer holds where a text may be confirmed there, as
+ *  codexPastedContentShown asks: nothing in the way (no blocking prompt, no
+ *  turn running by its row or `title` unless `opts` takes one). Null where the
+ *  text may not be confirmed. */
+export function codexDraftToConfirm(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null, title?: string | null, opts?: CodexConfirmOptions): string | null {
+  const at = confirming(lines, models, title, opts)
+  return at?.box ? draftOf(at.shown[at.i], at.box.wrapped) : null
+}
+
 /** 2.1.3-beta.10 section A2 (PR #746 review): what the composer holds now,
  *  read as codexTextTyped reads it (the composer row and the rows Codex wraps
  *  it onto, together with every space dropped); '' for nothing or Codex's

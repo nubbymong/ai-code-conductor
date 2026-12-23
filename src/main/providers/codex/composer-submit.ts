@@ -74,7 +74,7 @@
 // the rest, shown whole, is sent without them and the answer counts them
 // (`leftOut`), as plan D24 has it.
 import {
-  readCodexScreen, codexTextTyped, codexCommandTyped, codexPastedContentShown, codexComposerRows, codexComposerDraft,
+  readCodexScreen, codexTextTyped, codexCommandTyped, codexPastedContentShown, codexComposerRows, codexComposerDraft, codexDraftToConfirm,
   codexPromptBoxText, codexPromptKeeps, codexPickerShown, codexTitleBusy, codexTurnRowShown, codexListShown, codexComposerWithoutFooter,
   type CodexConfirmOptions, type CodexFooterModels, type ScreenLine,
 } from '../../../shared/codex-screen'
@@ -485,12 +485,54 @@ const promptAfterWrite = (): SubmitTextResult => ({ delivered: false, reason: 'p
 /** Codex's paste placeholder as codexComposerDraft reads it (spaces dropped). */
 const PASTED_DRAFT_RE = /^\[PastedContent\d{1,7}chars\]$/
 
+/** A paste placeholder inside codexComposerDraft's reading (spaces dropped),
+ *  with the "#2" Codex adds to a second one of the same size. */
+const PASTED_PART_RE = /\[PastedContent(\d{1,7})chars\](?:#\d{1,2})?/
+
+/** #885: what a draft that holds paste placeholders is of `text`. Codex can
+ *  take one paste in parts: it draws a long part as "[Pasted Content N chars]"
+ *  and the rest as it is. A placeholder stands for the next N code points of
+ *  the text, and what is drawn beside it for the text that follows from there,
+ *  spaces dropped as everywhere here. 'whole': the parts, in order, are the
+ *  text. 'part': they are its beginning. Null: no placeholder, or something in
+ *  the box is not the text. */
+function pastedParts(draft: string, text: string): 'whole' | 'part' | null {
+  const parts = draft.split(PASTED_PART_RE)
+  if (parts.length === 1) return null
+  const chars = [...text]
+  const space = (i: number): boolean => i < chars.length && /\s/.test(chars[i])
+  let ends = new Set<number>([0])
+  // By turns what is drawn (even) and a placeholder's count (odd).
+  for (let i = 0; i < parts.length && ends.size > 0; i++) {
+    const next = new Set<number>()
+    for (const from of ends) {
+      if (i % 2 === 1) {
+        if (from + Number(parts[i]) <= chars.length) next.add(from + Number(parts[i]))
+        continue
+      }
+      let at = from
+      const read = [...parts[i]].every((c) => {
+        while (space(at)) at++
+        return chars[at++] === c
+      })
+      if (!read) continue
+      next.add(at)
+      // The reading drops white space, so the next part may start anywhere in a run of it.
+      while (space(at)) next.add(++at)
+    }
+    ends = next
+  }
+  if (ends.size === 0) return null
+  return [...ends].some((end) => chars.slice(end).every((c) => /\s/.test(c))) ? 'whole' : 'part'
+}
+
 /** 2.1.3-beta.10 section A2 (PR #746 review): whether a composer holding
  *  `draft` (codexComposerDraft's reading) holds nothing but what this
  *  submission typed, so a take-back clears only the app's own text: nothing,
  *  a contiguous part of the text (a draw still partial, or a composer at its
  *  full height with its first rows hidden), or, for a folded text, Codex's
- *  paste placeholder alone. Anything else is someone else's typing too (the
+ *  paste placeholder alone or placeholders and drawn text that together are
+ *  the text's beginning (pastedParts). Anything else is someone else's typing too (the
  *  user typed beside it), and Ctrl+U would clear that as well.
  *  2.1.3-beta.31 (#538): `own` is every form this submission's own write
  *  can take in the composer: the text, and for a bracketed paste the text
@@ -499,7 +541,7 @@ const PASTED_DRAFT_RE = /^\[PastedContent\d{1,7}chars\]$/
 function holdsOnlyOwnText(draft: string, own: readonly string[], folded: boolean): boolean {
   if (draft === '') return true
   if (folded && PASTED_DRAFT_RE.test(draft)) return true
-  return own.some((t) => t.replace(/\s+/g, '').includes(draft))
+  return own.some((t) => t.replace(/\s+/g, '').includes(draft) || (folded && pastedParts(draft, t) !== null))
 }
 
 /** Codex's paste placeholder anywhere in codexComposerDraft's reading. */
@@ -698,13 +740,16 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
    *  without them, and the answer counts them. The whole text, read first, is
    *  what a composer that keeps them shows. */
   const shownBy = (screen: Shot, turn?: CodexConfirmOptions): ComposerSubmitResult | null => {
+    // #885: a long text Codex took in parts is shown whole when its parts are all of it.
+    const inParts = (t: string): boolean => folded && pastedParts(codexDraftToConfirm(screen.lines, models, screen.title, turn) ?? '', t) === 'whole'
     const confirmed = opts.command === true
       ? codexCommandTyped(screen.lines, text, models, screen.title, turn)
-      : folded ? codexPastedContentShown(screen.lines, codePoints, models, screen.title, turn) : codexTextTyped(screen.lines, body, models, screen.title, turn)
+      : folded ? codexPastedContentShown(screen.lines, codePoints, models, screen.title, turn) || inParts(body) : codexTextTyped(screen.lines, body, models, screen.title, turn)
     if (confirmed) return { delivered: true }
     return kept.removed > 0 && opts.command !== true && (
       codexTextTyped(screen.lines, kept.text, models, screen.title, turn)
       || codexPastedContentShown(screen.lines, codePoints - kept.removed, models, screen.title, turn)
+      || inParts(kept.text)
     ) ? { delivered: true, leftOut: kept.removed } : null
   }
 
