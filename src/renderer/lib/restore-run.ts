@@ -10,7 +10,8 @@
  *            rule's. When the tab in front is not one of the run's own (a tab already back, as in the second run after a crash) nothing waits
  *            for it: the run's tabs start at once.
  *   LIMITS   10 s a session, 30 s for the cover. A session that does not come back is KEPT with a word and left as it was: nothing the run started
- *            is cancelled (the deps have no way to stop a start), it goes on and comes back by itself.
+ *            is cancelled (the deps have no way to stop a start), it goes on and comes back by itself. Back means drawn at its own size with its
+ *            status (lib/restore-run-app.ts, 2.1.3-beta.43, #877).
  *   UPDATES  while a machine's helper is being updated for a tab, the tab's own 10 s do not count and it holds none of the three places; it has its
  *            10 s from the update's end. It is no answer of the machine, which may not be reached yet. The cover's 30 s run as they are.
  *   MACHINES a machine is asked once: its first tab begins alone; while it has not answered its other tabs wait, except while that tab's helper
@@ -36,13 +37,15 @@
 export type Reading =
   /** Not started, or started and not yet back. */
   | 'pending'
-  /** The spawn answered and the tab's link is live (a CLI's first output too); or it cannot start by rule (Not started), which is settled too. */
+  /** Back: the spawn answered, the tab's link is live, its screen is drawn at its own size and its card has the status it had; or it cannot start
+   *  by rule (Not started), which is settled too. */
   | 'ready'
   /** The tab was closed meanwhile. */
   | 'gone'
   /** The machine of the tab was not reached. */
   | 'unreached'
-  /** Not back, but the machine of the tab has answered (its CLI runs there). */
+  /** Not back, but the machine of the tab has answered: its CLI runs there, or its helper update passed and its new start has not come back (any
+   *  tab, a terminal-only one included). */
   | 'answered'
   /** The tab's start waits while its machine's helper is updated: its own time does not count. No word of the machine: the update may not reach it. */
   | 'updating'

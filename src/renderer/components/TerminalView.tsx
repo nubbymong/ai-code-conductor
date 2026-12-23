@@ -31,7 +31,7 @@ import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useAccountGateStore, GATE_CANCELLED } from '../stores/accountGateStore'
 import { GATE_NOT_NOW, NOT_NOW_LINE } from '../utils/accountGateAnswers'
 import { forgetSessionBrowserProfile } from '../stores/sshCloseStore'
-import { hasSpawned, markSpawned, clearSpawned, killSessionPty, isCurrentSpawn } from '../ptyTracker'
+import { hasSpawned, markSpawned, markTakenOver, clearSpawned, killSessionPty, isCurrentSpawn } from '../ptyTracker'
 import { spentCommand } from '../utils/commandTerminal'
 import { markKeptByHelper, noteHelperHold } from '../utils/keptByHelper'
 import { noteStartCarried } from '../stores/hostAccountsStore'
@@ -1803,6 +1803,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 // #852: a session that was kept launched nothing, so the tab keeps
                 // the preset, and the version, it had for that run.
                 if (provider === 'codex' && !shellOnly && !keptAtStart) updateSession(sessionId, { launchedCodexPreset: nothingStarted ? undefined : launchedPreset, ...(nothingStarted || !ssh ? { launchedCliVersion: ranVersion } : {}) })
+                // #877: a session that runs on (kept here over an update, or kept on its machine) has its card as it was to come.
+                if (!nothingStarted && (keptAtStart || reattaches)) markTakenOver(sessionId)
                 settleOwnStart(nothingStarted ? 'nothing-started' : 'started', endText)
               }, (err: unknown) => {
                 // BUG-2: spawn was fire-and-forget, so a main-process throw (e.g.

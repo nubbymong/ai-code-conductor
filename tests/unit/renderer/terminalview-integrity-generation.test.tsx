@@ -105,6 +105,7 @@ vi.mock('../../../src/renderer/stores/sshCloseStore', () => ({ forgetSessionBrow
 vi.mock('../../../src/renderer/ptyTracker', () => ({
   hasSpawned: () => true,
   markSpawned: () => {},
+  markTakenOver: () => {},
   clearSpawned: () => {},
   killSessionPty: () => {},
 }))
