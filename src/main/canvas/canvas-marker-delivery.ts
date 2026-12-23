@@ -327,7 +327,9 @@ function writeThrough(wiring: CanvasMarkerWiring, sessionId: string, line: strin
     if (current && current.size === 0) awaiting.delete(sessionId)
     return held
   }
-  void (answer as Promise<SubmitTextResult>).then(
+  // A promise that fails is read as the answer the Codex door gives for an error of its own, so one road tells it: a
+  // forgotten note's canvas, and a live session's canvas and record.
+  void (answer as Promise<SubmitTextResult>).catch((): SubmitTextResult => ({ delivered: false, reason: 'session-gone' })).then(
     (result) => {
       const stillHeld = settle()
       if (!result || result.delivered !== false) {
@@ -383,11 +385,6 @@ function writeThrough(wiring: CanvasMarkerWiring, sessionId: string, line: strin
       }
       logInfo(`[canvas-marker] a marker for ${sessionId} was not delivered (${reason}${reason !== result.reason ? `, answered ${result.reason} after it was typed` : ''})`)
       try { wiring.onUndelivered?.({ sessionId, canvasId, line, reason }) } catch { /* the window is gone */ }
-    },
-    () => {
-      const stillHeld = settle()
-      try { door?.release(sessionId, key) } catch { /* the record's own */ }
-      if (!stillHeld) tellForgotten(wiring, sessionId, line, canvasId)
     },
   )
 }
@@ -535,7 +532,9 @@ export function sendDecisionAgain(sessionId: string, key: string): boolean {
  *  (canvas-marker-queue.ts, holdAgain). So the prompt's are told first, at
  *  once and in the order handed in (the one waiting for its Enter first), then
  *  the queue's, in the order held. A marker whose write is on its way is in
- *  neither: its late answer tells it (writeThrough), after these. Idempotent:
+ *  neither: its late answer tells it (writeThrough), after these. Where the
+ *  queue holds a copy of that line too (filed or sent again over an open
+ *  turn), both are told; the window folds the two into one. Idempotent:
  *  a second call finds nothing. */
 export function forgetCanvasMarkers(sessionId: string): void {
   forgetClaudeMarkers(sessionId)
