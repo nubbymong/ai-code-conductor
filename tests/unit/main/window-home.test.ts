@@ -102,7 +102,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-async function world(opts: { places?: boolean; window?: Partial<FakeWindow>; displays?: HomeDisplay[] } = {}): Promise<World> {
+async function world(opts: { places?: boolean; window?: Partial<FakeWindow>; displays?: HomeDisplay[]; early?: (screen: FakeScreen) => void } = {}): Promise<World> {
   vi.useFakeTimers({ now: 1_000_000 })
   const screen = new FakeScreen()
   if (opts.displays) screen.displays = opts.displays
@@ -122,6 +122,7 @@ async function world(opts: { places?: boolean; window?: Partial<FakeWindow>; dis
     },
   })
   made.push(home)
+  opts.early?.(screen)
   // The place the window has held for a while is its home.
   await vi.advanceTimersByTimeAsync(20_000)
   return {
@@ -575,5 +576,56 @@ describe('a system that places no window', () => {
     expect(canPlaceWindows('linux', { XDG_SESSION_TYPE: 'x11' }, '')).toBe(true)
     expect(canPlaceWindows('win32', { XDG_SESSION_TYPE: 'wayland' }, '')).toBe(true)
     expect(canPlaceWindows('darwin', {}, '')).toBe(true)
+  })
+})
+
+describe('home is still the user\'s', () => {
+  it('a drag soon after the screen went is a new home at once: the screen\'s return does not undo it', async () => {
+    const w = await world()
+    w.screen.goes()
+    w.window.systemMoves(ELSEWHERE)
+    await w.run(QUIET_MS + 500)
+    const to = { x: 200, y: 100, width: 1500, height: 850 }
+    w.window.userMoves(to)
+    await w.run(3_000)
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual(to)
+    expect(w.window.sets).toEqual([])
+  })
+
+  it('a move the system makes before it tells of the screen is never taken for home, however late it tells', async () => {
+    const w = await world()
+    w.window.systemMoves(ELSEWHERE)
+    w.screen.displays = [PANEL]
+    await w.run(3_000)
+    w.screen.emit('display-removed', {}, LARGE)
+    await w.run(CHANGE_CAP_MS)
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual(HOME_BOUNDS)
+  })
+
+  it('a change of screen in the first seconds of a window still leaves it a home', async () => {
+    const w = await world({ early: (screen) => screen.emit('display-metrics-changed', {}, LARGE, ['bounds']) })
+    await screenOff(w)
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual(HOME_BOUNDS)
+  })
+
+  it('a clock set back does not stop the home being taken', async () => {
+    const w = await world()
+    await screenOff(w)
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+    vi.setSystemTime(Date.now() - 3_600_000)
+    const to = { x: 2200, y: 120, width: 1500, height: 850 }
+    w.window.userMoves(to)
+    await w.run(3_000)
+    await screenOff(w)
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual(to)
   })
 })
