@@ -1,0 +1,148 @@
+/**
+ * #880: the app types into a Codex tab unless something is really in the way.
+ * The prompt is the last row with Codex's glyph, standing on its footer
+ * ("<model> <level> · ..."); what stands beside or under the footer is not
+ * looked at. A question, a list, or the user's own text stay reasons.
+ *
+ * Screens: the shape the conformance job recorded on Codex 0.179.0 (a reply
+ * done: the composer, a blank row, the footer, the row under it), at 120
+ * columns. The words under the footer are Codex's own (footer.rs at
+ * rust-v0.179.0, goal_status_indicator_line and the status line's right
+ * marks), and one Codex does not have.
+ */
+import { describe, expect, it } from 'vitest'
+import {
+  codexCommandTyped, codexComposerDraft, codexComposerRows, codexListShown, codexPastedContentShown, codexTextTyped,
+  readCodexScreen, type ScreenLine,
+} from '../../../src/shared/codex-screen'
+
+const WIDTH = 120
+const DOT = '\u00b7'
+const GLYPH = '\u203a'
+const INFINITY = '\u221e'
+const WARNING = '\u26a0'
+const ARROW = '\u2190'
+const FOOTER = `  GPT-5.5 default ${DOT} C:\\Users\\alex\\projects\\demo`
+
+const line = (text: string): ScreenLine => ({ text, typed: text, width: WIDTH, end: text.length })
+/** The composer's placeholder: its glyph typed, the words dim. */
+const placeholder = (): ScreenLine => ({ text: `${GLYPH} Ask Codex to do anything`, typed: GLYPH, width: WIDTH, end: 26 })
+/** `right` at the right of `left`, `margin` cells from the edge. */
+const at = (left: string, right: string, margin: number): string => left + ' '.repeat(Math.max(1, WIDTH - margin - left.length - right.length)) + right
+
+const MARKS: ReadonlyArray<[string, string]> = [
+  ['a goal being pursued', 'Pursuing goal (12m)'],
+  ['a goal paused', 'Goal paused (/goal resume)'],
+  ['a goal stalled', 'Goal stalled (/goal resume)'],
+  ['a goal at a usage limit', 'Goal hit usage limits (/goal resume)'],
+  ['a goal unmet', 'Goal unmet (41K tokens)'],
+  ['a goal abandoned', 'Goal abandoned'],
+  ['a goal achieved', 'Goal achieved (1h 2m)'],
+  ['Persistent mode', `${INFINITY} Persistent`],
+  ['Persistent mode with its time', `${INFINITY} Persistent (3m)`],
+  ['Sleeping', `${INFINITY} Sleeping`],
+  ['IDE context', 'IDE context'],
+  ['a side conversation', `Side from main thread ${DOT} Esc to return`],
+  ['a mark Codex does not have', 'Zorbling gently (quux)'],
+]
+
+const head = [line('  >_ OpenAI Codex (v0.179.0)'), line(''), line('\u2022 p11 ok'), line('')]
+/** A screen with the composer `composer`, the footer `footer` and `under`. */
+const screen = (composer: ScreenLine[], footer: string | null, under: string[] = []): ScreenLine[] =>
+  [...head, ...composer, line(''), ...(footer === null ? [] : [line(footer)]), ...under.map(line)]
+
+/** Where a mark can stand: alone under the footer, beside a hint, or at the right of the footer. */
+const places = (mark: string): ReadonlyArray<[string, (composer: ScreenLine[]) => ScreenLine[]]> => [
+  ['alone under the footer', (c) => screen(c, FOOTER, [at('', mark, 1)])],
+  ['beside the hint under the footer', (c) => screen(c, FOOTER, [at(`  ${ARROW} for agents ${DOT} ? for shortcuts`, mark, 1)])],
+  ['with the warning count under the footer', (c) => screen(c, FOOTER, [at('', `${mark} ${DOT} ${WARNING} 1 warning ${DOT} f2 to view`, 1)])],
+  ['at the right of the footer', (c) => screen(c, at(FOOTER, mark, 2))],
+]
+
+describe.each(MARKS)('#880: %s', (_name, mark) => {
+  it.each(places(mark))('%s is no reason: the empty prompt reads ready', (_place, at_) => {
+    const lines = at_([placeholder()])
+    expect(readCodexScreen(lines).screen).toBe('ready')
+    expect(readCodexScreen(lines).text).toBe('')
+    expect(codexComposerDraft(lines)).toBe('')
+    expect(codexComposerRows(lines)).toBe(1)
+    expect(codexListShown(lines)).toBe(false)
+  })
+
+  it.each(places(mark))('%s: a typed command, text and picture are read at the prompt', (_place, at_) => {
+    expect(codexCommandTyped(at_([line(`${GLYPH} /model`)]), '/model')).toBe(true)
+    expect(codexTextTyped(at_([line(`${GLYPH} carry on please`)]), 'carry on please')).toBe(true)
+    expect(codexPastedContentShown(at_([line(`${GLYPH} [Pasted Content 1200 chars]`)]), 1200)).toBe(true)
+    expect(codexComposerDraft(at_([line(`${GLYPH} [Image #1] `)]))).toBe('[Image#1]')
+  })
+
+  it.each(places(mark))('%s: the user\'s own text is still a reason', (_place, at_) => {
+    const lines = at_([line(`${GLYPH} half a thought`), line('  on its second row')])
+    expect(readCodexScreen(lines).text).not.toBe('')
+    expect(codexComposerDraft(lines)).toBe('halfathoughtonitssecondrow')
+    expect(codexTextTyped(lines, 'another')).toBe(false)
+  })
+
+  it.each([
+    ['an approval', ['  Would you like to run the following command?', '', `  $ echo hi`, '', `${GLYPH} 1. Yes, proceed (y)`, '  2. No, and tell Codex what to do differently (esc)', '', '  Press enter to confirm or esc to cancel']],
+    ['a question with choices', ['  Question 1/1 (1 unanswered)', '  Which one?', '', `${GLYPH} 1. First`, '  2. Second', '', `  tab to add notes | enter to submit answer | esc to interrupt`]],
+    ['its note field', [`  1. First`, '', `${GLYPH} Add notes`, '', `  tab or esc to clear notes | enter to submit answer`]],
+    ['the plan question', ['  Implement this plan?', '', `${GLYPH} 1. Yes, implement this plan`, '  2. No, stay in Plan mode', '', '  Press enter to confirm or esc to go back']],
+  ])('%s over it is a question: nothing is typed', (_q, rows) => {
+    const lines = [...head, ...rows.map(line), line(''), line(at('', mark, 1))]
+    expect(readCodexScreen(lines).screen).toBe('blocked')
+    expect(codexComposerDraft(lines)).toBeNull()
+  })
+})
+
+describe('#880: a list is a reason too', () => {
+  const picker = [...head, line('  Select Model and Effort'), line(''), line(`${GLYPH} 1. gpt-5.5 (current)`), line('  2. gpt-5.4'), line(''), line(`  enter select ${DOT} esc back`)]
+  it('the model picker is a list, not a prompt', () => {
+    expect(codexListShown(picker)).toBe(true)
+    expect(readCodexScreen(picker).screen).not.toBe('ready')
+  })
+  it('a numbered list with no key hint is a list too', () => {
+    const lines = [...head, line('  Pick one'), line(''), line(`${GLYPH} 1. First`), line('  2. Second'), line('')]
+    expect(codexListShown(lines)).toBe(true)
+    expect(readCodexScreen(lines).screen).not.toBe('ready')
+  })
+  it('a numbered draft on its footer is the user\'s text, not a list', () => {
+    const lines = screen([line(`${GLYPH} 1. do this`), line('  2. then that')], FOOTER)
+    expect(codexListShown(lines)).toBe(false)
+    expect(codexComposerDraft(lines)).toBe('1.dothis2.thenthat')
+  })
+})
+
+describe('#880: with no footer of Codex\'s shape, only a question, a list or text stops it', () => {
+  const statusLine = '  main  42% used'
+  it('the composer between blank rows over another status line reads ready', () => {
+    const lines = screen([placeholder()], statusLine)
+    expect(readCodexScreen(lines).screen).toBe('ready')
+    expect(codexComposerDraft(lines)).toBe('')
+    expect(codexCommandTyped(screen([line(`${GLYPH} /compact`)], statusLine), '/compact')).toBe(true)
+    expect(codexTextTyped(screen([line(`${GLYPH} carry on`)], statusLine), 'carry on')).toBe(true)
+  })
+  it('between its two rules as well', () => {
+    const rule = '\u2500'.repeat(WIDTH)
+    expect(readCodexScreen([...head, line(rule), placeholder(), line(rule), line(statusLine)]).screen).toBe('ready')
+  })
+  it('a row directly under an empty glyph row is no empty prompt', () => {
+    const lines = [...head, line(`${GLYPH}`), line('  something drawn under it'), line(''), line(statusLine)]
+    expect(readCodexScreen(lines).text).not.toBe('')
+  })
+  it('the reply above, with no composer drawn under it, is not typed into', () => {
+    const lines = [...head, line(`${GLYPH} an earlier prompt`), line('\u2022 still replying')]
+    expect(readCodexScreen(lines).screen).not.toBe('ready')
+  })
+})
+
+describe('#880: shell mode is the user\'s own', () => {
+  it('a composer in shell mode is never empty', () => {
+    for (const composer of ['!', '! ls']) {
+      const lines = screen([line(composer)], FOOTER, [at('', 'Shell mode', 1)])
+      expect(readCodexScreen(lines).screen).toBe('ready')
+      expect(readCodexScreen(lines).text).not.toBe('')
+      expect(codexComposerDraft(lines)).not.toBe('')
+    }
+  })
+})
