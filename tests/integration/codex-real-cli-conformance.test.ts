@@ -1770,7 +1770,7 @@ const TURN_QUESTIONS = {
 } as const
 type TurnAsk = keyof typeof TURN_QUESTIONS
 type TurnTool = { type?: string; name?: string; description?: string; tools?: TurnTool[] }
-type TurnEvent = F6Event & { userTexts?: string[]; model?: string | null; effort?: string | null; toolNames?: string[]; callOutputs?: string[]; toolsSent?: TurnTool[]; callOutputTexts?: string[] }
+type TurnEvent = F6Event & { userTexts?: string[]; model?: string | null; effort?: string | null; toolNames?: string[]; callOutputs?: string[]; toolsSent?: TurnTool[]; toolUpdates?: string[]; callOutputTexts?: string[] }
 type TurnStandIn = F6StandIn & { release(run: string, call?: TurnAsk | 'plan' | 'goal'): boolean; held(run: string): boolean }
 const turnStandIn = createModelStandIn as unknown as (o: { onEvent: (e: TurnEvent) => void; keepUserTexts: boolean }) => TurnStandIn
 /** How long after the question reached Codex the app's keys are held in (g). The
@@ -2412,9 +2412,12 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
   /** What to read when a step did not happen: the rows drawn and what the stand-in saw last. */
   const sawLast = (tui: Tui) => ({ rows: lastRows(tui), events: events.slice(-6).map((e) => ({ ev: e.ev, kind: e.kind, run: e.run, tools: e.toolNames })) })
   /** Keeps the tools the held goal turn was sent, whole, in the run's artifacts, and says where create_goal is among them:
-   *  a tool of its own, or only nested in the free-form exec tool of a code-mode model. */
+   *  a tool of its own, or only nested in the free-form exec tool of a code-mode model: named in that exec's declaration,
+   *  or (0.180.0) in a developer message that adds it to the conversation while the declaration stays as it was. */
   function keepGoalTools(name: string, run: string): void {
-    const sent = turnRequests(run).find((e) => e.toolsSent)?.toolsSent ?? []
+    const held = turnRequests(run).find((e) => e.toolsSent)
+    const sent = held?.toolsSent ?? []
+    const added = (held?.toolUpdates ?? []).filter((text) => /^### `goals__create_goal`/m.test(text))
     const flat = sent.flatMap((t) => (t.type === 'namespace' ? (t.tools ?? []).map((u) => ({ ...u, namespace: t.name })) : [{ ...t, namespace: undefined as string | undefined }]))
     const listed = flat.find((t) => t.name === 'create_goal')
     // A request can list more than one exec: each is read.
@@ -2422,17 +2425,19 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     const named = execs.find((t) => t.description?.includes('goals__create_goal'))
     const where = listed ? `a tool of its own, in ${listed.namespace ?? 'no namespace'}`
       : named ? `nested in ${named.namespace}:exec, named in its description`
-        : execs.length ? `named by none of the ${execs.length} exec tools` : 'nowhere'
+        : added.length && execs.length ? `nested in ${execs[0].namespace}:exec, added to the conversation by a developer message`
+          : execs.length ? `named by none of the ${execs.length} exec tools` : 'nowhere'
     record({ case: `${name}: where create_goal is`, where })
     if (OUT) {
       fs.mkdirSync(OUT, { recursive: true })
-      fs.writeFileSync(path.join(OUT, `goal-tools-${run}.json`), JSON.stringify({ version: VERSION, os: OS_TAG, run, where, tools: sent }, null, 2))
+      fs.writeFileSync(path.join(OUT, `goal-tools-${run}.json`), JSON.stringify({ version: VERSION, os: OS_TAG, run, where, tools: sent, updates: held?.toolUpdates ?? [] }, null, 2))
     }
   }
   /** A goal, set as 0.179.0 sets one where it offers Persistent: bare /goal, the task as a message, and the model's own
    *  create_goal call. (`/goal` with words sets a goal itself only where the model list holds no Persistent model; here it
    *  would be sent to the model as plain text.) The conversation must be a resumed one: a new one of 0.179.0 has its
-   *  goal feature off where the model list holds a Persistent model, and no tool of it names a goal. */
+   *  goal feature off where the model list holds a Persistent model, and no tool of it names a goal. 0.180.0 offers the
+   *  goal tools of such a resumed conversation too, added to the conversation (keepGoalTools). */
   async function setGoal(tui: Tui, name: string, run: string, footer: Footer): Promise<void> {
     await line(tui, name, '/goal', () => footer(tui)?.level === 'persistent')
     await says(tui, name, `p11 probe ${run} keep the notes short`)
