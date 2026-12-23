@@ -348,6 +348,20 @@ describe('a session this app did not start (after an update, or attached to on a
     expect(s.marked()).toBe(false)
   })
 
+  it('keeps what was refused where its holder\'s events came before the screen was watched', async () => {
+    const s = session()
+    openSession(SID)
+    startAttentionSource(s.opts)
+    s.send(...refused(), ev('PermissionRequest', { agent: 'agent-b', tool: 'Bash' }))
+    s.shows(screens.TOOL_QUESTION)
+    watchKeptScreen(SID)
+    await drawn()
+    s.shows(S.BOX)
+    s.key('1')
+    await drawn()
+    expect(kinds()).toEqual(['screen'])
+  })
+
   it('the user\'s new message ends it there too', async () => {
     const s = kept(S.BOX)
     await drawn()

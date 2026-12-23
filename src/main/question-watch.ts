@@ -166,7 +166,9 @@ export function watchQuestionScreen(sessionId: string, deps: QuestionWatchDeps, 
   let w = watches.get(sessionId)
   if (!w || how.start) {
     if (w?.timer) clearTimeout(w.timer)
-    w = { deps, state: { start: how.start === true, noneOnce: false, many: false, ...(how.unheard ? { unheard: true } : {}) }, armed: true, timer: null, reading: false, cause: 0, drawn: false, redrawn: false, soon: false, misses: 0, unseen: 0, keyAt: Number.NEGATIVE_INFINITY, byKey: null }
+    // What was refused is the session's, so a watch begun again keeps it (#882).
+    const refused = w?.state.refused
+    w = { deps, state: { start: how.start === true, noneOnce: false, many: false, ...(how.unheard ? { unheard: true } : {}), ...(refused ? { refused } : {}) }, armed: true, timer: null, reading: false, cause: 0, drawn: false, redrawn: false, soon: false, misses: 0, unseen: 0, keyAt: Number.NEGATIVE_INFINITY, byKey: null }
     watches.set(sessionId, w)
   }
   w.deps = deps
