@@ -115,7 +115,7 @@ describe('a tab whose assistant states how far its screen moves a report (Codex)
     }
   })
 
-  it('behaves the same with no version read (a tab on another machine, or one kept over an update)', async () => {
+  it('behaves the same with no version read', async () => {
     const t = await tab({ declared: codexDescriptor.wheelScroll, version: undefined })
     t.wheel(100)
     expect(reportsIn(t.data)).toHaveLength(3)
@@ -141,8 +141,8 @@ describe('every other tab is given what a terminal with no handler at all is giv
     await same({ declared: undefined }, some)
   })
 
-  it('a Codex before the version that draws its screen', async () => {
-    await same(codex('0.155.1'), some)
+  it('a Codex before the version that moves one row a report', async () => {
+    await same(codex('0.161.0'), some)
   })
 
   it('Shift, Ctrl and Alt with the wheel', async () => {

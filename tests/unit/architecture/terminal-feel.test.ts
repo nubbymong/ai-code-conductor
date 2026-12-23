@@ -13,7 +13,8 @@ const FEEL: Record<string, { wheelScroll?: unknown; rightPress?: unknown; copyKe
   // not been read, so none is stated.
   claude: {},
   codex: {
-    wheelScroll: { rowsPerReport: 1, from: '0.157.1' },
+    // 0.157.1 to 0.161.0 move three rows a report themselves, about a notch already: only from 0.162.0 is it one.
+    wheelScroll: { rowsPerReport: 1, from: '0.162.0' },
     rightPress: { copiesFrom: '0.156.0', pastes: { from: '0.158.0', platforms: ['win32', 'linux'] } },
     copyKeys: ['o'],
   },

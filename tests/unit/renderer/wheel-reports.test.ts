@@ -6,8 +6,10 @@
  */
 import { describe, it, expect } from 'vitest'
 import { createWheelSum, createWheelReports } from '../../../src/renderer/components/terminal/wheelReports'
+import { codexDescriptor } from '../../../src/renderer/providers/codex'
 
-const CODEX = { rowsPerReport: 1, from: '0.157.1' }
+/** The Codex package's own fact. */
+const CODEX = codexDescriptor.wheelScroll!
 
 /** One event as Chromium gives it. A notch is 100 of deltaY and -120 of wheelDeltaY. */
 const wheel = (deltaY: number, over: Record<string, unknown> = {}) => ({
@@ -68,11 +70,16 @@ describe('the reports one wheel event is worth', () => {
     expect(createWheelSum()(notch(), CODEX, at({ sensitivity: 2 }))).toBe(6)
   })
 
-  it('a version the app has not read, or a pre-release, is taken to draw its screen; an older release is not', () => {
-    for (const version of [undefined, '', 'unknown', '0.157.1', '0.160.0-alpha.1']) {
+  it('from 0.162.0, and where no version was read, a notch is counted', () => {
+    for (const version of [undefined, '', 'unknown', '0.162.0', '0.163.0-alpha.1']) {
       expect(createWheelSum()(notch(), CODEX, at({ version }))).toBe(3)
     }
-    for (const version of ['0.157.0', '0.155.1']) expect(createWheelSum()(notch(), CODEX, at({ version }))).toBeNull()
+  })
+
+  it('an older release is left to xterm: up to 0.161.0 Codex moves three rows for the one report itself', () => {
+    for (const version of ['0.161.0', '0.160.1', '0.157.1', '0.155.1']) {
+      expect(createWheelSum()(notch(), CODEX, at({ version }))).toBeNull()
+    }
   })
 
   it('leaves the event to xterm with a key held, with no tracking that reports a wheel, and with nothing to measure', () => {

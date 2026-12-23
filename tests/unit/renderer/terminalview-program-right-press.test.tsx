@@ -938,7 +938,7 @@ describe('the wheel in a tab whose program tracks the mouse', () => {
   it.each<[string, Tab, WheelEventInit]>([
     ['a Claude Code tab', { provider: 'claude', version: '2.1.356' }, {}],
     ['a plain or partner terminal, whatever its assistant', { shellOnly: true, version: '0.179.0' }, {}],
-    ['a Codex before the version that draws its screen', { version: '0.155.1' }, {}],
+    ['a Codex that moves three rows a report itself', { version: '0.161.0' }, {}],
     ['a Codex tab with Shift held', { version: '0.179.0' }, { shiftKey: true }],
   ])('%s: one report a notch, as before', async (_what, tab, over) => {
     expect(await twoNotches(tab, over)).toBe(2)
