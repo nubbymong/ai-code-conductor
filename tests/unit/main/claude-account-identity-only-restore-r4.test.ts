@@ -55,19 +55,26 @@ function writeCredentials(id: string, refreshToken: string): void {
   fs.mkdirSync(path.dirname(credFile(id)), { recursive: true })
   fs.writeFileSync(credFile(id), JSON.stringify({ claudeAiOauth: { accessToken: 'synthetic-at', refreshToken } }))
   // The .claude.json carries the same mark, so a case can tell which one was copied.
-  fs.writeFileSync(identityFile(id), JSON.stringify({ ...jsonAt(identityFile(id)), mark: refreshToken }))
+  writeIdentityFile(id, { mark: refreshToken })
   clock += 5000
   fs.utimesSync(credFile(id), new Date(clock), new Date(clock))
+}
+/** A write of the account's .claude.json, with a file time of its own: the app
+ *  reads it again only when that time has moved, and two quick writes can carry
+ *  the same one. */
+function writeIdentityFile(id: string, add: Record<string, unknown>): void {
+  fs.writeFileSync(identityFile(id), JSON.stringify({ ...jsonAt(identityFile(id)), ...add }))
+  clock += 5000
+  fs.utimesSync(identityFile(id), new Date(clock), new Date(clock))
 }
 /** The identity file, carrying token-shaped keys as some CLI versions have, so the
  *  identity-only restore has something to strip. */
 function writeIdentity(id: string, email: string): void {
-  fs.writeFileSync(identityFile(id), JSON.stringify({
-    ...jsonAt(identityFile(id)),
+  writeIdentityFile(id, {
     oauthAccount: { emailAddress: email, accountUuid: 'uuid-' + email, accessToken: 'synthetic-identity-token-' + email },
     primaryApiKey: 'synthetic-apikey-' + email,
     projects: { '/work': { allowedTools: [] } },
-  }))
+  })
 }
 const tokenAt = (file: string) => (JSON.parse(fs.readFileSync(file, 'utf8')) as { claudeAiOauth: { refreshToken: string } }).claudeAiOauth.refreshToken
 const jsonAt = (file: string): Record<string, unknown> => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown> } catch { return {} } }
