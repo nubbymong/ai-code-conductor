@@ -9,9 +9,10 @@
 import { describe, it, expect } from 'vitest'
 import { codexComposerState } from './codex-screen-readings'
 import {
-  readCodexScreen, codexPastedContentShown, codexComposerRows, codexTextTyped, codexCommandTyped,
+  readCodexScreen, codexComposerRows, codexTextTyped, codexCommandTyped,
   type ScreenLine,
 } from '../../../src/shared/codex-screen'
+import { pasteShown } from '../../helpers/codex-paste-shown'
 
 const P = String.fromCharCode(0x203a)
 const DOT = String.fromCharCode(0xb7)
@@ -144,20 +145,20 @@ describe('the paste placeholder (PB9: from 1,001 code points)', () => {
   const folded = (n: number): ScreenLine[] => [...banner('0.155.1'), plain(`${P} [Pasted Content ${n} chars]`), FOOTER]
 
   it('reads the placeholder for exactly its count, with the footer under it', () => {
-    expect(codexPastedContentShown(folded(2000), 2000)).toBe(true)
-    expect(codexPastedContentShown(folded(8000), 8000)).toBe(true)
+    expect(pasteShown(folded(2000), 2000)).toBe(true)
+    expect(pasteShown(folded(8000), 8000)).toBe(true)
   })
 
   it('a different count is not this text (one character lost, or another paste)', () => {
-    expect(codexPastedContentShown(folded(1999), 2000)).toBe(false)
-    expect(codexPastedContentShown(folded(20000), 2000)).toBe(false)
+    expect(pasteShown(folded(1999), 2000)).toBe(false)
+    expect(pasteShown(folded(20000), 2000)).toBe(false)
   })
 
   it('never while a prompt is up, a turn runs, or something stands under it', () => {
-    expect(codexPastedContentShown([...approvalForm('canvas_review'), ...folded(2000).slice(-2)], 2000)).toBe(false)
-    expect(codexPastedContentShown([...banner('0.155.1'), plain('\u2022 Working (3s \u2022 esc to interrupt)'), ...folded(2000).slice(-2)], 2000)).toBe(false)
-    expect(codexPastedContentShown([...folded(2000).slice(0, -1), plain('  /plan  switch to plan mode'), FOOTER], 2000)).toBe(false)
-    expect(codexPastedContentShown(READY, 2000)).toBe(false)
+    expect(pasteShown([...approvalForm('canvas_review'), ...folded(2000).slice(-2)], 2000)).toBe(false)
+    expect(pasteShown([...banner('0.155.1'), plain('\u2022 Working (3s \u2022 esc to interrupt)'), ...folded(2000).slice(-2)], 2000)).toBe(false)
+    expect(pasteShown([...folded(2000).slice(0, -1), plain('  /plan  switch to plan mode'), FOOTER], 2000)).toBe(false)
+    expect(pasteShown(READY, 2000)).toBe(false)
   })
 })
 

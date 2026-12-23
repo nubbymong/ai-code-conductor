@@ -16,7 +16,7 @@
 //    or busy while a turn runs, as the hint row alone reads;
 //  - the count alone under a draft: the draft is read, and the readers that
 //    confirm a typed text (codexTextTyped, codexCommandTyped,
-//    codexPastedContentShown) confirm it, so composer-submit presses Enter,
+//    codexComposerDraft) confirm it, so composer-submit presses Enter,
 //    or takes its text back when it is not confirmed.
 //
 // The screens: the corpus's own (helper/fixtures/screens/<name>.rows.json, the
@@ -41,8 +41,9 @@ import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import {
   readCodexScreen, codexComposerDraft, codexComposerRows, codexTextTyped, codexCommandTyped,
-  codexPastedContentShown, codexFooterModels, codexFooterReading, type ScreenLine,
+  codexFooterModels, codexFooterReading, type ScreenLine,
 } from '../../../src/shared/codex-screen'
+import { pasteShown } from '../../helpers/codex-paste-shown'
 import { codexComposerState } from '../renderer/codex-screen-readings'
 import { submitToCodexComposer, TAKE_BACK_KEY, type ComposerSubmitDeps } from '../../../src/main/providers/codex/composer-submit'
 
@@ -151,8 +152,8 @@ describe("Codex's warning count, read (C7, #371)", () => {
   })
 
   it("Codex's paste placeholder over the count alone: confirmed for exactly its count", () => {
-    expect(codexPastedContentShown(PASTED, 1200)).toBe(true)
-    expect(codexPastedContentShown(PASTED, 1199)).toBe(false)
+    expect(pasteShown(PASTED, 1200)).toBe(true)
+    expect(pasteShown(PASTED, 1199)).toBe(false)
     expect(codexComposerDraft(PASTED)).toBe('[PastedContent1200chars]')
   })
 
@@ -218,9 +219,9 @@ describe('what the count check still refuses (C7)', () => {
     expect(codexTextTyped(above, DRAFT)).toBe(false)
     expect(codexCommandTyped(above, DRAFT)).toBe(false)
     const folded = (last: ScreenLine): ScreenLine[] => [blank(), plain(`${P} [Pasted Content 1200 chars]`), blank(), FOOTER, last]
-    expect(codexPastedContentShown(folded(plain(count(1))), 1200)).toBe(true)
-    expect(codexPastedContentShown(folded(plain(count(1).replace('f2', 'f3'))), 1200)).toBe(true)
-    expect(codexPastedContentShown([...folded(plain(count(1))), plain(count(1))], 1200)).toBe(true)
+    expect(pasteShown(folded(plain(count(1))), 1200)).toBe(true)
+    expect(pasteShown(folded(plain(count(1).replace('f2', 'f3'))), 1200)).toBe(true)
+    expect(pasteShown([...folded(plain(count(1))), plain(count(1))], 1200)).toBe(true)
   })
 
   it('a command\'s popup with the count under it is not confirmed (no footer under the popup)', () => {

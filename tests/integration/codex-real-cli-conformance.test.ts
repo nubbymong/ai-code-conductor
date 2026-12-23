@@ -120,7 +120,8 @@ import { createRequire } from 'node:module'
 import { execFileSync } from 'node:child_process'
 import { Terminal } from '@xterm/headless'
 import { spawn as spawnPty, type IPty } from 'node-pty'
-import { readXtermScreen, readCodexScreen, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, codexCommandTyped, codexFooterReading, codexFooterModels, codexModelLine, codexBackgroundTerminals, CODEX_MODEL_LINE_MIN_VERSION, codexDialogShown, codexPastedContentShown, type ScreenLine } from '../../src/shared/codex-screen'
+import { readXtermScreen, readCodexScreen, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, codexCommandTyped, codexFooterReading, codexFooterModels, codexModelLine, codexBackgroundTerminals, CODEX_MODEL_LINE_MIN_VERSION, codexDialogShown, type ScreenLine } from '../../src/shared/codex-screen'
+import { pasteShown } from '../helpers/codex-paste-shown'
 import { codexLeadingFlags, codexDenyProfileArgs, codexWindowsSandboxArgs, codexConductorToolFlags, codexLoopbackToolEntries, codexRelayEntries, codexDaemonAutoStartOffArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
 import { codexHookConfigArgs, codexHookCommand, CODEX_HOOK_SCRIPT, CODEX_HOOK_WRAPPER } from '../../src/main/providers/codex/hooks'
 import { routeAttentionEvent } from '../../src/main/attention-source'
@@ -2180,7 +2181,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     while (ms === null && Date.now() - started < DRAW_MAX_MS) {
       await sleep(200)
       await tui.settled()
-      if (codexPastedContentShown(tui.screen(), size, null, tui.title())) ms = Date.now() - started
+      if (pasteShown(tui.screen(), size, null, tui.title())) ms = Date.now() - started
     }
     record({ case: `(h) ${name} characters pasted: drawn after`, ms, draft: codexComposerDraft(tui.screen(), null)?.slice(0, 40) ?? null, rows: lastRows(tui) })
     expect(ms !== null, PROVE_RED ? WRONG : 'drawn').toBe(!PROVE_RED)

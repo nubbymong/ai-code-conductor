@@ -13,9 +13,10 @@
 import { describe, expect, it } from 'vitest'
 import { Terminal } from '@xterm/headless'
 import {
-  codexCommandTyped, codexComposerDraft, codexComposerRows, codexDialogShown, codexListShown, codexPastedContentShown, codexTextTyped,
+  codexCommandTyped, codexComposerDraft, codexComposerRows, codexDialogShown, codexListShown, codexTextTyped,
   codexQuestionReading, readCodexScreen, readXtermScreen, type ScreenLine,
 } from '../../../src/shared/codex-screen'
+import { pasteShown } from '../../helpers/codex-paste-shown'
 
 const WIDTH = 120
 const DOT = '\u00b7'
@@ -73,7 +74,7 @@ describe.each(MARKS)('#880: %s', (_name, mark) => {
   it.each(places(mark))('%s: a typed command, text and picture are read at the prompt', (_place, at_) => {
     expect(codexCommandTyped(at_([line(`${GLYPH} /model`)]), '/model')).toBe(true)
     expect(codexTextTyped(at_([line(`${GLYPH} carry on please`)]), 'carry on please')).toBe(true)
-    expect(codexPastedContentShown(at_([line(`${GLYPH} [Pasted Content 1200 chars]`)]), 1200)).toBe(true)
+    expect(pasteShown(at_([line(`${GLYPH} [Pasted Content 1200 chars]`)]), 1200)).toBe(true)
     expect(codexComposerDraft(at_([line(`${GLYPH} [Image #1] `)]))).toBe('[Image#1]')
   })
 

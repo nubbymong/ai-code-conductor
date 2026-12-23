@@ -32,9 +32,10 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { codexComposerState, codexPlanModeOnScreen } from '../renderer/codex-screen-readings'
 import {
   readCodexScreen, codexComposerDraft, codexComposerRows, codexCommandTyped,
-  codexTextTyped, codexPastedContentShown, codexFooterModels, codexFooterName,
+  codexTextTyped, codexFooterModels, codexFooterName,
   codexFooterReading, CODEX_FOOTER_NAME_MAX, type CodexFooterModels, type ScreenLine,
 } from '../../../src/shared/codex-screen'
+import { pasteShown } from '../../helpers/codex-paste-shown'
 import { codexFooterShown, defaultCodexFooterDeps, type CodexFooterDeps } from '../../../src/renderer/lib/codexComposer'
 import { submitToCodexComposer, type ComposerSubmitDeps } from '../../../src/main/providers/codex/composer-submit'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
@@ -121,7 +122,7 @@ describe('the footer names the session\'s model in capitals (Codex 0.157.1)', ()
     expect(codexCommandTyped(typedScreen('/compact'), '/compact', OWN)).toBe(true)
     expect(codexTextTyped(typedScreen('half a question'), 'half a question', OWN)).toBe(true)
     expect(codexComposerDraft(typedScreen('half a question'), OWN)).toBe('halfaquestion')
-    expect(codexPastedContentShown(typedScreen('[Pasted Content 1843 chars]'), 1843, OWN)).toBe(true)
+    expect(pasteShown(typedScreen('[Pasted Content 1843 chars]'), 1843, OWN)).toBe(true)
   })
 
   it('#880: a footer naming another model, in any case, is not read, and the composer over it is', () => {
@@ -460,7 +461,7 @@ describe("CXF38: the footer models' rule", () => {
       expect(codexComposerRows(astra, models), at).toBe(1)
       expect(codexCommandTyped(typed('/compact'), '/compact', models), at).toBe(true)
       expect(codexTextTyped(typed('half a question'), 'half a question', models), at).toBe(true)
-      expect(codexPastedContentShown(typed('[Pasted Content 1843 chars]'), 1843, models), at).toBe(true)
+      expect(pasteShown(typed('[Pasted Content 1843 chars]'), 1843, models), at).toBe(true)
     }
   })
 })

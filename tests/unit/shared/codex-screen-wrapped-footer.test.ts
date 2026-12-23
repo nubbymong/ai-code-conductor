@@ -52,8 +52,9 @@ import { describe, it, expect } from 'vitest'
 import { Terminal } from '@xterm/headless'
 import {
   readCodexScreen, codexComposerDraft, codexComposerRows, codexCommandTyped, codexTextTyped,
-  codexPastedContentShown, readXtermScreen, codexFooterModels, codexFooterReading, type CodexFooterModels, type ScreenLine, type XtermLike,
+  readXtermScreen, codexFooterModels, codexFooterReading, type CodexFooterModels, type ScreenLine, type XtermLike,
 } from '../../../src/shared/codex-screen'
+import { pasteShown } from '../../helpers/codex-paste-shown'
 import { codexComposerState, codexPlanModeOnScreen } from '../renderer/codex-screen-readings'
 import { codexPromptBoxText, codexQuestionReading, codexTurnRowShown } from '../../../src/shared/codex-screen'
 import { submitToCodexComposer } from '../../../src/main/providers/codex/composer-submit'
@@ -173,11 +174,11 @@ describe('Codex 0.170.0 and 0.172.0: the footer wrapped onto two rows (2.1.3-bet
     for (const footer of [WIN170('bundled', 'short'), MAC170('short'), WIN172('system')]) {
       expect(codexCommandTyped([...typedTop('/model'), ...footer], '/model', null, AT_REST)).toBe(true)
       expect(codexTextTyped([...typedTop('p19 note'), ...footer], 'p19 note', null, AT_REST)).toBe(true)
-      expect(codexPastedContentShown([...typedTop('[Pasted Content 1200 chars]'), ...footer], 1200, null, AT_REST)).toBe(true)
+      expect(pasteShown([...typedTop('[Pasted Content 1200 chars]'), ...footer], 1200, null, AT_REST)).toBe(true)
       // The warning count Codex keeps alone under the footer once a text is typed.
       expect(codexTextTyped([...typedTop('p19 note'), ...footer, COUNT_ALONE], 'p19 note', null, AT_REST)).toBe(true)
       expect(codexCommandTyped([...typedTop('/model'), ...footer, COUNT_ALONE], '/model', null, AT_REST)).toBe(true)
-      expect(codexPastedContentShown([...typedTop('[Pasted Content 1200 chars]'), ...footer, COUNT_ALONE], 1200, null, AT_REST)).toBe(true)
+      expect(pasteShown([...typedTop('[Pasted Content 1200 chars]'), ...footer, COUNT_ALONE], 1200, null, AT_REST)).toBe(true)
       expect(readCodexScreen([...typedTop('p19 note'), ...footer, COUNT_ALONE], null, { title: AT_REST })).toEqual({ screen: 'ready', text: 'p19 note' })
     }
   })
@@ -214,7 +215,7 @@ describe('Codex 0.170.0 and 0.172.0: the footer wrapped onto two rows (2.1.3-bet
     expect(codexComposerRows([...TOP, ...under]), what).toBe(1)
     expect(codexTextTyped([...typedTop('p19 note'), ...under], 'p19 note'), what).toBe(true)
     expect(codexCommandTyped([...typedTop('/model'), ...under], '/model'), what).toBe(true)
-    expect(codexPastedContentShown([...typedTop('[Pasted Content 1200 chars]'), ...under], 1200), what).toBe(true)
+    expect(pasteShown([...typedTop('[Pasted Content 1200 chars]'), ...under], 1200), what).toBe(true)
   }
 
   it('#880: a second row of any shape under the footer is no reason: the composer is typed into', () => {
@@ -254,7 +255,7 @@ describe('Codex 0.170.0 and 0.172.0: the footer wrapped onto two rows (2.1.3-bet
     for (const [what, under, typed] of cases) {
       expect(codexTextTyped([...typedTop('p19 note'), ...under], 'p19 note', null, AT_REST), what).toBe(typed)
       expect(codexCommandTyped([...typedTop('/model'), ...under], '/model', null, AT_REST), what).toBe(typed)
-      expect(codexPastedContentShown([...typedTop('[Pasted Content 1200 chars]'), ...under], 1200, null, AT_REST), what).toBe(typed)
+      expect(pasteShown([...typedTop('[Pasted Content 1200 chars]'), ...under], 1200, null, AT_REST), what).toBe(typed)
     }
     // The text typed while a reply streams is still read, so composer-submit can take it back.
     expect(readCodexScreen([...typedTop('p19 note'), ROW_ONE, QUEUE_HINT], null, { title: AT_REST })).toEqual({ screen: 'busy', text: 'p19 note' })
@@ -371,7 +372,7 @@ describe('Codex 0.172.0: the footer wrapped inside its folder', () => {
       for (const footer of [rows, titled(rows)]) {
         expect(codexCommandTyped([...typedTop('/model'), ...footer], '/model', null, AT_REST), name).toBe(true)
         expect(codexTextTyped([...typedTop('p11 note'), ...footer], 'p11 note', null, AT_REST), name).toBe(true)
-        expect(codexPastedContentShown([...typedTop('[Pasted Content 1200 chars]'), ...footer], 1200, null, AT_REST), name).toBe(true)
+        expect(pasteShown([...typedTop('[Pasted Content 1200 chars]'), ...footer], 1200, null, AT_REST), name).toBe(true)
       }
       const draft = [blank(), plain(`${P} p11 probe ann-paste-lf-1 first line`), plain('  second line'), ...titled(rows)]
       expect(codexComposerDraft(draft), name).toBe('p11probeann-paste-lf-1firstlinesecondline')
@@ -471,7 +472,7 @@ describe('Review round 4 (#582): the Windows folder moved whole onto row two, an
       for (const footer of [rows, wholeTitled(rows)]) {
         expect(codexCommandTyped([...typedTop('/model'), ...footer], '/model', null, AT_REST), name).toBe(true)
         expect(codexTextTyped([...typedTop('p11 note'), ...footer], 'p11 note', null, AT_REST), name).toBe(true)
-        expect(codexPastedContentShown([...typedTop('[Pasted Content 1200 chars]'), ...footer], 1200, null, AT_REST), name).toBe(true)
+        expect(pasteShown([...typedTop('[Pasted Content 1200 chars]'), ...footer], 1200, null, AT_REST), name).toBe(true)
       }
       const draft = [blank(), plain(`${P} p11 probe ann-paste-lf-1 first line`), plain('  second line'), ...wholeTitled(rows)]
       expect(codexComposerDraft(draft), name).toBe('p11probeann-paste-lf-1firstlinesecondline')
@@ -576,7 +577,7 @@ describe('Review round 5 (#582): a folder on another drive, wrapped after its dr
       for (const footer of [rows, wholeTitled(rows)]) {
         expect(codexCommandTyped([...typedTop('/model'), ...footer], '/model', null, AT_REST), name).toBe(true)
         expect(codexTextTyped([...typedTop('p11 note'), ...footer], 'p11 note', null, AT_REST), name).toBe(true)
-        expect(codexPastedContentShown([...typedTop('[Pasted Content 1200 chars]'), ...footer], 1200, null, AT_REST), name).toBe(true)
+        expect(pasteShown([...typedTop('[Pasted Content 1200 chars]'), ...footer], 1200, null, AT_REST), name).toBe(true)
       }
       const draft = [blank(), plain(`${P} p11 probe ann-paste-lf-1 first line`), plain('  second line'), ...wholeTitled(rows)]
       expect(codexComposerDraft(draft), name).toBe('p11probeann-paste-lf-1firstlinesecondline')
@@ -715,8 +716,8 @@ describe('Codex 0.177.1: the composer between two rules (openai/codex PR 63741, 
 
   it('a paste placeholder between the rules is confirmed by its count', () => {
     const screen = bordered([plain(`${P} [Pasted Content 1308 chars]`)])
-    expect(codexPastedContentShown(screen, 1308, null, 'work')).toBe(true)
-    expect(codexPastedContentShown(screen, 1307, null, 'work')).toBe(false)
+    expect(pasteShown(screen, 1308, null, 'work')).toBe(true)
+    expect(pasteShown(screen, 1307, null, 'work')).toBe(false)
   })
 
   it('Codex\'s status row above the top rule reads busy, and its start-up row reads starting', () => {
@@ -1112,7 +1113,7 @@ describe('Codex 0.179.0: a footer on three rows and more, as run 51115403201 rec
     for (const under of [[], [count]]) {
       expect(codexCommandTyped([...over('/model'), ...under], '/model', null, AT_REST)).toBe(true)
       expect(codexTextTyped([...over('p11 note'), ...under], 'p11 note', null, AT_REST)).toBe(true)
-      expect(codexPastedContentShown([...over('[Pasted Content 1200 chars]'), ...under], 1200, null, AT_REST)).toBe(true)
+      expect(pasteShown([...over('[Pasted Content 1200 chars]'), ...under], 1200, null, AT_REST)).toBe(true)
       expect(codexTextTyped([...over('p11 note'), ...under], 'p11 notes', null, AT_REST)).toBe(false)
     }
   })

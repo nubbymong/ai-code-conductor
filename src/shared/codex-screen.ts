@@ -1103,22 +1103,6 @@ export function codexPickerShown(lines: ScreenLine[] | null | undefined): boolea
   return rows.length >= 2 && PICKER_HINT_RE.test(rows[rows.length - 1].text)
 }
 
-/** The placeholder Codex draws in its composer for a long paste: the count is
- *  the paste's length in code points (PB3, PB9). */
-const PASTED_CONTENT_RE = /^\[Pasted Content (\d{1,7}) chars\]$/
-
-/** WP2 PR 4, P4.1 (PB9): whether the screen shows Codex's paste placeholder
- *  for exactly `codePoints` at the composer, with nothing in the way: no
- *  blocking prompt, no turn running (by its row, or by `title`, B2), and the
- *  composer holding only the placeholder. Codex folds a text into it from
- *  1,001 code points on, both supported versions, every width probed. */
-export function codexPastedContentShown(lines: ScreenLine[] | null | undefined, codePoints: number, models?: CodexFooterModels | null, title?: string | null, opts?: CodexConfirmOptions): boolean {
-  if (!Number.isInteger(codePoints) || codePoints < 1) return false
-  const at = confirming(lines, models, title, opts)
-  if (!at || !at.box || at.box.wrapped.length > 0) return false
-  const m = PASTED_CONTENT_RE.exec(composerContent(at.shown[at.i]))
-  return !!m && Number(m[1]) === codePoints
-}
 
 /** WP2 PR 4, P4.1 (PB9): how many rows the composer takes on screen now, the
  *  row with the prompt glyph and those Codex wraps a text onto, or null when

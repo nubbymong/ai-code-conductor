@@ -13,9 +13,10 @@
 //  - Codex's start-up spin as a caller sees it (tests/unit/renderer/codex-title-busy.test.ts).
 import { describe, it, expect } from 'vitest'
 import {
-  codexTitleBusy, readCodexScreen, codexCommandTyped, codexTextTyped, codexPastedContentShown,
+  codexTitleBusy, readCodexScreen, codexCommandTyped, codexTextTyped, 
   type ScreenLine,
 } from '../../../src/shared/codex-screen'
+import { pasteShown } from '../../helpers/codex-paste-shown'
 
 const P = String.fromCharCode(0x203a)
 const DOT = String.fromCharCode(0xb7)
@@ -82,10 +83,10 @@ describe('the typed-text readers refuse while the title spins', () => {
     for (const title of [undefined, null, 'work']) {
       expect(codexCommandTyped(command, '/compact', null, title), String(title)).toBe(true)
       expect(codexTextTyped(text, 'a canvas note', null, title), String(title)).toBe(true)
-      expect(codexPastedContentShown(pasted, 1500, null, title), String(title)).toBe(true)
+      expect(pasteShown(pasted, 1500, null, title), String(title)).toBe(true)
     }
     expect(codexCommandTyped(command, '/compact', null, spin())).toBe(false)
     expect(codexTextTyped(text, 'a canvas note', null, spin())).toBe(false)
-    expect(codexPastedContentShown(pasted, 1500, null, spin())).toBe(false)
+    expect(pasteShown(pasted, 1500, null, spin())).toBe(false)
   })
 })

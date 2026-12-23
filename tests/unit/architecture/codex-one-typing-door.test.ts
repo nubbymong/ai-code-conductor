@@ -28,7 +28,7 @@ const RULE = 'src/main/providers/codex/composer-submit.ts'
 const DEFINED_IN = 'src/shared/codex-screen.ts'
 const CALLER = 'src/main/providers/codex/session-screen.ts'
 /** What says whether a typed text is at the prompt, whole and alone. */
-const VERDICTS = ['codexTextTyped', 'codexCommandTyped', 'codexPastedContentShown', 'codexPromptBoxText']
+const VERDICTS = ['codexTextTyped', 'codexCommandTyped', 'codexPromptBoxText']
 /** Every reader of the composer: none of them is the window's. */
 const COMPOSER_READERS = [...VERDICTS, 'readCodexScreen', 'codexComposerDraft']
 /** The files of main that may read what kind of screen Codex shows, each with

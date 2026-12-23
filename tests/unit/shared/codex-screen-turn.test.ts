@@ -20,8 +20,9 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
-  readCodexScreen, codexComposerDraft, codexComposerRows, codexCommandTyped, codexTextTyped, codexPastedContentShown, codexFooterReading, type ScreenLine,
+  readCodexScreen, codexComposerDraft, codexComposerRows, codexCommandTyped, codexTextTyped, codexFooterReading, type ScreenLine,
 } from '../../../src/shared/codex-screen'
+import { pasteShown } from '../../helpers/codex-paste-shown'
 import { codexPlanModeOnScreen } from '../renderer/codex-screen-readings'
 
 const P = String.fromCharCode(0x203a)
@@ -90,8 +91,8 @@ describe.each([
     expect(codexCommandTyped(command, '/compact', null, title)).toBe(false)
     expect(codexCommandTyped(command, '/compact', null, title, { working: true })).toBe(true)
     const pasted = holding(lines, '[Pasted Content 1200 chars]')
-    expect(codexPastedContentShown(pasted, 1200, null, title)).toBe(false)
-    expect(codexPastedContentShown(pasted, 1200, null, title, { working: true })).toBe(true)
+    expect(pasteShown(pasted, 1200, null, title)).toBe(false)
+    expect(pasteShown(pasted, 1200, null, title, { working: true })).toBe(true)
   })
 
   it('confirms nothing while a question is up', () => {
@@ -148,7 +149,7 @@ describe.each([['', 'as it is'], [PLAN, 'in Plan mode']])('a draft typed in a tu
     expect(codexTextTyped(screen(text), `${text} more`, null, null, { working: true })).toBe(false)
     expect(codexTextTyped(screen(text), text)).toBe(false)
     expect(codexCommandTyped(screen('/model --reasoning=high'), '/model --reasoning=high', null, null, { working: true })).toBe(true)
-    expect(codexPastedContentShown(screen('[Pasted Content 1200 chars]'), 1200, null, null, { working: true })).toBe(true)
+    expect(pasteShown(screen('[Pasted Content 1200 chars]'), 1200, null, null, { working: true })).toBe(true)
   })
 
   it('is a row of a turn: busy with no status row read, and only as recorded', () => {

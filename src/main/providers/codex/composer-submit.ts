@@ -74,7 +74,7 @@
 // the rest, shown whole, is sent without them and the answer counts them
 // (`leftOut`), as plan D24 has it.
 import {
-  readCodexScreen, codexTextTyped, codexCommandTyped, codexPastedContentShown, codexComposerRows, codexComposerDraft, isWideLetter,
+  readCodexScreen, codexTextTyped, codexCommandTyped, codexComposerRows, codexComposerDraft, isWideLetter,
   codexPromptBoxText, codexPromptKeeps, codexPickerShown, codexTitleBusy, codexTurnRowShown, codexListShown, codexComposerWithoutFooter, codexFootedReads,
   type CodexConfirmOptions, type CodexFooterModels, type ScreenLine,
 } from '../../../shared/codex-screen'
@@ -713,17 +713,15 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
    *  without them, and the answer counts them. The whole text, read first, is
    *  what a composer that keeps them shows. */
   const shownBy = (screen: Shot, turn?: CodexConfirmOptions): ComposerSubmitResult | null => {
-    // #885: a long text Codex took in parts is shown whole when its parts are all of it.
+    // A folded text is shown whole when the placeholders and what is drawn beside them are all of it: Codex draws
+    // one placeholder for it, or takes it in parts (#885). Codex folds from 1,001 code points on.
     const inParts = (t: string): boolean => folded && pastedParts(codexComposerDraft(screen.lines, models, screen.title, turn ?? {}) ?? '', t) === 'whole'
     const confirmed = opts.command === true
       ? codexCommandTyped(screen.lines, text, models, screen.title, turn)
-      : folded ? codexPastedContentShown(screen.lines, codePoints, models, screen.title, turn) || inParts(body) : codexTextTyped(screen.lines, body, models, screen.title, turn)
+      : folded ? inParts(body) : codexTextTyped(screen.lines, body, models, screen.title, turn)
     if (confirmed) return { delivered: true }
-    return kept.removed > 0 && opts.command !== true && (
-      codexTextTyped(screen.lines, kept.text, models, screen.title, turn)
-      || codexPastedContentShown(screen.lines, codePoints - kept.removed, models, screen.title, turn)
-      || inParts(kept.text)
-    ) ? { delivered: true, leftOut: kept.removed } : null
+    return kept.removed > 0 && opts.command !== true && (codexTextTyped(screen.lines, kept.text, models, screen.title, turn) || inParts(kept.text))
+      ? { delivered: true, leftOut: kept.removed } : null
   }
 
   /** #868: the screen read until it shows a prompt box to read, or a prompt
