@@ -66,6 +66,7 @@ import type {
 } from './log-worker-transport'
 import { WORKER_OPEN_LIMIT_MS, WORKER_JOB_LIMIT_MS, HOLD_FOR_TEST_JOB, HOLD_FOR_TEST_MAX_MS, holdForTestAllowed } from './log-worker-transport'
 import { createJobRunner } from './worker-job'
+import { quietPost } from '../utility-post'
 
 // ---------------------------------------------------------------------------
 // Tunables
@@ -1761,7 +1762,7 @@ const parentPort = (process as unknown as {
 
 if (parentPort) {
   const host: TranscriptsWorkerHostTransport = {
-    post: (m) => parentPort.postMessage(m),
+    post: quietPost<FromTranscriptsWorker>(parentPort),
     onMessage: (h) => parentPort.on('message', (e) => h(e.data as ToTranscriptsWorker)),
   }
   createTranscriptsWorker(host)
