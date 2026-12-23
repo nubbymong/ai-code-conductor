@@ -1,81 +1,96 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 /**
- * 2.1.3-beta.36 (lane SVB, the approved Services and Sentinel v4, canvas
- * 2db7e0ab91292cecba6c3577): the Services overlay's usage reads, one place
- * each (the app's, and each machine's card).
+ * 2.1.3-beta.43 (#850, the approved Services v2): the reads of the figures,
+ * one for each machine's card (this computer's also reads the app's own).
  *
- * Opening a place is one read: it opens at once with no figure
- * (`data` null), and its figures and their time arrive together with the
- * answer. Nothing polls: no interval, no timeout, no frame callback. Closing
- * hides it and drops what it read; opening again is a new read with a new
- * time. A read still under way when its place is closed (by the user, or by
- * the panel when its machine is lost) is dropped: its answer, when it comes,
- * is not drawn. A read that fails draws its groups with a dash in each figure.
+ * A card is read as the page opens; a card whose machine gets its link while
+ * the page is open is read then; Check now reads a card again (`reread`).
+ * Nothing polls: no interval, no timeout, no frame callback. The figures shown
+ * stay while a new read is under way, and a machine whose link goes keeps what
+ * it read last. A read under way when the page closes, or when its card goes or
+ * loses its link, is dropped: its answer, when it comes, is not drawn. The
+ * reads of one machine asked together share one in main (helper-usage.ts).
  */
-export interface UsageRead {
-  /** The answer, or null while the read is under way. */
-  data: unknown
+export interface CardAsk {
+  key: string
+  /** This computer's card reads the app's own figures too. */
+  app: boolean
+  /** A helper there is linked: its machine can be read. */
+  linked: boolean
 }
 
-export interface UsageReads {
-  /** The open places, each with what it read so far. */
-  reads: ReadonlyMap<string, UsageRead>
-  /** Open `key` with one read, or close it while open. */
-  toggle: (key: string, read: () => Promise<unknown>, failed: () => unknown) => void
-  /** Close `key`, dropping a read under way. */
-  close: (key: string) => void
-  /** Close every place. */
-  closeAll: () => void
+export interface CardReadState<T> {
+  /** What was read last; null before the first answer. */
+  data: T | null
+  /** A read is under way. */
+  pending: boolean
 }
 
-export function useUsageReads(): UsageReads {
-  const [reads, setReads] = useState<ReadonlyMap<string, UsageRead>>(() => new Map())
-  const openRef = useRef(reads)
-  openRef.current = reads
-  // Each open of a place is its own read: an answer is drawn only while its
-  // read is still the place's newest and the place is still open.
+/** `read` answers every ask (it never rejects). `ready`: the cards are the
+ *  page's own, not yet guesses. */
+export function useCardReads<A extends CardAsk, T>(open: boolean, ready: boolean, cards: readonly A[], read: (card: A) => Promise<T>): {
+  reads: ReadonlyMap<string, CardReadState<T>>
+  reread: (key: string) => void
+} {
+  const [reads, setReads] = useState<ReadonlyMap<string, CardReadState<T>>>(() => new Map())
+  // Each ask of a card is its own: an answer is drawn only while it is still the card's newest.
   const turns = useRef(new Map<string, number>())
+  // Each card seen, with whether it was linked then.
+  const linked = useRef(new Map<string, boolean>())
+  const latest = useRef({ cards, read })
+  latest.current = { cards, read }
   const alive = useRef(true)
   useEffect(() => {
     alive.current = true
     return () => { alive.current = false }
   }, [])
 
-  const close = useCallback((key: string) => {
-    turns.current.set(key, (turns.current.get(key) ?? 0) + 1)
-    setReads((m) => {
-      if (!m.has(key)) return m
-      const n = new Map(m)
-      n.delete(key)
-      return n
+  const drop = useCallback((key: string) => { turns.current.set(key, (turns.current.get(key) ?? 0) + 1) }, [])
+  const ask = useCallback((card: A) => {
+    drop(card.key)
+    const turn = turns.current.get(card.key)
+    setReads((m) => new Map(m).set(card.key, { data: m.get(card.key)?.data ?? null, pending: true }))
+    void latest.current.read(card).then((data) => {
+      if (!alive.current || turns.current.get(card.key) !== turn) return
+      setReads((m) => new Map(m).set(card.key, { data, pending: false }))
     })
-  }, [])
+  }, [drop])
 
-  const closeAll = useCallback(() => {
-    for (const key of openRef.current.keys()) turns.current.set(key, (turns.current.get(key) ?? 0) + 1)
-    setReads((m) => (m.size === 0 ? m : new Map()))
-  }, [])
-
-  const toggle = useCallback((key: string, read: () => Promise<unknown>, failed: () => unknown) => {
-    if (openRef.current.has(key)) { close(key); return }
-    const turn = (turns.current.get(key) ?? 0) + 1
-    turns.current.set(key, turn)
-    setReads((m) => new Map(m).set(key, { data: null }))
-    const land = (data: unknown) => {
-      if (!alive.current || turns.current.get(key) !== turn) return
-      setReads((m) => (m.has(key) ? new Map(m).set(key, { data }) : m))
+  useEffect(() => {
+    if (!open) {
+      for (const key of linked.current.keys()) drop(key)
+      linked.current.clear()
+      setReads((m) => (m.size === 0 ? m : new Map()))
+      return
     }
-    let asked: Promise<unknown>
-    try {
-      asked = Promise.resolve(read())
-    } catch (err) {
-      asked = Promise.reject(err)
+    if (!ready) return
+    const seen = new Set<string>()
+    for (const card of cards) {
+      seen.add(card.key)
+      const was = linked.current.get(card.key)
+      linked.current.set(card.key, card.linked)
+      if (was === undefined ? card.app || card.linked : card.linked && !was) ask(card)
+      else if (was && !card.linked && !card.app) {
+        // Its link went: a read under way is dropped, what it read before stays.
+        drop(card.key)
+        setReads((m) => (m.get(card.key)?.pending ? new Map(m).set(card.key, { data: m.get(card.key)!.data, pending: false }) : m))
+      }
     }
-    asked.then((data) => land(data ?? failed()), () => land(failed()))
-  }, [close])
+    for (const key of [...linked.current.keys()]) {
+      if (seen.has(key)) continue
+      linked.current.delete(key)
+      drop(key)
+      setReads((m) => { if (!m.has(key)) return m; const n = new Map(m); n.delete(key); return n })
+    }
+  }, [open, ready, cards, ask, drop])
 
-  return { reads, toggle, close, closeAll }
+  const reread = useCallback((key: string) => {
+    const card = latest.current.cards.find((x) => x.key === key)
+    if (card && (card.app || card.linked)) ask(card)
+  }, [ask])
+
+  return { reads, reread }
 }
 
 const heldIds = new Map<string, Promise<string | null>>()

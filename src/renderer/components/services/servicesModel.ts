@@ -329,7 +329,8 @@ function versionText(v: [number, number, number] | null | undefined): string | n
  *  needs-you state with no action of its own: the figures say why). */
 const NOT_REPORTING: ItemState = { tone: 'needs', word: 'not reporting' }
 
-function figuresOf(m: HelperHealthMachine | undefined, capturedAt: number): HelperFigures | null {
+/** A helper's figures from its report; null when none of its holders answered. */
+export function figuresOf(m: HelperHealthMachine | undefined, capturedAt: number): HelperFigures | null {
   if (!m || m.answered === 0) return null
   return {
     cpu: m.cpu !== null ? cpuText(m.cpu) : null,
@@ -892,6 +893,8 @@ export function cardSum(c: Pick<HelperCardModel, 'remote' | 'running' | 'unrepor
   const machine = c.running ? read.machine : null
   const noReport = c.running ? Math.max(machine?.unread ?? 0, c.unreported) : 0
   if (c.remote && !machine) return { cpu: null, mem: null, noReport }
+  // Nothing of it read and its sessions said to have given no figure: the words say it, with no dashes beside them.
+  if (c.remote && noReport > 0 && !machine!.helper.cpu && machine!.helper.mem === null && machine!.sessions.every((s) => s.cpu === null && s.mem === null)) return { cpu: null, mem: null, noReport }
   const app = c.remote ? null : addUsage([read.app?.main, read.app?.window, read.app?.gpu])
   const total = addUsage([app, machine?.helper, ...(machine?.sessions ?? [])])
   return {

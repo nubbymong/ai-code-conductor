@@ -211,7 +211,7 @@ describe('one card for each machine, this computer first', () => {
     const c = await render('advanced')
     const card = byId(c, 'services-helper-local')!
     const rows = (group: string) => all(byId(card, `svc-helper-this-computer-usage-${group}`)!, '.svc-use-r').map((r) => [text(q(r, '.svc-use-l, .svc-use-n')), text(q(r, '[data-cell="cpu"]')), text(q(r, '[data-cell="mem"]'))])
-    expect(text(byId(card, 'svc-helper-this-computer-usage-head'))).toMatch(/^Read \d\d:\d\d:\d\d\s?CPU\s?Memory$/)
+    expect(text(byId(card, 'svc-helper-this-computer-usage-head'))).toMatch(/^Read ?\d\d:\d\d:\d\d ?CPU ?Memory$/)
     expect(rows('app')).toEqual([['AICC app', '4.0%', '1.9 GB'], ['main', '1.3%', '377 MB'], ['window', '2.1%', '950 MB'], ['GPU', '0.6%', '647 MB']])
     expect(rows('helper')).toEqual([['Helper', '0.4%', '63 MB']])
     // The sidebar's order (App Dev first), whatever order main read them in.
@@ -260,7 +260,7 @@ describe('one card for each machine, this computer first', () => {
 
   it('every part is on the page once: no test id twice, no service row twice, no session line twice', async () => {
     const c = await render('advanced')
-    const ids = all(c, '[data-testid]').map((el) => el.getAttribute('data-testid')!).filter((id) => !id.startsWith('services-spark') && id !== 'services-helper-machine')
+    const ids = all(c, '[data-testid]').map((el) => el.getAttribute('data-testid')!).filter((id) => !id.startsWith('services-spark') && id !== 'services-helper-machine' && id !== 'machine-mark')
     expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([])
     expect(all(c, '[data-service-id]').map((el) => el.getAttribute('data-service-id'))).toEqual(['hooks', 'logging', 'tokenomics', 'watchdog', 'mcp'])
     for (const name of ['App Dev', 'Demo Project', 'Build tab', 'Shop tab']) {
@@ -330,15 +330,16 @@ describe('nothing the page showed is lost without a word', () => {
 })
 
 describe('Simple: one small card for each machine', () => {
-  it('name, pill, menu, system and one line of figures; no block, no service row, no week', async () => {
+  it('name, pill, menu, system and one line of figures; every block shut and out of sight, no week', async () => {
     const c = await render('simple')
     const cards = all(c, '.svc-card')
     expect(cards.map((el) => text(q(el, '.svc-name')))).toEqual(['This computer', 'Build box', 'Shop site'])
     expect(cards.map((el) => text(q(el, '[data-stats]')))).toEqual([
       '2 sessions, 6.4% CPU, 2.7 GB', '1 session, 0.3% CPU, 219 MB, reachable', '1 session, 0.1% CPU, 362 MB, reachable',
     ])
-    expect(all(c, '.svc-use')).toEqual([])
-    expect(all(c, '.svc-row')).toEqual([])
+    // What Advanced shows stays in each card, shut and unseen, so the switch of view eases it in and out.
+    expect(all(c, '.svc-card > [data-fold="more"]').map((f) => f.getAttribute('data-open'))).toEqual(['false', 'false', 'false'])
+    expect([...all(c, '.svc-use'), ...all(c, '.svc-row')].map((el) => window.getComputedStyle(el).visibility)).toEqual(new Array(3 + 5).fill('hidden'))
     expect(byId(c, 'services-week')).toBeNull()
     expect(text(byId(c, 'services-standing'))).toBe('all running')
     expect(api.appUsage).toHaveBeenCalledTimes(1)

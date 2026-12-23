@@ -1,22 +1,19 @@
 // @vitest-environment jsdom
 /**
- * Usage in the Services overlay (2.1.3-beta.36, lane SVB), against the
- * approved Services and Sentinel v4 (canvas 2db7e0ab91292cecba6c3577):
+ * What the app and each machine use, in the Services overlay (2.1.3-beta.36, lane SVB; one card for each machine since
+ * 2.1.3-beta.43, #850, the approved Services v2):
  *
- *  - Advanced only: the App head's chevron and each machine card's; in Simple
- *    no chevron and no block, and a read open as Simple is chosen closes;
- *  - one press is one read: one invoke, and still one after a minute (nothing
- *    polls); close then open is a second read with a new time;
- *  - the block opens at once with its groups and no figure; the figures and
- *    the read's time arrive together (data-reading, then data-read);
- *  - a machine lost while its read is under way: the read is dropped and the
- *    block closes; one that has read keeps its figures; a closed card's
- *    chevron is off while its machine cannot be read;
- *  - a figure that was not read is a dash; a session no holder answered for
- *    (no link) is a line of dashes, and the totals add what answered;
- *  - the sessions are named as the sidebar names them, with its colour: This
- *    computer's through its held sessions, a machine's by the helper's id of
- *    each remote tab (the same SHA-256 main makes);
+ *  - opening the page makes one read for each card, in both views; this computer's also reads the app's own; nothing
+ *    polls, and switching the view reads nothing again;
+ *  - the blocks stand at once with every line and no figure; a card's figures and their time arrive together;
+ *  - closing and opening is a new read; a read still under way when the page closes is dropped; Check now reads that
+ *    card again, its figures standing until the new answer;
+ *  - a machine lost while its read is under way: the read is dropped; one that has read keeps its figures and its
+ *    curves under the time they were read; its link back gets a read of its own;
+ *  - a figure that was not read is a dash; a session no holder answered for (no link) is a line of dashes, and the
+ *    totals add what answered;
+ *  - the sessions are named as the sidebar names them, with its colour: this computer's through its held sessions, a
+ *    machine's by the helper's id of each remote tab (the same SHA-256 main makes);
  *  - the usage code holds no timer of any kind; the no-sentence check holds.
  */
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
@@ -32,8 +29,7 @@ import {
 import type { MachineStatus } from '../../../src/shared/machines'
 import type { RemoteMachineView } from '../../../src/shared/remote-machines'
 import { remoteHeldId } from '../../../src/renderer/components/services/useUsageRead'
-import { addUsage, appUsageGroups, machineUsageGroups, terminalName, uniqueSlugs, usageCells } from '../../../src/renderer/components/services/servicesModel'
-import { SERVICES_CSS } from '../../../src/renderer/components/services/servicesCss'
+import { addUsage, appUsageGroups, machineUsageGroups, terminalName, uniqueSlugs, usageCells, usageTimeText } from '../../../src/renderer/components/services/servicesModel'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import { clearSpawned, markSpawned } from '../../../src/renderer/ptyTracker'
 import { sentencesIn } from './no-sentence-harness'
@@ -92,7 +88,7 @@ const DIAG: DiagnosticsSnapshot = {
   log: [],
 }
 
-const APP: AppUsage = { at: NOW + 6_021_000, main: { cpu: 60, mem: 360 * MB }, window: { cpu: 120, mem: 340 * MB }, gpu: { cpu: null, mem: 108 * MB } }
+const APP: AppUsage = { at: NOW + 6_021_000, main: { cpu: 60, mem: 360 * MB }, window: { cpu: 120, mem: 340 * MB }, gpu: { cpu: null, mem: 108 * MB }, started: NOW - 60_000 }
 
 interface Deferred<T> { promise: Promise<T>; resolve: (v: T) => void }
 function deferred<T>(): Deferred<T> {
@@ -157,6 +153,25 @@ const q = (c: HTMLElement, id: string) => c.querySelector(`[data-testid="${id}"]
 const text = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
 const cells = (el: Element | null | undefined) => [text(el?.querySelector('[data-cell="cpu"]')), text(el?.querySelector('[data-cell="mem"]'))]
 async function advanced(c: HTMLElement): Promise<void> { await click(q(c, 'services-view-advanced')) }
+async function rerender(open: boolean): Promise<void> {
+  await act(async () => { root!.render(React.createElement(ConductorServicesPanel, { open, onClose: () => {} })) })
+  await settle()
+}
+const LAB = 'dev-lab-0001'
+const reads = (api: Api, key: string) => api.machineReads.filter((r) => r.key === key)
+const heldId = (id: string) => 'rm' + createHash('sha256').update(`aicc-remote-session\0${id}`, 'utf8').digest('hex').slice(0, 30)
+const usageOf = (machineKey: string, over: Partial<MachineUsage> = {}): MachineUsage => ({ machine: machineKey, at: NOW, helper: { cpu: 30, mem: 76 * MB }, sessions: [], unread: 0, ...over })
+/** Answers the newest read of a machine (and, for this computer, the app's read it goes with). */
+async function land(api: Api, key: string, over: Partial<MachineUsage> = {}): Promise<void> {
+  await act(async () => {
+    if (key === 'this-computer') api.appReads[api.appReads.length - 1].resolve(APP)
+    const all = reads(api, key)
+    all[all.length - 1].d.resolve(usageOf(key, over))
+  })
+  await settle()
+}
+const sessionLines = (c: HTMLElement, slug: string, kind: 's' | 'm' = 's') => Array.from(c.querySelectorAll(`[data-testid^="svc-helper-${slug}-usage-sessions-${kind}"]`)) as HTMLElement[]
+const names = (list: HTMLElement[]) => list.map((l) => text(l.querySelector('.svc-use-n')))
 
 beforeEach(() => {
   useSessionStore.setState({
@@ -179,195 +194,114 @@ afterEach(async () => {
   clearSpawned('tab-remote-partner')
 })
 
-describe('Advanced only', () => {
-  // The chevrons, the "Helper" word and the usage blocks are always there and the view's switch eases them in and out
-  // (the design: nothing snaps); in Simple they are out of sight, take no room, no focus and no press.
-  const seen = (el: Element) => window.getComputedStyle(el).visibility !== 'hidden'
-
-  it('Simple: the chevrons, the Helper word and the usage blocks are there but out of sight; Advanced: in sight', async () => {
-    mockApi()
-    const c = await render()
-    expect(c.querySelector('[role="dialog"]')?.getAttribute('data-view')).toBe('simple')
-    const chevrons = Array.from(c.querySelectorAll('.svc-exp'))
-    expect(chevrons.map((el) => el.getAttribute('data-testid'))).toEqual(['svc-app-expand', 'svc-helper-this-computer-expand', 'svc-helper-lab-box-expand'])
-    const who = Array.from(c.querySelectorAll('.svc-who'))
-    expect(who).toHaveLength(2)
-    const blocks = Array.from(c.querySelectorAll('.svc-use'))
-    expect(blocks).toHaveLength(3)
-    expect([...chevrons, ...who, ...blocks].map(seen)).toEqual(new Array(8).fill(false))
-    // Closed: no block is open, none holds a read.
-    expect(blocks.every((b) => !b.hasAttribute('data-reading') && !b.hasAttribute('data-read'))).toBe(true)
-    expect(Array.from(c.querySelectorAll('[data-fold="usage"]')).every((f) => f.getAttribute('data-open') === 'false')).toBe(true)
-    // The sections scroll under the head, in both views.
-    expect(q(c, 'svc-main-scroll')).not.toBeNull()
-    await advanced(c)
-    expect(c.querySelector('[role="dialog"]')?.getAttribute('data-view')).toBe('advanced')
-    expect([...chevrons, ...who].map(seen)).toEqual(new Array(5).fill(true))
-    // The same elements: the view's switch mounts and unmounts nothing.
-    expect(Array.from(c.querySelectorAll('.svc-exp'))).toEqual(chevrons)
-    expect(Array.from(c.querySelectorAll('.svc-who'))).toEqual(who)
-    await click(q(c, 'services-view-simple'))
-    expect([...chevrons, ...who].map(seen)).toEqual(new Array(5).fill(false))
-  })
-
-  it('the styles ease the chevrons and the Helper word with the view: width, margin and opacity, then out of reach once they are away', () => {
-    const rule = (selector: string) => new RegExp(selector.replace(/[.[\]()*+?^$|]/g, '\\$&') + ' \\{([^}]*)\\}').exec(SERVICES_CSS)?.[1] ?? ''
-    for (const sel of ['.svc-panel .svc-card .svc-exp', '.svc-panel .svc-label > .svc-exp']) {
-      const simple = rule(sel)
-      expect(simple, sel).toMatch(/max-width: 0;[^}]*overflow: hidden; opacity: 0; visibility: hidden;/)
-      expect(simple, sel).toMatch(/transition: [^;]*max-width var\(--svc-motion\)[^;]*margin var\(--svc-motion\)[^;]*opacity var\(--svc-motion\)[^;]*visibility 0s var\(--svc-motion\)/)
-      const adv = rule(sel.replace('.svc-panel ', '.svc-panel[data-view="advanced"] '))
-      expect(adv, sel).toMatch(/max-width: 20px;[^}]*opacity: 1; visibility: visible;[^}]*visibility 0s;/)
-    }
-    expect(rule('.svc-panel[data-view="advanced"] .svc-card .svc-exp[aria-disabled="true"]')).toMatch(/opacity: \.45;/)
-    const who = rule('.svc-panel .svc-who')
-    expect(who).toMatch(/max-width: 0; margin-right: -12px; overflow: hidden; opacity: 0; visibility: hidden;/)
-    expect(who).toMatch(/transition: max-width var\(--svc-motion\)[^;]*margin-right var\(--svc-motion\)[^;]*opacity var\(--svc-motion\)[^;]*visibility 0s var\(--svc-motion\)/)
-    expect(rule('.svc-panel[data-view="advanced"] .svc-who')).toMatch(/max-width: 44px; margin-right: 0; opacity: 1; visibility: visible;/)
-  })
-
-  it('Advanced: the App head\'s chevron and one on each card, each closed, labelled and pointing at its block; "Helper" leads each card\'s line', async () => {
-    mockApi()
-    const c = await render()
-    await advanced(c)
-    const app = q(c, 'svc-app-expand')!
-    expect(app.getAttribute('aria-label')).toBe('App usage')
-    expect(app.getAttribute('title')).toBe('Usage')
-    expect(app.getAttribute('aria-expanded')).toBe('false')
-    expect(app.getAttribute('aria-controls')).toBe('svc-use-app')
-    expect(c.querySelector('#svc-use-app')).not.toBeNull()
-    const local = q(c, 'svc-helper-this-computer-expand')!
-    expect(local.getAttribute('aria-label')).toBe('This computer usage')
-    expect(local.getAttribute('aria-controls')).toBe('svc-use-this-computer')
-    expect(q(c, 'svc-helper-lab-box-expand')).not.toBeNull()
-    expect(text(q(c, 'svc-helper-this-computer-stats-who'))).toBe('Helper')
-  })
-
-  it('a read open as Simple is chosen closes, and is a new read when opened again', async () => {
-    const api = mockApi()
-    const c = await render()
-    await advanced(c)
-    await click(q(c, 'svc-app-expand'))
-    await act(async () => { api.appReads[0].resolve(APP) })
-    await settle()
-    await click(q(c, 'services-view-simple'))
-    // Its block is shut (it eases away with the view) and holds no read.
-    expect(q(c, 'svc-app-expand')!.getAttribute('aria-expanded')).toBe('false')
-    expect(c.querySelector('[data-usage-host] [data-fold="usage"]')?.getAttribute('data-open')).toBe('false')
-    expect(q(c, 'svc-app-usage')!.hasAttribute('data-read')).toBe(false)
-    await advanced(c)
-    expect(q(c, 'svc-app-expand')!.getAttribute('aria-expanded')).toBe('false')
-    await click(q(c, 'svc-app-expand'))
-    expect(api.appUsage).toHaveBeenCalledTimes(2)
-  })
-})
-
-describe('one press, one read', () => {
-  it('a block that is shut keeps what it showed while it eases away (nothing blanks as it goes); opened again it is a new read, blank until it answers', async () => {
-    const api = mockApi()
-    const c = await render()
-    await advanced(c)
-    await click(q(c, 'svc-app-expand'))
-    await act(async () => { api.appReads[0].resolve(APP) })
-    await settle()
-    const read = text(q(c, 'svc-app-usage-time'))
-    expect(read).toMatch(/^\d\d:\d\d:\d\d$/)
-    await click(q(c, 'svc-app-expand'))
-    const fold = c.querySelector('[data-usage-host] [data-fold="usage"]')!
-    expect(fold.getAttribute('data-open')).toBe('false')
-    expect(q(c, 'svc-app-usage')!.hasAttribute('data-read')).toBe(false)
-    expect(cells(q(c, 'svc-app-usage-app-main'))).toEqual(['0.6%', '360 MB'])
-    expect(text(q(c, 'svc-app-usage-time'))).toBe(read)
-    // Switching to Simple closes an open read the same way: shut, its figures still there as it eases away.
-    await click(q(c, 'svc-app-expand'))
-    await act(async () => { api.appReads[1].resolve(APP) })
-    await settle()
-    await click(q(c, 'services-view-simple'))
-    expect(fold.getAttribute('data-open')).toBe('false')
-    expect(cells(q(c, 'svc-app-usage-app-main'))).toEqual(['0.6%', '360 MB'])
-    // Opened again: a new read, nothing of the last one.
-    await advanced(c)
-    await click(q(c, 'svc-app-expand'))
-    expect(cells(q(c, 'svc-app-usage-app-main'))).toEqual(['', ''])
-    expect(text(q(c, 'svc-app-usage-time'))).toBe('')
-    expect(q(c, 'svc-app-usage')!.hasAttribute('data-reading')).toBe(true)
-  })
-
-  it('the app: one invoke, the block opens at once with its group and no figure, then the figures and the time together', async () => {
-    const api = mockApi()
-    const c = await render()
-    await advanced(c)
-    await click(q(c, 'svc-app-expand'))
-    expect(api.appUsage).toHaveBeenCalledTimes(1)
-    const block = q(c, 'svc-app-usage')!
-    expect(block.hasAttribute('data-reading')).toBe(true)
-    expect(block.hasAttribute('data-read')).toBe(false)
-    expect(q(c, 'svc-app-expand')!.getAttribute('aria-expanded')).toBe('true')
-    expect(text(q(c, 'svc-app-usage-time'))).toBe('')
-    expect(text(q(c, 'svc-app-usage-app-total'))).toBe('AICC app')
-    expect(cells(q(c, 'svc-app-usage-app-main'))).toEqual(['', ''])
-    await act(async () => { api.appReads[0].resolve(APP) })
-    await settle()
-    expect(block.hasAttribute('data-reading')).toBe(false)
-    expect(block.hasAttribute('data-read')).toBe(true)
-    expect(text(q(c, 'svc-app-usage-time'))).toMatch(/^\d\d:\d\d:\d\d$/)
-    expect(cells(q(c, 'svc-app-usage-app-total'))).toEqual(['1.8%', '808 MB'])
-    expect(cells(q(c, 'svc-app-usage-app-main'))).toEqual(['0.6%', '360 MB'])
-    expect(cells(q(c, 'svc-app-usage-app-window'))).toEqual(['1.2%', '340 MB'])
-    // A figure that was not read is a dash.
-    expect(cells(q(c, 'svc-app-usage-app-gpu'))).toEqual(['-', '108 MB'])
-  })
-
-  it('still one read after a minute open: nothing polls', async () => {
+describe('one read for each card, as the page opens', () => {
+  it('both views read: the app once and each linked machine once; switching the view reads nothing again, and nothing polls', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: false })
     const api = mockApi()
     const c = await render()
+    expect(c.querySelector('[role="dialog"]')?.getAttribute('data-view')).toBe('simple')
+    expect([api.appUsage.mock.calls.length, api.machineUsage.mock.calls.map((x) => x[0])]).toEqual([1, ['this-computer', LAB]])
+    await land(api, 'this-computer')
     await advanced(c)
-    await click(q(c, 'svc-app-expand'))
-    await click(q(c, 'svc-helper-this-computer-expand'))
+    await click(q(c, 'services-view-simple'))
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
     await settle()
-    expect(api.appUsage).toHaveBeenCalledTimes(1)
-    expect(api.machineUsage).toHaveBeenCalledTimes(1)
+    expect([api.appUsage.mock.calls.length, api.machineUsage.mock.calls.length]).toEqual([1, 2])
   })
 
-  it('the App head\'s whole line opens it in Advanced; close then open is a second read', async () => {
+  it('the blocks are there in Simple, shut and out of sight, and open in Advanced, with no arrow to open them', async () => {
+    mockApi()
+    const c = await render()
+    const blocks = Array.from(c.querySelectorAll('.svc-use'))
+    expect(blocks).toHaveLength(2)
+    const seen = (el: Element) => window.getComputedStyle(el).visibility !== 'hidden'
+    expect(blocks.map(seen)).toEqual([false, false])
+    await advanced(c)
+    expect(Array.from(c.querySelectorAll('.svc-use'))).toEqual(blocks)
+    expect(blocks.map(seen)).toEqual([true, true])
+    expect(c.querySelector('[aria-label$="usage"], [title="Usage"]')).toBeNull()
+  })
+
+  it('a card stands at once with every line and no figure; its figures and their time arrive together', async () => {
     const api = mockApi()
     const c = await render()
     await advanced(c)
-    await click(c.querySelector('[data-testid="svc-app-head"] .svc-label-t'))
-    expect(api.appUsage).toHaveBeenCalledTimes(1)
-    await click(q(c, 'svc-app-expand'))
-    expect(q(c, 'svc-app-expand')!.getAttribute('aria-expanded')).toBe('false')
-    expect(api.appUsage).toHaveBeenCalledTimes(1)
-    await click(q(c, 'svc-app-expand'))
-    expect(api.appUsage).toHaveBeenCalledTimes(2)
-    // The first read's answer, late, is not drawn over the second's wait.
+    const block = q(c, 'svc-helper-this-computer-usage')!
+    expect(block.hasAttribute('data-reading')).toBe(true)
+    expect(text(q(c, 'svc-helper-this-computer-usage-time'))).toBe('')
+    expect(text(q(c, 'svc-helper-this-computer-usage-app-total'))).toBe('AICC app')
+    expect(cells(q(c, 'svc-helper-this-computer-usage-app-main'))).toEqual(['', ''])
+    expect(cells(q(c, 'svc-helper-this-computer-usage-helper-total'))).toEqual(['', ''])
+    expect(text(c.querySelector('[data-helper="this-computer"] [data-stats]'))).toBe('2 sessions')
+    // The app's answer alone draws nothing: the card's figures come together.
     await act(async () => { api.appReads[0].resolve(APP) })
     await settle()
-    expect(q(c, 'svc-app-usage')!.hasAttribute('data-reading')).toBe(true)
+    expect(cells(q(c, 'svc-helper-this-computer-usage-app-main'))).toEqual(['', ''])
+    await act(async () => { reads(api, 'this-computer')[0].d.resolve(usageOf('this-computer')) })
+    await settle()
+    expect(block.hasAttribute('data-reading')).toBe(false)
+    // The older of the two reads says how old they are.
+    expect(text(q(c, 'svc-helper-this-computer-usage-time'))).toBe(usageTimeText(NOW))
+    expect(cells(q(c, 'svc-helper-this-computer-usage-app-total'))).toEqual(['1.8%', '808 MB'])
+    expect(cells(q(c, 'svc-helper-this-computer-usage-app-main'))).toEqual(['0.6%', '360 MB'])
+    expect(cells(q(c, 'svc-helper-this-computer-usage-app-window'))).toEqual(['1.2%', '340 MB'])
+    // A figure that was not read is a dash.
+    expect(cells(q(c, 'svc-helper-this-computer-usage-app-gpu'))).toEqual(['-', '108 MB'])
+    expect(cells(q(c, 'svc-helper-this-computer-usage-helper-total'))).toEqual(['0.3%', '76 MB'])
   })
 
-  it('a machine card: its key is read, the helper then the sessions, named as the sidebar names them; a session with no link is a line of dashes', async () => {
+  it('a read that fails draws a dash in each figure, never a 0 or an error', async () => {
+    const api = mockApi()
+    api.machineUsage.mockImplementation((key: string) => (key === LAB ? Promise.reject(new Error('no link')) : new Promise(() => {})))
+    const c = await render()
+    await advanced(c)
+    expect(cells(q(c, 'svc-helper-lab-box-usage-helper-total'))).toEqual(['-', '-'])
+    expect(text(c.querySelector('[data-helper="dev-lab-0001"] [data-stats]'))).toBe('1 session, - CPU, -, reachable')
+    expect(text(c.querySelector('[role="dialog"]'))).not.toContain('no link')
+  })
+
+  it('closing and opening is a new read; the first read\'s late answer is not drawn', async () => {
     const api = mockApi()
     const c = await render()
     await advanced(c)
-    await click(q(c, 'svc-helper-this-computer-expand'))
+    await rerender(false)
+    await rerender(true)
+    expect([api.appUsage.mock.calls.length, reads(api, LAB).length]).toEqual([2, 2])
+    await act(async () => { reads(api, LAB)[0].d.resolve(usageOf(LAB, { helper: { cpu: 990, mem: 990 * MB } })) })
+    await settle()
+    expect(q(c, 'svc-helper-lab-box-usage')!.hasAttribute('data-reading')).toBe(true)
+    await land(api, LAB)
+    expect(cells(q(c, 'svc-helper-lab-box-usage-helper-total'))).toEqual(['0.3%', '76 MB'])
+  })
+
+  it('Check now reads that card again, and only that card; its figures stand until the new answer', async () => {
+    const api = mockApi()
+    const c = await render()
+    await advanced(c)
+    await land(api, LAB)
+    await click(c.querySelector('[data-helper="dev-lab-0001"] .svc-dots'))
+    await click(document.querySelector('[role="menuitem"]'))
+    expect([reads(api, LAB).length, reads(api, 'this-computer').length, api.appUsage.mock.calls.length]).toEqual([2, 1, 1])
+    expect(cells(q(c, 'svc-helper-lab-box-usage-helper-total'))).toEqual(['0.3%', '76 MB'])
+    expect(q(c, 'svc-helper-lab-box-usage')!.hasAttribute('data-reading')).toBe(false)
+    await land(api, LAB, { helper: { cpu: 500, mem: 80 * MB } })
+    expect(cells(q(c, 'svc-helper-lab-box-usage-helper-total'))).toEqual(['5.0%', '80 MB'])
+  })
+
+  it('a machine card: the helper then the sessions, named as the sidebar names them; a session with no link is a line of dashes', async () => {
+    const api = mockApi()
+    const c = await render()
+    await advanced(c)
     expect(api.machineUsage).toHaveBeenCalledWith('this-computer')
-    // The card itself did not toggle from the chevron's press.
-    expect(c.querySelector('[data-helper="this-computer"]')?.getAttribute('aria-current')).toBeNull()
     expect(text(q(c, 'svc-helper-this-computer-usage-helper-total'))).toBe('Helper')
     expect(text(q(c, 'svc-helper-this-computer-usage-sessions-total'))).toBe('Sessions')
     // Under way, the block stands at its height: each session the app knows is a line, named, with no figure.
-    const lines = () => Array.from(c.querySelectorAll('[data-testid^="svc-helper-this-computer-usage-sessions-s"]')) as HTMLElement[]
-    expect(lines().map((l) => text(l.querySelector('.svc-use-n')))).toEqual(['App Dev', 'Docs'])
+    const lines = () => sessionLines(c, 'this-computer')
+    expect(names(lines())).toEqual(['App Dev', 'Docs'])
     expect(lines().map((l) => cells(l))).toEqual([['', ''], ['', '']])
     expect(lines()[0].style.getPropertyValue('--own')).not.toBe('')
     const reading = lines()[0]
-    await act(async () => {
-      api.machineReads[0].d.resolve({ machine: 'this-computer', at: NOW, helper: { cpu: 30, mem: 76 * MB }, sessions: [{ session: LOCAL_SID, cpu: 640, mem: 1.2 * 1024 * MB }], unread: 0 })
-    })
-    await settle()
+    await land(api, 'this-computer', { sessions: [{ session: LOCAL_SID, cpu: 640, mem: 1.2 * 1024 * MB }] })
     // The answer fills the line in place; the second session, with no answer, is a line of dashes.
     expect(q(c, 'svc-helper-this-computer-usage-sessions-s0')).toBe(reading)
     expect(cells(q(c, 'svc-helper-this-computer-usage-helper-total'))).toEqual(['0.3%', '76 MB'])
@@ -384,19 +318,11 @@ describe('one press, one read', () => {
     const api = mockApi()
     const c = await render()
     await advanced(c)
-    await click(q(c, 'svc-helper-lab-box-expand'))
-    expect(api.machineUsage).toHaveBeenCalledWith('dev-lab-0001')
-    const held = (id: string) => 'rm' + createHash('sha256').update(`aicc-remote-session\0${id}`, 'utf8').digest('hex').slice(0, 30)
-    await act(async () => {
-      api.machineReads[0].d.resolve({ machine: 'dev-lab-0001', at: NOW, helper: { cpu: 0, mem: 13 * MB }, sessions: [{ session: held('tab-remote'), cpu: 5, mem: 20 * MB }, { session: held('tab-remote-partner'), cpu: 1, mem: 4 * MB }, { session: held('tab-gone'), cpu: 1, mem: 1 * MB }], unread: 0 })
-    })
-    await settle()
-    expect(text(q(c, 'svc-helper-lab-box-usage-sessions-s0').querySelector('.svc-use-n'))).toBe('Lab Tab')
-    expect(text(q(c, 'svc-helper-lab-box-usage-sessions-s1').querySelector('.svc-use-n'))).toBe('Lab Tab terminal')
-    // A holder no tab of the app names: a session, by that word.
-    expect(text(q(c, 'svc-helper-lab-box-usage-sessions-s2').querySelector('.svc-use-n'))).toBe('Session')
+    await land(api, LAB, { sessions: [{ session: heldId('tab-remote'), cpu: 5, mem: 20 * MB }, { session: heldId('tab-remote-partner'), cpu: 1, mem: 4 * MB }, { session: heldId('tab-gone'), cpu: 1, mem: 1 * MB }] })
+    // The tab, its partner terminal after it, then what no open tab names, by that word.
+    expect(names(sessionLines(c, 'lab-box'))).toEqual(['Lab Tab', 'Lab Tab terminal', 'Session'])
     // The partner is never counted missing: only the tab itself would be.
-    expect(c.querySelectorAll('[data-testid^="svc-helper-lab-box-usage-sessions-m"]')).toHaveLength(0)
+    expect(sessionLines(c, 'lab-box', 'm')).toHaveLength(0)
   })
 
   it('another machine\'s read under way lists its tab and its partner terminal, named, with no figure; the answer fills them in place', async () => {
@@ -405,16 +331,11 @@ describe('one press, one read', () => {
     const api = mockApi()
     const c = await render()
     await advanced(c)
-    await click(q(c, 'svc-helper-lab-box-expand'))
-    const lines = () => Array.from(c.querySelectorAll('[data-testid^="svc-helper-lab-box-usage-sessions-s"]')) as HTMLElement[]
-    expect(lines().map((l) => text(l.querySelector('.svc-use-n')))).toEqual(['Lab Tab', 'Lab Tab terminal'])
+    const lines = () => sessionLines(c, 'lab-box')
+    expect(names(lines())).toEqual(['Lab Tab', 'Lab Tab terminal'])
     expect(lines().map((l) => cells(l))).toEqual([['', ''], ['', '']])
     const reading = lines()
-    const held = (id: string) => 'rm' + createHash('sha256').update(`aicc-remote-session\0${id}`, 'utf8').digest('hex').slice(0, 30)
-    await act(async () => {
-      api.machineReads[0].d.resolve({ machine: 'dev-lab-0001', at: NOW, helper: { cpu: 0, mem: 13 * MB }, sessions: [{ session: held('tab-remote'), cpu: 5, mem: 20 * MB }, { session: held('tab-remote-partner'), cpu: 1, mem: 4 * MB }], unread: 0 })
-    })
-    await settle()
+    await land(api, LAB, { sessions: [{ session: heldId('tab-remote'), cpu: 5, mem: 20 * MB }, { session: heldId('tab-remote-partner'), cpu: 1, mem: 4 * MB }] })
     expect(lines()).toEqual(reading)
     expect(lines().map((l) => cells(l))).toEqual([['0.1%', '20 MB'], ['0.0%', '4 MB']])
   })
@@ -425,15 +346,10 @@ describe('one press, one read', () => {
     const api = mockApi()
     const c = await render()
     await advanced(c)
-    await click(q(c, 'svc-helper-lab-box-expand'))
-    const lines = () => Array.from(c.querySelectorAll('[data-testid^="svc-helper-lab-box-usage-sessions-s"]')) as HTMLElement[]
-    expect(lines().map((l) => text(l.querySelector('.svc-use-n')))).toEqual(['Lab Tab'])
-    const held = (id: string) => 'rm' + createHash('sha256').update(`aicc-remote-session\0${id}`, 'utf8').digest('hex').slice(0, 30)
+    const lines = () => sessionLines(c, 'lab-box')
+    expect(names(lines())).toEqual(['Lab Tab'])
     const reading = lines()
-    await act(async () => {
-      api.machineReads[0].d.resolve({ machine: 'dev-lab-0001', at: NOW, helper: { cpu: 0, mem: 13 * MB }, sessions: [{ session: held('tab-remote'), cpu: 5, mem: 20 * MB }], unread: 0 })
-    })
-    await settle()
+    await land(api, LAB, { sessions: [{ session: heldId('tab-remote'), cpu: 5, mem: 20 * MB }] })
     expect(lines()).toEqual(reading)
     expect(lines().map((l) => cells(l))).toEqual([['0.1%', '20 MB']])
   })
@@ -444,197 +360,60 @@ describe('one press, one read', () => {
     mockApi()
     const c = await render()
     await advanced(c)
-    await click(q(c, 'svc-helper-lab-box-expand'))
-    const names = Array.from(c.querySelectorAll('[data-testid^="svc-helper-lab-box-usage-sessions-s"] .svc-use-n')).map((n) => text(n))
-    expect(names).toEqual(['Lab Tab'])
+    expect(names(sessionLines(c, 'lab-box'))).toEqual(['Lab Tab'])
   })
 
   it('a machine with no session the app knows of lists none while the read is under way', async () => {
-    mockApi({ machines: () => [{ ...MACHINES()[0], did: 'dev-empty-0001', hostName: 'empty-box', label: 'empty-box', name: 'empty-box', target: 'dev@empty-box:22' }] })
+    mockApi({ machines: () => [{ ...MACHINES()[0], did: LAB, hostName: 'empty-box', label: 'empty-box', name: 'empty-box', target: 'dev@empty-box:22', inUse: 0 }] })
+    useSessionStore.setState({ sessions: [] })
     const c = await render()
     await advanced(c)
-    await click(q(c, 'svc-helper-empty-box-expand'))
-    expect(c.querySelectorAll('[data-testid^="svc-helper-empty-box-usage-sessions-s"]')).toHaveLength(0)
+    expect(sessionLines(c, 'empty-box')).toHaveLength(0)
     expect(text(q(c, 'svc-helper-empty-box-usage-sessions-total'))).toBe('Sessions')
   })
 })
 
-describe('an opened read comes into view', () => {
-  it('once its block has opened (its transition\'s end), not before, and not when a block closes', async () => {
-    mockApi()
-    const c = await render()
-    await advanced(c)
-    const sc = q(c, 'svc-main-scroll')!
-    const scrollTo = vi.fn()
-    ;(sc as unknown as { scrollTo: typeof scrollTo }).scrollTo = scrollTo
-    const card = c.querySelector('[data-helper="dev-lab-0001"]') as HTMLElement
-    const fold = card.querySelector('[data-fold="usage"]') as HTMLElement
-    const rect = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 0, width: 0, height: bottom - top, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
-    sc.getBoundingClientRect = () => rect(0, 300)
-    card.getBoundingClientRect = () => rect(250, 400)
-    // The fold opens with a transition.
-    const real = window.getComputedStyle.bind(window)
-    vi.spyOn(window, 'getComputedStyle').mockImplementation((el: Element, p?: string | null) => (el === fold ? ({ transitionDuration: '0.22s' } as CSSStyleDeclaration) : real(el, p)))
-    const ended = async (el: HTMLElement, propertyName: string) => {
-      const e = new Event('transitionend', { bubbles: true })
-      Object.defineProperty(e, 'propertyName', { value: propertyName })
-      await act(async () => { el.dispatchEvent(e) })
-    }
-    await click(q(c, 'svc-helper-lab-box-expand'))
-    expect(fold.getAttribute('data-open')).toBe('true')
-    expect(scrollTo).not.toHaveBeenCalled()
-    await ended(fold, 'opacity')
-    expect(scrollTo).not.toHaveBeenCalled()
-    // Another block's end (This computer's open card) is not this one's.
-    const other = c.querySelector('[data-helper="this-computer"] [data-fold="more"]') as HTMLElement
-    expect(other.getAttribute('data-open')).toBe('true')
-    await ended(other, 'grid-template-rows')
-    expect(scrollTo).not.toHaveBeenCalled()
-    await ended(fold, 'grid-template-rows')
-    // Its bottom 400 against the box's 300 less 12: 112 down.
-    expect(scrollTo).toHaveBeenCalledTimes(1)
-    expect(scrollTo).toHaveBeenCalledWith({ top: 112, behavior: 'smooth' })
-    await ended(fold, 'grid-template-rows')
-    expect(scrollTo).toHaveBeenCalledTimes(1)
-    // Closed, then its fold's end: nothing moves.
-    await click(q(c, 'svc-helper-lab-box-expand'))
-    await ended(fold, 'grid-template-rows')
-    expect(scrollTo).toHaveBeenCalledTimes(1)
-    // Opened and closed again before its block had opened: nothing moves either.
-    await click(q(c, 'svc-helper-lab-box-expand'))
-    await click(q(c, 'svc-helper-lab-box-expand'))
-    await ended(fold, 'grid-template-rows')
-    expect(scrollTo).toHaveBeenCalledTimes(1)
-  })
-})
+describe('a machine whose link comes and goes', () => {
+  /** The next reports, a little past ten seconds on. */
+  const tick = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(10_600) }); await settle() }
 
-describe('an opened read whose answer changes its lines comes into view once more', () => {
-  const held = (id: string) => 'rm' + createHash('sha256').update(`aicc-remote-session\0${id}`, 'utf8').digest('hex').slice(0, 30)
-  const answer = (sessions: string[]): MachineUsage => ({ machine: 'dev-lab-0001', at: NOW, helper: { cpu: 0, mem: 13 * MB }, sessions: sessions.map((session) => ({ session, cpu: 5, mem: 20 * MB })), unread: 0 })
-  const ended = async (el: HTMLElement) => {
-    const e = new Event('transitionend', { bubbles: true })
-    Object.defineProperty(e, 'propertyName', { value: 'grid-template-rows' })
-    await act(async () => { el.dispatchEvent(e) })
-  }
-  /** The lab machine's card in a box 0 to 300 tall; the card ends where `bottom` says.
-   *  jsdom resolves the panel's own transition (0.22 s), so the first reveal waits for
-   *  the fold's transitionend: fired here unless `settled` is false. */
-  async function open(bottom: number, settled = true) {
-    // The remote tab's partner terminal runs, so the block opens with two known lines (its tab, then the partner).
-    markSpawned('tab-remote-partner')
-    const api = mockApi()
-    const c = await render()
-    await advanced(c)
-    const sc = q(c, 'svc-main-scroll')!
-    const scrollTo = vi.fn()
-    ;(sc as unknown as { scrollTo: typeof scrollTo }).scrollTo = scrollTo
-    const card = c.querySelector('[data-helper="dev-lab-0001"]') as HTMLElement
-    const fold = card.querySelector('[data-fold="usage"]') as HTMLElement
-    const rect = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 0, width: 0, height: bottom - top, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
-    sc.getBoundingClientRect = () => rect(0, 300)
-    card.getBoundingClientRect = () => rect(150, bottom)
-    await click(q(c, 'svc-helper-lab-box-expand'))
-    if (settled) await ended(fold)
-    return { api, c, scrollTo, fold }
-  }
-  const land = async (api: Api, sessions: string[], read = 0) => {
-    await act(async () => { api.machineReads[read].d.resolve(answer(sessions)) })
-    await settle()
-  }
-
-  it('the answer has more lines than the block opened with, and its end is below the box: it is shown again', async () => {
-    const { api, scrollTo } = await open(400)
-    // The block opened with the two known lines and was shown: 400 less the box's 300 and 12.
-    expect(scrollTo).toHaveBeenCalledTimes(1)
-    expect(scrollTo).toHaveBeenLastCalledWith({ top: 112, behavior: 'smooth' })
-    // Three answered lines and the tab that did not answer: four lines against two.
-    await land(api, [held('tab-remote-partner'), 'rm' + 'a'.repeat(30), 'rm' + 'b'.repeat(30)])
-    expect(scrollTo).toHaveBeenCalledTimes(2)
-    expect(scrollTo).toHaveBeenLastCalledWith({ top: 112, behavior: 'smooth' })
-  })
-
-  it('the answer has the lines the block opened with: nothing moves again', async () => {
-    const { api, scrollTo } = await open(400)
-    expect(scrollTo).toHaveBeenCalledTimes(1)
-    await land(api, [held('tab-remote'), held('tab-remote-partner')])
-    expect(scrollTo).toHaveBeenCalledTimes(1)
-  })
-
-  it('the lines change but the card ends inside the box: nothing moves', async () => {
-    const { api, scrollTo } = await open(200)
-    expect(scrollTo).not.toHaveBeenCalled()
-    await land(api, [held('tab-remote-partner'), 'rm' + 'a'.repeat(30), 'rm' + 'b'.repeat(30)])
-    expect(scrollTo).not.toHaveBeenCalled()
-  })
-
-  it('an answer before the block has opened leaves the move to its transition\'s end', async () => {
-    const { api, scrollTo, fold } = await open(400, false)
-    expect(scrollTo).not.toHaveBeenCalled()
-    await land(api, [held('tab-remote-partner'), 'rm' + 'a'.repeat(30), 'rm' + 'b'.repeat(30)])
-    expect(scrollTo).not.toHaveBeenCalled()
-    await ended(fold)
-    expect(scrollTo).toHaveBeenCalledTimes(1)
-  })
-
-  it('a read closed before its answer moves nothing; opened again it is a new read, and its answer moves nothing it should not', async () => {
-    const { api, c, scrollTo, fold } = await open(400)
-    await click(q(c, 'svc-helper-lab-box-expand'))
-    await land(api, [held('tab-remote-partner'), 'rm' + 'a'.repeat(30), 'rm' + 'b'.repeat(30)])
-    expect(scrollTo).toHaveBeenCalledTimes(1)
-    // Opened again: a new read, shown once its block has opened, and its answer (two lines, as it opened with) moves nothing.
-    await click(q(c, 'svc-helper-lab-box-expand'))
-    await ended(fold)
-    expect(scrollTo).toHaveBeenCalledTimes(2)
-    await land(api, [held('tab-remote'), held('tab-remote-partner')], 1)
-    expect(scrollTo).toHaveBeenCalledTimes(2)
-  })
-})
-
-describe('a machine that cannot be read', () => {
-  it('lost while its read is under way: the read is dropped and the block closes', async () => {
+  it('lost while its read is under way: the read is dropped, its figures say dashes, and its late answer is not drawn', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: false })
     let ok = true
     const api = mockApi({ helpers: () => helpersSnap(ok) })
     const c = await render()
     await advanced(c)
-    await click(q(c, 'svc-helper-lab-box-expand'))
-    expect(q(c, 'svc-helper-lab-box-expand')!.getAttribute('aria-expanded')).toBe('true')
-    // The next reports read no link to it: it is on its way back.
     ok = false
-    await act(async () => { await vi.advanceTimersByTimeAsync(10_600) })
+    await tick()
+    expect(c.querySelector('[data-helper="dev-lab-0001"]')?.getAttribute('data-tone')).not.toBe('ok')
+    expect(q(c, 'svc-helper-lab-box-usage')!.hasAttribute('data-reading')).toBe(false)
+    expect(cells(q(c, 'svc-helper-lab-box-usage-helper-total'))).toEqual(['-', '-'])
+    expect(text(q(c, 'svc-helper-lab-box-usage-time'))).toBe('-')
+    expect(names(sessionLines(c, 'lab-box', 'm'))).toEqual(['Lab Tab'])
+    await act(async () => { reads(api, LAB)[0].d.resolve(usageOf(LAB)) })
     await settle()
-    const btn = q(c, 'svc-helper-lab-box-expand')!
-    expect(c.querySelector('[data-helper="dev-lab-0001"] .svc-st')?.closest('[data-tone]')?.getAttribute('data-tone')).not.toBe('ok')
-    expect(btn.getAttribute('aria-expanded')).toBe('false')
-    // Closed while it cannot be read: its chevron is off, and a press reads nothing.
-    expect(btn.getAttribute('aria-disabled')).toBe('true')
-    await click(btn)
-    expect(api.machineUsage).toHaveBeenCalledTimes(1)
-    // The dropped read's answer is not drawn.
-    await act(async () => { api.machineReads[0].d.resolve({ machine: 'dev-lab-0001', at: NOW, helper: { cpu: 0, mem: 1 }, sessions: [], unread: 0 }) })
-    await settle()
-    expect(q(c, 'svc-helper-lab-box-expand')!.getAttribute('aria-expanded')).toBe('false')
+    expect(cells(q(c, 'svc-helper-lab-box-usage-helper-total'))).toEqual(['-', '-'])
+    expect(reads(api, LAB)).toHaveLength(1)
   })
 
-  it('lost after it read: the open block keeps its figures and can still be closed', async () => {
+  it('lost after it read: it keeps its figures and curves under the time they were read, and says none on its line; its link back gets a read of its own', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: false })
     let ok = true
     const api = mockApi({ helpers: () => helpersSnap(ok) })
     const c = await render()
     await advanced(c)
-    await click(q(c, 'svc-helper-lab-box-expand'))
-    await act(async () => { api.machineReads[0].d.resolve({ machine: 'dev-lab-0001', at: NOW, helper: { cpu: 10, mem: 13 * MB }, sessions: [], unread: 0 }) })
-    await settle()
+    await land(api, LAB, { helper: { cpu: 10, mem: 13 * MB } })
     ok = false
-    await act(async () => { await vi.advanceTimersByTimeAsync(10_600) })
-    await settle()
-    const btn = q(c, 'svc-helper-lab-box-expand')!
-    expect(btn.getAttribute('aria-expanded')).toBe('true')
-    expect(btn.getAttribute('aria-disabled')).toBeNull()
+    await tick()
+    const card = () => c.querySelector('[data-helper="dev-lab-0001"]') as HTMLElement
     expect(cells(q(c, 'svc-helper-lab-box-usage-helper-total'))).toEqual(['0.1%', '13 MB'])
-    await click(btn)
-    expect(btn.getAttribute('aria-expanded')).toBe('false')
-    expect(btn.getAttribute('aria-disabled')).toBe('true')
+    expect(text(q(c, 'svc-helper-lab-box-usage-time'))).toBe(usageTimeText(NOW))
+    expect(card().querySelector('[data-testid="services-spark-cpu"]')).not.toBeNull()
+    expect(text(card().querySelector('[data-stats]'))).not.toMatch(/CPU|MB/)
+    expect(reads(api, LAB)).toHaveLength(1)
+    ok = true
+    await tick()
+    expect(reads(api, LAB)).toHaveLength(2)
   })
 })
 
@@ -687,20 +466,13 @@ describe('the model and the code', () => {
     expect(main).toContain("return `rm${createHash('sha256').update(`aicc-remote-session\\0${appPtyId}`, 'utf8').digest('hex').slice(0, 30)}`")
   })
 
-  it('ids are unique: machines whose names read the same get -2, -3, and each chevron points at its own block', async () => {
+  it('ids are unique: machines whose names read the same get -2, -3, each with its own block', async () => {
     expect(uniqueSlugs(['a', 'b', 'a', 'a', 'a-2'])).toEqual(['a', 'b', 'a-2', 'a-3', 'a-2-2'])
     const twin = (did: string, hostName: string): RemoteMachineView => ({ ...MACHINES()[0], did, hostName, label: hostName, name: hostName })
     mockApi({ machines: () => [twin('dev-twin-0001', 'Build Box'), twin('dev-twin-0002', 'build-box')] })
     const c = await render()
     await advanced(c)
-    const ids = Array.from(c.querySelectorAll('[id^="svc-use-"]')).map((el) => el.id)
-    expect(new Set(ids).size).toBe(ids.length)
-    const chevrons = ['svc-helper-build-box-expand', 'svc-helper-build-box-2-expand'].map((id) => q(c, id))
-    expect(chevrons.every((el) => el !== null)).toBe(true)
-    const controls = chevrons.map((el) => el!.getAttribute('aria-controls'))
-    expect(controls).toEqual(['svc-use-build-box', 'svc-use-build-box-2'])
-    for (const id of controls) expect(c.querySelectorAll(`#${id}`)).toHaveLength(1)
-    expect(q(c, 'svc-helper-build-box-2-usage')).not.toBeNull()
+    for (const id of ['svc-helper-build-box-usage', 'svc-helper-build-box-2-usage']) expect(c.querySelectorAll(`[data-testid="${id}"]`)).toHaveLength(1)
   })
 
   it('a tab that is gone leaves the helper-id cache: the ids are kept for the remote tabs open now', async () => {
@@ -727,22 +499,20 @@ describe('the model and the code', () => {
   })
 
   it('the usage code holds no timer of any kind', () => {
-    for (const file of ['src/renderer/components/services/useUsageRead.ts', 'src/renderer/components/services/UsageBlock.tsx']) {
+    for (const file of ['src/renderer/components/services/useUsageRead.ts', 'src/renderer/components/services/MachineCard.tsx']) {
       const src = readFileSync(resolve(__dirname, '../../..', file), 'utf8')
       expect(src, file).not.toMatch(/setInterval|setTimeout|requestAnimationFrame|requestIdleCallback/)
     }
   })
 
-  it('a press sets no timer: the open reads leave as many timers as there were', async () => {
+  it('the reads set no timer: answered, they leave as many timers as there were', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: false })
     const api = mockApi()
     const c = await render()
     await advanced(c)
     const before = vi.getTimerCount()
-    await click(q(c, 'svc-app-expand'))
-    await click(q(c, 'svc-helper-this-computer-expand'))
-    await act(async () => { api.appReads[0].resolve(APP) })
-    await settle()
+    await land(api, 'this-computer')
+    await land(api, LAB)
     expect(vi.getTimerCount()).toBe(before)
   })
 
@@ -750,13 +520,7 @@ describe('the model and the code', () => {
     const api = mockApi()
     const c = await render()
     await advanced(c)
-    await click(q(c, 'svc-app-expand'))
-    await click(q(c, 'svc-helper-this-computer-expand'))
-    await act(async () => {
-      api.appReads[0].resolve(APP)
-      api.machineReads[0].d.resolve({ machine: 'this-computer', at: NOW, helper: { cpu: 30, mem: 76 * MB }, sessions: [{ session: LOCAL_SID, cpu: 640, mem: 1.2 * 1024 * MB }], unread: 0 })
-    })
-    await settle()
+    await land(api, 'this-computer', { sessions: [{ session: LOCAL_SID, cpu: 640, mem: 1.2 * 1024 * MB }] })
     expect(sentencesIn(c.querySelector('[role="dialog"]')!, ['App Dev', 'Docs', 'This computer', 'lab-box', 'AICC'])).toEqual([])
   })
 })
@@ -781,15 +545,11 @@ describe('this computer\'s keepers (2.1.3-beta.38)', () => {
     const api = mockApi({ status: keepers })
     const c = await render()
     await advanced(c)
-    await click(q(c, 'svc-helper-this-computer-expand'))
-    const lines = () => Array.from(c.querySelectorAll('[data-testid^="svc-helper-this-computer-usage-sessions-s"]')) as HTMLElement[]
-    // Under way: each keeper is a line, named, with no figure.
-    expect(lines().map((l) => text(l.querySelector('.svc-use-n')))).toEqual(['App Dev', 'Release notes'])
+    const lines = () => sessionLines(c, 'this-computer')
+    // Under way: each keeper is a line, named, with no figure; a tab's first, what no open tab names last.
+    expect(names(lines())).toEqual(['App Dev', 'Release notes'])
     expect(lines().map((l) => cells(l))).toEqual([['', ''], ['', '']])
-    await act(async () => {
-      api.machineReads[0].d.resolve({ machine: 'this-computer', at: NOW, helper: { cpu: 30, mem: 76 * MB }, sessions: [{ session: AGENT, cpu: 640, mem: 512 * MB }, { session: KEPT, cpu: 10, mem: 256 * MB }], unread: 0 })
-    })
-    await settle()
+    await land(api, 'this-computer', { sessions: [{ session: AGENT, cpu: 640, mem: 512 * MB }, { session: KEPT, cpu: 10, mem: 256 * MB }] })
     expect(lines().map((l) => [text(l.querySelector('.svc-use-n')), ...cells(l)])).toEqual([['App Dev', '6.4%', '512 MB'], ['Release notes', '0.1%', '256 MB']])
     expect(c.querySelectorAll('[data-testid^="svc-helper-this-computer-usage-sessions-m"]')).toHaveLength(0)
     expect(sentencesIn(c.querySelector('[role="dialog"]')!, ['App Dev', 'Release notes', 'Docs', 'This computer', 'lab-box', 'AICC'])).toEqual([])
@@ -799,11 +559,7 @@ describe('this computer\'s keepers (2.1.3-beta.38)', () => {
     const api = mockApi({ status: keepers })
     const c = await render()
     await advanced(c)
-    await click(q(c, 'svc-helper-this-computer-expand'))
-    await act(async () => {
-      api.machineReads[0].d.resolve({ machine: 'this-computer', at: NOW, helper: { cpu: 30, mem: 76 * MB }, sessions: [{ session: AGENT, cpu: 640, mem: 512 * MB }], unread: 0 })
-    })
-    await settle()
+    await land(api, 'this-computer', { sessions: [{ session: AGENT, cpu: 640, mem: 512 * MB }] })
     const missed = q(c, 'svc-helper-this-computer-usage-sessions-m0')!
     expect(text(missed.querySelector('.svc-use-n'))).toBe('Release notes')
     expect(cells(missed)).toEqual(['-', '-'])
