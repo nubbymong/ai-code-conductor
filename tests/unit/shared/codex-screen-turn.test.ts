@@ -362,3 +362,39 @@ describe('the messages above the prompt that are a text (codexSentCount)', () =>
     expect(codexSentCount([plain('  nothing here')], 'x')).toBe(0)
   })
 })
+
+// 2.1.3-beta.43: the rows of macOS, Codex 0.157.1, as probe P19 recorded them (CI run 51388619486, probe-p19-macos-latest:
+// launches queue-reply, queue-enter and queue-tab): the composer rows, what stands above them and under them.
+describe('a draft after the reply, and one sent or queued mid-reply, as recorded on macOS', () => {
+  const at = (launch: string) => plain(`  p19-probe default ${DOT} /private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/p19-KgZeiq/codex-pty-${launch}-1/work`)
+  const WARNING = plain(`${' '.repeat(95)}${String.fromCharCode(0x26a0)} 1 warning ${DOT} f2 to view`)
+  const SHORTCUTS = plain(`  ? for shortcuts${' '.repeat(78)}${String.fromCharCode(0x26a0)} 1 warning ${DOT} f2 to view`)
+  const BULLET = String.fromCharCode(0x2022)
+  const ITEM = `  ${String.fromCharCode(0x21b3)} ${DRAFT}`
+  const under = (launch: string) => [EMPTY, at(launch), SHORTCUTS]
+  const line = plain('  p19 line 048 of 300: the quick brown fox jumps over the lazy dog')
+
+  it('after the reply the draft still stands and the prompt reads ready, so its Enter follows', () => {
+    const screen = [plain('  p19 line 300 of 300: the quick brown fox jumps over the lazy dog'), plain(`${P} ${DRAFT}`), at('queue-reply'), WARNING]
+    expect(readCodexScreen(screen, null, { title: 'work' })).toEqual({ screen: 'ready', text: DRAFT })
+    expect(codexTextTyped(screen, DRAFT, null, 'work')).toBe(true)
+    expect(codexSentCount(screen, DRAFT)).toBe(0)
+  })
+
+  it('Enter mid-reply: the message waits for the next tool call, and counts as sent', () => {
+    const screen = [line, plain(`${BULLET} Messages to be submitted after next tool call (press esc to interrupt and send immediately)`), plain(ITEM), ...under('queue-enter')]
+    expect(codexSentCount(screen, DRAFT)).toBe(1)
+    expect(codexSentCount(screen, 'p19 queued')).toBe(0)
+  })
+
+  it('Tab mid-reply: the message is queued, the hint under it no part of it', () => {
+    const screen = [line, plain(`${BULLET} Queued follow-up inputs`), plain(ITEM), plain(`    ${String.fromCharCode(0x2325)}+${String.fromCharCode(0x2191)} edit last queued message`), ...under('queue-tab')]
+    expect(codexSentCount(screen, DRAFT)).toBe(1)
+  })
+
+  it('two queued messages are two, and a longer one is another text', () => {
+    const queued = (rows: ScreenLine[]) => [plain(`${BULLET} Queued follow-up inputs`), ...rows, ...under('queue-tab')]
+    expect(codexSentCount(queued([plain(ITEM), plain(ITEM)]), DRAFT)).toBe(2)
+    expect(codexSentCount(queued([plain(ITEM), plain('    and more')]), DRAFT)).toBe(0)
+  })
+})

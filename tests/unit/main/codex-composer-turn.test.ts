@@ -73,7 +73,7 @@ interface Options {
   queueRow?: string
   /** The rows of sent messages stand above the composer, wrapped at this many
    *  characters; `earlier` were sent before the test began. */
-  history?: { wrap: number; earlier?: string[] }
+  history?: { wrap: number; earlier?: string[]; pending?: boolean }
 }
 
 // With the blank rows a real screen has round a row of the history.
@@ -109,7 +109,8 @@ function codex(o: Options = {}) {
       if (halfReads >= o.half.from && halfReads <= o.half.to) return o.half.rows ?? HALF
     }
     const head = [plain('  p11 reply')]
-    if (o.history) {
+    if (o.history?.pending) head.push(...sent.map((m) => plain(`  ${String.fromCharCode(0x21b3)} ${m.text}`)))
+    else if (o.history) {
       const wrap = o.history.wrap
       for (const message of [...(o.history.earlier ?? []), ...sent.map((m) => m.text)]) {
         const words = message.split(' ')
@@ -972,6 +973,12 @@ describe('a text written into a reply the screen does not show (macOS)', () => {
 
   it('and sent by the user beside that earlier one: delivered', async () => {
     const s = codex({ unseen: true, turnEndsAt: 600_000, history: { ...history, earlier: [HELD] } })
+    expect(await held(s, {}, then(s, [2_000, () => s.userPressesNow(ENTER)]))).toEqual({ delivered: true })
+    expect(s.writes).toEqual([HELD])
+  })
+
+  it('sent by the user into the running turn, drawn in the list of messages waiting: delivered', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000, history: { ...history, pending: true } })
     expect(await held(s, {}, then(s, [2_000, () => s.userPressesNow(ENTER)]))).toEqual({ delivered: true })
     expect(s.writes).toEqual([HELD])
   })
