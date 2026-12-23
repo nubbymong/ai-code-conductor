@@ -1268,8 +1268,8 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   let questioned = false
   // A held text gone from the prompt was sent or deleted by the user: only a
   // message of it that was not there before the write says sent.
-  const sentBefore = codexSentCount(atWrite, body)
-  const sentBeforeKept = codexSentCount(atWrite, kept.text)
+  let sentBefore = codexSentCount(atWrite, body)
+  let sentBeforeKept = codexSentCount(atWrite, kept.text)
   const sentAs = (lines: ScreenLine[] | null): ComposerSubmitResult | null => codexSentCount(lines, body) > sentBefore
     ? { delivered: true } : kept.removed > 0 && codexSentCount(lines, kept.text) > sentBeforeKept ? { delivered: true, leftOut: kept.removed } : null
   let emptiedAt: number | null = null
@@ -1304,6 +1304,11 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     // empty (that is being told sent or not), nor once the reply is over and
     // only it is there (its Enter is next).
     const mine = !!box && holdsOnlyOwnText(box, own, folded)
+    // An earlier message of the same words may scroll off while the text is held: never counted as more than is shown.
+    if (mine) {
+      sentBefore = Math.min(sentBefore, codexSentCount(screen.lines, body))
+      sentBeforeKept = Math.min(sentBeforeKept, codexSentCount(screen.lines, kept.text))
+    }
     if (parked && box !== '' && !(mine && !turnRunning(screen, models)) && deps.now() < heldUntil() && deps.whileWaiting && deps.keysWanted?.()) {
       // Taken back first only where nothing of the user's can be cleared with it.
       const takeItBack = mine && userKeys() === keys
