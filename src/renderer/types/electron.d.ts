@@ -391,8 +391,9 @@ export interface ElectronAPI {
     // path (ADR-032).
     /** `nudge`: this size is one the window sends to make the program draw again (not the tab's own). */
     resize: (sessionId: string, cols: number, rows: number, nudge?: boolean) => void
-    /** Asks main for a tab's earlier lines (#848); they come on `onEarlier` (shared/earlier-output.ts). */
-    earlier: (sessionId: string) => void
+    /** Asks main for a tab's earlier lines (#848); they come on `onEarlier` (shared/earlier-output.ts). The newest
+     *  part of them, or all with `all`. */
+    earlier: (sessionId: string, all?: boolean) => void
     onEarlier: (sessionId: string, callback: (message: unknown) => void) => () => void
     /** P3.16a round 2 (Q5): `'restart'` when a Restart ends the process (its
      *  next one follows), so its exit is not the session's end. */

@@ -22,14 +22,14 @@
  * report or a crash record, and only this module reads it. This module imports no file system and no Electron.
  */
 import { deflateRaw, inflateRawSync } from 'node:zlib'
-import type { EarlierEnd, EarlierPart } from '../shared/earlier-output'
+import { EARLIER_FIRST_BYTES, EARLIER_PART_BYTES, type EarlierEnd, type EarlierPart } from '../shared/earlier-output'
 import { hold } from './sessions/release-table'
 import { dropEarlier, earlierAll, earlierOf, setEarlier } from './sessions/session-directory'
 import { setSessionOutputCopy } from './session-output'
 
 export const COPY_TAB_BYTES = 8 * 1024 * 1024
 export const COPY_ALL_BYTES = 64 * 1024 * 1024
-export const COPY_BLOCK_BYTES = 64 * 1024
+export const COPY_BLOCK_BYTES = EARLIER_PART_BYTES
 export const COPY_WIDTHS = 8
 /** As long as a size's repaint takes (consoleRepaint.ts REPAINT_WINDOW_MS). */
 export const COPY_REPAINT_MS = 2000
@@ -151,12 +151,21 @@ export function copyOutput(sessionId: string, data: string): void {
   trimAll()
 }
 
-/** All the tab's copy holds, oldest first, or null when it has none. */
-export function copyOf(sessionId: string): ({ parts: EarlierPart[] } & EarlierEnd) | null {
+/** What the tab's copy holds, oldest first, and its word (which speaks of the whole copy); null when it has none. All
+ *  of it when `all`; else its newest whole blocks of no more than EARLIER_FIRST_BYTES together. */
+export function copyOf(sessionId: string, all = true): ({ parts: EarlierPart[] } & EarlierEnd) | null {
   const c = copyFor(sessionId)
   if (!c) return null
-  const parts = c.blocks.map((b): EarlierPart => ({ text: textOf(b), cols: b.cols, rows: b.rows, at: b.at, sized: b.sized, asIs: b.asIs, more: b.more }))
-  return { parts, word: c.word, alternate: c.midLine && parts.length > 0 ? fromLineStart(parts[0], c.alternate) : c.alternate }
+  let from = 0
+  if (!all) {
+    from = c.blocks.length
+    for (let bytes = 0; from > 0 && (bytes += c.blocks[from - 1].used) <= EARLIER_FIRST_BYTES;) from--
+  }
+  const parts = c.blocks.slice(from).map((b): EarlierPart => ({ text: textOf(b), cols: b.cols, rows: b.rows, at: b.at, sized: b.sized, asIs: b.asIs, more: b.more }))
+  const before = from > 0 ? c.blocks[from - 1] : null
+  const alternate = before ? before.altAfter : c.alternate
+  const midLine = before ? !before.endsLine : c.midLine
+  return { parts, word: c.word, alternate: midLine && parts.length > 0 ? fromLineStart(parts[0], alternate) : alternate }
 }
 
 /** Text that starts part-way through a line can start inside a sequence: it starts at the next line, where there is one.

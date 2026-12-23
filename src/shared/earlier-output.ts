@@ -1,15 +1,22 @@
 /**
  * The earlier lines of a terminal, as main hands them to the window (#848). The window keeps 1,000 lines a terminal;
- * main keeps a copy of the newest 2 MiB of the text it sent that terminal (src/main/session-copy.ts), and answers
+ * main keeps a copy of the newest 8 MiB of the text it sent that terminal (src/main/session-copy.ts), and answers
  * `pty:earlier` with it: the copy in pieces (`part`), then one `end`, on that terminal's own channel. The window draws
- * it in a second, read-only terminal (components/terminal/terminalReader.ts).
+ * it in a second, read-only terminal (components/terminal/terminalReader.ts). The first question is answered with the
+ * newest 2 MiB of it, so it is quick; one that passes `all` (true and nothing else) with the whole copy.
  */
+
+/** The text a first question is answered with, in whole pieces from the newest. */
+export const EARLIER_FIRST_BYTES = 2 * 1024 * 1024
+
+/** A piece is at most this many bytes of text. */
+export const EARLIER_PART_BYTES = 64 * 1024
 
 /** The line standing where output is missing: main writes it before a replay that came after a gap (helper-pty.ts), and
  *  the reader writes it first where the copy's oldest text is gone and there is no row for the conversation. */
 export const EARLIER_NOT_HELD = '[Earlier output of this terminal is no longer held, so it is not shown.]'
 
-/** One piece of the copy. A piece is at most 64 KiB. */
+/** One piece of the copy. A piece is at most EARLIER_PART_BYTES. */
 export interface EarlierPart {
   /** The text as the window was sent it. */
   text: string

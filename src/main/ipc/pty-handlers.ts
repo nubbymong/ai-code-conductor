@@ -1978,11 +1978,11 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   // #848: a tab's earlier lines (session-copy.ts), in parts then the end, on the tab's own channel. All in one turn,
   // so no output of the session comes between them: a chunk the window gets after the end is not in them. The app's
   // window only, and a tab it has (a copy is there from the tab's spawn until its close).
-  ipcMain.on(IPC.PTY_EARLIER, (e, id: unknown) => {
+  ipcMain.on(IPC.PTY_EARLIER, (e, id: unknown, all?: unknown) => {
     if (!fromApp(e)) return
     const parsed = sessionIdSchema.safeParse(id)
     if (!parsed.success) return
-    const copy = copyOf(parsed.data)
+    const copy = copyOf(parsed.data, all === true)
     if (!copy) return
     const channel = ptyEarlierChannel(parsed.data)
     for (const part of copy.parts) e.sender.send(channel, { kind: 'part', ...part })
