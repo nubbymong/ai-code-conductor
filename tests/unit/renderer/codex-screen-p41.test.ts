@@ -12,7 +12,7 @@ import {
   readCodexScreen, codexComposerRows, codexTextTyped, codexCommandTyped,
   type ScreenLine,
 } from '../../../src/shared/codex-screen'
-import { pasteShown } from '../../helpers/codex-paste-shown'
+import { pasteShown, pasteParts } from '../../helpers/codex-paste-shown'
 
 const P = String.fromCharCode(0x203a)
 const DOT = String.fromCharCode(0xb7)
@@ -138,6 +138,30 @@ describe('the offer of a newer model is a blocking screen: nothing is typed into
       FOOTER,
     ]
     expect(readCodexScreen(words).screen).toBe('ready')
+  })
+})
+
+// Codex on Windows reads a paste as key presses and closes it at a pause, so it can draw one paste as two
+// placeholders (seen on CI with 8,000 characters at the minimum version).
+describe('a paste Codex split into parts', () => {
+  const ph = (n: number): string => `[Pasted Content ${n} chars]`
+  const boxed = (body: string): ScreenLine[] => [...banner('0.155.1'), plain(`${P} ${body}`), FOOTER]
+
+  it('is shown where the placeholders\' counts add up to its size, and gives its split', () => {
+    expect(pasteShown(boxed(`${ph(3943)}${ph(4057)}`), 8000)).toBe(true)
+    expect(pasteParts(boxed(`${ph(3943)}${ph(4057)}`))).toEqual([3943, 4057])
+    // Codex numbers the second placeholder of one size.
+    expect(pasteShown(boxed(`${ph(4000)}${ph(4000)}#2`), 8000)).toBe(true)
+    expect(pasteParts(boxed(ph(8000)))).toEqual([8000])
+  })
+
+  it.each([
+    ['a wrong sum', `[Pasted Content 3943 chars][Pasted Content 4056 chars]`],
+    ['a letter between them', `[Pasted Content 3943 chars]x[Pasted Content 4057 chars]`],
+    ['a letter after them', `[Pasted Content 3943 chars][Pasted Content 4057 chars]x`],
+    ['a number Codex would not give', `[Pasted Content 3943 chars][Pasted Content 4057 chars]#2`],
+  ])('is not shown with %s', (_what, body) => {
+    expect(pasteShown(boxed(body), 8000)).toBe(false)
   })
 })
 
