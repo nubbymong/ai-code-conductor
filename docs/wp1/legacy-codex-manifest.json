@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-23T19:40:23.870Z",
-  "head": "69277976cfed5b088c1f86a077341dce9a8c53bf",
-  "tree": "87e69fca6da8f36f3b038462fd80db859c4d9dd9",
+  "generatedAt": "2026-12-23T21:49:34.723Z",
+  "head": "cfb4617f3be633df99ec972a77203e8412e290f8",
+  "tree": "2a342e7c4e8a7a36f9fd29648641867d49e8768c",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -2555,7 +2555,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 269
+      "lineCount": 264
     },
     {
       "path": "src/main/providers/codex/telemetry.ts",
@@ -7569,7 +7569,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 19
+      "lineCount": 18
     },
     {
       "path": "tests/unit/main/stale-folder-sweep.test.ts",
@@ -8400,7 +8400,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 489,
+      "lineCount": 498,
       "truncated": true
     },
     {
