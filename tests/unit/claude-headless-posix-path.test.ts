@@ -21,7 +21,8 @@
 //
 // The real runs are POSIX only (skipped on Windows, where a run starts Claude
 // Code by the full path found in PATH's folders, with no shell). The cases
-// that run on every OS start nothing: one proves a Windows run is untouched by
+// that run on every OS start nothing: one reads the PATH a POSIX run would be
+// started with (its spawn answers itself), one proves a Windows run is untouched by
 // the fix (it forces win32, the Windows lookup names a fake claude.exe, and the
 // Windows start command only records what it was handed and refuses), one
 // reads the options the probe hands its login shell, and the rest call
@@ -53,6 +54,8 @@ const h = vi.hoisted(() => ({
   spawned: [] as Array<{ file: string; PATH: string | undefined }>,
   /** os.platform() while set (the Windows case's probe asks as on macOS). */
   osPlatform: null as NodeJS.Platform | null,
+  /** While set, a run's start is recorded and ends at once: nothing starts. */
+  noSpawn: false,
   winBin: 'C:\\Users\\A\\.local\\bin\\claude.exe',
   winRefused: 'test: the Windows start is recorded here, never run',
   /** What each Windows start command was handed. */
@@ -119,6 +122,10 @@ vi.mock('child_process', async (importOriginal) => {
   }
   const spawn = (file: string, args: readonly string[], opts: { env?: Record<string, string> }): unknown => {
     h.spawned.push({ file, PATH: opts?.env?.PATH })
+    if (h.noSpawn) {
+      const child = { pid: 1, stdin: null, stdout: null, stderr: null, kill: () => true, on: (event: string, done: (code: number) => void) => { if (event === 'close') queueMicrotask(() => done(0)); return child } }
+      return child
+    }
     return (real.spawn as (...a: unknown[]) => unknown)(file, args, opts)
   }
   return { ...real, execFile, spawn }
@@ -126,6 +133,7 @@ vi.mock('child_process', async (importOriginal) => {
 
 const { spawnClaudeHeadless, withClaudeFolderOnPath, _setProbeWaitForTest } = await import('../../src/main/claude-headless')
 const { probeClaudeCli, claudeFoundByLastProbe, claudeProbeInFlight, _resetClaudeCliProbeForTest, _setProbeStepTimeoutForTest } = await import('../../src/main/claude-cli-probe')
+const { keepLoginShellPath, _resetKeptLoginShellPathForTest } = await import('../../src/main/login-shell')
 
 const IS_WIN = process.platform === 'win32'
 const PREFIX = 'ccc-headless-posix-path-'
@@ -173,6 +181,8 @@ afterAll(() => {
 })
 beforeEach(() => {
   _resetClaudeCliProbeForTest()
+  _resetKeptLoginShellPathForTest()
+  h.noSpawn = false
   _setProbeWaitForTest(null)
   _setProbeStepTimeoutForTest(null)
   h.env = { PATH: BARE, HOME: home }
@@ -242,6 +252,22 @@ describe.skipIf(IS_WIN)('a headless run under the bare PATH launchd gives starts
     expect(res.code).toBe(127)
     expect(fs.existsSync(path.join(nativeBin, 'path.txt'))).toBe(false)
     expect(h.asked).toEqual(['/bin/zsh -lc command -v claude', 'which claude'])
+  }, 60_000)
+})
+
+describe.skipIf(IS_WIN)('Claude Code in one folder and its node in another (POSIX only)', () => {
+  it('the run finds that node through the PATH the login shell gave', async () => {
+    const alone = path.join(dir, 'alone', 'bin')
+    const nodes = path.join(dir, 'nodes', 'bin')
+    for (const d of [alone, nodes]) fs.mkdirSync(d, { recursive: true })
+    fs.writeFileSync(path.join(alone, 'claude'), sh(['#!/usr/bin/env ccc-stand-in-node', '// never run by a node']), { mode: 0o755 })
+    fs.writeFileSync(path.join(nodes, 'ccc-stand-in-node'), sh(['#!/bin/sh', 'echo "ran-by=$(dirname "$0")"']), { mode: 0o755 })
+    h.answer = path.join(alone, 'claude')
+    await probeClaudeCli()
+    keepLoginShellPath(`${alone}:${nodes}:/usr/bin`)
+    const res = await spawnClaudeHeadless(['--version'], 30_000)
+    expect(res.code, res.stderr).toBe(0)
+    expect(res.stdout).toContain(`ran-by=${nodes}`)
   }, 60_000)
 })
 
@@ -537,5 +563,32 @@ describe('withClaudeFolderOnPath (the PATH a POSIX run starts with)', () => {
     const before = { ...env }
     expect(withClaudeFolderOnPath(env, claudePath)).toBe(env)
     expect(env).toEqual(before)
+  })
+})
+
+// Every OS: the platform is forced to linux and nothing is started (the run's
+// spawn answers itself).
+describe('the PATH a POSIX run is started with (every OS; nothing starts)', () => {
+  const hostPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!
+  beforeEach(() => {
+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
+    h.osPlatform = 'linux'
+    h.noSpawn = true
+    h.env = { PATH: BARE }
+  })
+  afterEach(() => { Object.defineProperty(process, 'platform', hostPlatform) })
+
+  it('Claude Code\'s own folder first, then what the run had, then what the login shell gave that it lacks', async () => {
+    h.answer = '/opt/claude/bin/claude'
+    await probeClaudeCli()
+    keepLoginShellPath('/opt/claude/bin:/usr/bin:/opt/node/bin')
+    expect((await spawnClaudeHeadless(['--version'], 30_000)).code).toBe(0)
+    expect(h.spawned).toEqual([{ file: 'claude', PATH: `/opt/claude/bin:${BARE}:/opt/node/bin` }])
+  })
+
+  it('with no Claude Code known, the folders the login shell gave still go behind the run\'s own', async () => {
+    keepLoginShellPath('/opt/node/bin')
+    expect((await spawnClaudeHeadless(['--version'], 30_000)).code).toBe(0)
+    expect(h.spawned).toEqual([{ file: 'claude', PATH: `${BARE}:/opt/node/bin` }])
   })
 })
