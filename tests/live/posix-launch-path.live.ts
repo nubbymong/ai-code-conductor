@@ -23,7 +23,7 @@ vi.mock('../../src/main/managed-launch-diagnostics', () => ({ gateManagedLaunch:
 vi.mock('../../src/main/profile-consumers', () => ({ acquireProfileConsumer: () => null, pendingProfileRefresh: () => null }))
 vi.mock('../../src/main/profile-id', () => ({ profileIdFromHome: () => null }))
 
-const { LOGIN_SHELL_PATH_COMMAND, extractLoginShellPath, loginShellPathReadAsync, findOnPosixPathAsync, _resetKeptLoginShellPathForTest } = await import('../../src/main/login-shell')
+const { LOGIN_SHELL_PATH_COMMAND, extractLoginShellPath, loginShellPathReadAsync, findOnPosixPathAsync, _resetKeptLoginShellPathForTest, loginShellFindCommand, readLoginShellFind } = await import('../../src/main/login-shell')
 const { probeClaudeCli, _resetClaudeCliProbeForTest, _resetClaudeLoginShellLookupForTest } = await import('../../src/main/claude-cli-probe')
 const { spawnClaudeHeadless } = await import('../../src/main/claude-headless')
 const { reviewerEnv } = await import('../../src/main/providers/review-support')
@@ -94,6 +94,19 @@ beforeEach(() => {
 })
 
 describe.skipIf(process.platform === 'win32')('a login shell on this machine', () => {
+  // The line the CLI check gives a shell, as it is written, also in a shell
+  // whose profile stops at the first failure (set -e).
+  it('a real sh prints the program and the PATH, and exits with the status of command -v', () => {
+    for (const prefix of ['', 'set -eu; ']) {
+      const run = (program: string): { code: number; out: string } => exec('/bin/sh', ['-c', prefix + loginShellFindCommand(program)], { PATH: '/usr/bin:/bin' })
+      expect(run('sh').code).toBe(0)
+      expect(readLoginShellFind(run('sh').out)?.found).toMatch(/\/sh$/)
+      const missing = run('ccc-no-such-program')
+      expect(missing.code).not.toBe(0)
+      expect(readLoginShellFind(missing.out)).toEqual({ found: '', path: '/usr/bin:/bin' })
+    }
+  })
+
   it('fish with nvm.fish: the default node is in an interactive fish only, and Claude Code installed with npm under it is found', async () => {
     const home = path.join(root, 'fish-home')
     const config = path.join(home, '.config', 'fish')

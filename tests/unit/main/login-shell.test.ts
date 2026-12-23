@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { execFileSync } from 'node:child_process'
 
 /** Each question put to a login shell, by child_process.execFile or (an
  *  interactive one) by spawn, answered by the case: `reply` calls back at
@@ -240,25 +239,6 @@ describe('the question a sh-family login shell is put for a program', () => {
     expect(() => loginShellFindCommand('')).toThrow(/plain program name/)
   })
 
-  // A real sh, on the CI runners: the line as it is written, also in a shell
-  // whose profile stops at the first failure (set -e).
-  it.skipIf(process.platform === 'win32')('a real sh prints the program and the PATH, and exits with command -v\'s status', () => {
-    for (const prefix of ['', 'set -eu; ']) {
-      const run = (program: string): { status: number; out: string } => {
-        try {
-          return { status: 0, out: execFileSync('/bin/sh', ['-c', prefix + loginShellFindCommand(program)], { env: { PATH: '/usr/bin:/bin' }, encoding: 'utf8' }) }
-        } catch (err) {
-          const e = err as { status: number; stdout: string }
-          return { status: e.status, out: e.stdout }
-        }
-      }
-      expect(run('sh')).toMatchObject({ status: 0 })
-      expect(readLoginShellFind(run('sh').out)?.found).toMatch(/\/sh$/)
-      const missing = run('ccc-no-such-program')
-      expect(missing.status).not.toBe(0)
-      expect(readLoginShellFind(missing.out)).toEqual({ found: '', path: '/usr/bin:/bin' })
-    }
-  })
 })
 
 // The one way a folder goes on a POSIX PATH: the headless run, a review or
