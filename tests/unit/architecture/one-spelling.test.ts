@@ -14,7 +14,6 @@ const WORDS: ReadonlyArray<readonly [word: string, owner: string]> = [
   // The two account-wide windows a status frame reports, and the checks that compare them.
   ['session:', 'main/usage/reset-agreement.ts'],
   ['weekly_all:', 'main/usage/reset-agreement.ts'],
-  // A picture paste's word for "it may be at the prompt all the same", which the hint reads.
 ]
 
 function filesUnder(dir: string): string[] {

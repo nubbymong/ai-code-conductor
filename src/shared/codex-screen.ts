@@ -1039,7 +1039,8 @@ export function codexTextTyped(lines: ScreenLine[] | null | undefined, text: str
   for (const [k, next] of under.entries()) {
     if (next.text.trim() === '') continue
     // Past the whole text, a bright indented row is more in the box, unless it stands last past a blank row: the
-    // session's own status row.
+    // session's own status row. With no footer under the composer, words the user adds past a blank line of their own
+    // read the same way.
     if (read === want) return !WRAPPED_ROW_RE.test(next.text) || next.typed.trim() === '' || (under[k - 1]?.text.trim() === '' && !under.slice(k + 1).some(nonBlank))
     if (!want.startsWith(read) || !WRAPPED_ROW_RE.test(next.text)) break
     read += next.text.replace(/\s+/g, '')
@@ -1126,7 +1127,6 @@ export function codexPickerShown(lines: ScreenLine[] | null | undefined): boolea
   const rows = lines.filter(nonBlank)
   return rows.length >= 2 && PICKER_HINT_RE.test(rows[rows.length - 1].text)
 }
-
 
 /** WP2 PR 4, P4.1 (PB9): how many rows the composer takes on screen now, the
  *  row with the prompt glyph and those Codex wraps a text onto, or null when

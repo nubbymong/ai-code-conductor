@@ -518,7 +518,6 @@ function holdsOnlyOwnText(draft: string, own: readonly string[], folded: boolean
   return own.some((t) => t.replace(/\s+/g, '').includes(draft) || (folded && pastedParts(draft, t) !== null))
 }
 
-
 /** CODEX177 (2.1.3-beta.37): whether a composer holding `draft`
  *  (codexComposerDraft's reading), read after the Enter, still holds this
  *  submission's text: a part of it and nothing else (holdsOnlyOwnText, an

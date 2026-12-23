@@ -13,7 +13,7 @@
 //  - Codex's start-up spin as a caller sees it (tests/unit/renderer/codex-title-busy.test.ts).
 import { describe, it, expect } from 'vitest'
 import {
-  codexTitleBusy, readCodexScreen, codexCommandTyped, codexTextTyped, 
+  codexTitleBusy, readCodexScreen, codexCommandTyped, codexTextTyped,
   type ScreenLine,
 } from '../../../src/shared/codex-screen'
 import { pasteShown } from '../../helpers/codex-paste-shown'

@@ -160,6 +160,9 @@ version the app does not know.
   reason. With no footer the app looks for a reason only: a question's words, a
   list, or the question Codex's permission hook reported. After the text, a
   prompt that cannot be read gets its Enter unless a question or a list came up.
+  A typing that has seen the composer on its footer gives no Enter while no
+  footer shows there (the screen is half drawn), except where a command's popup
+  or the queue hint stands in the footer's place.
   Still refused beside the two reasons: Codex still starting, and no prompt on
   the screen at all. A goal tab whose prompt is read and shows no question
   answers none, so an answered mark may clear; Codex's own report that it is
