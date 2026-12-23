@@ -36,8 +36,8 @@ import codexExpectedJson from '../../../resources/codex-model-catalogue.json'
 export const EXPECTED_MODEL_SET = expectedJson as unknown as ExpectedModelSet
 
 /** The models the supported Codex CLI lists in its own model picker, shipped
- *  with this build (P3.8, row 39): the Codex half's reference, as the article
- *  snapshot is the Claude half's. `cliVersions` names the CLIs it was read from;
+ *  with this build (P3.8, row 39): the Codex half's reference, as the copy
+ *  of Anthropic's list is the Claude half's. `cliVersions` names the CLIs it was read from;
  *  a model's own `cliVersions`, when it has one, names the ones that list it. */
 export type CodexExpectedModelSet = ExpectedModelSet & { cliVersions?: string[] }
 export const CODEX_EXPECTED_MODEL_SET = codexExpectedJson as unknown as CodexExpectedModelSet
@@ -336,7 +336,7 @@ function openModelIds(findings: readonly FindingLike[], prefix: string): string[
  * The open `models:missing:<id>` findings that an entry of `registry` now
  * covers (registryIdCovers, the check's own rule): the model is in the picker,
  * so "it is not in the model picker" is false. Needs the registry only, not the
- * article, so the caller runs it BEFORE the article read (up to 10 s): the
+ * model page, so the caller runs it BEFORE the page's read (up to 10 s): the
  * first start of a build that added a model, and a Re-run, close its notice at
  * once.
  */

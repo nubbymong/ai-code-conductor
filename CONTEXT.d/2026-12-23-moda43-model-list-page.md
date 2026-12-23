@@ -1,0 +1,25 @@
+## 2026-12-23 -- The model check reads the page that lists the models (#844)
+
+The support article the app read named no model id any more, so every install
+fell back to the copy shipped with it, and from 7 January 2027 would have told
+its user that the copy was old: nothing a user can act on.
+
+- **Source.** The "Model status" table of Anthropic's model deprecations page,
+  in its plain-text form. Read on 2026-12-23 against the other pages that name
+  models (the table is in docs/versioning.md): the only one that lists every
+  current model by id. Mythos (limited access) is left out.
+- **Unreadable is said as unreadable.** A page that is not that table, or no
+  answer, is "could not be read" on Sentinel's Models line and in the log, for
+  either assistant. It raises no finding.
+- **No age notice.** Neither half raises it, and open ones close at start. The
+  release gate warns the person cutting when a list copy is over 90 days old.
+- **One narrow reader** (src/main/public-text-read.ts) for the model file and
+  the model page: one host, a size limit, a time limit, no credentials.
+- **The copy** was taken today (16 models). Sonnet 4.5 is listed as retired on
+  30 November 2026 and is still in the picker: it is marked articleExempt, so
+  no install is told about it. Whether it leaves the picker is open. Opus 4.5 is
+  listed as deprecated.
+
+Left: the list published on the model-data branch is unchanged (a new one needs
+the maintainer's yes). This build's bundled revision is newer, so it keeps its
+own file until then; the two hold the same models.

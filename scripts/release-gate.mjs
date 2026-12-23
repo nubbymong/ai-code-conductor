@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Release gate (#375, #385): refuse to cut a release while its milestone still
-// has open issues, or while the model registry disagrees with Anthropic's
-// published Claude Code model configuration.
+// has open issues, or while the model registry disagrees with the copy of
+// Anthropic's published list of models.
 //
 // Why: 2.1.0-beta.16 was cut with book-of-work items still open after an agent
 // answered "no pending work on my side". The owner's rule is that no beta is
 // cut with anything outstanding except what the owner has EXPLICITLY excluded,
-// and that the models the app offers follow Anthropic's support article. Both
+// and that the models the app offers follow Anthropic's published list. Both
 // are now machine-checked, and the check runs where a release is actually made:
 //   - scripts/release.js, before anything is written or pushed, and
 //   - .github/workflows/release.yml, as the first job of every dispatch, so the
@@ -226,7 +226,7 @@ export function evaluateMilestone({ version, milestones, issues, excludedLabel =
   }
 }
 
-/** An article id is covered by a registry id when equal, or equal minus a -YYYYMMDD suffix. */
+/** A listed id is covered by a registry id when equal, or equal minus a -YYYYMMDD suffix. */
 export function registryIdCovers(registryId, expectedId) {
   if (registryId === expectedId) return true
   const m = /^(.*)-(\d{8})$/.exec(expectedId)
@@ -263,8 +263,8 @@ export function evaluateModels({ registry, expected }) {
     if (hit) { covered.push({ id: exp.id, by: hit.id }); usedRegistryIds.add(hit.id) }
     else missing.push({ id: exp.id, label: exp.label })
   }
-  // Claude models we carry that the article no longer names — flagged, not fatal.
-  // Excluded: non-Claude entries (the codex family, not the article's business),
+  // Claude models we carry that the list no longer names — flagged, not fatal.
+  // Excluded: non-Claude entries (the codex family, not the list's business),
   // `articleExempt` entries (carried deliberately), and overlay entries carrying
   // `provenance` (Sentinel/user additions, necessarily absent from a snapshot
   // frozen before them). Mirrors evaluateModelCoverage in

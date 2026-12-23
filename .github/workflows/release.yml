@@ -29,8 +29,8 @@ jobs:
   # titled after package.json's version must have no open issue without the
   # `excluded`, `in-beta`, or `in-release` label (an open in-beta/in-release
   # issue is done for this release; a missing milestone fails closed), and
-  # resources/model-registry.json must cover every model in Anthropic's Claude
-  # Code model configuration article (scripts/fixtures/ holds the expected set).
+  # resources/model-registry.json must cover every model of the copy of
+  # Anthropic's model list (resources/claude-code-model-configuration.json).
   # Every build job `needs` this one. Read-only: GITHUB_TOKEN with contents,
   # issues, pull-requests and actions read, and nothing else.
   # No `npm ci` here on purpose — the script is dependency-free plain node, so

@@ -477,7 +477,7 @@ if (NO_BUMP) {
 // --- Release gate (#375, #385) — BEFORE anything is written ---
 // Refuses the cut while the milestone titled `version` has open issues without
 // the `excluded` label, or while resources/model-registry.json lacks a model
-// Anthropic's Claude Code model configuration article lists. Runs here, before
+// of the shipped copy of Anthropic's model list. Runs here, before
 // package.json / changelog are touched, so a refused cut leaves the tree clean.
 // There is deliberately NO --skip flag: release.yml runs the same gate on every
 // dispatch, so a local bypass would only move the refusal to CI.
@@ -490,7 +490,7 @@ try {
 } catch {
   fail(`RELEASE GATE REFUSED v${version} — see the FAIL lines above.\n      ` +
     'Merge their fixes (label "in-beta"), close or move the open milestone issues (or have the owner label them "excluded"),\n      ' +
-    'and align resources/model-registry.json with the Claude Code model configuration article.')
+    'and align resources/model-registry.json with resources/claude-code-model-configuration.json.')
 }
 
 if (!NO_BUMP) {

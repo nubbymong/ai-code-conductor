@@ -322,10 +322,10 @@ function choiceAccount(choice: AccountChoice): SentinelHarnessRecord['account'] 
 }
 
 /**
- * Model-registry coverage against the Claude Code model configuration (#385).
+ * Model-registry coverage against Anthropic's list of models (#385, #844).
  *
  * The fetch fails soft to null (offline), which selects snapshot mode inside
- * modelCoverageFindings — an unread article is a degraded check, not an error.
+ * modelCoverageFindings — an unread page is a degraded check, not an error.
  * A THROW is different: it means the guard did not run, so it raises a finding
  * of its own rather than disappearing into a log line (review Q5).
  */
@@ -1078,8 +1078,8 @@ async function startupCheck(): Promise<void> {
   for (const h of inUse) state.setHarness(h, { running: true })
   // Model-registry coverage (#385) runs FIRST and unconditionally: it does not
   // need a working `claude` binary, so it must not sit behind the --version
-  // probe's fail-open return below. It reads the live article when the network
-  // allows and falls back to the shipped snapshot when it does not (review S1).
+  // probe's fail-open return below. It reads the live model page when the
+  // network allows and falls back to the shipped copy when it does not (review S1).
   await Promise.all(SENTINEL_PROVIDERS.map((h) => MODEL_CHECKS[h]?.(inUse.includes(h))))
   let run: { end: () => void } | null = null
   try {
@@ -1251,7 +1251,7 @@ async function claudeUpdateAtStart(): Promise<{ update: Update | null; run: { en
  * O8: the model-registry check runs again too, as it does at start, so a
  * Re-run pressed at a model notice whose cause is gone closes it (the Codex
  * half already ran again, in runCodexChecks). It runs beside the rest, so an
- * article read that hangs does not hold up the analysis; its registry-only
+ * model-page read that hangs does not hold up the analysis; its registry-only
  * close happens at once, and the Re-run ends when it has finished.
  */
 export function sentinelRerun(only?: SentinelProvider): Promise<void> {
@@ -1260,7 +1260,7 @@ export function sentinelRerun(only?: SentinelProvider): Promise<void> {
   if (waiting && of.every((h) => waiting.of.includes(h))) return waiting.done
   const entry: { of: readonly SentinelProvider[]; done: Promise<void> } = { of, done: Promise.resolve() }
   // O8: the model check runs beside the rest and the Re-run ends once it has
-  // finished, but it holds no one's turn: an article read that hangs keeps
+  // finished, but it holds no one's turn: a model-page read that hangs keeps
   // no later Re-run waiting once every record has ended.
   let models: Promise<unknown> = Promise.resolve()
   const turn = oneAtATime(async () => {
