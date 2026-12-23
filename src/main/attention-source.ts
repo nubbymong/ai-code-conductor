@@ -279,7 +279,9 @@ export function noteScreenQuestion(sid: string, reading: ScreenQuestionReading, 
   if (reading.composer) state.start = false
   if (reading.composer || reading.shows === 'none') state.unheard = false
   const hooked = list.filter((q) => q.kind !== 'screen')
-  const otherwise: QuestionVerdict = state.start ? 'again' : 'done'
+  // A run's own start is read until its composer is seen. A session this app did not start is read as a waiting question is,
+  // never for as long as nobody is there: what says neither counts, and a question seen waits for a key or an event.
+  const otherwise: QuestionVerdict = state.start && !state.unheard ? 'again' : 'done'
   if (reading.unhooked) return otherwise
   if (reading.shows === 'question') {
     for (const q of hooked) if ((q.seq ?? 0) <= asOf) q.shown = true
@@ -288,8 +290,9 @@ export function noteScreenQuestion(sid: string, reading: ScreenQuestionReading, 
   }
   // Neither: the screen does not say. A waiting question counts such a reading
   // as it does one that has not seen it, so a screen that draws on is not read
-  // for ever; a run's start is watched as before.
-  if (reading.shows === null) return state.unheard && list.length === 0 ? 'unseen' : state.start || hooked.length === 0 ? otherwise : 'unseen'
+  // for ever; so does a session this app did not start. A run's start is watched
+  // as before.
+  if (reading.shows === null) return state.unheard ? 'unseen' : state.start || hooked.length === 0 ? otherwise : 'unseen'
   const byKey = state.unseenOver
   // `shown` is only ever set by a reading asked after the question came.
   const gone = new Set(hooked.filter((q) => q.shown || (q.seq ?? 0) <= (byKey ?? 0)))
@@ -440,11 +443,12 @@ export function routeAttentionEvent(e: HookEvent, opts: AttentionSourceOptions =
   keepQuestions(sid, left)
   if (asks) push(sid, true, true)
   else if (left.length === 0 && (verdict === false || answered)) push(sid, false)
-  // A permission given sends no event: while a question of the hooks waits, an
-  // event that leaves it is followed by a look at the screen.
+  // A permission given sends no event: while a question waits, an event that
+  // leaves it is followed by a look at the screen. A question only the screen told
+  // of is ended by that look alone, and what answered it may be drawn already.
   const hooked = left.filter((q) => q.kind !== 'screen').length
-  if (hooked === 0) stopQuestionWatch(sid)
-  else if (opts.readScreen) watchQuestionScreen(sid, screenWatch(sid, opts.readScreen, opts), { now: !!asks, open: hooked })
+  if (left.length === 0) stopQuestionWatch(sid)
+  else if (opts.readScreen) watchQuestionScreen(sid, screenWatch(sid, opts.readScreen, opts), { now: !!asks || hooked === 0, open: hooked })
 }
 
 /** Test seam: drop every waiting mark and question, and allow a fresh start. */

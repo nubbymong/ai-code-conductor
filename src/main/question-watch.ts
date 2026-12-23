@@ -133,6 +133,8 @@ async function readNow(sessionId: string, w: Watch): Promise<void> {
   let verdict: QuestionVerdict
   try { verdict = w.deps.apply(got, asOf, w.state) } catch { verdict = 'done' }
   if (watches.get(sessionId) !== w) return
+  // A reading that said something of the question starts the count again.
+  if (verdict !== 'unseen') w.unseen = 0
   // A question is on the screen, so those raised before this read are seen: the usual rule holds for them.
   if (got.shows === 'question' && w.byKey && w.byKey.asOf <= asOf) w.byKey = null
   const gaveUp = verdict === 'unseen' && ++w.unseen >= UNSEEN_READS
