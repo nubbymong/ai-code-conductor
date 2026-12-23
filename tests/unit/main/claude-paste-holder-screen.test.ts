@@ -156,14 +156,22 @@ describe('a paste on a tab the session helper holds on this computer', () => {
     for (const r of question.lines) expect(line).not.toContain(r.text)
   })
 
-  it('a held tab whose connection reads no screen now is read through the renderer, as before, and its why read back from the answer', async () => {
+  it('a held tab whose connection reads no screen now is read through the renderer; a prompt that could not be read says nothing, and the log names why', async () => {
     const { id, run } = tab(new FakeHeldRun(null))
     h.views.set(id, wrappedView(0))
     const result = await settle(input.pasteFromClipboard(id, CTRL_V, null))
-    expect(result).toEqual({ outcome: 'no-placeholder', why: 'not-footer-row' })
+    expect(result).toEqual({ outcome: 'placeholder' })
     expect(run.writes).toEqual([CTRL_V])
     expect(h.asks.length).toBeGreaterThan(0)
-    expect(h.infos.some((m) => m === `[clipboard-paste] ${id}: no placeholder seen on its terminal view: not-footer-row (8 rows read, 2 under the prompt box)`)).toBe(true)
+    expect(h.infos.some((m) => m === `[clipboard-paste] ${id}: no new placeholder seen on its terminal view, and it cannot be told whether the picture arrived: the prompt could not be read for part of the wait; not-footer-row (8 rows read, 2 under the prompt box)`)).toBe(true)
+  })
+
+  it('a question up on that route took the key: not seen, its why carried', async () => {
+    const { id, run } = tab(new FakeHeldRun(null))
+    h.views.set(id, question.lines.map((r) => view(r.text)))
+    const result = await settle(input.pasteFromClipboard(id, CTRL_V, null))
+    expect(result).toEqual({ outcome: 'no-placeholder', why: 'blocking-words' })
+    expect(run.writes).toEqual([CTRL_V])
   })
 
   it('a tab node-pty started is read through the renderer, as before', async () => {
