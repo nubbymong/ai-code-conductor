@@ -502,8 +502,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // helperOnlyNotStarted and the others), a KEPT tab's among them, which
       // has no route note. It is a refusal for the tab's own header dot; a
       // partner terminal's is not its tab's. Read from the push only: the
-      // catch-up answer (below) may be an earlier start's.
-      if (msg.nothing === true && parentOfPartnerPtyId(sessionId) === null) useTabLinkStore.getState().noteNothing(sessionId, msg.unreached === true ? 'unreached' : 'refused')
+      // catch-up answer (below) may be an earlier start's. #877: a start that
+      // waits for its machine's helper update (`waits`) has started nothing and
+      // been refused nothing; the update's end says how it ended
+      // (utils/helperUpdate.ts).
+      if (msg.nothing === true && msg.waits !== true && parentOfPartnerPtyId(sessionId) === null) useTabLinkStore.getState().noteNothing(sessionId, msg.unreached === true ? 'unreached' : 'refused')
       // 2.1.3-beta.42 (REACH41 PR 4): a kept tab's start launched on its conversation (main's one push of it, never its catch-up answer): the tab's own toast says so.
       if (msg.resumed === true && parentOfPartnerPtyId(sessionId) === null) sayConversationResumed(sessionId)
       // 2.1.3-beta.42 (PR 3): a tab that waited for its machine attached after all, or its refusal is a later one: the earlier reading goes.
