@@ -18,7 +18,7 @@
  * that does not write the file.
  */
 import { execFileSync, spawn } from 'node:child_process'
-import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, openSync, chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -104,6 +104,7 @@ function hold(file, share) {
 }
 const icacls = (file, ...args) => execFileSync(sys32('icacls.exe'), [file, ...args], { windowsHide: true, stdio: 'ignore' })
 const takeBack = (file) => {
+  if (!existsSync(file)) return
   execFileSync(sys32('takeown.exe'), ['/f', file], { windowsHide: true, stdio: 'ignore' })
   icacls(file, '/reset')
 }
@@ -138,19 +139,27 @@ function record(name, row) {
   console.log('READING', JSON.stringify({ case: name, ...row }))
 }
 
-/** A second sign-in (key b) over the file a first one (key a) left, after `between`. */
+/** A second sign-in (key b) over the file a first one (key a) left, after
+ *  `between`. Where it fails, the fix the app would offer is tried with the
+ *  file still in that state: the CLI's own sign-out, then a sign-in again. */
 async function over(name, between, after = () => ({})) {
   const home = freshHome()
   const first = await signIn(home, KEY_A)
   if (first.exit !== 0) return record(name, { first })
   const undo = await between(authFile(home))
   let second
+  let thenSignOut
   try {
     second = await signIn(home, KEY_B)
+    if (second.exit !== 0) {
+      const signOut = await codex(['logout'], home)
+      const fileThere = existsSync(authFile(home))
+      thenSignOut = { signOut, fileThere, signInAgain: await signIn(home, KEY_B) }
+    }
   } finally {
     if (typeof undo === 'function') await undo()
   }
-  record(name, { second, fileHolds: holds(authFile(home)), status: await status(home), ...after(authFile(home)) })
+  record(name, { second, fileHolds: holds(authFile(home)), status: await status(home), ...(thenSignOut ? { thenSignOut } : {}), ...after(authFile(home)) })
 }
 
 let made = false
@@ -165,7 +174,7 @@ try {
   await over('over the file Codex left', () => null)
   await over('over a read-only file', (file) => {
     chmodSync(file, 0o444)
-    return () => chmodSync(file, 0o666)
+    return () => { if (existsSync(file)) chmodSync(file, 0o666) }
   })
   await over('over a file with a second name (hard link)', (file) => linkSync(file, `${file}.second`), (file) => ({ secondNameHolds: holds(`${file}.second`) }))
   await over('over a file another process holds open, sharing reads', (file) => hold(file, 'Read'))
@@ -180,6 +189,13 @@ try {
     return () => takeBack(file)
   })
 
+  // The app's own reader of the file (readCheckedFile) opens it through
+  // node, so it is held here the same way, for reading, while Codex writes.
+  await over('over a file node holds open for reading, as the app reads it', (file) => {
+    const fd = openSync(file, 'r')
+    return () => closeSync(fd)
+  })
+
   // The folders as the app prepares them before a sign-in.
   try {
     const secure = await appFolderRule()
@@ -191,6 +207,11 @@ try {
     const firstHeld = holds(authFile(home))
     const second = await signIn(home, KEY_B)
     record('in a folder the app has prepared', { rule, first: firstThere, firstHeld, second, fileHolds: holds(authFile(home)), status: await status(home) })
+
+    // Sign in again: the folders are prepared once more, over the file.
+    const again = (await secure([root, home])).map((r) => ({ ok: r.ok, detail: r.ok ? r.detail : said(String(r.detail)) }))
+    const third = await signIn(home, KEY_A)
+    record('prepared again with the file there', { rule: again, third, fileHolds: holds(authFile(home)), status: await status(home) })
   } catch (e) {
     record('in a folder the app has prepared', { error: said(String(e?.message ?? e)) })
   }
