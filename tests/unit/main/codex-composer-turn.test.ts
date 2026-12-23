@@ -10,6 +10,7 @@
 // it writes nothing more.
 import { describe, it, expect } from 'vitest'
 import { submitToCodexComposer, submitIngestionWindowMs, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, type ComposerSubmitDeps } from '../../../src/main/providers/codex/composer-submit'
+import { codexDoorMembers } from '../../../src/main/providers/codex/run-screen-doors'
 import type { ScreenLine } from '../../../src/shared/codex-screen'
 
 const P = String.fromCharCode(0x203a)
@@ -749,5 +750,28 @@ describe('#885: a long text Codex took in parts', () => {
     expect(await take(s, long)).toMatchObject({ delivered: false })
     expect(s.sent).toEqual([])
     expect(s.composer).toBe('')
+  })
+})
+
+// #880: a canvas note in a tab that sends no turn events is held by the door itself, which says so.
+describe('#880: a canvas note held by the door for a turn', () => {
+  const NOTE = 'Review R1 on the canvas'
+  const door = (s: ReturnType<typeof codex>) => codexDoorMembers({ has: () => true, submit: (_id, text, opts) => submitToCodexComposer(text, s.deps, opts) } as never)
+
+  it('says it waits, then goes once the turn ends', async () => {
+    const s = codex({ turnEndsAt: 6_000 })
+    const said: number[] = []
+    const answer = await door(s).marker('s', NOTE, { readyWaitMs: 60_000, onWaiting: () => said.push(s.now) })
+    expect(answer).toEqual({ delivered: true })
+    expect(said).toHaveLength(1)
+    expect(said[0]).toBeLessThan(6_000)
+    expect(s.sent).toEqual([{ text: NOTE, inTurn: false }])
+  })
+
+  it('says nothing where no turn runs', async () => {
+    const s = codex({ turnEndsAt: 0 })
+    const said: number[] = []
+    expect(await door(s).marker('s', NOTE, { readyWaitMs: 60_000, onWaiting: () => said.push(s.now) })).toEqual({ delivered: true })
+    expect(said).toEqual([])
   })
 })

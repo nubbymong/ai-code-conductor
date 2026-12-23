@@ -371,6 +371,23 @@ describe('queueClaudeMarkerLine', () => {
     expect(r.typed).toContain('s2:other')
   })
 
+  // #880: a note held while a turn runs says so in its tab, once, in a tab that sends no turn events too.
+  it('tells that a held marker waits for a turn, once, and nothing for another reason', async () => {
+    vi.useFakeTimers()
+    let turn = false
+    T.setClaudeMarkerSender((ask) => {
+      queueMicrotask(() => T.resolveClaudeMarkerAnswer({ requestId: ask.requestId, ok: false, reason: 'held', ...(turn ? { turn: true } : {}) }))
+      return true
+    })
+    const told: string[] = []
+    T.queueClaudeMarkerLine('s1', 'one', () => true, undefined, undefined, undefined, () => told.push('s1'))
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(told).toEqual([])
+    turn = true
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(told).toEqual(['s1'])
+  })
+
   it('a marker whose run ended, or whose session was forgotten, is never typed', async () => {
     vi.useFakeTimers()
     const r = renderer()
