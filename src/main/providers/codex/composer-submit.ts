@@ -486,7 +486,7 @@ const PASTED_PART_RE = /\[PastedContent(\d{1,7})chars\]/
  *  spaces dropped as everywhere here. 'whole': the parts, in order, are the
  *  text. 'part': they are its beginning. Null: no placeholder, or something in
  *  the box is not the text. */
-function pastedParts(draft: string, text: string): 'whole' | 'part' | null {
+export function pastedParts(draft: string, text: string): 'whole' | 'part' | null {
   const parts = draft.split(PASTED_PART_RE)
   if (parts.length === 1) return null
   // Codex numbers the second and later placeholder of one size "#2", "#3" (0.179.0): that number there is its own.

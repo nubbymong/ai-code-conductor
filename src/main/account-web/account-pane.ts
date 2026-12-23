@@ -573,6 +573,15 @@ function viewIsOnService(entry: PaneEntry): boolean {
   }
 }
 
+/** The view has committed no page yet: its address is empty. */
+function viewHasNoPage(entry: PaneEntry): boolean {
+  try {
+    return entry.view.webContents.getURL() === ''
+  } catch {
+    return false
+  }
+}
+
 /** Same grace the in-app sign-in window gives the email read: the session
  *  cookie lands mid-redirect, before the document is back on the service, and
  *  the origin-gated read answers null until it is. */
@@ -717,7 +726,11 @@ async function refreshAuthed(sessionId: string): Promise<void> {
   // reads the last-committed service URL at the edge and only goes off-site on
   // the later commit. `!viewIsOnService` alone terminates (once back on the
   // service it stops firing), so there is no loop.
-  if (hasSessionCookie && !viewIsOnService(entry)) {
+  // #817: not while the view has committed no page. Its address is empty then,
+  // which also reads as off the service, and each cookie that came with the
+  // first page loaded the start page again, so it stayed blank. An empty view
+  // shows nothing, and the first commit reads the sign-in again.
+  if (hasSessionCookie && !viewIsOnService(entry) && !viewHasNoPage(entry)) {
     loadQuietly(entry.view.webContents, entry.svc.startUrl, 'the return to the start page')
   }
   const stored = entry.svc.stored(entry.ownerId)

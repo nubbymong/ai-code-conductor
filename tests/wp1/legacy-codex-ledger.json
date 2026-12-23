@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "34ff929ffd32544ba18d89c0ebfd19307a1b58a8b0416fdb522fce1c9197702e",
-  "manifestHead": "4002a6a5e8d8360ef2a76fe39852bff81250f382",
+  "manifestPathDigest": "01ed8bf18a7736fe4caf9d4e6f78e33acf670ac6ecc00911a8f580a11d9e11ab",
+  "manifestHead": "096cd8267b3f5a58c47a2b764740a66977c378fc",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -3993,6 +3993,18 @@
       "adaptsTests": [
         "tests/unit/providers/codex/spawn.test.ts"
       ]
+    },
+    {
+      "path": "src/main/providers/codex/start-files.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P14"
+      ],
+      "category": "LAUNCH",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 TOML43 PR 1 (#879): reads what the config.toml files a new session loads already say of its effort and approver, so that a launch line can leave out a -c they give (WP1.68); tests/unit/providers/codex/config-files.test.ts",
+      "note": ""
     },
     {
       "path": "src/main/providers/codex/telemetry.ts",
@@ -11915,6 +11927,19 @@
       "note": "created by 2.1.3-beta.43 lane KEEP43 (#876, #878)"
     },
     {
+      "path": "tests/unit/providers/codex/config-files.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 TOML43 PR 1 (#879): which -c keys a launch line leaves out where config.toml says the same, and that a file is read only where a key could be left off, on a local drive (WP1.68); tests/unit/providers/codex/config-files.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/providers/codex/conversation-carry-folders.test.ts",
       "predicates": [
         "P01",
@@ -15223,6 +15248,17 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.9 (rows 39, 42) test (tests/unit/renderer/settings-sentinel-codex.test.tsx): Settings, Sentinel names what it watches and spends for the assistants in use, and its Analysis account select lists the Codex accounts that can run unattended when the analysis runs on Codex, saving the choice as its own setting; Claude Code alone reads as before; the P05 hits are settings seeds (WP1.60); WP2 PR 4 P4.3 (row 53; 12dcb6bd): the Ask Conductor runs on row shows only with both on, reads Claude Code by default and is never rewritten when an assistant is turned off; Sentinel follows it (WP1.60); tests/unit/renderer/settings-sentinel-codex.test.tsx",
       "note": "created by WP2 PR 3 P3.9"
+    },
+    {
+      "path": "tests/unit/renderer/settings-terminal-reach.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 lane WHEL43 (#875, which assistants each terminal setting reaches): the line under each of the four switches, from the packages' answers, shown only where an assistant in use is not reached, and the stored keys, order and defaults unchanged; the P05 hits are settings seeds for the in-use cases (WP1.60); no legacy Codex code path (WP1.68); tests/unit/renderer/settings-terminal-reach.test.tsx",
+      "note": ""
     },
     {
       "path": "tests/unit/renderer/setup-cli-install.test.tsx",

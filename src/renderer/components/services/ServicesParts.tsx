@@ -2,10 +2,9 @@ import React from 'react'
 import { DotsButton, type MenuAt } from '../ui/ItemMenu'
 import { MachineMark } from '../MachineMark'
 import { WaitEdge } from '../ui/Waiting'
-import { SLOW_WORD } from '../../lib/week-raise'
-import type { DiagnosticsSnapshot, ServiceHealth } from '../../../shared/service-health'
+import type { DiagnosticsSnapshot, ServiceHealth, WeekTotal } from '../../../shared/service-health'
 import {
-  HELPER_ACTION, KEEPS_INLINE_MAX, SPARK_H, SPARK_W, clockText, freezeLengthText, freezesCopyText, relaunchOf, restartOf, serviceFigures, serviceReason, serviceState, sparkPaths, weekCopyText, weekLengthText,
+  HELPER_ACTION, KEEPS_INLINE_MAX, SPARK_H, SPARK_W, freezesCopyText, relaunchOf, restartOf, serviceFigures, serviceReason, serviceState, sparkPaths, weekCopyText, weekLengthText,
   type Figure, type HelperCardModel, type ItemState, type UsageGroupModel,
 } from './servicesModel'
 import { UsageBlock, UsageChevron } from './UsageBlock'
@@ -250,71 +249,20 @@ export function HelperCard({ c, busy, onAct, usage, ...p }: ItemProps & { c: Hel
   )
 }
 
-/** Advanced's second column: today's freezes (every build, with one Copy report
- *  for the list) and the week's causes (betas: main sends them only there).
- *
- *  2.1.3-beta.40 (FRZ40 PR 4): This week, under Freezes today: the same table
- *  (Cause, Times, Length), a New mark on a cause the week before did not have,
- *  and one Copy (`onCopyText`, absent: none is drawn) that puts the rows on the
- *  clipboard and nothing else. A cause that raised the title bar is in the hot
- *  colour the table already has; no colour of its own and no sentence.
- *
- *  2.1.3-beta.42 (#827): the row of a raised cause is marked as the title bar's part is: a dot in the amber of the part's
- *  word and tint (--status-warning; data-raised-mark, named Slow to assistive technology for whoever cannot tell the
- *  colour; no title, which would be a hover site the feature map counts) beside the cause, and data-raised on the row,
- *  holding the cause, which the panel scrolls to when it is opened from the part (the row Slow was said for first). The
- *  mark stays for as long as the cause is in the snapshot's raise, seen or not: it is the one list, `raise`, compared by
- *  cause. */
-export function AdvancedColumn({ snap, onCopyText }: { snap: DiagnosticsSnapshot | null; onCopyText?: (text: string) => void }) {
-  const freezes = snap?.freezes ?? []
-  const week = snap?.week ?? []
-  const raised = new Set(snap?.raise ?? [])
+/** The week in one line (2.1.3-beta.43, #850, the approved Services v2): This week, then the total main counted, never
+ *  the rows' (Times, and Length in the hot colour when there was one), and one Copy (`onCopyText`, absent: none is
+ *  drawn) that puts the week's rows and then each of today's freezes with its report on the clipboard. An empty place
+ *  is still being read, a dash was not read. It can be given focus: the panel does when it is opened from Slow. */
+export function WeekLine({ snap, onCopyText }: { snap: DiagnosticsSnapshot | null; onCopyText?: (text: string) => void }) {
+  const total = snap?.weekTotal
+  const text = [weekCopyText(snap?.week ?? []), freezesCopyText(snap?.freezes ?? [])].filter(Boolean).join('\n\n')
+  const figure = (value: (t: WeekTotal) => string) => (total === undefined ? '' : total === null ? '-' : value(total))
   return (
-    <div className="svc-b" data-testid="services-advanced">
-      {freezes.length > 0 && (
-        <section className="svc-sec" aria-label="Freezes today" data-testid="services-freezes">
-          <div className="svc-label">
-            <span className="svc-label-t">Freezes today</span>
-            {onCopyText && <button type="button" className="svc-act" aria-label="Copy freeze report" data-testid="services-freezes-copy" onClick={() => onCopyText(freezesCopyText(freezes))}>Copy report</button>}
-          </div>
-          <div className="svc-tray">
-            <div className="svc-tbl svc-tbl--frz" role="table" aria-label="Freezes today">
-              <div className="svc-tr svc-th" role="row"><span>Time</span><span>Length</span><span className="svc-td-n">In flight</span></div>
-              {[...freezes].reverse().map((f) => (
-                <div className="svc-tr" role="row" key={`${f.kind}-${f.at}`} data-freeze={f.kind}>
-                  <span>{clockText(f.at)}</span>
-                  <span data-hot={f.ms >= 5_000 ? '' : undefined}>{freezeLengthText(f.ms)}</span>
-                  <span className="svc-td-n" title={f.what} data-reason>{f.kind === 'window' ? 'Window' : (f.short || 'Not tracked')}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-      )}
-      {week.length > 0 && (
-        <section className="svc-sec" aria-label="This week" data-testid="services-week">
-          <div className="svc-label">
-            <span className="svc-label-t">This week</span>
-            {onCopyText && <button type="button" className="svc-act" aria-label="Copy this week" onClick={() => onCopyText(weekCopyText(week))}>Copy</button>}
-          </div>
-          <div className="svc-tray">
-            <div className="svc-tbl svc-tbl--wk" role="table" aria-label="This week">
-              <div className="svc-tr svc-th" role="row"><span className="svc-td-n">Cause</span><span>Times</span><span>Length</span></div>
-              {week.map((w) => (
-                <div className="svc-tr" role="row" key={w.cause} data-new={w.isNew ? '' : undefined} data-raised={raised.has(w.cause) ? w.cause : undefined}>
-                  <span className="svc-td-n svc-wk-c">
-                    <span data-cell title={w.cause} data-reason>{w.cause}</span>
-                    {raised.has(w.cause) && <span data-raised-mark role="img" aria-label={SLOW_WORD} />}
-                    {w.isNew && <span data-new-mark>New</span>}
-                  </span>
-                  <span data-cell>{w.times}</span>
-                  <span data-cell data-hot={raised.has(w.cause) ? '' : undefined}>{weekLengthText(w.ms)}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-      )}
+    <div className="svc-tray svc-wk" role="group" aria-label="This week" data-testid="services-week" tabIndex={-1}>
+      <span className="svc-use-l">This week</span>
+      <FigureCell f={{ k: 'Times', v: figure((t) => String(t.times)), title: 'Times' }} />
+      <FigureCell f={{ k: 'Length', v: figure((t) => (t.ms > 0 ? weekLengthText(t.ms) : '0s')), title: 'Length', hot: !!total && total.ms > 0 }} />
+      {onCopyText && <button type="button" className="svc-act" aria-label="Copy this week" data-testid="services-week-copy" disabled={text === ''} onClick={() => onCopyText(text)}>Copy</button>}
     </div>
   )
 }

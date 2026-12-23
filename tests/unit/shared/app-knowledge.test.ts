@@ -3865,10 +3865,16 @@ describe('right-click paste only on the input line', () => {
     expect(shortcuts()).toContain('Text of several lines going to a prompt that would run each line as it arrives (one that has not turned on bracketed paste) opens the menu first, so nothing runs unasked.')
     expect(shortcuts()).not.toContain('going to a plain shell prompt')
   })
-  it('the Settings help line for Classic terminal copy/paste says the same, and no longer that any right-click pastes', () => {
+  // #875 (2.1.3-beta.43): the switch is named for what it does, and its help cut to what a user must know.
+  it('the Settings help line for the copy and paste switch says the same, and no longer that any right-click pastes', () => {
     const settings = fs.readFileSync(path.join(__dirname, '../../../src/renderer/components/SettingsPage.tsx'), 'utf8')
-    expect(settings).toContain('with nothing selected, right-click on the input line (the prompt, or the box drawn around it) to paste. A right-click anywhere else in the terminal opens the menu, with Paste in it, so a stray click never pastes.')
+    expect(settings).toContain('Select and right-click to copy, instead of the assistant taking the mouse')
+    expect(settings).toContain('With nothing selected, a right-click pastes on the input line and opens the menu anywhere else.')
+    // One sentence under the switch: that clicking to expand is off with it on is the guide's to say.
+    expect(settings).not.toContain('Clicking to expand')
+    expect(shortcuts()).toContain('select text and right-click to copy it. With it on, clicking to expand in Claude Code is off.')
     expect(settings).not.toContain('right-click with nothing selected to paste')
+    expect(shortcuts()).toContain('That switch, Clickable question options, Disable background tasks and, on Windows, Start in PowerShell are for Claude Code, and with Codex in use a line under each says so: Codex takes the mouse itself, unless its own /tui is set to Scrollback (a right-click in its tab then follows the first switch), has no clickable answers, does not move a session into the background, and starts directly.')
   })
 })
 
@@ -4947,11 +4953,12 @@ describe('sessions outlive the app and the helper says so (2.1.3-beta.38)', () =
 // Conductor, teaches the word the app shows.
 // Mutation to prove this can fail: the guide's sentence as it was ("The overlay's own menu has Copy diagnostics and Open logs").
 describe('the Services overlay menus are named as they are drawn (MENU38)', () => {
-  it('no section teaches Copy diagnostics or Copy details; the overlay\'s own menu has Copy report and Open logs', () => {
+  it('no section teaches Copy diagnostics or Copy details; the overlay has the Open logs folder button, and its own menu Copy report', () => {
     const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
     expect(all).not.toContain('Copy diagnostics')
     expect(all).not.toContain('Copy details')
-    expect(all).toContain("The overlay's own menu has Copy report and Open logs.")
+    // #850 (2.1.3-beta.43): Open logs left the menu for a button of the overlay.
+    expect(all).toContain("The overlay has a button, Open logs folder, which opens that folder, and its own menu has Copy report.")
   })
 })
 
@@ -4995,8 +5002,9 @@ describe('2.1.3-beta.38: the Agent tools page', () => {
     expect(k).not.toContain('no Start or Stop button')
     expect(k).not.toContain('Workaround: if Vision\'s browser still does not answer, restart the app.')
     expect(body('services')).toContain("The MCP server row's menu also has Start browser and Stop browser, for Vision's browser:")
-    // A press that failed says why when its note is pointed at.
-    expect(body('services')).toContain('Stop browser ends it for this run; one that failed says Not started or Not stopped, and the reason shows when you point at that note.')
+    // A press that failed says why in its note, under the words: the note takes no pointer.
+    expect(body('services')).toContain('Stop browser ends it for this run; one that failed says Not started or Not stopped, with the reason under those words in the note.')
+    expect(body('services')).not.toContain('point at that note')
     const b38 = changelog.find((e) => e.version === '2.1.3-beta.38')!
     expect((b38.warnings ?? []).join('\n')).not.toMatch(/Start or Stop/)
     expect(b38.changes.map((c) => c.description).join('\n')).toContain('its menu has Start browser and Stop browser for Vision\'s browser')
@@ -5312,19 +5320,27 @@ describe('the startup warning of Codex 0.179.0 about the effort and the permissi
     const body = (id: string): string => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body
     const issue = body('known-issues')
     for (const part of [
-      'From Codex 0.179.0, a Codex session that starts with an Effort set (in its config, or picked while it was not running) or with a Permissions choice other than Default shows one warning in Codex',
+      'From Codex 0.179.0, a Codex session can show one warning in Codex',
       // F2 names the keys in Codex's own order (conversation_flag.rs, rust-v0.179.0, read, not run).
       '-c/--config is deprecated for approvals_reviewer, model_reasoning_effort. Save defaults in config.toml.',
-      'It names model_reasoning_effort for the Effort, approvals_reviewer for the Permissions choice, and both when the session has both; each brings the warning by itself.',
-      'The app causes it: it gives each session its own Effort and, for a Permissions choice other than Default, who answers Codex\'s questions, both that way',
-      'Both still apply, nothing is broken, and there is nothing to change in config.toml (a setting there is for every tab)',
+      'It names model_reasoning_effort for an Effort and approvals_reviewer for a Permissions choice, and each brings the warning by itself.',
+      // #879: where config.toml already says the same, a new conversation on this computer gets neither key.
+      'From 2.1.3-beta.43 a new conversation on this computer gets neither from the app where config.toml already says the same',
+      'with no .codex/config.toml of the project saying otherwise',
+      // The one reason, in one sentence (ADR-049, amendment of 23 Dec).
+      'It still shows when the session\'s choice differs from those files; for Read-only, Standard and Plan mode, because the app always says itself who approves where Codex asks you;',
+      // A resume differs from a new conversation in these two only: Auto and Unrestricted are as on a new one.
+      'for a conversation that is resumed or restarted, where a new one would show it and also for an Effort with Model on Default or for Approve for me (Codex keeps that conversation\'s own settings);',
+      'from the list of conversations; and for a session on another machine, whose config.toml the app does not read yet.',
+      'Both choices still apply and nothing is broken',
       'F2 and then Esc clears a warning you have read, until the session starts again',
-      'To start a new conversation without it, leave Effort on Default and Permissions on Default in its config (on Default, Codex\'s own settings decide what it may do and who answers), then choose the level with Effort on the status line once it runs',
-      // What a Restart goes to depends on the config: with a Model named Codex takes its own level again, and
+      'To start a new conversation without it, leave Effort and Permissions on Default in its config (on Default, Codex\'s own settings decide what it may do and who answers), or keep Permissions on Default, Approve for me, Auto or Unrestricted and write what the config chooses in the account\'s config.toml.',
+      // What a Restart goes to depends on the config: with a Model named Codex reads config.toml again, and
       // with Model on Default it brings back what the conversation saved (rust-v0.179.0, read, not run).
-      'After a Restart, look at Effort again: a config that names a Model goes back to Codex\'s own level, and one with Model on Default keeps the level the conversation had.',
+      'After a Restart, look at Effort again: a config that names a Model takes the level config.toml holds (the model\'s own where it holds none), and one with Model on Default keeps the level the conversation had.',
     ]) expect(issue, part).toContain(part)
     expect(issue).not.toContain('a Restart goes back to the config')
+    expect(issue).not.toContain('so that no file can change who does')
     // One key and one cause is no longer true: a named permissions choice passes a key of the list too.
     expect(issue).not.toContain('is deprecated for model_reasoning_effort. Save')
     expect(issue).not.toContain('To start one without it, leave Effort on Default in its config')

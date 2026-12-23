@@ -67,15 +67,7 @@ export function clockText(ms: number): string {
   return `${two(d.getHours())}:${two(d.getMinutes())}`
 }
 
-/** A freeze's length: tenths under 10 s ("8.8s"), then as spanText ("12s",
- *  "1m"); rounded first, so 9.96 s reads "10s" as 10 s does. 2.1.3-beta.34
- *  freeze tracking. */
-export function freezeLengthText(ms: number): string {
-  const tenths = Math.round(Math.max(0, ms) / 100) / 10
-  return tenths < 10 ? `${tenths.toFixed(1)}s` : spanText(tenths)
-}
-
-/** A length in the week's table (2.1.3-beta.40): tenths under 10 s, whole seconds under a
+/** A length of the week's (2.1.3-beta.40): tenths under 10 s, whole seconds under a
  *  minute, minutes and seconds under an hour, then hours: "5.9s", "56s", "2m 58s", "7h". */
 export function weekLengthText(ms: number): string {
   const tenths = Math.round(Math.max(0, ms) / 100) / 10
@@ -90,14 +82,14 @@ export function weekLengthText(ms: number): string {
   return spanText(sec)
 }
 
-/** What Copy puts on the clipboard for the week: one line a row (cause, times, length, and New
+/** What the week's Copy starts with: one line a row (cause, times, length, and New
  *  when it is), a tab between the cells, and nothing else. */
 export function weekCopyText(rows: ReadonlyArray<{ cause: string; times: number; ms: number; isNew?: boolean }>): string {
   return rows.map((r) => [r.cause, String(r.times), weekLengthText(r.ms), ...(r.isNew ? ['New'] : [])].join('\t')).join('\n')
 }
 
-/** What Copy report puts on the clipboard for Freezes today: the reports of the freezes listed, newest
- *  first as the list shows them, a blank line between, and nothing else. */
+/** What the week's Copy carries after the rows: the report of each of today's freezes, newest
+ *  first, a blank line between, and nothing else. */
 export function freezesCopyText(freezes: ReadonlyArray<{ report: string }>): string {
   return [...freezes].reverse().map((f) => f.report).filter((r) => typeof r === 'string' && r !== '').join('\n\n')
 }

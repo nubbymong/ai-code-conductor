@@ -107,10 +107,11 @@ describe('the 2.1.3-beta.34 changelog entry', () => {
 })
 
 describe('the Feature Guide and what Ask Conductor knows (beta.34)', () => {
-  it('Services says Advanced lists today\'s freezes, and points at the freeze entry', () => {
+  it('Services says Advanced counts the freezes, and points at the freeze entry', () => {
     const s = section('services')
-    // Moved (STAT40, 2.1.3-beta.40): Freezes today is listed on every build.
-    expect(s).toContain('On every build it also lists Freezes today, once there is one')
+    // Moved (STAT40, 2.1.3-beta.40): on every build. (Services v2, 2.1.3-beta.43: the week's line in place of the list.)
+    expect(s).toContain('ends with one line, This week: Times, the freezes of the last seven days')
+    expect(s).toContain('The line is on every build.')
     expect(s).toContain('Window when the window itself stopped answering, Not tracked when nothing could be named')
     expect(s).toContain('See A freeze, under Troubleshooting basics.')
   })
@@ -121,14 +122,14 @@ describe('the Feature Guide and what Ask Conductor knows (beta.34)', () => {
     expect(t).toContain('when its main process is held for 2 s or more, or its window stops answering')
     expect(t).toContain('freezes.jsonl in the logs folder, beside app.log')
     expect(t).toContain('A sleep of the PC is not a freeze and is not recorded.')
-    expect(t).toContain('Services, Advanced lists today\'s freezes under Freezes today')
+    expect(t).toContain('On every build, Services, Advanced ends with This week, the freezes of the last seven days')
     // Moved (STAT40, 2.1.3-beta.40): a slow freeze says Slow on the title bar, on every build, in place of the beta Froze toast.
     expect(t).toContain('a slow freeze (20 s or more, or three of 5 s or more within 10 minutes) makes Services in the title bar say Slow, not a toast')
     expect(t).not.toContain('shows Froze N s')
     // 2.1.3-beta.37 (crash recovery phase 1): a stable build now says the
     // last run's hang at the next start, and an error box is no freeze.
-    // Moved (STAT40, 2.1.3-beta.40): a stable build lists Freezes today and says Slow; it has no This week.
-    expect(t).toContain('A stable build also shows the next start\'s Not responding, and has no This week.')
+    // Moved (Services v2, 2.1.3-beta.43): a stable build has This week too.
+    expect(t).toContain('A stable build also shows the next start\'s Not responding.')
     expect(t).toContain('Nor is the time an error box waits for you.')
     expect(t).toContain('Not responding 9 min from 01:54')
     // Every reason the record can give (freeze-watchdog.ts, freeze-record.ts):
@@ -170,11 +171,11 @@ describe('the tips (beta.34)', () => {
     const t = tipText('tip.freeze-report')
     expect(t).toContain('freezes.jsonl')
     // Moved (STAT40, 2.1.3-beta.40): Slow in place of the Froze toast.
-    expect(t).toContain('say **Slow**; press it to open **Freezes today**')
+    expect(t).toContain('say **Slow**; press it to open that line')
     expect(t).not.toContain('Froze 8 s')
     expect(t).toContain('Copy report')
-    expect(t).toContain('Freezes today')
-    expect(t).toContain('A stable build records freezes, lists them under **Freezes today**, says **Slow**, and shows **Not responding** at the next start; it has no **This week**.')
+    expect(t).toContain('On every build, **Services, Advanced** ends with one line, **This week**')
+    expect(t).toContain('On a **beta**, a cause that keeps coming back makes **Services** say **Slow** too.')
     expect(t).toContain('Not responding 9 min from 01:54')
   })
 
@@ -307,10 +308,10 @@ describe('the cards, the onboarding pages, the README and the user guide (beta.3
     expect(without).not.toContain('/rename')
   })
 
-  it('the Settings card says Advanced lists today\'s freezes, and Slow', () => {
+  it('the Settings card says Advanced counts the freezes, and Slow', () => {
     const s = card('settings')
-    // Moved (STAT40, 2.1.3-beta.40): every build lists the freezes, and Slow replaces the Froze toast.
-    expect(s).toContain('Advanced also lists today\'s freezes, and a freeze that is slow now makes the part say **Slow**')
+    // Moved (STAT40, 2.1.3-beta.40): on every build, and Slow replaces the Froze toast. (Services v2: the week's line.)
+    expect(s).toContain('Advanced ends with **This week**, how many freezes and for how long, and a freeze that is slow now makes the part say **Slow**')
     expect(s).not.toContain('**Froze**')
   })
 

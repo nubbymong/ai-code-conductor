@@ -512,7 +512,7 @@ describe('Services waits 10 s before it says a service is wrong (T2)', () => {
 
   it('a slow app is said at once, over a service that has not yet been wrong for 10 s', async () => {
     await start(snap('listening'))
-    const slow: DiagnosticsSnapshot = { ...snap('degraded'), freezes: [{ at: Date.now() - 21_000, ms: 20_000, kind: 'main', what: 'x', short: 'x', report: 'x' }] }
+    const slow: DiagnosticsSnapshot = { ...snap('degraded'), freezes: [{ at: Date.now() - 21_000, ms: 20_000, kind: 'main', report: 'x' }] }
     await push(slow)
     expect(word()).toBe('Slow')
     await advance(10_000)

@@ -387,7 +387,7 @@ describe('service registry: restart goes to whatever owns the row', () => {
 // 2.1.3-beta.34 (freeze tracking): today's freezes ride the same snapshot,
 // on betas only (main's source gives none on a stable build).
 describe('service registry: today\'s freezes', () => {
-  const F = { at: 1_000, ms: 6_000, kind: 'main' as const, what: 'ipc session:save', report: 'r' }
+  const F = { at: 1_000, ms: 6_000, kind: 'main' as const, report: 'r' }
   it('a list is carried as it is; none, an empty one or a source that throws leaves it out, and the rows still arrive', () => {
     expect(createServiceRegistry(sources({ freezes: () => [F] })).snapshot().freezes).toEqual([F])
     expect('freezes' in createServiceRegistry(sources()).snapshot()).toBe(false)
@@ -421,6 +421,15 @@ describe('service registry: the week', () => {
     const thrown = createServiceRegistry(sources({ week: () => { throw new Error('x') } })).snapshot()
     expect('week' in thrown || 'raise' in thrown).toBe(false)
     expect(thrown.services.length).toBe(createServiceRegistry(sources()).snapshot().services.length)
+  })
+
+  it('the week\'s total rides beside the rows, with none of them too; null when it could not be read, absent while it is read', () => {
+    const quiet = createServiceRegistry(sources({ week: () => ({ week: [], raise: [], total: { times: 0, ms: 0 } }) })).snapshot()
+    expect(quiet.weekTotal).toEqual({ times: 0, ms: 0 })
+    expect('week' in quiet).toBe(false)
+    expect(createServiceRegistry(sources({ week: () => ({ week: [row('a')], raise: [], total: null }) })).snapshot().weekTotal).toBeNull()
+    expect('weekTotal' in createServiceRegistry(sources({ week: () => ({ week: [row('a')], raise: [] }) })).snapshot()).toBe(false)
+    expect('weekTotal' in createServiceRegistry(sources({ week: () => null })).snapshot()).toBe(false)
   })
 
   it('no more than 8 rows and 8 raised causes leave, whatever the source sends', () => {

@@ -9,8 +9,9 @@
 // none), and watches for a background process that used over 5 % of a core for
 // six hours in a row (the usage index's worker used 9.3 % for 30 hours before
 // anything showed it), fed once an hour by the minute reading (log-minute.ts)
-// and counted from the app's start. Services, Advanced lists the rows (This
-// week) and the Services part of the title bar says Slow for a raised cause.
+// and counted from the app's start. Services, Advanced says the week's total
+// in one line (This week, 2.1.3-beta.43) whose Copy carries the rows, and on a
+// beta the Services part of the title bar says Slow for a raised cause.
 //
 // What a row may say: a label is the name of one of the app's own files or
 // programs (a fixed list below), an IPC channel or a name in the app's own code,
@@ -21,7 +22,7 @@
 //
 // Only the running build raises (2.1.3-beta.42): each record of freezes.jsonl carries the build that
 // wrote it (app), and an hour's processes are the running build's. A row counts the week's freezes of every
-// build, so the table still lists what an older build did; the raise counts the running build's alone
+// build, so the rows still list what an older build did; the raise counts the running build's alone
 // (its 3 freezes or 60 s, its six hot hours in a row), because a cause an update has fixed would else
 // keep the Services part saying Slow until the week had run out. A record with no app is an older one:
 // its row, never the raise. A freeze or an hour that arrives after the start is the running build's.
@@ -36,13 +37,13 @@
 // on the main thread, one file to a turn, and a line is parsed only when its
 // time (read from the line's own head) is within the 14 days a week and the
 // week before need (a full 4 MB tail of short lines held the thread 15.7 ms
-// at most, measured by the review). Betas only: a stable build reads nothing
-// and sends nothing (the same rule as Freezes today). Freezes after the start
+// at most, measured by the review). Every build reads it (2.1.3-beta.43: the
+// line is on every build), and only a beta raises a cause. Freezes after the start
 // arrive through noteFreezeForWeek, and each hour's processes through
 // noteHourlyProcs.
 import * as path from 'node:path'
 import { promises as fsp } from 'node:fs'
-import { WEEK_ROWS_MAX, type WeekRow } from '../shared/service-health'
+import { WEEK_ROWS_MAX, type WeekRow, type WeekTotal } from '../shared/service-health'
 import { readRecordLine, shortWhat, type FreezeRecord } from './freeze-record'
 
 export const DAY_MS = 24 * 3_600_000
@@ -201,8 +202,8 @@ function opLabelOf(rec: FreezeRecord): string {
 }
 
 /** The cause of one freeze: 'existsSync of settings.json from readWatchdogSettings'; a stack with no
- *  caller named says ', no named caller', none at all ', no stack'; nothing in flight reads as Freezes
- *  today does (App, PC busy, Not tracked). */
+ *  caller named says ', no named caller', none at all ', no stack'; nothing in flight reads as the
+ *  freeze's short form does (shortWhat: App, PC busy, Not tracked). */
 export function causeOf(rec: FreezeRecord): string {
   if (rec.kind === 'window') return 'Window'
   const op = opLabelOf(rec)
@@ -266,7 +267,7 @@ function hotProcesses(hours: readonly HourlyProcs[]): Map<string, Hot> {
   return out
 }
 
-export interface WeekReading { rows: WeekRow[]; raise: string[] }
+export interface WeekReading { rows: WeekRow[]; raise: string[]; total: WeekTotal }
 
 /** The week's rows and the causes raised in it, at `now`. A row counts every build's freezes and hours; a cause is
  *  raised by `running`'s own alone (a record or an hour that names another build, or none, is for the row only). */
@@ -289,6 +290,9 @@ export function weekOf(freezes: readonly WeekFreeze[], hours: readonly HourlyPro
       before.add(f.cause)
     }
   }
+  // Every freeze of the seven days, taken before the rows are cut: the total is the freezes', never the rows'.
+  const total = { times: 0, ms: 0 }
+  for (const g of recent.values()) { total.times += g.times; total.ms += g.ms }
   const freezeRows: Array<WeekRow & { raised: boolean }> = [...recent].map(([cause, g]) => ({
     cause, times: g.times, ms: g.ms,
     ...(baseline && !before.has(cause) ? { isNew: true as const } : {}),
@@ -310,6 +314,7 @@ export function weekOf(freezes: readonly WeekFreeze[], hours: readonly HourlyPro
   return {
     rows: shown.map(({ raised: _r, ...row }) => row),
     raise: shown.filter((r) => r.raised).map((r) => r.cause),
+    total,
   }
 }
 
@@ -321,8 +326,9 @@ export interface FreezeWeekDeps {
   /** The running build's version, from the one place the freeze record's own `app` field comes from (index.ts): a record
    *  or an hour that names it can raise; every other is listed and never raises. */
   version: string
-  /** Whether the app is a beta (as Freezes today): else nothing is read and nothing sent. */
-  showFreezes: boolean
+  /** Whether a cause can be raised (a beta). Every build reads the week; one that raises none says no cause and no
+   *  whole read, so the title bar's seen list is left as it was. */
+  raise: boolean
   wallNow?: () => number
   /** The last `maxBytes` of a file (through the async file API); null when it is not there. */
   readTail?: (file: string, maxBytes: number) => Promise<{ text: string; truncated: boolean } | null>
@@ -363,6 +369,8 @@ let hourKeys = new Set<number>()
 let version = 0
 /** The files were read whole at the start: the week is whole, so a cause not raised has left the raise. */
 let weekRead = false
+/** The freeze files: null while they are read, then whether every one of them was (the total is theirs alone). */
+let freezesRead: boolean | null = null
 let cached: { v: number; minute: number; value: WeekReading } | null = null
 
 const wall = (): number => deps?.wallNow?.() ?? Date.now()
@@ -423,37 +431,40 @@ async function readFiles(d: FreezeWeekDeps, name: string, since: number, take: (
   return whole
 }
 
-/** Start the week: read the files once (betas), then keep what comes after. Settles once read. */
+/** Start the week: read the files once, then keep what comes after. Settles once read. */
 export async function startFreezeWeek(d: FreezeWeekDeps): Promise<void> {
   forgetWeek()
   deps = d
-  if (!d.showFreezes) return
   const since = wall() - 2 * WEEK_MS
   const mine = d
+  let freezesWhole = false
   try {
     // Each file that cannot be read is passed over (readFiles), and the rest is read: what the other files
     // held stays, and the week is said to be read whole only when no file failed.
-    const whole = await readFiles(d, FREEZES_FILE, since, (line) => {
+    freezesWhole = await readFiles(d, FREEZES_FILE, since, (line) => {
       const rec = readRecordLine(line)
       if (rec) addFreeze(lightOf(rec))
     })
-    if (deps === mine && whole) { weekRead = true; version++ }
+    if (deps === mine && freezesWhole) { weekRead = true; version++ }
   } catch {
     // What could not be read leaves the week as it was.
   }
-  if (deps === mine) { try { mine.changed?.() } catch { /* a listener never stops the week */ } }
+  if (deps === mine) {
+    freezesRead = freezesWhole
+    try { mine.changed?.() } catch { /* a listener never stops the week */ }
+  }
 }
 
-/** A freeze recorded now (betas). */
+/** A freeze recorded now. */
 export function noteFreezeForWeek(rec: FreezeRecord): void {
-  if (!deps?.showFreezes) return
+  if (!deps) return
   // A freeze that comes in now was made by this run: it is the running build's whatever its record says.
   try { addFreeze({ ...lightOf(rec), ...runningApp() }) } catch { /* never stops the record */ }
 }
 
-/** An hour's processes (betas), from the minute reading: may complete a run of hot hours. */
+/** An hour's processes, from the minute reading: may complete a run of hot hours. */
 export function noteHourlyProcs(p: { atMs: number; fromMs: number; rows: ReadonlyArray<readonly [string, number, number]> }): void {
-  if (!deps?.showFreezes) return
+  if (!deps) return
   try {
     const rows = p.rows.filter((r) => typeof r[0] === 'string' && Number.isFinite(r[1])).map((r): [string, number, number] => [String(r[0]).slice(0, 40), r[1], Number.isFinite(r[2]) ? r[2] : 0])
     if (rows.length === 0) return
@@ -462,13 +473,19 @@ export function noteHourlyProcs(p: { atMs: number; fromMs: number; rows: Readonl
   } catch { /* never stops the hour */ }
 }
 
-/** The week as the snapshot carries it: null on a stable build and before the start. */
-export function freezeWeekNow(): { week: WeekRow[]; raise: string[]; read: boolean } | null {
-  if (!deps?.showFreezes) return null
+/** The week as the snapshot carries it: null before the start. `total` is absent while the files are read and null when
+ *  the freeze files could not all be read. */
+export function freezeWeekNow(): { week: WeekRow[]; raise: string[]; read: boolean; total?: WeekTotal | null } | null {
+  if (!deps) return null
   const now = wall()
   const minute = Math.floor(now / 60_000)
-  if (!cached || cached.v !== version || cached.minute !== minute) cached = { v: version, minute, value: weekOf(freezes, hours, now, deps.version) }
-  return { week: cached.value.rows.map((r) => ({ ...r })), raise: [...cached.value.raise], read: weekRead }
+  if (!cached || cached.v !== version || cached.minute !== minute) cached = { v: version, minute, value: weekOf(freezes, hours, now, deps.raise ? deps.version : '') }
+  return {
+    week: cached.value.rows.map((r) => ({ ...r })),
+    raise: [...cached.value.raise],
+    read: deps.raise && weekRead,
+    ...(freezesRead === null ? {} : { total: freezesRead ? { ...cached.value.total } : null }),
+  }
 }
 
 /** Forget the week (a start begins from nothing). */
@@ -480,6 +497,7 @@ function forgetWeek(): void {
   hourKeys = new Set()
   version = 0
   weekRead = false
+  freezesRead = null
   cached = null
 }
 

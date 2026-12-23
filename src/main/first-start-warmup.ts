@@ -24,13 +24,16 @@
 //     OS, so its main-thread start is not the first start of a new program.
 //   - The program is the canonical path (real path) of what the main-process
 //     caller's own discovery or resolution found. Callers are main-process
-//     code only; no renderer input reaches this module (its importers, and
+//     code only: the window can ask for a start (the setup terminal, a
+//     report, a check, a cloud agent, an account's status) and names no
+//     program, argument or folder of a warm-up (this module's importers, and
 //     every file that names a warm-up call, the package ports included, are
 //     pinned by tests/unit/main/first-start-warmup.test.ts).
 //   - The argv is FIRST_START_ARGS, a constant: no caller passes arguments.
 //   - The environment is the one the caller's own `--version` run is built
 //     with (Claude's: reviewerEnv; Codex's: codexCliEnv over a throwaway
-//     home), handed over as a prototype-free copy of its own string values.
+//     home), handed over as a prototype-free copy of its own string values,
+//     with an empty PATH when it names none.
 //   - The working folder is the program's own folder.
 //   - At most one warm-up per file identity (canonical path, size,
 //     modification time, device and file id) is in flight, and an identity
@@ -69,7 +72,8 @@ export const FIRST_START_ARGS: readonly string[] = Object.freeze(['--version'])
 export const FIRST_START_TIMEOUT_MS = 10_000
 /** How long the worker waits for an ended program to exit before it answers. */
 export const FIRST_START_KILL_GRACE_MS = 2_000
-/** The longest a caller waits for a warm-up, from its start. */
+/** The longest a caller waits for a warm-up, from when it asks: reading the
+ *  program's file and its --version run. */
 export const FIRST_START_CALLER_BOUND_MS = FIRST_START_TIMEOUT_MS + FIRST_START_KILL_GRACE_MS + 1_000
 /** Characters of output kept; the rest is read and dropped. */
 export const FIRST_START_MAX_OUTPUT = 4_096
@@ -140,15 +144,26 @@ export function firstStartIdentityKey(canonical: string, st: Pick<FirstStartFile
   return JSON.stringify([canonical.toLowerCase(), st.size, Math.floor(st.mtimeMs), st.dev, st.ino])
 }
 
-/** A prototype-free copy of exactly the given object's own string values. */
+/** A prototype-free copy of exactly the given object's own string values,
+ *  with an empty PATH when it names none: on Windows the start call takes the
+ *  PATH of this process when the environment given to it has none. */
 function ownStrings(env: Readonly<Record<string, unknown>> | undefined): Record<string, string> {
   const out = Object.create(null) as Record<string, string>
-  if (!env || typeof env !== 'object') return out
-  for (const k of Object.keys(env)) {
-    const v = env[k]
-    if (typeof v === 'string') out[k] = v
+  if (env && typeof env === 'object') {
+    for (const k of Object.keys(env)) {
+      const v = env[k]
+      if (typeof v === 'string') out[k] = v
+    }
   }
+  if (!Object.keys(out).some((k) => k.toUpperCase() === 'PATH')) out.PATH = ''
   return out
+}
+
+/** A path the warm-up will not read: not on a drive or a share, a name ending
+ *  in a dot or a space, or a second colon (a drive's is the only one a
+ *  program's path has; another names a stream of a file). */
+function refusedPath(p: string): boolean {
+  return !DRIVE_OR_SHARE.test(p) || windowsPathHasTrailingDotOrSpace(p) || p.indexOf(':', 2) >= 0
 }
 
 const failed = (spawnError: string): FirstStartRun => ({ exitCode: null, timedOut: false, spawnError })
@@ -224,39 +239,57 @@ export function createFirstStartWarmup(deps: FirstStartWarmupDeps): {
     return run
   }
 
-  const waitFor = async (entry: { done: Promise<FirstStartRun>; startedAt: number }, name: string): Promise<FirstStartOutcome> => {
-    const left = Math.max(0, entry.startedAt + FIRST_START_CALLER_BOUND_MS - deps.now())
+  /** `work`'s answer, or null once `deadline` passes first. */
+  const before = async <T>(deadline: number, work: Promise<T>): Promise<T | null> => {
     let timer: ReturnType<typeof setTimeout> | undefined
-    const bound = new Promise<null>((resolve) => {
-      timer = setTimeout(() => resolve(null), left)
+    const late = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), Math.max(0, deadline - deps.now()))
       ;(timer as unknown as { unref?: () => void }).unref?.()
     })
-    const r = await Promise.race([entry.done, bound])
-    if (timer) clearTimeout(timer)
-    if (r === null) {
-      log(`[first-start] ${name} had not answered in ${FIRST_START_CALLER_BOUND_MS} ms; going on without it`)
-      return { outcome: 'gave-up' }
+    try {
+      return await Promise.race([work, late])
+    } finally {
+      if (timer) clearTimeout(timer)
     }
+  }
+
+  const gaveUp = (name: string): FirstStartOutcome => {
+    log(`[first-start] ${name} had not answered in ${FIRST_START_CALLER_BOUND_MS} ms; going on without it`)
+    return { outcome: 'gave-up' }
+  }
+
+  /** The caller's wait for a run: what is left of its own bound, and of the run's. */
+  const waitFor = async (entry: { done: Promise<FirstStartRun>; startedAt: number }, name: string, deadline: number): Promise<FirstStartOutcome> => {
+    const r = await before(Math.min(deadline, entry.startedAt + FIRST_START_CALLER_BOUND_MS), entry.done)
+    if (r === null) return gaveUp(name)
     return { outcome: 'ran', exitCode: r.exitCode, timedOut: r.timedOut, ...(r.spawnError !== undefined ? { spawnError: r.spawnError } : {}) }
+  }
+
+  /** The program's canonical path and file details, or why it is not warmed. */
+  const readProgram = async (program: string): Promise<{ canonical: string; st: FirstStartFileStat } | { reason: 'refused-path' | 'not-exe' | 'unreadable' }> => {
+    try {
+      const canonical = await deps.realpath(program)
+      if (typeof canonical !== 'string' || refusedPath(canonical)) return { reason: 'refused-path' }
+      if (!/\.exe$/i.test(canonical)) return { reason: 'not-exe' }
+      return { canonical, st: await deps.stat(canonical) }
+    } catch {
+      return { reason: 'unreadable' }
+    }
   }
 
   const warmOnce = async (program: string, envSource: FirstStartEnvSource): Promise<FirstStartOutcome> => {
     try {
       if (deps.platform() !== 'win32') return { outcome: 'skipped', reason: 'not-windows' }
-      if (typeof program !== 'string' || !DRIVE_OR_SHARE.test(program) || windowsPathHasTrailingDotOrSpace(program)) return { outcome: 'skipped', reason: 'refused-path' }
+      if (typeof program !== 'string' || refusedPath(program)) return { outcome: 'skipped', reason: 'refused-path' }
       // The caller's own program, not only its link target: a .cmd linked to
       // a program is started through cmd.exe, so it is not warmed either.
       if (!/\.exe$/i.test(program)) return { outcome: 'skipped', reason: 'not-exe' }
-      let canonical: string
-      let st: FirstStartFileStat
-      try {
-        canonical = await deps.realpath(program)
-        if (typeof canonical !== 'string' || !DRIVE_OR_SHARE.test(canonical) || windowsPathHasTrailingDotOrSpace(canonical)) return { outcome: 'skipped', reason: 'refused-path' }
-        if (!/\.exe$/i.test(canonical)) return { outcome: 'skipped', reason: 'not-exe' }
-        st = await deps.stat(canonical)
-      } catch {
-        return { outcome: 'skipped', reason: 'unreadable' }
-      }
+      // Reading the file can hang with its drive, so it is inside the bound too.
+      const deadline = deps.now() + FIRST_START_CALLER_BOUND_MS
+      const read = await before(deadline, readProgram(program))
+      if (read === null) return gaveUp(programBaseName(program))
+      if ('reason' in read) return { outcome: 'skipped', reason: read.reason }
+      const { canonical, st } = read
       // The quit may have begun while the file was read: no new worker.
       if (stopped) return held()
       if (!st || st.isFile !== true) return { outcome: 'skipped', reason: 'unreadable' }
@@ -272,7 +305,7 @@ export function createFirstStartWarmup(deps: FirstStartWarmupDeps): {
         const forget = () => { if (inFlight.get(key) === created) inFlight.delete(key) }
         void created.done.then(forget, forget)
       }
-      return await waitFor(entry, name)
+      return await waitFor(entry, name, deadline)
     } catch {
       return { outcome: 'skipped', reason: 'unreadable' }
     }
@@ -303,7 +336,8 @@ function sharedState(): Int32Array | null {
 }
 
 /** Starts one request in a new worker thread. The worker's own environment is
- *  empty: the program gets exactly `request.env`. */
+ *  empty: the program gets `request.env`, and on Windows the few system
+ *  variables the start call adds when it lacks them (ownStrings). */
 export function startFirstStartWorker(request: FirstStartRequest): FirstStartWorker {
   const state = sharedState()
   const worker = new Worker(FIRST_START_WORKER_SOURCE, {

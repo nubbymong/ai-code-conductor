@@ -51,6 +51,7 @@ import { logInfo } from '../../debug-logger'
 import { timedStart } from '../../main-thread-ops'
 import { isCodexModelId } from '../../../shared/model-registry'
 import { cleanLogHead } from '../../log-clean'
+import { codexVersionAtLeast } from './cli-contract'
 
 export type CodexCliOperation = 'version' | 'status' | 'logout' | 'login-browser' | 'login-device' | 'login-api-key' | 'review' | 'app-server' | 'models' | 'account-models' | 'analysis' | 'insights' | 'sandbox-mxc' | 'sandbox-mxc-deny'
 
@@ -246,15 +247,39 @@ export function codexShellEnv(env: Readonly<Record<string, string | undefined>>,
   return out
 }
 
-/** How to run one operation against one resolved executable, or why not. */
+/** `codex exec`'s own flags for keys this app sets on -c, from the release that has each
+ *  (utils/cli/src/conversation_flag.rs, rust-v0.179.0 and rust-v0.180.0). */
+const EXEC_FLAGS: Readonly<Record<string, { from: string; words: (value: string) => string[] | null }>> = {
+  'agents.enabled': { from: '0.179.0', words: (v) => (v === 'false' ? ['--no-subagents'] : null) },
+  web_search: { from: '0.180.0', words: (v) => ['--web-search', v] },
+  model_reasoning_effort: { from: '0.180.0', words: (v) => ['--effort', v] },
+}
+
+/** A `codex exec` argv with Codex's own flag in place of each -c key the release `version` has one for (#879).
+ *  A version the app has not read keeps every -c. */
+export function codexExecFlags(args: readonly string[], version: string | null | undefined): string[] {
+  const out: string[] = []
+  for (let i = 0; i < args.length; i++) {
+    const [key, ...value] = args[i] === '-c' ? (args[i + 1] ?? '').split('=') : ['']
+    const flag = Object.hasOwn(EXEC_FLAGS, key) ? EXEC_FLAGS[key] : undefined
+    const words = flag && codexVersionAtLeast(version, flag.from) ? flag.words(value.join('=')) : null
+    if (words) { out.push(...words); i++ } else out.push(args[i])
+  }
+  return out
+}
+
+/** How to run one operation against one resolved executable, or why not.
+ *  `version`: the executable's, where the app has read it. */
 export function codexCommandLine(
   executable: string,
   operation: CodexCliOperation,
   platform: NodeJS.Platform,
   env: { ComSpec?: string; SystemRoot?: string },
+  version?: string | null,
 ): CodexCommand | { refused: string } {
-  const args = ARGS[operation]
-  if (!args) return { refused: 'not a Codex CLI operation this app runs' }
+  const constant = ARGS[operation]
+  if (!constant) return { refused: 'not a Codex CLI operation this app runs' }
+  const args = codexExecFlags(constant, version)
   return cliCommandLine(executable, NO_COMMAND_RUNS.has(operation) ? withNoCommandSandbox(args, platform) : args, platform, env, 'Codex')
 }
 
@@ -295,10 +320,11 @@ export function codexReviewCommandLine(
   choice: { model?: unknown; effort?: unknown },
   platform: NodeJS.Platform,
   env: { ComSpec?: string; SystemRoot?: string },
+  version?: string | null,
 ): CodexCommand | { refused: string } {
   const args = codexReviewArgs(choice)
   if (!Array.isArray(args)) return args
-  return cliCommandLine(executable, withNoCommandSandbox(args, platform), platform, env, 'Codex')
+  return cliCommandLine(executable, withNoCommandSandbox(codexExecFlags(args, version), platform), platform, env, 'Codex')
 }
 
 /** The characters a constant argv element may carry: none that cmd.exe, a

@@ -1252,7 +1252,7 @@ if (!gotTheLock) {
       freezes: () => freezesToday(),
       // The last run's hang (2.1.3-beta.37): every build (freeze-watchdog.ts).
       hang: () => lastHang(),
-      // The week's causes (2.1.3-beta.40): betas only (freeze-week.ts).
+      // The week's causes (2.1.3-beta.40; freeze-week.ts): read on every build, raised on betas.
       week: () => freezeWeekNow(),
     })
     // The one push: every supervisor's own push of its row comes here (emitWithMerge below). app.log
@@ -1462,7 +1462,7 @@ if (!gotTheLock) {
       write: (sessionId, line, canvasId) => {
         const tell = (over?: boolean): void => sayNote(sessionId, line, canvasId, over === true)
         const answer = submitMarker(sessionId, line, canvasId, tell)
-        if (answer) void answer.then(() => tell(true))
+        if (answer) void answer.then(() => tell(true), () => tell(true))
         return answer
       },
       onWaiting: (sessionId, line, canvasId) => sayNote(sessionId, line, canvasId, false),
@@ -1594,15 +1594,15 @@ if (!gotTheLock) {
     // the tray reads to say the app is not responding. One listener, set
     // whether or not the watchdog started: no second watcher of the window.
     setWindowSpanListener((sinceMs) => { noteWindowSpan(sinceMs); noteSessionHelperWindow(sinceMs) })
-    // One JSON line per freeze in freezes.jsonl beside app.log; today's are
-    // listed in Services, on every build, and say Slow in the title bar.
+    // One JSON line per freeze in freezes.jsonl beside app.log; today's say
+    // Slow in the title bar and go with Services' Copy, on every build.
     try {
       // The week's causes (2.1.3-beta.40): the freezes and hourly files read once, off the main
-      // thread (betas); the panel is told when they are in.
+      // thread, on every build (the Services line says the week's total); a beta also raises a cause.
       void startFreezeWeek({
         logDir: () => getLogDir(),
         version: runningVersion,
-        showFreezes: isPrereleaseVersion(runningVersion),
+        raise: isPrereleaseVersion(runningVersion),
         changed: () => { try { pushDiagnostics() } catch { /* the next push carries it */ } },
       })
       void startFreezeRecord({
@@ -1616,7 +1616,7 @@ if (!gotTheLock) {
         // 2.1.3-beta.40: the watchdog's worker's word on the stall (its late looks, the PC's load).
         readPcLoad: (fromMs, toMs) => readPcLoad(fromMs, toMs),
         onRecord: (_entry, record) => {
-          // The week's causes take it too (betas), before the push that carries them.
+          // The week takes it too, before the push that carries it.
           try { noteFreezeForWeek(record) } catch { /* the next start reads it from the file */ }
           try { pushDiagnostics() } catch { /* the next push carries it */ }
         },

@@ -18,7 +18,10 @@ import { codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract
 /** Codex starts git of its own (its reading of the folder and of its own
  *  copies), and on a terminal a git that asks for a sign-in writes its question
  *  over the composer. With this it never asks, as the app's own background runs
- *  have it. The suites give it in the environment of every Codex they start. */
+ *  have it. Four suites of the Codex CLI jobs give it in the environment of
+ *  every Codex they start on a terminal or through the app's runner: the real
+ *  CLI conformance run, the rights cases, the right press and the npm kept
+ *  check. The compat suite only reads `codex exec --help`, with no terminal. */
 export const NO_GIT_ASK = Object.freeze({ GIT_TERMINAL_PROMPT: '0' })
 
 /** What P3.1 captured into help/, by fixture name, and the argv it ran. On
@@ -431,9 +434,8 @@ export interface AllowedAppWarning {
 }
 
 export const ALLOWED_APP_WARNINGS: readonly AllowedAppWarning[] = [
-  { name: 'model_reasoning_effort', run: 'tab', from: '0.179.0', reason: 'the interactive CLI has no flag for the effort of one tab (ADR-049)', issue: 845 },
-  { name: 'approvals_reviewer', run: 'tab', from: '0.179.0', reason: 'no flag names the user as the reviewer (ADR-049)', issue: 845 },
-  { name: 'agents.enabled', run: 'background', from: '0.179.0', reason: 'the flag it names is new, and these runs send one line to every version (ADR-049)', issue: 845 },
+  { name: 'model_reasoning_effort', run: 'tab', from: '0.179.0', reason: 'a tab whose effort config.toml does not give keeps -c: the interactive CLI has no flag (ADR-049)', issue: 845 },
+  { name: 'approvals_reviewer', run: 'tab', from: '0.179.0', reason: 'no flag names the user as the reviewer, and a tab Codex asks keeps the key (ADR-049)', issue: 845 },
 ]
 
 /** The problems of one run's warnings: a name the list does not allow this

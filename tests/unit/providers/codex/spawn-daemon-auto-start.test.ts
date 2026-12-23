@@ -1022,7 +1022,8 @@ describe('the scan: every launch kind\'s -c entries against the closed list the 
     // shrinks this list in the same commit, so a count cannot fall and later
     // grow back unseen.
     const ALLOWED: Record<string, number> = {
-      'agent-run.ts': 1, 'cli-runner.ts': 17, 'held-tool-launch.ts': 3, 'hooks.ts': 1,
+      // cli-runner.ts: one of them reads its own constants' -c to give Codex's flag instead (codexExecFlags).
+      'agent-run.ts': 1, 'cli-runner.ts': 18, 'held-tool-launch.ts': 3, 'hooks.ts': 1,
       'process-env.ts': 1, 'session-flags.ts': 16, 'spawn.ts': 2,
     }
     const dir = path.resolve(__dirname, '../../../../src/main/providers/codex')

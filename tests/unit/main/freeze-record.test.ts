@@ -97,7 +97,11 @@ describe('one line per freeze', () => {
     expect(heard).toHaveLength(1)
     const today = R.freezesToday()
     expect(today).toHaveLength(1)
-    expect(today[0]).toMatchObject({ kind: 'main', what: 'ipc session:save; no IPC call had begun before it', short: 'ipc session:save' })
+    // What the window is given of a freeze: when, how long, which kind, and the text Copy report copies. What was in
+    // flight is a line of that text and is not sent a second time.
+    expect(Object.keys(today[0]).sort()).toEqual(['at', 'kind', 'ms', 'report'])
+    expect(today[0].kind).toBe('main')
+    expect(today[0].report).toContain('In flight: ipc session:save; no IPC call had begun before it')
     expect(today[0].report).toMatch(/froze 9\.\d s from /)
     expect(today[0].report).toContain('Stack: fsyncSync (fs:1500) < saveSessionState (index.js:4101)')
     expect(today[0].report).toContain('PoolWatch: the PC itself was slow')
@@ -244,7 +248,7 @@ describe('a freeze still being collected at the quit', () => {
   })
 })
 
-describe('the short form the Services list shows', () => {
+describe('the short form of a freeze for the week\'s causes', () => {
   const rec = (over: Partial<Parameters<typeof R.shortWhat>[0]>): Parameters<typeof R.shortWhat>[0] => ({
     v: 1, at: 'x', atMs: 1, kind: 'main', ms: 3_000, what: 'w', window: { unresponsive: false, unresponsiveMs: 0, longTasks: null }, poolwatch: null, app: 'a', ...over,
   })

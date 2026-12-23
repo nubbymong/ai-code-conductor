@@ -282,14 +282,14 @@ export function reportText(rec: FreezeRecord): string {
 /** Characters of the short form at most. */
 const SHORT_MAX = 120
 
-/** What the Services list shows for a freeze: the operations in flight,
- *  else the slowest that overlapped with its time; a window freeze reads
- *  Window. With nothing tracked, the CPU says whose it was (2.1.3-beta.40):
- *  App when the main thread used most of the stall's length itself, PC busy
- *  when it did not and the watchdog thread was late or the PC loaded, else
- *  Not tracked (a wait inside Windows, or no figure). The [jank] line's
- *  wording (its "no IPC call had begun" and the like) stays in `what` and
- *  the report. */
+/** A freeze's cause in a few words, for the week's causes (freeze-week.ts)
+ *  where it names no operation of its own: the operations in flight, else the
+ *  slowest that overlapped with its time; a window freeze reads Window. With
+ *  nothing tracked, the CPU says whose it was (2.1.3-beta.40): App when the
+ *  main thread used most of the stall's length itself, PC busy when it did not
+ *  and the watchdog thread was late or the PC loaded, else Not tracked (a wait
+ *  inside Windows, or no figure). The [jank] line's wording (its "no IPC call
+ *  had begun" and the like) stays in `what` and the report. */
 export function shortWhat(rec: FreezeRecord): string {
   if (rec.kind === 'window') return 'Window'
   const inFlight = (rec.inFlight ?? []).map((o) => o.label).filter((l) => !!l)
@@ -304,7 +304,7 @@ export function shortWhat(rec: FreezeRecord): string {
 }
 
 function entryOf(rec: FreezeRecord): FreezeEntry {
-  return { at: rec.atMs, ms: rec.ms, kind: rec.kind, what: rec.what.slice(0, 300), short: shortWhat(rec), report: reportText(rec) }
+  return { at: rec.atMs, ms: rec.ms, kind: rec.kind, report: reportText(rec) }
 }
 
 const sameDay = (a: number, b: number) => {

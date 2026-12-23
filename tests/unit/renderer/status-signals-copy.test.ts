@@ -60,14 +60,15 @@ describe('the lost machine, Not reporting and Copy report, said right on every s
     expect(lines).toContain('This computer reads Disconnected')
   })
 
-  it('Freezes today has a Copy report, and each surface that tells a user to report a freeze says so', () => {
+  it('This week has a Copy, and each surface that tells a user to report a freeze says so', () => {
     const s = section('services')
-    expect(s).toContain('Copy report, in the header of Freezes today, puts the reports of the freezes listed on the clipboard')
+    expect(s).toContain("Its Copy puts on the clipboard the week's causes")
+    expect(s).toContain("then each of today's freezes with its report")
     expect(s).toContain('A freeze is never a toast')
-    expect(section('troubleshooting')).toContain('To report a freeze, press Copy report in the header of Freezes today')
-    expect(tipText('tip.freeze-report')).toContain('To report one, press **Copy report** above the list')
-    expect(guide).toContain('**Copy report** in its header copies the freezes listed')
-    expect(readme).toContain("Advanced lists today's (with **Copy report**)")
+    expect(section('troubleshooting')).toContain('To report a freeze, press Copy on This week')
+    expect(tipText('tip.freeze-report')).toContain('To report one, press **Copy** on the line')
+    expect(guide).toContain("then each of today's freezes with its report")
+    expect(readme).toContain("a **Copy** that carries each of today's with its report")
     expect(lines).toContain('with a Copy report in its header')
   })
 
@@ -81,7 +82,7 @@ describe('the Feature Guide, Ask Conductor, the tips, the tour card, the README 
   it('Services says the lost machine part, Slow on every build, the 10 s wait and the keepers', () => {
     const s = section('services')
     for (const w of [
-      'On every build it also lists Freezes today',
+      'The line is on every build.',
       'one freeze of 20 s or more, or three of 5 s or more ending within 10 minutes of each other',
       'Down, Degraded and Fallback show only after 10 seconds',
       'A machine whose link is lost is a part of its own, first in the group',
@@ -92,14 +93,15 @@ describe('the Feature Guide, Ask Conductor, the tips, the tour card, the README 
     expect(s).not.toContain('beats a few times')
   })
 
-  it('Troubleshooting says Slow in place of a toast, and that a stable build has no This week', () => {
+  it('Troubleshooting says Slow in place of a toast, and that This week is on every build', () => {
     const t = section('troubleshooting')
+    expect(t).toContain('On every build, Services, Advanced ends with This week')
     expect(t).toContain('makes Services in the title bar say Slow, not a toast')
     expect(t).not.toContain('shows Froze N s')
   })
 
   it('the freeze tip, the services tip and the Settings card say it too, and none says Froze', () => {
-    expect(tipText('tip.freeze-report')).toContain('say **Slow**; press it to open **Freezes today**')
+    expect(tipText('tip.freeze-report')).toContain('say **Slow**; press it to open that line')
     expect(tipText('tip.freeze-report')).not.toContain('Froze 8 s')
     expect(tipText('tip.services-panel')).toContain('A machine you added that is unreachable shows in the title bar')
     const settings = flat(JSON.stringify(trainingSteps.find((c) => c.id === 'settings')))
@@ -113,7 +115,7 @@ describe('the Feature Guide, Ask Conductor, the tips, the tour card, the README 
     const row = /title: 'Freezes are recorded\.', desc: '([^']*)'/.exec(page)
     expect(row, 'the Freezes are recorded row').not.toBeNull()
     const desc = row![1]
-    expect(desc).toContain('Every freeze of 2 s or more is logged and listed in Services, Advanced; a slow one makes Services say Slow.')
+    expect(desc).toContain('Every freeze of 2 s or more is logged and counted in Services, Advanced; a slow one makes Services say Slow.')
     expect(desc).not.toContain('Froze')
     expect(desc).not.toContain('on a beta')
     expect(desc).not.toContain('Copy report')
@@ -123,7 +125,7 @@ describe('the Feature Guide, Ask Conductor, the tips, the tour card, the README 
     const readme = read('README.md')
     const guide = read('docs/USER_GUIDE.md')
     expect(readme).toContain('a freeze that is slow now makes Services in the title bar say **Slow**')
-    expect(guide).toContain('say **Slow**, never a toast; press it to open *Freezes today*')
+    expect(guide).toContain('say **Slow**, never a toast; press it to open Advanced at that line')
     expect(guide).toContain('**Down**, **Degraded** or **Fallback** only after 10 seconds')
     for (const t of [readme, guide]) {
       expect(t).not.toContain('shows **Froze**')

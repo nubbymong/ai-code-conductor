@@ -10,8 +10,8 @@
  *    helper that gives none (one before 0.3.0, or a silent one), never an
  *    error; a machine that needs you shows D57's line and its one action;
  *  - Advanced: every item open (the half hour of CPU and memory, Up, Errors,
- *    Report, the started line), and the second column: today's freezes and the
- *    week, and no block of the terminals, the Watchdog or events (#849);
+ *    Report, the started line), and under the two sections the week's one line,
+ *    and no block of the terminals, the Watchdog or events (#849);
  *  - the history chart: the newest sample at the right edge, a missing one
  *    breaking the line;
  *  - the overlay reads the helpers' reports when it opens and every 10 s
@@ -307,7 +307,7 @@ describe('Simple, the default: This computer and each added machine, one card ea
   })
 })
 
-describe('Advanced: every item open, and the second column', () => {
+describe('Advanced: every item open, and the week\'s line', () => {
   it('the switch moves to Advanced: each card shows its half hour, Up, Errors, Report and the started line', async () => {
     mockApi()
     const c = await render()
@@ -331,17 +331,23 @@ describe('Advanced: every item open, and the second column', () => {
     expect(panelOf(c).getAttribute('data-view')).toBe('simple')
   })
 
-  it('the second column: today\'s freezes, and no block of the terminals, the Watchdog or events, whatever the snapshot holds', async () => {
-    mockApi({ diag: { ...DIAG, freezes: [{ at: NOW - 60_000, ms: 8_800, kind: 'main', what: 'ipc session:save', short: 'ipc session:save', report: 'r1' }] } })
+  it('Advanced is one column: the week\'s line below the two sections, none in Simple, and no block of the terminals, the Watchdog or events', async () => {
+    mockApi({ diag: { ...DIAG, weekTotal: { times: 3, ms: 9_000 }, freezes: [{ at: NOW - 60_000, ms: 8_800, kind: 'main', report: 'r1' }] } })
     const c = await render()
+    expect(c.querySelector('[data-testid="services-week"]')).toBeNull()
     await click(c.querySelector('[data-testid="services-view-advanced"]'))
-    const adv = c.querySelector('[data-testid="services-advanced"]') as HTMLElement
-    expect(Array.from(adv.querySelectorAll('.svc-label-t')).map((e) => e.textContent)).toEqual(['Freezes today'])
-    expect(text(adv)).not.toMatch(/sess-abc|Watchdog|PTY|Event log/)
+    const scroll = c.querySelector('[data-testid="svc-main-scroll"]') as HTMLElement
+    const line = c.querySelector('[data-testid="services-week"]') as HTMLElement
+    expect(Array.from(scroll.children).map((el) => el.getAttribute('aria-label'))).toEqual(['App', 'Session helpers', 'This week'])
+    expect(c.querySelector('[data-testid="services-advanced"]')).toBeNull()
+    expect(c.querySelector('[data-testid="services-freezes"]')).toBeNull()
+    expect(text(line)).toBe('This weekTimes3Length9.0sCopy')
+    expect(text(panelOf(c))).not.toMatch(/sess-abc|Watchdog|PTY|Event log|Freezes today/)
     // A click on a card: its light on.
     await click(card(c, 'dev-lab-pi-0001'))
     expect(card(c, 'dev-lab-pi-0001').getAttribute('aria-current')).toBe('true')
     await click(c.querySelector('[data-testid="services-view-simple"]'))
+    expect(c.querySelector('[data-testid="services-week"]')).toBeNull()
   })
 
   // The Session helper row is This computer's card. Its Up is the one the
@@ -696,6 +702,48 @@ describe('review round 1: a helper\'s menu as v3 draws it', () => {
 
 /** What the overlay draws as data: the machines' names and systems, a service's name, a session's. */
 const DATA = ['This computer', 'lab-pi', 'build-box', 'far-box', 'Windows 11', 'Raspberry Pi OS 13', 'Rocky Linux 10', 'Linux', 'Hooks gateway', 'sess-abc']
+
+// Services v2 (#850): the app's log folder has a button of its own in the head,
+// the folder door Settings uses, and the dots menu keeps Copy report alone.
+describe('the head: Open logs folder', () => {
+  function withFolderDoor(openFolder: ReturnType<typeof vi.fn>): void {
+    mockApi()
+    ;(window as any).electronAPI.debug = { openFolder }
+  }
+
+  it('a button in the head, in both views: one press asks the folder door once, and nothing is said when it opened', async () => {
+    const openFolder = vi.fn().mockResolvedValue('/made/up/logs')
+    withFolderDoor(openFolder)
+    const c = await render()
+    const button = () => c.querySelector('.svc-head [data-testid="services-open-logs"]') as HTMLButtonElement | null
+    expect(button()?.textContent).toBe('Open logs folder')
+    expect(button()?.getAttribute('type')).toBe('button')
+    await click(button())
+    expect(openFolder).toHaveBeenCalledTimes(1)
+    expect(text(c.querySelector('[data-testid="services-note"]'))).toBe('')
+    await click(c.querySelector('[data-testid="services-view-advanced"]'))
+    expect(button()?.textContent).toBe('Open logs folder')
+  })
+
+  it('a folder that could not be opened is said in the note, with no tick', async () => {
+    const openFolder = vi.fn().mockRejectedValue(new Error('not accepted'))
+    withFolderDoor(openFolder)
+    const c = await render()
+    await click(c.querySelector('[data-testid="services-open-logs"]'))
+    expect(openFolder).toHaveBeenCalledTimes(1)
+    const note = c.querySelector('[data-testid="services-note"]') as HTMLElement
+    expect(text(note)).toBe('Not opened')
+    expect(note.hasAttribute('data-tick')).toBe(false)
+  })
+
+  it('the dots menu has Copy report alone', async () => {
+    withFolderDoor(vi.fn())
+    const c = await render()
+    await click(c.querySelector('[data-testid="services-panel-menu"]'))
+    const items = Array.from(document.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
+    expect(items.map((b) => b.textContent)).toEqual(['Copy report'])
+  })
+})
 
 describe('no sentence on the overlay', () => {
   it('Simple and Advanced: a state and one to three words of action, never a sentence', async () => {

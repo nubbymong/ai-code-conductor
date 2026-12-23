@@ -51,10 +51,10 @@
 import path from 'node:path'
 import type { BackgroundRunInput, BackgroundRunResult, ProviderBackgroundOperations } from '../core'
 import { reviewerEnv, redactFailure as redact, redactHead, clip, WINDOW, MARGIN, MAX_MESSAGE } from '../review-support'
-import { cliCommandLine, codexShellEnv, runCodexCli } from './cli-runner'
+import { cliCommandLine, codexExecFlags, codexShellEnv, runCodexCli } from './cli-runner'
 import type { CodexCommand, CodexRunDeps } from './cli-runner'
 import { createCodexExecEventReader, CODEX_EXEC_EXIT_SETTLE_MS } from './review'
-import { codexWindowsSandboxFactsFor } from './discovery'
+import { codexProvenVersionOf, codexWindowsSandboxFactsFor } from './discovery'
 import { codexStartFolder, spellCodexTmpdir } from './rollout-lookup'
 import { computeCodexCostUsd } from './pricing'
 import { isCodexModelId } from '../../../shared/model-registry'
@@ -255,13 +255,13 @@ export function codexAgentArgs(opts: { model?: unknown; effort?: unknown; sandbo
 /** How to run one agent against one prepared executable, or why not. */
 export function codexAgentCommandLine(
   executable: string,
-  opts: { model?: unknown; effort?: unknown; sandbox: unknown; windowsSandbox?: CodexWindowsSandbox | null },
+  opts: { model?: unknown; effort?: unknown; sandbox: unknown; windowsSandbox?: CodexWindowsSandbox | null; version?: string | null },
   platform: NodeJS.Platform,
   env: Readonly<Record<string, string | undefined>>,
 ): CodexCommand | { refused: string } {
   const args = codexAgentArgs(opts)
   if (!Array.isArray(args)) return args
-  return cliCommandLine(executable, args, platform, codexShellEnv(env, platform), 'Codex')
+  return cliCommandLine(executable, codexExecFlags(args, opts.version), platform, codexShellEnv(env, platform), 'Codex')
 }
 
 /** A drive or a share, never `\x` (the current drive's root), `\\?\` or `\\.\`;
@@ -306,7 +306,7 @@ export function createCodexBackgroundOperations(deps: { platform?: NodeJS.Platfo
         try { facts = (deps.sandboxFacts ?? codexWindowsSandboxFactsFor)(input.executable, codexHomeOf(input.env)) } catch { facts = { windows: true } }
         windowsSandbox = codexWindowsSandboxChoice({ ...facts, windows: true })
       }
-      const cmd = codexAgentCommandLine(input.executable, { model: input.model, effort: input.effort, sandbox, windowsSandbox }, platform, env)
+      const cmd = codexAgentCommandLine(input.executable, { model: input.model, effort: input.effort, sandbox, windowsSandbox, version: codexProvenVersionOf(input.executable) }, platform, env)
       if ('refused' in cmd) return { ok: false, code: 'not-started', message: `Codex could not be started: ${cmd.refused}.` }
       // cmd.exe cannot use a network path as its current directory: it would
       // start the shim in the Windows folder, and the agent would work there.

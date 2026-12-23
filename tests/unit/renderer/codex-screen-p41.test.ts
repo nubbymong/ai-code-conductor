@@ -165,6 +165,27 @@ describe('a paste Codex split into parts', () => {
   })
 })
 
+// The screen CI recorded on Codex 0.155.1 on Windows (#885): 8,000 characters pasted, the first 7,830 drawn as a
+// placeholder and the last 170 as they are.
+describe('a paste Codex drew as a placeholder and the rest as text', () => {
+  const letters = (n: number): string => 'abcdefghij '.repeat(Math.ceil(n / 11)).slice(0, n - 1) + 'z'
+  const ten = 'abcdefghij'
+  const first = `j ${Array(8).fill(ten).join(' ')}`
+  const second = `${Array(7).fill(ten).join(' ')} abz`
+  const recorded = (a: string, b: string): ScreenLine[] => [...banner('0.155.1'), plain(`${P} [Pasted Content 7830 chars]${a}`), plain(`  ${b}`), FOOTER]
+
+  it('is shown where the placeholder and the drawn rest are, in order, the text that was pasted', () => {
+    expect(pasteShown(recorded(first, second), letters(8000))).toBe(true)
+  })
+
+  it.each([
+    ['a letter that is not the text\'s', first.replace('abcdefghij', 'abcdefghiq'), second],
+    ['the last letter missing', first, second.slice(0, -1)],
+  ])('is not shown with %s', (_what, a, b) => {
+    expect(pasteShown(recorded(a, b), letters(8000))).toBe(false)
+  })
+})
+
 describe('the paste placeholder (PB9: from 1,001 code points)', () => {
   const folded = (n: number): ScreenLine[] => [...banner('0.155.1'), plain(`${P} [Pasted Content ${n} chars]`), FOOTER]
 

@@ -523,15 +523,15 @@ Click the **Services** pill in the title bar. **Simple** gives each of the
 app's services one row (its state, and **Restart** where it can restart on
 its own) and the session helper on each machine a card: This computer, then
 every machine you added, with its sessions and the CPU and memory its helper
-reports. **Advanced** opens them all, with each helper's last half hour; on a
-beta it also lists *Freezes today* and *This week* (see below). The overlay
-opens in the view you chose last.
+reports. **Advanced** opens them all, with each helper's last half hour, and
+ends with one line, *This week* (see **Freezes** below). The overlay opens in
+the view you chose last.
 
 What the services do (starts, failures with their reason, restarts, a helper's
 reports gone or back) is written to `app.log`. Each line says what it is about,
 naming a tab by a short id and its config, machine and account by their names,
 never by an address, and ends with the part of the app that wrote it.
-**Open logs**, in the overlay's menu, opens its folder.
+**Open logs folder**, at the top of the overlay, opens its folder.
 
 Once a minute `app.log` also gets one line that starts with `[minute]`: each of
 the app's processes (main, window, `gpu` for the graphics process, and its
@@ -583,8 +583,8 @@ is short, the sections scroll under the overlay's head.
   app started, if it still runs, and starts it again, except while Vision or
   Agent tools is off, when it says *Vision is off* or *Agent tools are off*
   (turning either off stops the browser, and turning it back on starts nothing: the next vision call does);
-  Stop ends it for this run. One that failed says Not started or Not stopped, and the reason shows
-  when you point at that note. The row's **Browser** figure reads *Idle* until an
+  Stop ends it for this run. One that failed says Not started or Not stopped, with the reason under
+  those words in the note. The row's **Browser** figure reads *Idle* until an
   agent first uses a vision tool: the browser starts then (that call waits for
   it, up to 30 seconds) and ends 15 minutes after the last vision call, once no
   session that holds a page in it is working; while it starts the row draws a
@@ -592,7 +592,7 @@ is short, the sections scroll under the overlay's head.
   or Agent tools go off, or until the app quits.
 - **Freezes.** The app records each freeze, its main process held for 2 s or
   more or its window not answering, as one line in `freezes.jsonl` beside
-  `app.log` (**Open logs**, in the overlay's menu). An error box waiting for
+  `app.log` (**Open logs folder**, at the top of the overlay). An error box waiting for
   you is not a freeze. A watcher of its own writes a freeze down while it
   lasts (2 s in, then every 30 s, with the file the app was reading or writing
   and its drive) and checks every 5 s that each drive the app keeps its files
@@ -600,22 +600,25 @@ is short, the sections scroll under the overlay's head.
   record. When the app was ended during one, the next start says **Not
   responding** with how long and from when (for example *Not responding 9 min
   from 01:54. F: did not answer.*) on the tab you are in, with **Copy
-  report**. On every build, Advanced lists today's under *Freezes today* (time,
-  length, what was in flight; with nothing in flight, **App**, **PC busy** or
-  **Not tracked** says whose it was; **Copy report** in its header copies the freezes listed), and a freeze that is slow now (20 s or
-  more, or three of 5 s or more within 10 minutes) makes **Services** in the
-  title bar say **Slow**, never a toast; press it to open *Freezes today*. On
-  a beta, *This week*, under *Freezes today*, groups the last seven days by
-  cause: how many times each came and how long it held the app, **New** on a
-  cause the week before did not have, and **Copy** for the rows. A cause the
-  version you are running has had 3 times or for 60 s in the week, or a
-  background process of the app over 5 percent of a core for six hours in a row
-  in this version, counted since the app started, makes **Services** in the title bar say **Slow**, once for each cause until
-  its row in *This week* has been shown (opening **Services** in Simple does
-  not show it); press it to open Advanced at *This week*, at that row, marked
-  with an amber dot. Freezes of an older version are listed there and never
-  make it say **Slow**. A stable build also shows the next start's **Not
-  responding**, and has no *This week*.
+  report**. On every build, Advanced ends with one line, *This week*: **Times**,
+  the freezes of the last seven days, and **Length**, how long they held the
+  app, in amber when there was any (both are empty while the files are read,
+  and a dash if they could not be). Its **Copy** gives the week by cause (what
+  was in flight and where it was called from, how many times, how long, and
+  **New** on a cause the week before did not have), then each of today's freezes
+  with its report; with nothing in flight, **App**, **PC busy** or **Not
+  tracked** says whose a freeze was. A freeze that is slow now (20 s or more, or
+  three of 5 s or more within 10 minutes) makes **Services** in the title bar
+  say **Slow**, never a toast; press it to open Advanced at that line. On a
+  beta, the week's causes also list a background process of the app over 5
+  percent of a core for six hours in a row, counted since the app started. A
+  cause the version you are running has had 3 times or for 60 s in the week, or
+  such a process in this version, makes **Services** in the title bar say
+  **Slow**, once for each cause until the line
+  has been on show (opening **Services** in Simple does not show it); press it
+  to open Advanced at that line. Freezes of an older version are counted and
+  never make it say **Slow**. A stable build also shows the next start's **Not
+  responding**.
 
 ### The tray icon (Windows)
 

@@ -30,6 +30,7 @@ import type {
   ServiceId,
   WatchdogMonitorSnapshot,
   WeekRow,
+  WeekTotal,
 } from '../../shared/service-health'
 import { stallsLastMin as mainLoopStallsLastMin } from './loop-stall-monitor'
 
@@ -101,9 +102,9 @@ export interface ServiceRegistrySources {
   /** The last run's hang (2.1.3-beta.37, crash recovery phase 1): on every
    *  build; null (or absent) when it left none. */
   hang?: () => HangNotice | null
-  /** The week's causes (2.1.3-beta.40, FRZ40 PR 4; freeze-week.ts): betas only;
-   *  null when there are none to say or this is a stable build. */
-  week?: () => { week: WeekRow[]; raise: string[]; read?: boolean } | null
+  /** The week (2.1.3-beta.40, FRZ40 PR 4; freeze-week.ts): its causes, the raised ones and its total; null before
+   *  the week was started. Only a beta raises a cause. */
+  week?: () => { week: WeekRow[]; raise: string[]; read?: boolean; total?: WeekTotal | null } | null
   /** Injectable clock for tests. */
   now?: () => number
 }
@@ -326,8 +327,8 @@ export function createServiceRegistry(sources: ServiceRegistrySources): ServiceR
       // The last run's hang: on a stable build too.
       let hang: HangNotice | null = null
       try { hang = sources.hang?.() ?? null } catch { hang = null }
-      // The week's causes: left out when there are none or they cannot be read.
-      let week: { week: WeekRow[]; raise: string[]; read?: boolean } | null = null
+      // The week: its causes are left out when there are none or they cannot be read.
+      let week: { week: WeekRow[]; raise: string[]; read?: boolean; total?: WeekTotal | null } | null = null
       try { week = sources.week?.() ?? null } catch { week = null }
       return {
         capturedAt,
@@ -338,6 +339,7 @@ export function createServiceRegistry(sources: ServiceRegistrySources): ServiceR
         ...(week && week.week.length > 0 ? { week: week.week.slice(0, WEEK_ROWS_MAX) } : {}),
         ...(week && week.raise.length > 0 ? { raise: week.raise.slice(0, WEEK_ROWS_MAX) } : {}),
         ...(week?.read === true ? { weekRead: true as const } : {}),
+        ...(week && week.total !== undefined ? { weekTotal: week.total } : {}),
       }
     },
 

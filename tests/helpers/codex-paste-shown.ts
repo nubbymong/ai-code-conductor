@@ -1,11 +1,13 @@
 // What the app asks of a long paste Codex folded into placeholders, for the
-// tests that read a screen: the composer holds one placeholder, or several,
-// whose counts add up to exactly `codePoints`, and nothing else, with no
-// question and no turn in the way (unless `opts` says one may run). Codex on
-// Windows reads a paste as key presses and closes it at a pause, so one paste
-// can be drawn in parts. The submit primitive asks the same of
-// codexComposerDraft, part by part.
+// tests that read a screen, with no question and no turn in the way (unless
+// `opts` says one may run). Codex on Windows reads a paste as key presses and
+// closes it at a pause, so one paste can be drawn in parts: a long part as a
+// placeholder and the rest as it is (#885). A caller that has the text is
+// answered by the submit primitive's own rule (pastedParts: the placeholders
+// and what is drawn beside them are, in order, the text). One that gives only
+// its length asks for placeholders alone whose counts add up to it.
 import { codexComposerDraft, type CodexConfirmOptions, type CodexFooterModels, type ScreenLine } from '../../src/shared/codex-screen'
+import { pastedParts } from '../../src/main/providers/codex/composer-submit'
 
 const PART_RE = /^\[PastedContent(\d{1,7})chars\]/
 
@@ -26,5 +28,8 @@ export function pasteParts(lines: ScreenLine[] | null | undefined, models?: Code
   return parts.length > 0 ? parts : null
 }
 
-export const pasteShown = (lines: ScreenLine[] | null | undefined, codePoints: number, models?: CodexFooterModels | null, title?: string | null, opts: CodexConfirmOptions = {}): boolean =>
-  pasteParts(lines, models, title, opts)?.reduce((sum, part) => sum + part, 0) === codePoints
+/** Whether the composer shows the whole paste. `pasted`: the text that was pasted, or its length in code points. */
+export const pasteShown = (lines: ScreenLine[] | null | undefined, pasted: string | number, models?: CodexFooterModels | null, title?: string | null, opts: CodexConfirmOptions = {}): boolean =>
+  typeof pasted === 'number'
+    ? pasteParts(lines, models, title, opts)?.reduce((sum, part) => sum + part, 0) === pasted
+    : pastedParts(codexComposerDraft(lines, models, title ?? null, opts) ?? '', pasted) === 'whole'

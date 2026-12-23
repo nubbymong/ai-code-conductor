@@ -3,7 +3,7 @@
 // each key with a short hash of the value it put there. A key follows the user's file while the account holds that
 // value; once the account has another, it is the account's own. Text in, text out: nothing here reads a disk.
 import { createHash } from 'node:crypto'
-import { readTomlStatements, type TomlStatement, type TomlValue } from '../../toml-statements'
+import { readTomlStatements, singleLineString, type TomlStatement, type TomlValue } from '../../toml-statements'
 import type { ComposedSettings, ProviderInstructionsFile, ProviderSettingsPart } from '../core'
 import { MANAGED_SERVERS } from './mcp-config'
 
@@ -213,6 +213,28 @@ function leavesOf(stmt: KeyStatement): Leaf[] {
 }
 
 const keysOf = (statements: TomlStatement[]): KeyStatement[] => statements.filter((s): s is KeyStatement => s.kind === 'key')
+
+/** The two settings a session's launch line can also give (#879). */
+export interface CodexFileChoices { effort?: string; reviewer?: string }
+const FILE_CHOICES: Readonly<Record<string, keyof CodexFileChoices>> = { model_reasoning_effort: 'effort', approvals_reviewer: 'reviewer' }
+
+/** What one config.toml says of them at its root, read from its text. Null: nothing can be taken from it. It is not
+ *  TOML this reads, holds one of the two as something other than a one-line string, names its own project root
+ *  markers, so the project files a start looks for would not be the ones Codex reads, or selects a profile, whose
+ *  table could say otherwise than the root (newer releases refuse such a file). */
+export function codexFileChoices(text: string): CodexFileChoices | null {
+  const read = readTomlStatements(text)
+  if (!read.ok) return null
+  const out: CodexFileChoices = {}
+  for (const stmt of keysOf(read.statements)) {
+    if (stmt.path[0] === 'project_root_markers' || stmt.path[0] === 'profile') return null
+    if (stmt.inArray || stmt.path.length !== 1 || !Object.hasOwn(FILE_CHOICES, stmt.path[0])) continue
+    const value = singleLineString(stmt)
+    if (value === null) return null
+    out[FILE_CHOICES[stmt.path[0]]] = value
+  }
+  return out
+}
 
 interface Offered {
   /** What may be brought, by name, in the file's order. */

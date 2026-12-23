@@ -39,7 +39,7 @@ const NO_TAG = ['index.ts | App quitting...']
 
 /** Ids of the table that the map does not have yet. It may only fall, but for app.minute, which #849's table
  *  named from the start and whose lines came with the minute reading (2.1.3-beta.43). */
-const NOT_ON_THE_MAP = 33
+const NOT_ON_THE_MAP = 32
 
 type Node = { type: string; [k: string]: any }
 const SKIP = new Set(['loc', 'start', 'end', 'extra', 'leadingComments', 'trailingComments', 'innerComments'])
