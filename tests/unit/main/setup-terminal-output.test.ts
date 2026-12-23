@@ -20,11 +20,14 @@ type FakePty = {
   write: ReturnType<typeof vi.fn>
   kill: ReturnType<typeof vi.fn>
   data: Array<(data: string) => void>
+  failStart?: (error: Error, code: number) => void
 }
 const h = vi.hoisted(() => ({
   ptys: [] as FakePty[],
   win: null as null | { isDestroyed: () => boolean; webContents: { send: (channel: string, data?: unknown) => void } },
   handlers: new Map<string, (...a: unknown[]) => unknown>(),
+  /** #870: node-pty's Windows agent with the event it tells a start that did not connect to. */
+  libraryAgent: false,
 }))
 vi.mock('electron', () => ({
   ipcMain: { handle: (ch: string, fn: (...a: unknown[]) => unknown) => { h.handlers.set(ch, fn) }, on: vi.fn() },
@@ -41,6 +44,15 @@ vi.mock('node-pty', () => ({
       onExit: vi.fn(), write: vi.fn(), kill: vi.fn(),
     }
     h.ptys.push(p as unknown as FakePty)
+    if (h.libraryAgent) {
+      // The library's own shape: WindowsTerminal hears the agent's error first, drops it and emits 'exit' with the agent's code.
+      const { createRequire } = require('module') as typeof import('module')
+      const { EventEmitter2 } = createRequire(process.cwd() + '/package.json')('node-pty/lib/eventEmitter2') as { EventEmitter2: new () => { event: (l: (e: unknown) => void) => void; fire: (e: unknown) => void } }
+      const errors = new EventEmitter2()
+      const agent = { _onError: errors, exitCode: undefined as number | undefined }
+      errors.event(() => { for (const [cb] of p.onExit.mock.calls as Array<[(e: { exitCode: number }) => void]>) cb({ exitCode: agent.exitCode! }) })
+      Object.assign(p, { _agent: agent, failStart: (error: Error, code: number) => { agent.exitCode = code; agent._onError.fire(error) } })
+    }
     return p
   },
 }))
@@ -70,6 +82,7 @@ beforeEach(async () => {
   // A terminal an earlier case started is ended first, so each case starts with none.
   await killCliSetup({ sender: {} })
   h.ptys.length = 0
+  h.libraryAgent = false
   sent = []
   h.win = { isDestroyed: () => false, webContents: { send: (channel, data) => { sent.push([channel, data]) } } }
   readers = recordOutputReaders()
@@ -104,6 +117,15 @@ describe('the setup terminal\'s output (one pipeline, not an observed session)',
     expect(sent).toHaveLength(1)
     expect(entriesOf(readers.counted, SETUP_SESSION)).toEqual([])
     expect(entriesOf(readers.fed, SETUP_SESSION)).toEqual([])
+  })
+
+  it('says in it why its start did not connect, before its exit, and what to do (#870)', async () => {
+    h.libraryAgent = true
+    await started()
+    h.ptys[0].failStart!(new Error('Cannot create process, error code: 267'), 267)
+    expect(sent.map(([channel]) => channel)).toEqual([`pty:data:${SETUP_SESSION}`, `pty:exit:${SETUP_SESSION}`])
+    expect(String(sent[0][1])).toMatch(/After \d+\.\d s the terminal did not start: Cannot create process, error code: 267\. Close the app and open it again to try again\./)
+    expect(sent[1][1]).toBe(267)
   })
 
   it('sends nothing, and does not throw, once the window is destroyed', async () => {
