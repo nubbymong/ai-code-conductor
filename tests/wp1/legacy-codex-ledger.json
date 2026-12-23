@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "e0978ebb0b61a63e4bb000aa3c6daf16fd35a8e3f9f5d4965a66e451675ca31a",
-  "manifestHead": "732e4dcbff947cbbbd729a38cba53ce7aa036ea3",
+  "manifestPathDigest": "56e77d4a772cb6963b90e89c71194dc719e3cdaee9aa6ca5484aaf5fa8f37946",
+  "manifestHead": "ed8cac67c3a53d678b0bdfffab089f1394f27801",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -7966,6 +7966,16 @@
       "note": ""
     },
     {
+      "path": "tests/fixtures/codex/goal-request-tools-0.179.0.json",
+      "predicates": [
+        "P01"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 lane GOAL43 test data: the tool list of a request Codex 0.179.0 sent for a held turn, as recorded by the conformance job, for the stand-in model's unit test (#880; WP1.68); tests/unit/scripts/p11-model-stand-in-hold.test.ts",
+      "note": "created by lane GOAL43"
+    },
+    {
       "path": "tests/fixtures/codex/memories-pb6.ts",
       "predicates": [
         "P01",
@@ -12763,6 +12773,7 @@
       "path": "tests/unit/remote-helper/remote-codex-screen-reads.test.ts",
       "predicates": [
         "P01",
+        "P04",
         "P07",
         "P08",
         "P10",
