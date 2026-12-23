@@ -213,6 +213,12 @@ script's header, written before measuring.
   after-reply on both ConPTYs; run 1 of its short-prompt launch, whose footer
   wraps onto two rows, is its wrapped-after-reply on both ConPTYs
   (2.1.3-beta.19 section 4).
+- **A sent message (2.1.3-beta.43).** `claude-sent`, and `claude-sent-ax` with
+  the screen reader mode (a program's `env`), record how Claude Code draws a
+  message you sent: typed over two paragraphs, pasted, and above an API error
+  the stand-in answers to a message that says `p19 error 429` or
+  `p19 error 529`. Record only; the Watchdog's mask and send gate are built
+  on these rows.
 - **The console hosts, on Windows.** After each program's end its console
   hosts are counted 1, 2, 5, 10, 30 and 60 s after node-pty reported the exit,
   before anything of that run is stopped, while the next run goes on.
