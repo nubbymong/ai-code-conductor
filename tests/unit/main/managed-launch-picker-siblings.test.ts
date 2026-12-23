@@ -97,17 +97,15 @@ describe('gatePickerSiblingDirs', () => {
   // lists it in the case on disk: in another case it is still the launch's own
   // folder, so it is not gated again as a sibling nor logged as left out.
   // Mutation to prove this can fail: make `fold` the identity.
-  it('on Windows, the launch\'s own folder in another case is not a sibling, and a sibling listed twice in two cases is gated once', async () => {
+  it('on Windows, the launch\'s own folder in another case is not a sibling, and a sibling listed twice in two cases is handed over once', async () => {
     const asked: string[] = []
-    const gate = async (dir: string): Promise<ProjectGateResult> => {
-      asked.push(dir)
-      return dir === 'C:\\Repo\\WT' ? { status: 'clean' } : { status: 'not-scanned', reason: 'timed-out' }
-    }
+    const gate = async (dir: string): Promise<ProjectGateResult> => { asked.push(dir); return { status: 'clean' } }
     // A case-insensitive folder, as NTFS folders are by default: the disk
     // resolves every spelling to one real path.
     const caseInsensitiveDisk = async (p: string) => p.toLowerCase()
-    const r = await siblings(['C:\\Repo\\Main'], ['c:\\repo\\main', 'C:\\Repo\\WT', 'c:\\repo\\wt'], gate, 'win32', caseInsensitiveDisk)
-    expect(asked).toEqual(['C:\\Repo\\WT'])
+    const r = await gatePickerSiblingDirs(['C:\\Repo\\Main'], ['c:\\repo\\main', 'C:\\Repo\\WT', 'c:\\repo\\wt'], gate, 'win32', caseInsensitiveDisk, async () => true, answeredClean)
+    // A name that differs only in capitals is gated before the disk is asked whether it is the same folder.
+    expect(asked).toEqual(['c:\\repo\\main', 'C:\\Repo\\WT', 'c:\\repo\\wt'])
     expect(r).toEqual({ launch: ['C:\\Repo\\Main'], clean: ['C:\\Repo\\WT'], leftOut: [] })
     expect(h.warned).toEqual([])
   })
@@ -526,7 +524,8 @@ describe('which launch folders the disk is asked about', () => {
     const order: string[] = []
     await gatePickerSiblingDirs([CONFIGURED, RESUME, '/repo/wt-second'], [], async () => { throw new Error('not asked') }, 'linux', async (p) => p,
       async (d) => { order.push(`folder ${d}`); return true }, (d) => { order.push(`answer ${d}`); return { status: 'clean' } })
-    expect(order).toEqual([`answer ${RESUME}`, 'answer /repo/wt-second', `folder ${RESUME}`, 'folder /repo/wt-second'])
+    // The configured folder's answer is read too: a sibling named like it in other capitals is compared only when both answered clean.
+    expect(order).toEqual([`answer ${CONFIGURED}`, `answer ${RESUME}`, 'answer /repo/wt-second', `folder ${RESUME}`, 'folder /repo/wt-second'])
   })
 })
 
