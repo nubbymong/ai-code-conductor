@@ -131,7 +131,7 @@ export interface EarlierReader {
   /** Whether the live terminal's top says earlier output is not held: the last answer of the whole copy held nothing
    *  older than the live terminal does and had dropped text, and the view is at its first line. */
   atLiveTop(): boolean
-  /** The tab is on screen again. */
+  /** The tab is on screen again: what was dropped while it was away is asked for again. */
   shownAgain(): void
   close(): void
   dispose(): void
@@ -645,7 +645,14 @@ export function createEarlierReader(host: EarlierHost): EarlierReader {
     },
     atLiveTop,
     shownAgain: () => {
-      if (!disposed && view && view.partial && view.atTop && !job) { view.noMore = false; ask(true) }
+      if (disposed || job) return
+      if (view) {
+        if (view.partial && view.atTop) { view.noMore = false; ask(true) }
+        return
+      }
+      // Scrolled up with nothing over it: the reading was dropped while the tab was away, or did not come.
+      const buf = host.live.buffer.normal
+      if (buf.viewportY < buf.baseY) me.scrolled()
     },
     close,
     dispose: () => { disposed = true; topListener.dispose(); close() },

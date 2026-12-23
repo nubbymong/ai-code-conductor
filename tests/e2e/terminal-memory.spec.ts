@@ -733,12 +733,9 @@ test('a tab left and shown again has its earlier lines over its terminal, and no
   await ctx!.page.evaluate((id) => (document.querySelector(`[data-session-id="${id}"]`) as HTMLElement).click(), OTHER_ID)
   await ctx!.page.mouse.up()
   await turns(TURNS)
-  await show(READ_ID)
-  await frames()
   await expect(earlierLines(), 'none opened while the tab was not on screen').toHaveCount(0)
-  // A page down first: a view already at its first row moves no further up, so it would ask nothing.
-  await pane().locator('.xterm-helper-textarea').first().focus()
-  await shiftPage('PageDown')
-  await openEarlier()
+  // Shown again, what was dropped is taken up by itself, with the view where it was left.
+  await show(READ_ID)
+  await expect(earlierLines(), 'taken up when the tab is shown').toHaveCount(1, { timeout: 60_000 })
   await expect.poll(overItsTerminal, { message: 'over its terminal', timeout: 30_000 }).toBe(true)
 })
