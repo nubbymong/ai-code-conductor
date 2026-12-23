@@ -48,16 +48,21 @@ const REACHES: Record<string, Record<string, boolean>> = {
 const root = resolve(__dirname, '../../..')
 const descriptor = (id: string) => listRendererProviders().find((p) => p.id === id)!
 
-/** Every source file of an assistant's main package, as one text. */
-function mainPackageText(dir: string): string {
-  return readdirSync(dir, { withFileTypes: true })
-    .map((e) => (e.isDirectory() ? mainPackageText(join(dir, e.name)) : e.name.endsWith('.ts') ? readFileSync(join(dir, e.name), 'utf8') : ''))
-    .join('\n')
+/** Every source file of an assistant's main package. */
+function mainPackageSources(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? mainPackageSources(join(dir, e.name)) : e.name.endsWith('.ts') ? [readFileSync(join(dir, e.name), 'utf8')] : [])
 }
 
-/** Does this source name the setting? */
+/** Does the code of this source name the setting: as an identifier or a whole string? Comments are left out. A type's
+ *  field counts too, so this does not show that a launch still acts on the value. */
 function namesIt(source: string, setting: string): boolean {
-  return source.includes(setting)
+  let named = false
+  walk(parse(source, { sourceType: 'module', plugins: ['typescript'] }).program as unknown as N, (n) => {
+    const name = n.type === 'Identifier' ? n.name : n.type === 'StringLiteral' ? n.value : n.type === 'TemplateElement' ? n.value.cooked : undefined
+    if (name === setting) named = true
+  })
+  return named
 }
 
 describe('the Terminal settings, per assistant', () => {
@@ -87,12 +92,13 @@ describe('the Terminal settings, per assistant', () => {
     }
   })
 
-  // The answer is what the launch does: an assistant's main package reads a switch where it says the switch reaches it,
-  // and reads none that it says does not.
-  it.each([...PROVIDER_IDS])('%s: its main package reads exactly the switches it says reach it', (id) => {
-    const text = mainPackageText(join(root, 'src/main/providers', id))
+  // The answer agrees with the launch's code: an assistant's main package names a switch where it says the switch reaches
+  // it, and names none that it says does not (namesIt: names in code, comments left out, a type's field counted).
+  it.each([...PROVIDER_IDS])('%s: its main package names exactly the switches it says reach it', (id) => {
+    const sources = mainPackageSources(join(root, 'src/main/providers', id))
     for (const setting of ASSISTANT_TERMINAL_SETTINGS) {
-      expect({ setting, read: namesIt(text, setting) }).toEqual({ setting, read: descriptor(id).terminalSettings[setting] === true })
+      const named = sources.some((source) => namesIt(source, setting))
+      expect({ setting, named }).toEqual({ setting, named: descriptor(id).terminalSettings[setting] === true })
     }
   })
 })

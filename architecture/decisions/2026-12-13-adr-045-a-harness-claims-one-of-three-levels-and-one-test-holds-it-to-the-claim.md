@@ -94,5 +94,6 @@ its work through the app's own modules rather than its package.
   `terminalSettings`: it reaches the harness's sessions, or what the harness does
   instead. The page writes that under the switch and names no assistant itself.
   The same test is red when an assistant has no answer, when an answer says other
-  than what the harness's main package reads at a launch, and when a section
-  titled Terminal saves a setting that is not on the list.
+  than what the code of the harness's main package names (comments left out, a
+  type's field counted), and when a section titled Terminal saves a setting that
+  is not on the list.

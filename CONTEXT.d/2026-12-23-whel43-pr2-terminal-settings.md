@@ -23,7 +23,7 @@ What changed:
   numbers; that clicking to expand is off with the copy switch on is now said in
   the guide.
 - ADR-045 amended; `tests/unit/architecture/terminal-feel.test.ts` holds the
-  list, the answers (against what each main package reads) and the page.
+  list, the answers (against the names in each main package's code) and the page.
 
 Nothing in a launch changed.
 
