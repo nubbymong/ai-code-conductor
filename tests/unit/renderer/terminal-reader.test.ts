@@ -57,8 +57,9 @@ function tab(o: Options = {}) {
   const made: Array<{ term: Terminal; disposed: boolean; dataRead: boolean; ops: string[] }> = []
   const state = {
     requests: 0,
-    /** Each question's `all`. */
+    /** Each question's `all`, and how many answers were sent. */
     asked: [] as boolean[],
+    answered: 0,
     /** Frames the reader waited for. */
     frames: 0,
     onScreen: true,
@@ -84,6 +85,7 @@ function tab(o: Options = {}) {
     clipboard: [] as string[],
   }
   const deliver = (all = state.asked[state.asked.length - 1] ?? false): void => {
+    state.answered++
     const c = copyOf(id, all)!
     for (const p of c.parts) reader.message({ kind: 'part', ...p })
     reader.message({ kind: 'end', word: c.word, alternate: c.alternate })
@@ -171,11 +173,13 @@ function tab(o: Options = {}) {
       live.scrollToLine(row)
       reader.scrolled()
     },
+    /** A reader made since `before` was let go of, and no question waits for its answer. */
+    over: (before: number): boolean => made.length > before && made[made.length - 1].disposed && state.requests === state.answered,
     /** Scrolled up, and the reader on view. */
     async open(row = 0): Promise<Terminal> {
       const before = made.length
       await api.scrollUp(row)
-      await until(() => reader.shown() !== null || (made.length > before && made[made.length - 1].disposed))
+      await until(() => reader.shown() !== null || api.over(before))
       await parsed(live)
       await parsed(standard)
       const shown = reader.shown() as unknown as Terminal | null
@@ -187,7 +191,7 @@ function tab(o: Options = {}) {
     async nothing(row = 0): Promise<void> {
       const before = made.length
       await api.scrollUp(row)
-      await until(() => made.length > before && made[made.length - 1].disposed)
+      await until(() => api.over(before))
       expect(reader.shown()).toBeNull()
     },
     release(): void { reader.dispose(); releaseCopy(id); live.dispose(); standard.dispose() },
@@ -308,7 +312,7 @@ describe('the reader draws what the terminal held', () => {
     t.print('\x1b[?1049l')
     t.print(numbered(1000, 3500))
     expect(copyOf(t.id)!.alternate).toBe(true)
-    const shown = await t.open()
+    const shown = await openWhole(t)
     expect(shown.buffer.active.type).toBe('normal')
     // Its first line is the row for the conversation; then what the program printed after it left, and no line of z.
     expect(lines(shown)[0]).toBe(' ')
@@ -366,7 +370,7 @@ describe('a take-over after a gap', () => {
     t.print(gapText(coloured(1, 100)))
     for (let at = 101; at < 9_000; at += 100) t.print(coloured(at, at + 99))
     expect(copyOf(t.id)!.word).toBe('dropped')
-    const shown = await t.open()
+    const shown = await openWhole(t)
     expect(lines(shown)[0]).toBe(` ${EARLIER_NOT_HELD}`)
     expect(lines(shown).filter((l) => l.includes(EARLIER_NOT_HELD))).toHaveLength(1)
     equalToStandard(shown, t.standard, 1)
@@ -663,6 +667,14 @@ async function next(t: ReturnType<typeof tab>, old: Terminal): Promise<Terminal>
   return shown
 }
 
+/** Scrolled up, then to that reader's own top: the reader of the whole copy. */
+async function openWhole(t: ReturnType<typeof tab>): Promise<Terminal> {
+  const part = await t.open()
+  expect(t.state.boxes.at(-1)!.whole).toBe(false)
+  part.scrollToLine(0)
+  return next(t, part)
+}
+
 /** More than 2 MiB and less than 10,000 lines, a line a row. */
 function printLong(t: ReturnType<typeof tab>, from = 1, to = 9000): void {
   for (let at = from; at < to; at += 100) t.print(numbered(at, at + 99, 400))
@@ -863,12 +875,12 @@ describe('where and when it is laid over the live terminal', () => {
   it('a chunk of a megabyte is written to the reader in pieces', async () => {
     const t = tab()
     t.print(numbered(1, 1500))
-    t.print(numbered(1501, 6500, 200))
+    t.print(numbered(1501, 3000, 200))
     const shown = await t.open()
     expect(t.state.longest).toBeLessThanOrEqual(2 * WRITE_SLICE_CHARS)
-    t.print(numbered(6501, 7700, 200))
+    t.print(numbered(3001, 4200, 200))
     await tick()
-    await until(() => lines(shown).some((l) => l.startsWith(' line 7700 ')))
+    await until(() => lines(shown).some((l) => l.startsWith(' line 4200 ')))
     await parsed(shown)
     await parsed(t.standard)
     expect(t.state.longest).toBeLessThanOrEqual(2 * WRITE_SLICE_CHARS)

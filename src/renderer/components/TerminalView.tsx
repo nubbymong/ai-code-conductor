@@ -6,7 +6,8 @@ import { WebglAddon } from '@xterm/addon-webgl'
 import { createLinkHoverControl, openTerminalLink, type LinkHoverControl } from './terminal/terminalLinks'
 import { installTerminalLinks, terminalLooks } from './terminal/terminalLooks'
 import { createEarlierReader, type EarlierReader, type ReaderTerminal } from './terminal/terminalReader'
-import { openReaderPane, type ReaderPane } from './terminal/readerPane'
+import { openReaderPane, topRowOf, type ReaderPane } from './terminal/readerPane'
+import { EARLIER_NOT_HELD } from '../../shared/earlier-output'
 import { WAIT_APPEAR_MS } from './ui/Waiting'
 import { toggleAltPane } from '../stores/altPane'
 import { sessionCapabilities, transcriptsNotRead } from '../lib/session-capabilities'
@@ -124,6 +125,8 @@ export { killSessionPty } from '../ptyTracker'
  *  frame or two; the cap bounds a pane whose effect never runs, which then
  *  fits as before. */
 const FIT_WAIT_FOR_RENDERER_FRAMES = 30
+/** How long the earlier lines wait for a frame to be drawn before looking again (a window not drawn gets none). */
+const EARLIER_FRAME_WAIT_MS = 250
 
 /** Plan 2.1.3-beta.32 D53: how each provider's CLI breaks a
  *  long line itself (fact F15; lib/smartCopy.ts), the one table every copy
@@ -287,7 +290,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   // #848: the earlier lines (terminal/terminalReader.ts), and whether they are on view and at their top.
   const earlierRef = useRef<EarlierReader | null>(null)
   const readerPaneRef = useRef<ReaderPane | null>(null)
-  const [earlierView, setEarlierView] = useState<{ shown: boolean; row: { top: number; left: number; width: number; height: number } | null }>({ shown: false, row: null })
+  /** Said again after the earlier lines or the live terminal were laid out again. */
+  const earlierSaidRef = useRef<(() => void) | null>(null)
+  type EarlierRow = { top: number; left: number; width: number; height: number }
+  const [earlierView, setEarlierView] = useState<{ shown: boolean; row: EarlierRow | null; top: (EarlierRow & { conversation: boolean }) | null }>({ shown: false, row: null, top: null })
   /** The terminal on view: the earlier lines while they are, else the tab's own. */
   const viewedTerm = (): Terminal | null => (earlierRef.current?.shown() as unknown as Terminal | null) ?? terminalRef.current
   // 2.1.3-beta.32 (lane L15): this terminal's link while it is not live (re-attaching, restarting, off).
@@ -1283,7 +1289,23 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       const live = term
       const earlierToastId = parentOfPartnerPtyId(sessionId) ?? sessionId
       const sayEarlier = (text: string, ms: number): void => usePasteHintStore.getState().notify(earlierToastId, { text, tone: 'info', ms, origin: 'earlier', behind: true })
-      const reader = createEarlierReader({
+      /** Whether this tab has a conversation the earlier-lines row can offer. */
+      const hasConversation = (): boolean => {
+        if (shellOnly || useSettingsStore.getState().settings.loggingEnabled === false) return false
+        const tab = useSessionStore.getState().sessions.find((s) => s.id === sessionId)
+        return !!tab && !sessionCapabilities(tab).isAsk
+      }
+      /** The view's own state of the earlier lines, from the reader and where things are laid now. */
+      const sayView = (): void => {
+        const pane = readerPaneRef.current
+        const next = {
+          shown: reader.shown() !== null,
+          row: pane && reader.atRow() ? pane.topLine() : null,
+          top: reader.atLiveTop() && live.element ? { ...topRowOf(live.element, live.rows), conversation: hasConversation() } : null,
+        }
+        setEarlierView((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next))
+      }
+      const reader: EarlierReader = createEarlierReader({
         live: live as unknown as ReaderTerminal,
         liveParsed: () => new Promise<void>((done) => {
           if (consoleRepaint) consoleRepaint.write('', done)
@@ -1294,26 +1316,32 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           cols: live.cols,
           rows: live.rows,
         }) as unknown as ReaderTerminal,
-        open: (t) => {
-          const pane = openReaderPane({ reader: t as unknown as Terminal, live, container, links, opened: () => hideClaudeCursorLayer() })
-          readerPaneRef.current = pane
-          pane.webgl(isActiveRef.current && gpuRenderingEnabled(useSettingsStore.getState().settings.terminal || DEFAULT_TERMINAL_SETTINGS))
-          return () => {
-            pane.remove()
-            if (readerPaneRef.current === pane) readerPaneRef.current = null
+        open: (t, whole) => {
+          const pane = openReaderPane({ reader: t as unknown as Terminal, live, container, whole, links, opened: () => hideClaudeCursorLayer() })
+          return {
+            show: () => {
+              pane.show()
+              readerPaneRef.current = pane
+              pane.webgl(isActiveRef.current && gpuRenderingEnabled(useSettingsStore.getState().settings.terminal || DEFAULT_TERMINAL_SETTINGS))
+            },
+            remove: () => {
+              pane.remove()
+              if (readerPaneRef.current === pane) readerPaneRef.current = null
+            },
           }
         },
-        request: () => window.electronAPI.pty.earlier?.(sessionId),
+        request: (all) => window.electronAPI.pty.earlier?.(sessionId, all),
         filter: (data) => (shellOnly ? data : stripCursorSequences(data)),
         aligns: consoleRepaint !== null,
-        row: () => {
-          if (shellOnly || useSettingsStore.getState().settings.loggingEnabled === false) return false
-          const tab = useSessionStore.getState().sessions.find((s) => s.id === sessionId)
-          if (!tab) return false
-          return !sessionCapabilities(tab).isAsk
-        },
+        row: hasConversation,
         now: () => Date.now(),
         yield: () => new Promise<void>((done) => setTimeout(done, 0)),
+        // The next frame; a window that is not drawn gets none, so the wait is let go of after a short while.
+        frame: () => new Promise<void>((done) => {
+          const late = setTimeout(done, EARLIER_FRAME_WAIT_MS)
+          requestAnimationFrame(() => { clearTimeout(late); done() })
+        }),
+        onScreen: () => isActiveRef.current && !disposed,
         released: () => (buttonHeld ? new Promise<void>((done) => releaseWaiters.push(done)) : Promise.resolve()),
         appearMs: WAIT_APPEAR_MS,
         loading: (on) => {
@@ -1321,13 +1349,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           else usePasteHintStore.getState().resolve(earlierToastId, 'earlier')
         },
         failed: () => sayEarlier(TOAST_WORDS.earlierNotRead, TOAST_MS.paste),
-        changed: () => {
-          const pane = readerPaneRef.current
-          setEarlierView({ shown: reader.shown() !== null, row: pane && reader.atRow() ? pane.topLine() : null })
-        },
+        changed: () => sayView(),
       })
       earlier = reader
       earlierRef.current = reader
+      earlierSaidRef.current = sayView
       unsubEarlier = window.electronAPI.pty.onEarlier?.(sessionId, (message) => reader.message(message)) ?? null
       container.addEventListener('mousedown', onButtonDown, true)
       window.addEventListener('mouseup', onButtonUp, true)
@@ -1368,6 +1394,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           // The earlier lines take the tab's size too.
           readerPaneRef.current?.place()
           earlier?.sized(live.cols, live.rows)
+          earlierSaidRef.current?.()
           // xterm recreates / resizes the cursor canvas after a resize;
           // re-stamp the inline hide so the caret stays gone.
           hideClaudeCursorLayer()
@@ -2408,6 +2435,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         hideClaudeCursorLayer()
         terminalSize.refit(sessionId)
         readerPaneRef.current?.place()
+        earlierSaidRef.current?.()
       }
       applyFontRef.current = () => {
         if (disposed) return
@@ -2684,7 +2712,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       if (handleWheel) container.removeEventListener('wheel', handleWheel)
       // #848: the earlier lines go with the view.
       earlier?.dispose()
-      if (earlierRef.current === earlier) earlierRef.current = null
+      if (earlierRef.current === earlier) earlierRef.current = earlierSaidRef.current = null
       unsubEarlier?.()
       container.removeEventListener('mousedown', onButtonDown, true)
       window.removeEventListener('mouseup', onButtonUp, true)
@@ -2720,6 +2748,17 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   useEffect(() => {
     readerPaneRef.current?.webgl(isActive && gpuRenderingEnabled(useSettingsStore.getState().settings.terminal || DEFAULT_TERMINAL_SETTINGS))
   }, [isActive, earlierView.shown])
+
+  // #848: a tab shown again had no size while hidden: the earlier lines are laid over its terminal where it is now (and
+  // again after the frame that lays the tab out), and the reader is told, so what waited for the tab goes on.
+  useEffect(() => {
+    if (!isActive) return
+    const lay = (): void => { readerPaneRef.current?.place(); earlierSaidRef.current?.() }
+    lay()
+    const laid = requestAnimationFrame(lay)
+    earlierRef.current?.shownAgain()
+    return () => cancelAnimationFrame(laid)
+  }, [isActive])
 
   const machines = useHostAccountsStore((s) => s.machines)
   /** Why the row at the top of the earlier lines is dim, or undefined. */
@@ -2853,6 +2892,28 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         >
           Earlier in this conversation
         </button>
+      )}
+      {earlierView.top && (
+        // #848: the live terminal's own top, when nothing older than it is held and earlier output is gone: the same
+        // row, or the line about it where there is no conversation to offer. At the right, over little of the text.
+        <div className="absolute z-10 flex justify-end pointer-events-none" style={{ top: earlierView.top.top, left: earlierView.top.left, width: earlierView.top.width, height: earlierView.top.height }}>
+          {earlierView.top.conversation ? (
+            <button
+              type="button"
+              data-testid="earlier-row"
+              className="pointer-events-auto px-2 flex items-center text-xs text-overlay1 hover:text-text bg-surface0 border-b border-surface1 whitespace-nowrap"
+              style={{ opacity: earlierDim ? 0.5 : 1 }}
+              title={earlierDim ?? 'Open transcripts'}
+              onClick={() => toggleAltPane(sessionId, 'logs')}
+            >
+              Earlier in this conversation
+            </button>
+          ) : (
+            <span data-testid="earlier-note" className="px-2 flex items-center text-xs text-overlay1 bg-surface0 border-b border-surface1 whitespace-nowrap overflow-hidden">
+              {EARLIER_NOT_HELD}
+            </span>
+          )}
+        </div>
       )}
       {(isScrolledUp || earlierView.shown) && (
         <ScrollToBottomButton

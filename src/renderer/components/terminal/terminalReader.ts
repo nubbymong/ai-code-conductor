@@ -1,7 +1,13 @@
 /**
- * The earlier lines of a terminal (#848). A tab's terminal keeps 1,000 lines; main keeps the newest 2 MiB of the text
+ * The earlier lines of a terminal (#848). A tab's terminal keeps 1,000 lines; main keeps the newest 8 MiB of the text
  * it sent it (src/main/session-copy.ts). When the user scrolls near the top, this asks for that copy, draws it in a
  * second terminal of READ_BACK_LINES lines, and lays it over the live one at the same place, read only.
+ *
+ * THE NEWEST PART FIRST. The first question is answered with the newest 2 MiB, so the lines come quickly. Reaching the
+ * top of that reader while the copy has more draws the whole copy in a second reader, hidden until it can take the
+ * first one's place with the line being looked at where it was. When the newest part holds nothing older than the live
+ * terminal does (a working row drawn again and again fills it), the whole copy is read at once; when that holds
+ * nothing older either and has dropped text, the live terminal's own top says so (`atLiveTop`).
  *
  * The live terminal is never cleared, reset or filled from the front. The second one is let go of at its bottom, by the
  * Live button, by typing, when the program takes the alternate screen, at the view's end, and when another tab opens
@@ -14,9 +20,9 @@
  * show the second one, and the toast.
  */
 import type { EarlierEnd, EarlierPart } from '../../../shared/earlier-output'
-import { EARLIER_NOT_HELD, readEarlierMessage } from '../../../shared/earlier-output'
+import { EARLIER_FIRST_BYTES, EARLIER_NOT_HELD, EARLIER_PART_BYTES, readEarlierMessage } from '../../../shared/earlier-output'
 import { READ_BACK_LINES } from '../../../shared/terminal-scrollback'
-import { createConsoleRepaintAligner, type ConsoleRepaintAligner, type RepaintLine, type RepaintTerminal } from './consoleRepaint'
+import { createConsoleRepaintAligner, REPAINT_WINDOW_MS, type ConsoleRepaintAligner, type RepaintLine, type RepaintTerminal } from './consoleRepaint'
 
 /** Ask for the earlier lines when the view is this close to the live terminal's top. */
 export const NEAR_TOP_LINES = 100
@@ -29,6 +35,11 @@ export const ANSWER_WAIT_MS = 10_000
 export const CARRIED_LINES = READ_BACK_LINES
 /** The window's own lines kept for the next reader. */
 const OWN_LINES = 100
+/** A longer text is written to a reader in pieces of this many characters, so no one write holds the window (a
+ *  helper's replay can be megabytes). */
+export const WRITE_SLICE_CHARS = 64 * 1024
+/** What may wait to be drawn into a reader not yet on view, in characters; past it that reader is given up. */
+export const WAITING_CHARS = 16 * 1024 * 1024
 /** The modes that make a program's mouse its own (DECSET). */
 const MOUSE_MODES = new Set([9, 1000, 1001, 1002, 1003, 1004, 1005, 1006, 1015, 1016])
 /** Turns every kind of mouse tracking off in xterm 6. */
@@ -55,6 +66,13 @@ export type ReaderTerminal = RepaintTerminal & {
   dispose(): void
 }
 
+/** A reader laid over the live terminal. */
+export interface ReaderPlace {
+  /** It is seen from here. */
+  show(): void
+  remove(): void
+}
+
 export interface EarlierHost {
   /** The tab's terminal. */
   live: ReaderTerminal
@@ -62,10 +80,10 @@ export interface EarlierHost {
   liveParsed(): Promise<void>
   /** A terminal with the live one's looks, `scrollback` lines, not shown yet. */
   make(scrollback: number): ReaderTerminal
-  /** Shows `term` over the live one; returns how to take it away again. */
-  open(term: ReaderTerminal): () => void
-  /** Asks main for the tab's copy (pty:earlier). */
-  request(): void
+  /** Lays `term` over the live one, not seen until `show`. `whole`: it holds the whole copy. */
+  open(term: ReaderTerminal, whole: boolean): ReaderPlace
+  /** Asks main for the tab's copy (pty:earlier): its newest part, or `all` of it. */
+  request(all: boolean): void
   /** The live one's filter of output, or none. */
   filter(data: string): string
   /** Whether the Windows console repaint aligner works here, as for the live one. */
@@ -76,13 +94,17 @@ export interface EarlierHost {
   now(): number
   /** Gives the event loop back. */
   yield(): Promise<void>
+  /** Resolves at the next frame drawn, or after a short while when none comes (a window that is not drawn). */
+  frame(): Promise<void>
+  /** Whether the tab is on screen. */
+  onScreen(): boolean
   /** Resolves while no mouse button is held in the pane (a drag in progress is left to finish). */
   released(): Promise<void>
   /** How long an ask waits before the tab says it is loading. */
   appearMs: number
   loading(on: boolean): void
   failed(): void
-  /** The reader was shown or let go, or its top was reached or left. */
+  /** A reader was shown or let go, its top was reached or left, or the live terminal's top has something to say. */
   changed(): void
 }
 
@@ -101,8 +123,14 @@ export interface EarlierReader {
   sized(cols: number, rows: number): void
   /** The reader on view, or null. */
   shown(): ReaderTerminal | null
-  /** Whether the row "Earlier in this conversation" stands now: a reader on view, at its first line. */
+  /** Whether the row "Earlier in this conversation" stands now: a reader on view with no more to draw, at its first
+   *  line. */
   atRow(): boolean
+  /** Whether the live terminal's top says earlier output is not held: the whole copy held nothing older than the live
+   *  terminal does and has dropped text, and the view is at its first line. */
+  atLiveTop(): boolean
+  /** The tab is on screen again. */
+  shownAgain(): void
   close(): void
   dispose(): void
 }
@@ -146,10 +174,14 @@ interface Drawn {
   aligner: ConsoleRepaintAligner | null
   /** The time the aligner reads: a block's while the copy is drawn, else now. */
   at: number | null
+  /** The tab's size as this reader's writes go: its own, not a replay's holder's. */
+  size: { cols: number; rows: number }
+  /** When the aligner was last told of a size. */
+  notedAt: number
   write(text: string, asIs?: boolean): Promise<void>
 }
 
-function draw(host: EarlierHost): Drawn {
+function draw(host: EarlierHost, size: { cols: number; rows: number }): Drawn {
   // One line more than is read back, for the row at the top to stand on.
   const term = host.make(READ_BACK_LINES + 1)
   // A list of mouse modes only is taken and does nothing, wherever the chunks were cut.
@@ -162,6 +194,8 @@ function draw(host: EarlierHost): Drawn {
     term,
     aligner: null,
     at: null,
+    size,
+    notedAt: Number.NEGATIVE_INFINITY,
     write: (text, asIs = false) => new Promise<void>((resolve) => {
       inside = insideAfter(inside, text)
       queued++
@@ -179,6 +213,16 @@ function draw(host: EarlierHost): Drawn {
   if (host.aligns) d.aligner = createConsoleRepaintAligner(term, { now: () => d.at ?? host.now() })
   return d
 }
+
+/** A long text in pieces, each parsed before the event loop is given back and the next is written. */
+async function writeInPieces(host: EarlierHost, d: Drawn, text: string, asIs: boolean): Promise<void> {
+  for (let i = 0; i < text.length; i += WRITE_SLICE_CHARS) {
+    if (i > 0) await host.yield()
+    await d.write(text.slice(i, i + WRITE_SLICE_CHARS), asIs)
+  }
+}
+
+const long = (text: string): boolean => text.length > 2 * WRITE_SLICE_CHARS
 
 /** The copy's parts as the chunks they were written in, with the sizes and marks of each. */
 function chunksOf(parts: EarlierPart[]): EarlierPart[] {
@@ -220,26 +264,49 @@ export function placeIn(reader: ReaderTerminal, live: ReaderTerminal): number {
   return Math.max(0, target)
 }
 
+/** A reader on view. */
+interface View {
+  d: Drawn
+  place: ReaderPlace
+  word: EarlierEnd['word']
+  /** The copy has older text than this one was drawn from. */
+  partial: boolean
+  /** The whole copy was asked for from here and did not come. */
+  noMore: boolean
+  atTop: boolean
+  /** What the tab gets, drawn into it in order. */
+  running: Promise<void>
+}
+
+/** A question to main and the reader drawn from its answer. */
+interface Job {
+  all: boolean
+  parts: EarlierPart[]
+  /** What came after the copy's end, from the moment the answer was whole. */
+  later: Later[] | null
+  /** The characters of `later` not drawn yet. */
+  waiting: number
+  wake: (() => void) | null
+  d: Drawn | null
+  place: ReaderPlace | null
+}
+
+const encoder = new TextEncoder()
+
 export function createEarlierReader(host: EarlierHost): EarlierReader {
-  let state: 'idle' | 'asking' | 'filling' | 'open' = 'idle'
   let disposed = false
-  /** Advanced by every close: a fill for an earlier one stops. */
-  let generation = 0
+  let view: View | null = null
+  let job: Job | null = null
   /** Asks whose end has not come: an earlier ask's answer comes first. */
   let outstanding = 0
-  let parts: EarlierPart[] = []
-  let later: Later[] = []
   /** The characters the tab has been sent, as this view got them. */
   let received = 0
   /** `received` when the last answer held nothing older: not asked again until more came. */
   let nothingAt: number | null = null
+  /** The live terminal's top has earlier output to speak of, and what it said last (`atLiveTop`). */
+  let note = false
+  let noteSaid = false
   const own: Array<{ at: number; line: string }> = []
-  let drawn: Drawn | null = null
-  let takeAway: (() => void) | null = null
-  let word: EarlierEnd['word'] = 'whole'
-  /** The tab's size as the reader's writes go: its own, not a replay's holder's. */
-  let size = { cols: 0, rows: 0 }
-  let atTop = false
   let loadingSaid = false
   let loadingTimer: ReturnType<typeof setTimeout> | null = null
   let answerTimer: ReturnType<typeof setTimeout> | null = null
@@ -251,70 +318,135 @@ export function createEarlierReader(host: EarlierHost): EarlierReader {
     if (loadingSaid) { loadingSaid = false; host.loading(false) }
   }
 
-  const close = (): void => {
-    generation++
-    stopWaiting()
-    parts = []
-    later = []
-    const was = state
-    state = 'idle'
-    atTop = false
-    try { takeAway?.() } catch { /* the pane went meanwhile */ }
-    takeAway = null
-    try { drawn?.term.dispose() } catch { /* already gone */ }
-    drawn = null
-    if (onView === me) onView = null
-    if (was === 'open') host.changed()
+  const letGo = (d: Drawn | null, place: ReaderPlace | null): void => {
+    try { place?.remove() } catch { /* the pane went meanwhile */ }
+    try { d?.term.dispose() } catch { /* already gone */ }
   }
 
-  const fail = (): void => {
+  const atLiveTop = (): boolean => {
+    const buf = host.live.buffer
+    return note && !view && !job && buf.active.type !== 'alternate' && buf.normal.viewportY === 0
+  }
+  /** The live terminal's top has something else to say than last time. */
+  const tellTop = (): void => {
+    const now = atLiveTop()
+    if (now === noteSaid) return
+    noteSaid = now
+    host.changed()
+  }
+  const forgetNote = (): void => {
+    note = false
+    tellTop()
+  }
+
+  /** The question under way ends with nothing more shown; a reader on view stays. */
+  const dropJob = (): void => {
+    const j = job
+    if (!j) return
+    job = null
+    stopWaiting()
+    letGo(j.d, j.place)
+    j.wake?.()
+  }
+
+  const close = (): void => {
+    dropJob()
+    forgetNote()
+    const v = view
+    view = null
+    if (onView === me) onView = null
+    if (!v) return
+    letGo(v.d, v.place)
+    host.changed()
+  }
+
+  const failView = (): void => {
     close()
     host.failed()
   }
+  const failJob = (): void => {
+    dropJob()
+    if (view) { view.noMore = true; host.changed() }
+    host.failed()
+  }
 
-  /** One of what came after the copy, in order. Text is queued at once (xterm keeps the order); a size, a note or a
-   *  replay at its holder's size waits for the text before it, and what follows waits for it. */
+  /** One of what came after the copy, in order. Text is queued at once (xterm keeps the order); a size, a note, a
+   *  replay at its holder's size or a long text waits for the text before it, and what follows waits for it. */
   const take = (d: Drawn, item: Later): void | Promise<void> => {
     if (item.kind === 'line') { void d.write(`${item.line}\r\n`); return }
-    if (item.kind === 'chunk' && !item.holder) { void d.write(host.filter(item.data)); return }
+    if (item.kind === 'chunk' && !item.holder) {
+      const text = host.filter(item.data)
+      // The console's paint after a size is one write, as the live terminal had it: the aligner reads it whole.
+      if (!long(text) || (d.aligner && host.now() - d.notedAt < REPAINT_WINDOW_MS)) { void d.write(text); return }
+      return writeInPieces(host, d, text, false)
+    }
     return d.write('').then(async () => {
-      if (item.kind === 'note') d.aligner?.noteResize()
-      else if (item.kind === 'size') { size = { cols: item.cols, rows: item.rows }; change(d.term, item.cols, item.rows) }
+      if (item.kind === 'note') { d.aligner?.noteResize(); d.notedAt = host.now() }
+      else if (item.kind === 'size') { d.size = { cols: item.cols, rows: item.rows }; change(d.term, item.cols, item.rows) }
       else {
         const at = item.holder as { cols: number; rows: number }
         change(d.term, at.cols, at.rows)
-        await d.write(host.filter(item.data), true)
-        change(d.term, size.cols, size.rows)
+        await writeInPieces(host, d, host.filter(item.data), true)
+        change(d.term, d.size.cols, d.size.rows)
       }
     })
   }
 
   /** What has come so far, then waits until it is parsed. */
-  const drain = async (d: Drawn): Promise<void> => {
-    for (const item of later.splice(0)) await take(d, item)
+  const drain = async (d: Drawn, j: Job): Promise<void> => {
+    const items = (j.later as Later[]).splice(0)
+    j.waiting = 0
+    for (const item of items) await take(d, item)
     await d.write('')
   }
 
-  /** While the reader is on view: what the tab gets is drawn in it too, in order. */
-  let running: Promise<void> = Promise.resolve()
-  const follow = (item: Later): void => {
-    const d = drawn
-    if (!d) return
-    running = running.then(() => (drawn === d ? take(d, item) : undefined)).catch(() => { if (drawn === d) fail() })
+  const follow = (v: View, item: Later): void => {
+    v.running = v.running.then(() => (view === v ? take(v.d, item) : undefined)).catch(() => { if (view === v) failView() })
   }
 
-  const fill = async (got: EarlierPart[], end: EarlierEnd, endAt: number, lines: typeof own): Promise<void> => {
-    const mine = generation
-    const gone = (): boolean => disposed || generation !== mine
-    const d = draw(host)
-    drawn = d
-    word = end.word
+  /** What the tab gets or is told, for the reader on view and for the one being drawn. */
+  const pass = (item: Later): void => {
+    const j = job
+    if (j?.later) {
+      j.later.push(item)
+      if (item.kind === 'chunk') j.waiting += item.data.length
+      if (j.waiting > WAITING_CHARS) dropJob()
+      else j.wake?.()
+    }
+    if (view) follow(view, item)
+  }
+
+  const ask = (all: boolean): void => {
+    const j: Job = { all, parts: [], later: null, waiting: 0, wake: null, d: null, place: null }
+    job = j
+    outstanding++
+    if (!loadingTimer && !loadingSaid) loadingTimer = setTimeout(() => { loadingTimer = null; loadingSaid = true; host.loading(true) }, host.appearMs)
+    if (answerTimer) clearTimeout(answerTimer)
+    answerTimer = setTimeout(() => { answerTimer = null; outstanding = 0; if (job === j) failJob() }, ANSWER_WAIT_MS)
+    host.request(all)
+  }
+
+  /** The user went back down, or the program took the screen, while the reader was made. */
+  const wentBack = (): boolean => {
+    const live = host.live.buffer.normal
+    return (live.baseY > 0 && live.viewportY >= live.baseY) || host.live.buffer.active.type === 'alternate'
+  }
+
+  const fill = async (j: Job, got: EarlierPart[], end: EarlierEnd, endAt: number, lines: typeof own, size: { cols: number; rows: number }): Promise<void> => {
+    const gone = (): boolean => disposed || job !== j
+    /** The reader this one takes the place of. */
+    const old = view
+    // The answer to a first question is the newest whole pieces of no more than EARLIER_FIRST_BYTES: one that near
+    // that size may have older text behind it.
+    const partial = !j.all && got.reduce((n, p) => n + encoder.encode(p.text).length, 0) > EARLIER_FIRST_BYTES - 2 * EARLIER_PART_BYTES
+    const d = draw(host, size)
+    j.d = d
     const hasRow = host.row()
     // The row "Earlier in this conversation" stands on a line of its own; with no row, a copy whose oldest text is gone
-    // says so on its first line.
+    // says so on its first line. Not while the copy has more than this.
     let added = 0
-    if (end.word !== 'whole' && hasRow) { await d.write('\r\n', true); added = 1 }
-    else if (end.word === 'dropped') { await d.write(`${EARLIER_NOT_HELD}\r\n`, true); added = 1 }
+    if (!partial && end.word !== 'whole' && hasRow) { await d.write('\r\n', true); added = 1 }
+    else if (!partial && end.word === 'dropped') { await d.write(`${EARLIER_NOT_HELD}\r\n`, true); added = 1 }
     if (end.alternate) await d.write('\x1b[?1049h', true)
     const chunks = chunksOf(got)
     const total = chunks.reduce((n, c) => n + c.text.length, 0)
@@ -322,6 +454,8 @@ export function createEarlierReader(host: EarlierHost): EarlierReader {
     const placed = lines.map((l) => ({ pos: total - (endAt - l.at), line: l.line })).filter((l) => l.pos >= 0)
     let next = 0
     let offset = 0
+    /** The end of the repaint window of the newest size among the copy's blocks. */
+    let windowEnd = 0
     for (const c of chunks) {
       await host.yield()
       if (gone()) return
@@ -330,16 +464,23 @@ export function createEarlierReader(host: EarlierHost): EarlierReader {
         if (gone()) return
       }
       d.at = c.at
-      if (c.sized) d.aligner?.noteResize()
+      if (c.sized) { d.aligner?.noteResize(); windowEnd = c.at + REPAINT_WINDOW_MS }
+      // Inside a repaint window the chunk is one write: the aligner reads the console's paint whole.
+      const whole = !c.asIs && d.aligner !== null && c.at < windowEnd
+      const put = async (text: string): Promise<void> => {
+        const filtered = host.filter(text)
+        if (whole || !long(filtered)) await d.write(filtered, c.asIs)
+        else await writeInPieces(host, d, filtered, c.asIs)
+      }
       let from = 0
       while (next < placed.length && placed[next].pos < offset + c.text.length) {
         const cut = Math.max(from, placed[next].pos - offset)
-        if (cut > from) await d.write(host.filter(c.text.slice(from, cut)), c.asIs)
+        if (cut > from) await put(c.text.slice(from, cut))
         await d.write(`${placed[next].line}\r\n`)
         from = cut
         next++
       }
-      if (from < c.text.length) await d.write(host.filter(c.text.slice(from)), c.asIs)
+      if (from < c.text.length) await put(c.text.slice(from))
       offset += c.text.length
       if (gone()) return
     }
@@ -347,103 +488,145 @@ export function createEarlierReader(host: EarlierHost): EarlierReader {
     d.at = null
     await host.yield()
     if (gone()) return
-    change(d.term, size.cols, size.rows)
+    change(d.term, d.size.cols, d.size.rows)
     // What came after the copy's end. What still comes while this waits is drawn once it is on view, so a program that
     // prints without pause does not hold it back.
-    await drain(d)
+    await drain(d, j)
     if (gone()) return
     await host.liveParsed()
-    await host.released()
-    if (gone()) return
-    const live = host.live.buffer.normal
-    // Nothing older than the live one holds: nothing is shown.
-    if (d.term.buffer.normal.length - added <= live.length) { nothingAt = received; close(); return }
-    // The user went back down, or the program took the screen, while it was made.
-    if ((live.baseY > 0 && live.viewportY >= live.baseY) || host.live.buffer.active.type === 'alternate') { close(); return }
-    const at = placeIn(d.term, host.live)
-    const selection = host.live.hasSelection?.() ? host.live.getSelectionPosition?.() : undefined
-    const moved = at - live.viewportY
-    if (onView && onView !== me) onView.close()
-    onView = me
+    // While a mouse button is held in the pane (a drag in progress is left to finish), what comes is drawn here too.
+    let free = false
+    const released = host.released().then(() => { free = true })
+    while (!free) {
+      if ((j.later as Later[]).length === 0) await Promise.race([released, new Promise<void>((wake) => { j.wake = wake })])
+      else await drain(d, j)
+      if (gone()) return
+    }
+    j.wake = null
+    if (!old) {
+      // Nothing older than the live one holds: the whole copy at once when this was its newest part, else nothing.
+      if (d.term.buffer.normal.length - added <= host.live.buffer.normal.length) {
+        if (partial) {
+          job = null
+          letGo(d, null)
+          ask(true)
+          return
+        }
+        nothingAt = received
+        dropJob()
+        note = end.word === 'dropped'
+        tellTop()
+        return
+      }
+      if (wentBack()) { dropJob(); return }
+    }
+    // A tab not on screen is given no reader, and takes nobody else's.
+    if (!host.onScreen()) { dropJob(); return }
+
+    // Laid over, unseen, until its view is where the one it covers is: the view has no scroll size until a frame after
+    // it is laid, and a scroll before then ends at its first line.
+    j.place = host.open(d.term, !partial)
+    const from = old ? old.d.term : host.live
+    let at = 0
+    for (;;) {
+      await host.frame()
+      if (gone()) return
+      if (old) await old.running
+      await drain(d, j)
+      if (!old) await host.liveParsed()
+      if (gone()) return
+      if (!host.onScreen() || (!old && wentBack())) { dropJob(); return }
+      at = Math.min(placeIn(d.term, from), d.term.buffer.normal.baseY)
+      d.term.scrollToLine(at)
+      if (d.term.buffer.normal.viewportY === at) break
+    }
+    const selection = from.hasSelection?.() ? from.getSelectionPosition?.() : undefined
+    const moved = at - from.buffer.normal.viewportY
+    if (!old) {
+      if (onView && onView !== me) onView.close()
+      onView = me
+    }
+    const full = d.term.buffer.normal.length >= d.term.rows + READ_BACK_LINES + 1
+    const v: View = { d, place: j.place, word: end.word, partial: partial && !full, noMore: false, atTop: false, running: Promise.resolve() }
+    v.place.show()
+    view = v
+    job = null
     stopWaiting()
-    state = 'open'
-    takeAway = host.open(d.term)
-    d.term.scrollToLine(at)
-    // A selection made in the live terminal stays on its text.
+    if (old) letGo(old.d, old.place)
+    // A selection made in the terminal it covers stays on its text.
     if (selection) d.term.select?.(selection.start.x, selection.start.y + moved, (selection.end.y - selection.start.y) * host.live.cols + selection.end.x - selection.start.x)
     let above = d.term.buffer.normal.viewportY < d.term.buffer.normal.baseY
     d.term.onScroll(() => {
-      if (drawn !== d) return
+      if (view !== v) return
       const buf = d.term.buffer.active
       if (buf.viewportY < buf.baseY) above = true
       // Back at its bottom: it is let go of, and the live one shows its own.
       else if (above) { host.live.scrollToLine(host.live.buffer.normal.baseY); close(); return }
-      if (atTop !== (buf.viewportY === 0)) { atTop = !atTop; host.changed() }
+      const top = buf.viewportY === 0
+      if (top === v.atTop) return
+      v.atTop = top
+      if (top && v.partial && !job) { v.noMore = false; ask(true) }
+      host.changed()
     })
-    atTop = d.term.buffer.active.viewportY === 0
-    running = Promise.resolve()
-    for (const item of later.splice(0)) follow(item)
+    v.atTop = d.term.buffer.active.viewportY === 0
+    for (const item of (j.later as Later[]).splice(0)) follow(v, item)
     host.changed()
+    if (v.atTop && v.partial) ask(true)
   }
+
+  const topListener = host.live.onScroll(() => { if (note) tellTop() })
 
   const me: EarlierReader = {
     scrolled: () => {
-      if (disposed || state !== 'idle') return
+      if (disposed || job || view) return
       const buf = host.live.buffer.active
       if (buf.type === 'alternate' || buf.viewportY > NEAR_TOP_LINES || nothingAt === received) return
-      state = 'asking'
-      parts = []
-      later = []
-      outstanding++
-      loadingTimer = setTimeout(() => { loadingTimer = null; loadingSaid = true; host.loading(true) }, host.appearMs)
-      answerTimer = setTimeout(() => { answerTimer = null; outstanding = 0; fail() }, ANSWER_WAIT_MS)
-      host.request()
+      forgetNote()
+      ask(false)
     },
     message: (raw) => {
       const msg = readEarlierMessage(raw)
       if (!msg || disposed) return
       if (msg.kind === 'part') {
-        if (state === 'asking') parts.push(msg)
+        if (job && !job.later) job.parts.push(msg)
         return
       }
       if (outstanding > 0) outstanding--
+      const j = job
+      if (!j || j.later) return
       // An earlier ask's answer (its reader was let go of): this ask's own follows.
-      if (outstanding > 0 || state !== 'asking') { parts = []; return }
+      if (outstanding > 0) { j.parts = []; return }
       if (answerTimer) clearTimeout(answerTimer)
       answerTimer = null
-      const got = parts
-      parts = []
-      state = 'filling'
-      size = { cols: host.live.cols, rows: host.live.rows }
-      const mine = generation
+      const got = j.parts
+      j.parts = []
       // Everything after this message is new; the copy ends where it starts.
-      void fill(got, msg, received, own.slice()).catch(() => { if (generation === mine) fail() })
+      j.later = []
+      void fill(j, got, msg, received, own.slice(), { cols: host.live.cols, rows: host.live.rows }).catch(() => { if (job === j) failJob() })
     },
     output: (data, holder = null) => {
       received += data.length
-      const item: Later = { kind: 'chunk', data, holder }
-      if (state === 'filling') later.push(item)
-      else if (state === 'open') follow(item)
+      pass({ kind: 'chunk', data, holder })
     },
     ownLine: (line) => {
       own.push({ at: received, line })
       if (own.length > OWN_LINES) own.shift()
-      if (state === 'filling') later.push({ kind: 'line', line })
-      else if (state === 'open') follow({ kind: 'line', line })
+      pass({ kind: 'line', line })
     },
-    noteResize: () => {
-      if (state === 'filling') later.push({ kind: 'note' })
-      else if (state === 'open') follow({ kind: 'note' })
+    noteResize: () => pass({ kind: 'note' }),
+    sized: (cols, rows) => pass({ kind: 'size', cols, rows }),
+    shown: () => view?.d.term ?? null,
+    atRow: () => {
+      if (!view || job || !host.row() || view.d.term.buffer.active.viewportY !== 0) return false
+      if (view.partial) return view.noMore
+      return view.word !== 'whole' || view.d.term.buffer.normal.length >= view.d.term.rows + READ_BACK_LINES + 1
     },
-    sized: (cols, rows) => {
-      if (state === 'filling') later.push({ kind: 'size', cols, rows })
-      else if (state === 'open') follow({ kind: 'size', cols, rows })
+    atLiveTop,
+    shownAgain: () => {
+      if (!disposed && view && view.partial && view.atTop && !job) { view.noMore = false; ask(true) }
     },
-    shown: () => (state === 'open' ? drawn?.term ?? null : null),
-    atRow: () => state === 'open' && !!drawn && host.row() && drawn.term.buffer.active.viewportY === 0
-      && (word !== 'whole' || drawn.term.buffer.normal.length >= drawn.term.rows + READ_BACK_LINES + 1),
     close,
-    dispose: () => { disposed = true; close() },
+    dispose: () => { disposed = true; topListener.dispose(); close() },
   }
   return me
 }

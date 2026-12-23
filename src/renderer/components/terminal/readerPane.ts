@@ -11,7 +11,9 @@ import { keepLineSelection } from './lineSelectionKeep'
 import { keepLinesAtWidth } from './lineStorage'
 
 export interface ReaderPane {
-  /** Laid again where the live terminal is, after its size changed. */
+  /** Laid where the live terminal is now, and seen from here. */
+  show(): void
+  /** Laid again where the live terminal is, after its size changed or its tab is shown again. */
   place(): void
   /** The place of the row at the reader's top: its first line. */
   topLine(): { top: number; left: number; width: number; height: number }
@@ -24,15 +26,24 @@ export interface ReaderPaneOptions {
   reader: Terminal
   live: Terminal
   container: HTMLElement
+  /** It holds the whole copy (else the copy's newest part). */
+  whole: boolean
   /** The tab's links, as the live terminal opens them. */
   links(reader: Terminal): void
   /** After the reader is in the pane (the agent session's hidden cursor). */
   opened(): void
 }
 
-export function openReaderPane({ reader, live, container, links, opened }: ReaderPaneOptions): ReaderPane {
+/** The first row of the terminal on `element`, `rows` rows high, in its container's coordinates. */
+export function topRowOf(element: HTMLElement, rows: number): { top: number; left: number; width: number; height: number } {
+  return { top: element.offsetTop, left: element.offsetLeft, width: element.offsetWidth, height: element.offsetHeight / Math.max(1, rows) }
+}
+
+export function openReaderPane({ reader, live, container, whole, links, opened }: ReaderPaneOptions): ReaderPane {
   const box = document.createElement('div')
-  box.setAttribute('data-testid', 'earlier-reader')
+  box.setAttribute('data-earlier', whole ? 'all' : 'newest')
+  // Laid out and drawn, not seen, until the reader's view is where the live one's is (show).
+  box.style.visibility = 'hidden'
   box.style.position = 'absolute'
   box.style.overflow = 'hidden'
   box.style.background = 'var(--surface-stage)'
@@ -41,7 +52,8 @@ export function openReaderPane({ reader, live, container, links, opened }: Reade
   let removed = false
   const place = (): void => {
     const el = live.element
-    if (!el) return
+    // A tab not on screen has no size: the box stays where it was until the tab is shown.
+    if (!el || el.offsetWidth === 0 || el.offsetHeight === 0) return
     box.style.top = `${el.offsetTop}px`
     box.style.left = `${el.offsetLeft}px`
     box.style.width = `${el.offsetWidth}px`
@@ -75,8 +87,13 @@ export function openReaderPane({ reader, live, container, links, opened }: Reade
   }
 
   return {
+    show: () => {
+      place()
+      box.setAttribute('data-testid', 'earlier-reader')
+      box.style.visibility = ''
+    },
     place,
-    topLine: () => ({ top: box.offsetTop, left: box.offsetLeft, width: box.offsetWidth, height: box.offsetHeight / Math.max(1, reader.rows) }),
+    topLine: () => topRowOf(box, reader.rows),
     webgl,
     remove: () => {
       webgl(false)
