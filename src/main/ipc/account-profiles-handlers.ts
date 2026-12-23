@@ -412,10 +412,8 @@ export function registerAccountProfilesHandlers(getWindow: () => BrowserWindow |
     // Bug 2: the /login wrote the new account into the session's SHARED profile home.
     // Resolve that profile, capture the new account out of it into a fresh profile,
     // then put the source profile's IDENTITY back so its saved profile recovers.
-    // rc.15 review R4: identity only -- the canonical token may be a generation
-    // the account has already spent (a rotation and this /login inside one
-    // unobserved poll), so it is never reinstalled; the source account shows
-    // Sign in instead of failing silently on a dead token (owner decision, plan Q1).
+    // Identity only: the app keeps no copy of a sign-in, so none goes back, and
+    // the source account shows Sign in (owner decision, plan Q1).
     const profileId = getWatchedProfileId(p.sessionId)
     if (!profileId) return null
     // ADR-009 adversarial review (Lens B, R4): capture only when a new account

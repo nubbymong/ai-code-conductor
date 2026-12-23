@@ -63,8 +63,8 @@ function bindClaudeLaunch(binding: ClaudeLaunchBinding, core: LifecycleCore): vo
 }
 
 /** S2.6 H1: the account watch's release, as the session's end lets go of it (pty-manager.ts's accountWatch,
- *  profileBackup and credentialSync rows): the watched profile read first, the watch stopped, that profile's token
- *  backed up to its canonical copy and the primary's synced, each best-effort. */
+ *  profileBackup and credentialSync rows): the watched profile read first, the watch stopped, that profile's
+ *  identity file kept in its identity folder and the primary's sign-in synced, each best-effort. */
 function endAccountWatch(sessionId: string): void {
   const profileId = getWatchedProfileId(sessionId)
   stopWatchingAccountIdentity(sessionId)

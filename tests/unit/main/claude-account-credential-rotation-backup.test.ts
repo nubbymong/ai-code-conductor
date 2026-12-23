@@ -1,19 +1,15 @@
-// rc.14 review F6: a mid-session token ROTATION must reach
-// the canonical backup, not only the session's exit.
+// rc.14 review F6: a mid-session token ROTATION is followed while the session
+// runs, not only at its exit.
 //
-// The canonical copy is what capture/restore puts back into a shared profile
-// home after a /login switched it to another account. It used to be refreshed
-// only at exit (and at add-account), while the CLI rotates the single-use
-// refresh token during a long session -- so a restore mid-session installed a
-// pre-rotation, already-spent token and stranded the account. The identity
-// poll now watches the profile's `.credentials.json` mtime and re-snapshots
-// canonical once a change has SETTLED: seen unchanged on the poll after it
+// The identity poll watches the profile's `.credentials.json` mtime and runs
+// the backup once a change has SETTLED: seen unchanged on the poll after it
 // appeared (adversarial pass on #598 -- a /login writes the credential and
-// identity files separately, and a snapshot taken between the writes mixed one
-// account's identity with another's token). The identity file itself is NOT
-// part of the stamp: the CLI rewrites it on ordinary turns, and waiting for it
-// to go quiet would starve the backup for as long as the user is working.
-// Stat only.
+// identity files separately, so the email the backup's guard reads lands a
+// moment after the sign-in file moves). The backup keeps the profile's identity
+// file, without token fields, in its identity folder; no sign-in is copied. The
+// identity file itself is NOT part of the stamp: the CLI rewrites it on ordinary
+// turns, and waiting for it to go quiet would starve the backup for as long as
+// the user is working. Stat only.
 //
 // 2.1.3-beta.40: the follower asks the identity folder's proof off the thread
 // before it backs up (tests/unit/claude-account-rotation-hardening.test.ts holds
