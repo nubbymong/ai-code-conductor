@@ -146,6 +146,20 @@ const srv = http.createServer((req, res) => {
     // `kind` and `of` say which reply a turn gets and how many lines it has.
     const turnInfo = (turn) => (turn ? { reply: 'turn', kind: named.kind, of: named.lines.length } : { reply: 'ok', of: 1 });
     if (req.method === 'POST' && path === '/v1/messages') {
+      // A turn whose newest message says `p19 error 429` or `p19 error 529`
+      // is refused with that status, so the recording shows how the CLI draws
+      // an error right under a sent message.
+      const newest = JSON.stringify(Array.isArray(body.messages) ? body.messages[body.messages.length - 1] : null);
+      const refused = tools > 0 ? /p19 error (429|529)/.exec(newest) : null;
+      if (refused) {
+        const status = Number(refused[1]);
+        emit({ ...info, reply: 'error', of: 0 });
+        res.writeHead(status, { 'content-type': 'application/json', 'request-id': `req_p19_${id}` });
+        res.end(JSON.stringify({ type: 'error', error: status === 429
+          ? { type: 'rate_limit_error', message: "You've hit your limit \u00b7 resets 3pm (p19)" }
+          : { type: 'overloaded_error', message: 'Overloaded (p19)' } }));
+        return;
+      }
       const turn = body.stream === true && tools > 0 && names ? named : null;
       emit({ ...info, ...turnInfo(turn) });
       anthropic(res, body, id, turn);

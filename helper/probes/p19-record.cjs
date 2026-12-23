@@ -568,6 +568,7 @@ function extraEnv(ctx, prog, launch) {
   const cli = cliOf(prog);
   if (cli === 'claude') {
     return {
+      ...(prog.env || {}),
       ANTHROPIC_BASE_URL: `http://127.0.0.1:${ctx.port}`, DISABLE_AUTOUPDATER: '1', DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1',
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', ...(launch.seed === 'claude' ? { ANTHROPIC_API_KEY: ctx.scenario.apiKey } : {}),
     };
