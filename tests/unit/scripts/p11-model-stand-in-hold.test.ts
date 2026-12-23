@@ -7,6 +7,7 @@
 // Red before the hold existed (no release, and every run was answered at once).
 import { describe, it, expect, afterEach } from 'vitest'
 import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
 
 const require_ = createRequire(__filename)
 type Call = { name: string; namespace?: string; arguments: string }
@@ -245,8 +246,9 @@ describe('a request that carries its tools in its input', () => {
 // #880: a code-mode model of Codex 0.179.0 (gpt-6.3-astra) lists no create_goal: its tools are nested in
 // functions:exec under their namespace, so the call is JavaScript that exec runs.
 describe('a goal in a request that lists code mode\'s exec and no create_goal', () => {
-  const EXEC = { type: 'custom', name: 'exec', description: 'Run JavaScript code.', format: { type: 'grammar', syntax: 'lark', definition: 'start: SOURCE' } }
-  const codeMode = (url: string, run: string, tools: unknown[] = [{ type: 'namespace', name: 'functions', tools: [EXEC, { type: 'function', name: 'wait' }] }]) => fetch(url, {
+  /** The tools Codex 0.179.0 sent with a held turn of a goal's run, as recorded there (run 51261599998). */
+  const RECORDED = JSON.parse(readFileSync(require_.resolve('../../fixtures/codex/goal-request-tools-0.179.0.json'), 'utf8')) as unknown[]
+  const codeMode = (url: string, run: string, tools: unknown[] = RECORDED) => fetch(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ model: 'p11', input: [{ type: 'additional_tools', role: 'developer', tools }, { role: 'user', content: [{ type: 'input_text', text: `p11 probe ${run} go` }] }] }),
@@ -259,7 +261,8 @@ describe('a goal in a request that lists code mode\'s exec and no create_goal', 
     const { stand, url, events } = await start(true)
     const turn = collect(await codeMode(url, 'hold-goal-9'))
     await until(() => turn.text().includes('response.created'))
-    expect((events.find((e) => e.ev === 'request')!.toolsSent as unknown[]).length, 'a goal run keeps the tools it was sent').toBe(1)
+    expect(JSON.stringify(RECORDED), 'the recorded request lists no create_goal').not.toContain('create_goal')
+    expect(events.find((e) => e.ev === 'request')!.toolsSent, 'a goal run keeps the tools it was sent').toEqual(RECORDED)
     expect(stand.release('hold-goal-9', 'goal')).toBe(true)
     await turn.finished
     expect(item(turn.text())).toMatchObject({ type: 'custom_tool_call', name: 'exec', namespace: 'functions' })
