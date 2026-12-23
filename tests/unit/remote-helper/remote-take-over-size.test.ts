@@ -27,7 +27,7 @@ import { FakeSsh, result, type ExecCall } from './fake-ssh'
 
 // The window's channels the restore runner listens on, and a way to say something on each.
 const dataListeners = new Map<string, Set<(data: string) => void>>()
-const replayListeners = new Map<string, Set<(notice: ReplayAtHolderSize) => void>>()
+const replayListeners = new Map<string, Set<(notice: unknown) => void>>()
 const listen = <T,>(map: Map<string, Set<(v: T) => void>>) => (id: string, cb: (v: T) => void) => {
   const set = map.get(id) ?? new Set<(v: T) => void>()
   map.set(id, set)
@@ -176,31 +176,61 @@ describe('a take-over on another machine at another size than its holder', () =>
     await until('let go again', () => holder.attached === null)
   })
 
-  it('under the Restoring cover: the run stays open at the old screen and ends at what the program draws at the tab\'s size', async () => {
-    plugIn(false)
-    const id = 'remote-size-cover'
-    const holder = await keptAt100x30(id, OFFERS)
+  /** The Restoring cover's run over the one tab `id`, its start marked as the view marks it; `end` is what the run ended with. */
+  function coverRun(id: string): { done: Promise<void>; end: () => unknown } {
     useSessionStore.setState({
       sessions: [{ id, label: id, workingDirectory: '~/work', color: '#89B4FA', status: 'idle', createdAt: 1, sessionType: 'ssh', remoteVia: 'helper', provider: 'claude', sshConfig: { host: 'rocky.lan', port: 22, username: 'dev' } }] as never,
       activeSessionId: id,
     })
     app.hearFirstOutput([id])
     let end: unknown
-    const run = app.restoreRunner.run({ ids: [id], front: id }).then((e) => { end = e })
+    const done = app.restoreRunner.run({ ids: [id], front: id }).then((e) => { end = e })
     markSpawned(id)
     markTakenOver(id)
+    return { done, end: () => end }
+  }
+
+  it('under the Restoring cover: the run stays open at the old screen and ends at what the program draws at the tab\'s size', async () => {
+    plugIn(false)
+    const id = 'remote-size-cover'
+    const holder = await keptAt100x30(id, OFFERS)
+    const run = coverRun(id)
     const second = takeOver(id)
     await until('the old screen', screenSent)
     await new Promise((r) => setTimeout(r, 300))
-    expect(end, 'the old screen is not the tab\'s own').toBeUndefined()
+    expect(run.end(), 'the old screen is not the tab\'s own').toBeUndefined()
     // The view has written the replay at the holder's size and gives the tab's.
     second.resize(150, 30)
     await until('the tab\'s size at the holder', () => holder.size?.cols === 150)
     holder.output('drawn at 150\r\n')
-    await run
-    expect(end).toMatchObject({ total: 1, ready: 1, kept: 0 })
+    await run.done
+    expect(run.end()).toMatchObject({ total: 1, ready: 1, kept: 0 })
     clearSpawned(id)
     second.kill()
     await until('let go again', () => holder.attached === null)
   })
+
+  // main shows what has come of an old screen after 2 s; the rest follows as ordinary output.
+  it('an old screen still coming when main shows the first of it: the run stays open at the rest of it and ends at what the program draws at the tab\'s size', async () => {
+    plugIn(false)
+    const id = 'remote-size-cut'
+    const holder = await keptAt100x30(id, OFFERS)
+    holder.stallReplay = { at: 9 }
+    const run = coverRun(id)
+    const second = takeOver(id)
+    await until('the first of the old screen', () => sent.some((s) => s.data === OLD_SCREEN.slice(0, 9)))
+    // The view has written that and gives the tab's size.
+    second.resize(150, 30)
+    await until('the tab\'s size at the holder', () => holder.size?.cols === 150)
+    holder.attached!.sendRaw(Buffer.from(OLD_SCREEN.slice(9)))
+    await until('the rest of the old screen', () => sent.some((s) => s.data === OLD_SCREEN.slice(9)))
+    await new Promise((r) => setTimeout(r, 300))
+    expect(run.end(), 'the rest of the old screen is not the tab\'s own').toBeUndefined()
+    holder.output('drawn at 150\r\n')
+    await run.done
+    expect(run.end()).toMatchObject({ total: 1, ready: 1, kept: 0 })
+    clearSpawned(id)
+    second.kill()
+    await until('let go again', () => holder.attached === null)
+  }, 15_000)
 })

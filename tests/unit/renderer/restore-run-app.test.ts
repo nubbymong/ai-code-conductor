@@ -14,11 +14,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const dataListeners = new Map<string, Set<(data: string) => void>>()
 const emit = (id: string, data = 'x'): void => { for (const cb of [...(dataListeners.get(id) ?? [])]) cb(data) }
 // Main's word that the next output of a tab is its replay at its holder's size (the old screen): who listens, and the two together as main sends them.
-const replayListeners = new Map<string, Set<(notice: { cols: number; rows: number; length: number }) => void>>()
+// On the same channel main says once that the old screen is over: all of it sent, and the tab's size gone out.
+const replayListeners = new Map<string, Set<(notice: unknown) => void>>()
+const sayReplay = (id: string, said: unknown): void => { for (const cb of [...(replayListeners.get(id) ?? [])]) cb(said) }
 const oldScreen = (id: string, text = 'the old screen'): void => {
-  for (const cb of [...(replayListeners.get(id) ?? [])]) cb({ cols: 103, rows: 27, length: text.length })
+  sayReplay(id, { cols: 103, rows: 27, length: text.length })
   emit(id, text)
 }
+const oldScreenOver = (id: string): void => sayReplay(id, { over: true })
 // The flow state main pushes for a tab of another machine: who listens, and a way to push one.
 const flowListeners = new Map<string, Set<(msg: { state: string; running?: true }) => void>>()
 const push = (id: string, msg: { state: string; running?: true }): void => { for (const cb of [...(flowListeners.get(id) ?? [])]) cb(msg) }
@@ -33,8 +36,8 @@ const helperSays = (sessionId: string, state: string): void => { for (const cb o
       set.add(cb)
       return () => { set.delete(cb) }
     }),
-    onReplayAtHolderSize: vi.fn((id: string, cb: (notice: { cols: number; rows: number; length: number }) => void) => {
-      const set = replayListeners.get(id) ?? new Set<(notice: { cols: number; rows: number; length: number }) => void>()
+    onReplayAtHolderSize: vi.fn((id: string, cb: (notice: unknown) => void) => {
+      const set = replayListeners.get(id) ?? new Set<(notice: unknown) => void>()
       replayListeners.set(id, set)
       set.add(cb)
       return () => { set.delete(cb) }
@@ -65,7 +68,6 @@ const { useWebviewStore } = await import('../../../src/renderer/stores/webviewSt
 const { useExcalidrawStore } = await import('../../../src/renderer/stores/excalidrawStore')
 const { useStartNowStore } = await import('../../../src/renderer/components/terminal/coveredPane')
 const { terminalSize } = await import('../../../src/renderer/components/terminal/terminalSize')
-const { FIT_WAIT_MAX_MS } = await import('../../../src/shared/replay-at-holder-size')
 const { useGitHubStore } = await import('../../../src/renderer/stores/githubStore')
 const { markSpawned, clearSpawned, markTakenOver } = await import('../../../src/renderer/ptyTracker')
 
@@ -465,11 +467,36 @@ describe('a tab is back when its own screen is drawn and its card has its status
   const spawn = (...ids: string[]) => { app.hearFirstOutput(ids); for (const id of ids) markSpawned(id) }
   const percent = (id: string, contextPercent: number) => useSessionStore.getState().updateSession(id, { contextPercent })
 
-  it('the screen the app before left, written at its old width, is not the tab\'s own: the tab is back at the output after it', () => {
+  it('the screen the app before left, written at its old width, is not the tab\'s own: the tab is back at the output after main says it is over', () => {
     spawn('a')
     oldScreen('a')
     expect(app.readTab('a')).toBe('pending')
+    oldScreenOver('a')
+    expect(app.readTab('a'), 'the word itself draws nothing').toBe('pending')
     emit('a', 'redrawn')
+    expect(app.readTab('a')).toBe('ready')
+  })
+
+  it('the rest of an old screen that comes before main\'s word is not the redraw, however long after the first of it', () => {
+    vi.useFakeTimers()
+    try {
+      spawn('a')
+      oldScreen('a')
+      vi.advanceTimersByTime(10_000)
+      emit('a', 'the rest of the old screen')
+      expect(app.readTab('a')).toBe('pending')
+      oldScreenOver('a')
+      emit('a', 'redrawn')
+      expect(app.readTab('a')).toBe('ready')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a tab whose program ended before main\'s word is settled, as any tab whose program ended', () => {
+    spawn('a')
+    oldScreen('a')
+    useSessionStore.getState().updateSession('a', { ptyExited: true } as never)
     expect(app.readTab('a')).toBe('ready')
   })
 
@@ -478,6 +505,7 @@ describe('a tab is back when its own screen is drawn and its card has its status
     expect(app.readTab('c')).toBe('ready')
     oldScreen('c')
     expect(app.readTab('c')).toBe('pending')
+    oldScreenOver('c')
     emit('c', 'redrawn')
     expect(app.readTab('c')).toBe('ready')
   })
@@ -501,6 +529,7 @@ describe('a tab is back when its own screen is drawn and its card has its status
       oldScreen('c')
       await vi.advanceTimersByTimeAsync(1_700)
       expect(end, 'the old screen is not the tab\'s own').toBeUndefined()
+      oldScreenOver('c')
       emit('c', 'redrawn')
       await vi.advanceTimersByTimeAsync(500)
       await ended
@@ -518,6 +547,7 @@ describe('a tab is back when its own screen is drawn and its card has its status
     spawn('a')
     oldScreen('a')
     expect(app.readTab('a')).toBe('answered')
+    oldScreenOver('a')
     emit('a', 'redrawn')
     expect(app.readTab('a')).toBe('ready')
   })
@@ -533,27 +563,40 @@ describe('a tab is back when its own screen is drawn and its card has its status
     expect(app.readTab('a')).toBe('pending')
     written!()
     expect(app.readTab('a')).toBe('pending')
+    oldScreenOver('a')
     emit('a', 'redrawn')
     expect(app.readTab('a')).toBe('ready')
   })
 
-  // The write of a very large old screen can outlast main's wait for the tab's size: main goes on with the size it has, and the program draws
-  // while the tab is still writing. It may draw nothing more.
-  it('what comes while the old screen is written after main went on without the tab\'s size counts, once the write ends', () => {
+  // The write of a very large old screen can outlast main's wait for the tab's size: main goes on with the size it has, says so, and the
+  // program draws while the tab is still writing. It may draw nothing more. The screen is large, so it reaches the window after main sent it.
+  it.each([0, 100, 200, 400])('an old screen that reaches the window %i ms after main sent it, main going on while it is still written: what is drawn then counts once the write ends', async (late) => {
     vi.useFakeTimers()
     try {
       measureRule()
-      spawn('a')
+      app.hearFirstOutput(['a'])
+      let end: unknown
+      const ended = app.restoreRunner.run({ ids: ['a'], front: 'a' }).then((e) => { end = e })
+      markSpawned('a')
       view('a', false)
+      // Main sends the old screen now.
+      await vi.advanceTimersByTimeAsync(late)
       let written: (() => void) | undefined
       terminalSize.drawAt('a', { cols: 103, rows: 27 }, (parsed) => { written = parsed })
       oldScreen('a')
-      vi.advanceTimersByTime(FIT_WAIT_MAX_MS)
+      // Main gives up waiting for the tab's size 3 s after it sent the screen, and the program draws 60 ms later.
+      await vi.advanceTimersByTimeAsync(3_000 - late)
+      oldScreenOver('a')
+      await vi.advanceTimersByTimeAsync(60)
       emit('a', 'drawn at the new size')
-      expect(app.readTab('a'), 'still being written').toBe('pending')
+      await vi.advanceTimersByTimeAsync(300)
+      expect(end, 'still being written').toBeUndefined()
       written!()
-      expect(app.readTab('a')).toBe('ready')
+      await vi.advanceTimersByTimeAsync(600)
+      expect(end).toMatchObject({ total: 1, ready: 1, kept: 0 })
+      await ended
     } finally {
+      app.restoreRunner.release()
       vi.useRealTimers()
     }
   })
@@ -574,6 +617,7 @@ describe('a tab is back when its own screen is drawn and its card has its status
     markTakenOver('a')
     oldScreen('a')
     expect(app.readTab('a')).toBe('pending')
+    oldScreenOver('a')
     emit('a', 'redrawn')
     expect(app.readTab('a')).toBe('pending')
     percent('a', 30)

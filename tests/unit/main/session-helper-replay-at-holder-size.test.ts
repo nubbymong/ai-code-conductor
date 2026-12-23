@@ -37,8 +37,9 @@ const CANCEL = '\x18'
 const ATTRIBUTE_RESET = '\x1b[0m'
 const NOTICE = '[Earlier output of this terminal is no longer held, so it is not shown.]'
 
-/** In order: what the tab was told, and each piece of output it was shown. */
-type Event = { told: ReplayAtHolderSize } | { shown: string }
+/** In order: what the tab was told, and each piece of output it was shown. `over`: the word that the old screen is over, with how many
+ *  sizes had gone to the holder when it was said. */
+type Event = { told: ReplayAtHolderSize } | { shown: string } | { over: number }
 
 interface Rig {
   h: FakeHolder
@@ -51,6 +52,7 @@ interface Rig {
   conns: HolderConnection[]
   seen: () => string[]
   told: () => ReplayAtHolderSize[]
+  over: () => number[]
   text: () => string
 }
 
@@ -64,7 +66,7 @@ beforeEach(() => {
   tells = true
   setReplayAtHolderSizeNotice((sessionId, notice) => {
     const r = rigs.find((x) => x.p.label === sessionId)
-    r?.events.push({ told: notice })
+    r?.events.push('over' in notice ? { over: r.sent.length } : { told: notice })
     return tells
   })
 })
@@ -88,9 +90,10 @@ function fakeDirect(): IPty {
  * A take-over of one fake holder (set it up in `before`), its connections
  * asking for the screen reads as the manager's do for a plain terminal; the
  * tab is `cols` by `rows` at its spawn. `attachGate`: the term.attach waits
- * for it before it goes.
+ * for it before it goes. `noRingEnd`: the holder's attach reply says no end of
+ * its replay, as an older holder's does not.
  */
-function rig(o: { cols: number; rows: number; redraw?: RedrawWay; before: (h: FakeHolder) => void; attachGate?: Promise<void> }): Rig {
+function rig(o: { cols: number; rows: number; redraw?: RedrawWay; before: (h: FakeHolder) => void; attachGate?: Promise<void>; noRingEnd?: boolean }): Rig {
   const store = mkdtempSync(join(tmpdir(), 'aicc-replay-at-size-'))
   folders.push(store)
   const app = `abcdef0123456789abcdef${String(n++ % 100).padStart(2, '0')}`
@@ -119,6 +122,7 @@ function rig(o: { cols: number; rows: number; redraw?: RedrawWay; before: (h: Fa
       c.request = async (msg, onReply) => {
         if (msg.t === 'term.resize') sent.push({ cols: msg.cols, rows: msg.rows, shown: text() })
         if (msg.t === 'term.attach' && o.attachGate) await o.attachGate
+        if (msg.t === 'term.attach' && o.noRingEnd && onReply) return request(msg, (m, size) => onReply({ ...m, ring_end: undefined }, size))
         return request(msg, onReply)
       }
       conns.push(c)
@@ -143,6 +147,7 @@ function rig(o: { cols: number; rows: number; redraw?: RedrawWay; before: (h: Fa
     h, p, events, exits, logs, sent, conns, text,
     seen: () => events.flatMap((e) => ('shown' in e ? [e.shown] : [])),
     told: () => events.flatMap((e) => ('told' in e ? [e.told] : [])),
+    over: () => events.flatMap((e) => ('over' in e ? [e.over] : [])),
   }
   p.onData((d) => events.push({ shown: d }))
   p.onExit((e) => exits.push(e.exitCode))
@@ -397,6 +402,7 @@ describe("a tab at another size than its holder's: the replay is written at the 
     expect(r.told()).toEqual([{ cols: 103, rows: 27, length: r.seen()[0].length }])
     expect(r.seen()).toEqual([numberedAbove(total, 4985, 27, 103)])
     expect(r.exits).toEqual([7])
+    expect(r.events.at(-1)).toEqual({ over: 0 })
     await vi.advanceTimersByTimeAsync(FIT_WAIT_MAX_MS + 1000)
     r.p.resize(93, 27)
     await turns()
@@ -424,6 +430,133 @@ describe("a tab at another size than its holder's: the replay is written at the 
     await settle(() => r.sent.length === 1, 'the redraw')
     expect(r.told()).toHaveLength(1)
     expect(sizes(r)).toEqual([{ cols: 93, rows: 26 }])
+    expect(r.over()).toEqual([])
+  }))
+})
+
+// The window counts a tab's own drawing only after this word (renderer/lib/restore-run-app.ts).
+describe("the word that an old screen is over: once, when all of it is in and the tab's size has gone out (2.1.3-beta.43, #877)", () => {
+  /** A take-over at 93x27 of a holder set up by `before`, its replay shown. */
+  async function shown(before: (h: FakeHolder) => void, o: { redraw?: RedrawWay; noRingEnd?: boolean } = {}): Promise<Rig> {
+    const r = rig({ cols: 93, rows: 27, before, ...o })
+    await settle(() => r.p.isAttached, 'the attach')
+    await turns()
+    await settle(() => r.seen().length > 0, 'the replay')
+    await turns()
+    return r
+  }
+  /** The same, its replay stopped after 11 bytes and shown so at its cap. */
+  async function cutAtCap(): Promise<Rig> {
+    const r = rig({ cols: 93, rows: 27, before: (h) => { running('first half second half\r\n', 103, 27)(h); h.stallReplay = { at: 11 } } })
+    await settle(() => r.p.isAttached, 'the attach')
+    await turns()
+    await vi.advanceTimersByTimeAsync(HOLD_MAX_MS)
+    await settle(() => r.seen().length > 0, 'the first of the replay')
+    return r
+  }
+
+  it("a whole replay: the word comes once the tab's size has gone out, not before, and once only", onFakeClock(async () => {
+    const r = await shown(running('kept\r\n', 103, 27))
+    expect(r.over()).toEqual([])
+    r.p.resize(93, 27)
+    await settle(() => r.sent.length === 1, "the tab's size")
+    expect(r.events).toEqual([{ told: { cols: 103, rows: 27, length: 6 } }, { shown: 'kept\r\n' }, { over: 1 }])
+    r.p.resize(94, 27)
+    r.h.output('more\r\n')
+    await turns()
+    expect(r.over()).toEqual([1])
+  }))
+
+  it('a tab that gives no size: the word follows the size main sends on its own', onFakeClock(async () => {
+    const r = await shown(running('kept\r\n', 103, 27))
+    await vi.advanceTimersByTimeAsync(FIT_WAIT_MAX_MS)
+    await settle(() => r.sent.length === 1, "the tab's size")
+    expect(r.over()).toEqual([1])
+  }))
+
+  it("a replay cut at its cap: no word until the rest of it has come, though the tab's size has gone out", onFakeClock(async () => {
+    const r = await cutAtCap()
+    r.p.resize(93, 27)
+    await settle(() => r.sent.length === 1, "the tab's size")
+    await turns()
+    expect(r.over()).toEqual([])
+    r.h.attached!.sendRaw(Buffer.from('second half\r\n'))
+    await settle(() => r.seen().length === 2, 'the rest')
+    await turns()
+    expect(r.events).toEqual([{ told: { cols: 103, rows: 27, length: 11 } }, { shown: 'first half ' }, { shown: 'second half\r\n' }, { over: 1 }])
+  }))
+
+  it("after a gap, the redraw by one row shorter and back: the word follows the tab's own size, not the shorter one", onFakeClock(async () => {
+    const r = await shown(heldFrom(5000, numbered(100), 103, 27))
+    r.p.resize(93, 27)
+    await settle(() => r.sent.length === 1, 'the redraw')
+    await turns()
+    expect(r.over()).toEqual([])
+    await vi.advanceTimersByTimeAsync(300)
+    await settle(() => r.sent.length === 2, "the redraw's second half")
+    expect(r.over()).toEqual([2])
+  }))
+
+  it('after a gap, the redraw at the same size: the word follows it', onFakeClock(async () => {
+    const r = await shown(heldFrom(5000, numbered(100), 103, 27), { redraw: 'same-size' })
+    r.p.resize(93, 27)
+    await settle(() => r.sent.length === 1, 'the redraw')
+    expect(r.over()).toEqual([1])
+  }))
+
+  it('the connection drops before the tab gives its size: the word waits for the attach again to send it', onFakeClock(async () => {
+    const r = await shown(running('kept\r\n', 103, 27))
+    r.h.dropAll()
+    r.h.output('meanwhile\r\n')
+    await settle(() => r.seen().length === 2 && r.sent.length === 1, 'the attach again')
+    await turns()
+    expect(r.events).toEqual([{ told: { cols: 103, rows: 27, length: 6 } }, { shown: 'kept\r\n' }, { shown: 'meanwhile\r\n' }, { over: 1 }])
+  }))
+
+  it('the link drops before the rest of a cut replay and the holder has forgotten it: the word waits for the redraw of what followed', onFakeClock(async () => {
+    const r = await cutAtCap()
+    r.p.resize(93, 27)
+    await settle(() => r.sent.length === 1, "the tab's size")
+    r.h.dropAll()
+    r.h.output('line after line after\r\n')
+    r.h.forget(r.h.ring.length - 6)
+    r.h.stallReplay = { at: 2 }
+    await settle(() => r.h.attaches === 2, 'the attach again')
+    await turns()
+    expect(r.over()).toEqual([])
+    await vi.advanceTimersByTimeAsync(HOLD_MAX_MS)
+    await settle(() => r.seen().length === 2, 'the first of what followed')
+    r.h.attached!.sendRaw(r.h.ring.subarray(-4))
+    await settle(() => r.sent.length === 2, 'the redraw')
+    expect(r.over()).toEqual([])
+    await vi.advanceTimersByTimeAsync(300)
+    await settle(() => r.sent.length === 3, "the redraw's second half")
+    expect(r.over()).toEqual([3])
+  }))
+
+  // When no more of an old screen can come, the word is said at once: a tab never waits for one that will not come.
+  it('the terminal is lost after its old screen was told (its holder gone): the word comes before the exit, so what the tab starts next is not held back', onFakeClock(async () => {
+    const r = await cutAtCap()
+    let saidByTheExit: number[] | undefined
+    r.p.onExit(() => { saidByTheExit = r.over() })
+    r.h.vanish()
+    await settle(() => r.exits.length === 1, 'the exit')
+    expect(saidByTheExit).toEqual([0])
+    expect(r.over()).toEqual([0])
+  }))
+
+  it("an older holder that says no end of its replay: the first of it is the old screen, and the word follows the tab's size", onFakeClock(async () => {
+    const r = await shown(running('kept\r\n', 103, 27), { noRingEnd: true })
+    r.p.resize(93, 27)
+    await settle(() => r.sent.length === 1, "the tab's size")
+    expect(r.events).toEqual([{ told: { cols: 103, rows: 27, length: 6 } }, { shown: 'kept\r\n' }, { over: 1 }])
+  }))
+
+  it("the take-over's attach is refused: nothing was told of an old screen, so no word is owed and the usual start is as ever", onFakeClock(async () => {
+    const r = rig({ cols: 93, rows: 27, before: (h) => { running('kept\r\n', 103, 27)(h); h.endingNow = true } })
+    await settle(() => r.logs.some((l) => l.includes('starting it the usual way')), 'the usual start')
+    await turns()
+    expect(r.events).toEqual([])
   }))
 })
 
