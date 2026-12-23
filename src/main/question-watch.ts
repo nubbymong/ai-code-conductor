@@ -45,8 +45,9 @@ export interface QuestionWatchState {
   /** The run's composer has not been seen yet (a CLI that asks before its first
    *  hook). */
   start: boolean
-  /** A session this app did not start, until a reading shows its composer or no
-   *  question: a question on its screen may be one no event will tell of. */
+  /** A session this app did not start, until a hook tells of a question (or a
+   *  reading shows its composer or no question): a question on its screen may
+   *  be one no event will tell of. */
   unheard?: boolean
   /** One screen without a question, while more than one was open. */
   noneOnce: boolean
@@ -175,6 +176,16 @@ export function watchQuestionScreen(sessionId: string, deps: QuestionWatchDeps, 
     w.soon = true
     schedule(sessionId, w)
   }
+}
+
+/** A hook has told of a question in this session: its events are heard from now
+ *  on, so the watch of a session this app did not start raises none of its
+ *  screen's own any more, and goes once no question waits. */
+export function questionHooksHeard(sessionId: string): void {
+  const state = watches.get(sessionId)?.state
+  if (!state?.unheard) return
+  state.unheard = false
+  state.start = false
 }
 
 /** The one door for a session this app did not start and now shows: taken over,

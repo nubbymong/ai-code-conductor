@@ -34,7 +34,7 @@ import type { HookEvent } from '../shared/hook-types'
 import type { SessionProvider, ScreenQuestionReading } from './providers/types'
 import { hold } from './sessions/release-table'
 import { isOpenTab } from './sessions/session-directory'
-import { watchQuestionScreen, stopQuestionWatch, forgetQuestionWatch, setKeptScreenDoor, _clearQuestionWatchesForTest } from './question-watch'
+import { watchQuestionScreen, stopQuestionWatch, forgetQuestionWatch, questionHooksHeard, setKeptScreenDoor, _clearQuestionWatchesForTest } from './question-watch'
 import type { QuestionWatchDeps, QuestionWatchState, QuestionVerdict } from './question-watch'
 import { logInfo } from './debug-logger'
 
@@ -439,7 +439,10 @@ export function routeAttentionEvent(e: HookEvent, opts: AttentionSourceOptions =
   // A question on the screen is answered by the screen alone.
   const left = before.filter((q) => q.kind === 'screen' || !over(q))
   const answered = left.length < before.length
-  if (asks) left.push({ ...asks, seq: ++raised })
+  if (asks) {
+    left.push({ ...asks, seq: ++raised })
+    questionHooksHeard(sid)
+  }
   keepQuestions(sid, left)
   if (asks) push(sid, true, true)
   else if (left.length === 0 && (verdict === false || answered)) push(sid, false)
@@ -472,7 +475,10 @@ export function startAttentionSource(opts: AttentionSourceOptions = {}): void {
   setKeptScreenDoor((sessionId) => {
     if (!isOpenTab(sessionId)) return
     held(sessionId)
-    watchQuestionScreen(sessionId, screenWatch(sessionId, read, opts), { now: true, start: true, unheard: true })
+    const open = questionsOf(sessionId).filter((q) => q.kind !== 'screen').length
+    watchQuestionScreen(sessionId, screenWatch(sessionId, read, opts), { now: true, start: true, unheard: true, open })
+    // A question its hooks told of before this (an event its holder kept): they are heard.
+    if (open) questionHooksHeard(sessionId)
   })
   opts.screenRuns?.((sessionId, open) => {
     if (open) { held(sessionId); watchQuestionScreen(sessionId, screenWatch(sessionId, read, opts), { start: true }); return }
