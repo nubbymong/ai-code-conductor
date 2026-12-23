@@ -230,3 +230,38 @@ describe('a request that carries its tools in its input', () => {
     expect(JSON.parse(done!.item!.arguments!)).toEqual({ objective: 'p11 keep the notes short' })
   })
 })
+
+// #880: a code-mode model of Codex 0.179.0 (gpt-6.3-astra) lists no create_goal: its tools are nested in
+// functions:exec under their namespace, so the call is JavaScript that exec runs.
+describe('a goal in a request that lists code mode\'s exec and no create_goal', () => {
+  const EXEC = { type: 'custom', name: 'exec', description: 'Run JavaScript code.', format: { type: 'grammar', syntax: 'lark', definition: 'start: SOURCE' } }
+  const codeMode = (url: string, run: string, tools: unknown[] = [{ type: 'namespace', name: 'functions', tools: [EXEC, { type: 'function', name: 'wait' }] }]) => fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'p11', input: [{ type: 'additional_tools', role: 'developer', tools }, { role: 'user', content: [{ type: 'input_text', text: `p11 probe ${run} go` }] }] }),
+  })
+  const item = (text: string) => text.split('\n').filter((l) => l.startsWith('data: '))
+    .map((l) => JSON.parse(l.slice(6)) as { type: string; item?: { type: string; name?: string; namespace?: string; input?: string; call_id?: string } })
+    .find((d) => d.type === 'response.output_item.done')?.item
+
+  it('is released with a call of exec that sets a goal through the goals tools', async () => {
+    const { stand, url, events } = await start(true)
+    const turn = collect(await codeMode(url, 'hold-goal-9'))
+    await until(() => turn.text().includes('response.created'))
+    expect((events.find((e) => e.ev === 'request')!.toolsSent as unknown[]).length, 'a goal run keeps the tools it was sent').toBe(1)
+    expect(stand.release('hold-goal-9', 'goal')).toBe(true)
+    await turn.finished
+    expect(item(turn.text())).toMatchObject({ type: 'custom_tool_call', name: 'exec', namespace: 'functions' })
+    expect(item(turn.text())!.input).toContain('await tools.goals__create_goal({"objective":"p11 keep the notes short"})')
+  })
+
+  it('keeps no tools for another run, and is not released where no tool can set a goal', async () => {
+    const { stand, url, events } = await start(true)
+    const turn = collect(await codeMode(url, 'hold-plain-9', [{ type: 'function', name: 'exec_command' }]))
+    await until(() => turn.text().includes('response.created'))
+    expect(events.find((e) => e.ev === 'request')!.toolsSent).toBeUndefined()
+    expect(stand.release('hold-plain-9', 'goal')).toBe(false)
+    expect(stand.release('hold-plain-9')).toBe(true)
+    await turn.finished
+  })
+})
