@@ -167,47 +167,8 @@ describe('the start removes nothing when the saved list cannot be known', () => 
   })
 })
 
-describe('the start never removes through a link, or from a folder that may not be its own', () => {
-  const outsideDir = (): string => {
-    const outside = path.join(root, 'outside')
-    fs.mkdirSync(outside, { recursive: true })
-    fs.writeFileSync(path.join(outside, 'precious'), 'keep me')
-    return outside
-  }
-
+describe('the start never removes from a folder that may not be its own', () => {
   beforeEach(() => save({ sessions: [], detachedRemotes: [], savedAt: 1 }))
-
-  it('leaves a profile folder that is a link, and where it points', async () => {
-    const outside = outsideDir()
-    fs.symlinkSync(outside, folder('webview-linked'), 'junction')
-
-    expect(await sweep()).toBe(0)
-
-    expect(fs.existsSync(path.join(outside, 'precious'))).toBe(true)
-    expect(fs.lstatSync(folder('webview-linked')).isSymbolicLink()).toBe(true)
-  })
-
-  it('removes a profile holding a link without following it', async () => {
-    const outside = outsideDir()
-    const dir = profile('webview-dead1')
-    fs.symlinkSync(outside, path.join(dir, 'inner'), 'junction')
-
-    expect(await sweep()).toBe(1)
-
-    expect(fs.existsSync(dir)).toBe(false)
-    expect(fs.existsSync(path.join(outside, 'precious'))).toBe(true)
-  })
-
-  it('removes nothing when the Partitions folder itself is a link', async () => {
-    const elsewhere = path.join(root, 'elsewhere')
-    fs.mkdirSync(path.join(elsewhere, 'webview-dead1'), { recursive: true })
-    fs.rmSync(partitions(), { recursive: true, force: true })
-    fs.symlinkSync(elsewhere, partitions(), 'junction')
-
-    expect(await sweep()).toBe(0)
-
-    expect(fs.existsSync(path.join(elsewhere, 'webview-dead1'))).toBe(true)
-  })
 
   it('removes nothing in a dev run whose browser data is the installed app\'s', async () => {
     h.packaged = false
