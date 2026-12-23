@@ -65,7 +65,7 @@ function front(width: number): { layout: (w: number) => void } {
     cols: 80,
     rows: 24,
     element,
-    options: { scrollback: 1000, fontFamily: 'fake', fontSize: 14 },
+    options: { scrollback: 1000, ...FONT },
     resize(cols: number, rows: number) { this.cols = cols; this.rows = rows; screen.style.width = `${cols * CELL}px` },
     _core: { _renderService: { dimensions: { css: { cell: { width: CELL, height: 20 } } }, clear() {} } },
   }
@@ -77,6 +77,9 @@ function front(width: number): { layout: (w: number) => void } {
   sizes.spawned('front', term.cols, term.rows)
   return { layout }
 }
+
+/** One font for every terminal, as the app's one setting gives it: a measure of another font gives no width. */
+const FONT = { fontFamily: 'fake', fontSize: 14, fontWeight: 'normal', fontWeightBold: 'bold', letterSpacing: 0 } as const
 
 interface Real {
   term: Terminal
@@ -92,7 +95,7 @@ interface Real {
 /** A real terminal the rule sizes. `mark`: 'real' (xterm's own callback), 'held'
  *  (the test reports it), 'never', 'refused' (xterm refuses the write). */
 function real(id: string, opts: { cols: number; shown?: boolean; mark?: 'real' | 'held' | 'never' | 'refused'; before?: () => void; write?: (chunk: string, parsed?: () => void) => void } ): Real {
-  const term = new Terminal({ cols: opts.cols, rows: 24, scrollback: 1000, allowProposedApi: true })
+  const term = new Terminal({ cols: opts.cols, rows: 24, scrollback: 1000, allowProposedApi: true, ...FONT })
   terms.push(term)
   const r = { term, calls: [] as string[], held: [] as Array<() => void>, target: { cols: opts.cols, rows: 24 } } as Real
   const resize = term.resize.bind(term)

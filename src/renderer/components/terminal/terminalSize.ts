@@ -283,7 +283,8 @@ export function createTerminalSize(opts: { idle?: (step: () => void) => () => vo
     e.fitted && !e.replay && lastSent.has(e.m.id) && !(e.m.shown() && hasSize(e.m.pane)) && keyOf(e) !== e.key
 
   function followOne(e: Entry): void {
-    if (entries.get(e.m.id) !== e || !stale(e)) return
+    // A measure of another font or scale gives no width: this one waits until a terminal on screen is measured again.
+    if (entries.get(e.m.id) !== e || !stale(e) || !measureFits(e)) return
     const cols = ruleCols(e.m.id)
     if (cols === null) return
     if (cols === e.m.term.cols && sameAsSent(e.m.id, cols, e.m.term.rows)) { e.key = keyOf(e); return }
@@ -465,7 +466,7 @@ export function createTerminalSize(opts: { idle?: (step: () => void) => () => vo
           finished = true
           e.replay = false
           if (entries.get(id) !== e) return
-          const cols = e.m.shown() && hasSize(e.m.pane) ? null : ruleCols(id)
+          const cols = (e.m.shown() && hasSize(e.m.pane)) || !measureFits(e) ? null : ruleCols(id)
           if (cols !== null) resizeTerm(e, cols, before.rows)
           else {
             fitTerm(e)
