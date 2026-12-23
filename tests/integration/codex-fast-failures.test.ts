@@ -3,12 +3,14 @@
 // runner (its settle, its tree scope and its leftovers step). 40 runs by npm's
 // codex.cmd, as today, and 40 that start the native program npm's package
 // holds, each batch counted against the process table taken before it. The
-// model is a stand-in on a loopback port that refuses every request; it is the
-// run's proxy too, so no request leaves the runner: no sign-in, no key.
+// model is a stand-in on a loopback port that refuses every request, set up
+// with no websocket and no retries so a run fails at once; it is the run's
+// proxy too, so no request leaves the runner: no sign-in, no key.
 //
 // It measures: it fails only when the reading could not be taken (a run that
-// did not reach the stand-in, or did not end by itself), never for what is
-// left. The lines it prints start with `CODEX-FAST`.
+// did not reach the stand-in, did not end by itself, or did not fail at once),
+// never for what is left. Each run's time, and whether the app's leftovers
+// step ran for it, is printed. The lines it prints start with `CODEX-FAST`.
 //
 // HOST QUARANTINE: this suite starts the REAL Codex CLI 80 times, lists the
 // machine's processes and makes temp folders. It runs only in CI's
@@ -31,7 +33,7 @@ vi.mock('../../src/main/debug-logger', async (importOriginal) => ({
   logError: (m: string) => { logged.push(m) },
 }))
 
-import { codexCliEnv, codexCommandLine, codexShellEnv, makeCodexProcessLister, runCodexCli, CODEX_EXEC_EXIT_SETTLE_MS, type CodexProcessEntry } from '../../src/main/providers/codex'
+import { codexCliEnv, codexCommandLine, codexShellEnv, makeCodexProcessLister, runCodexCli, defaultCodexRunDeps, CODEX_EXEC_EXIT_SETTLE_MS, type CodexProcessEntry, type CodexRunDeps } from '../../src/main/providers/codex'
 
 const BIN = process.env.CCC_CODEX_FAST_BIN ?? ''
 const VERSION = process.env.CCC_CODEX_FAST_VERSION ?? ''
@@ -39,6 +41,8 @@ const LIVE = process.platform === 'win32' && BIN.length > 0
 
 const RUNS = 40
 const AFTER_MS = 10_000
+/** A run that fails at once ends in about a second; with retries it took seven. */
+const AT_ONCE_MS = 2_000
 /** The images a Codex run, its launcher and its helpers are made of. Everything
  *  else new in the table is printed too, apart from these. */
 const OF_A_RUN = /^(codex[^\\/]*|node|cmd|conhost|git|git-remote-https|rg|bash|sh|pwsh|powershell)(\.exe)?$/i
@@ -102,15 +106,19 @@ describe.skipIf(!LIVE)('what a fast-failing Codex run leaves running on Windows'
       const name = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
       env[name] = [...native.dirs, env[name] ?? ''].join(';')
     }
-    // The app's own line for a text-only analysis, plus the one override that
-    // points its model at the stand-in.
+    // The app's own line for a text-only analysis, which leaves the account's
+    // settings file out, plus the overrides that make the stand-in its model:
+    // a provider of its own, so no websocket, and no retries.
     const command = codexCommandLine(exe, 'analysis', 'win32', codexShellEnv(env, 'win32'))
     if ('refused' in command) throw new Error(command.refused)
-    const extra = ['-c', `openai_base_url=${url}/v1`]
+    const extra = [
+      'model_provider=standin', 'model_providers.standin.name=standin', `model_providers.standin.base_url=${url}/v1`,
+      'model_providers.standin.wire_api=responses', 'model_providers.standin.request_max_retries=0', 'model_providers.standin.stream_max_retries=0',
+    ].flatMap((setting) => ['-c', setting])
     const args = [...command.args]
     if (command.verbatim) args[args.length - 1] = args[args.length - 1].replace(/ -"$/, ` ${extra.join(' ')} -"`)
     else args.splice(args.length - 1, 0, ...extra)
-    expect(args.join(' '), 'the override is on the line').toContain('openai_base_url=')
+    expect(args.join(' '), 'the override is on the line').toContain('model_provider=standin')
 
     const list = makeCodexProcessLister('win32', process.env.SystemRoot, { timeoutMs: 30_000 })!
     const key = (p: CodexProcessEntry) => `${p.pid}:${p.created ?? ''}`
@@ -118,16 +126,27 @@ describe.skipIf(!LIVE)('what a fast-failing Codex run leaves running on Windows'
     const from = seen.model
     const logFrom = logged.length
     const codes = new Map<string, number>()
-    let longest = 0
+    const times: number[] = []
+    let stepRan = 0
     let timedOut = 0
     for (let i = 0; i < RUNS; i++) {
+      // The app's own runner and tree, with its leftovers step counted.
+      const deps: CodexRunDeps = defaultCodexRunDeps()
+      const step = deps.killTree.leftovers
+      let steps = 0
+      if (step) deps.killTree.leftovers = (child, window) => { steps++; return step(child, window) }
+      const linesFrom = logged.length
       const at = Date.now()
-      const r = await runCodexCli({ ...command, args, cwd: work }, { env, timeoutMs: 60_000, stdin: 'notes', maxOutput: 64 * 1024, settleAfterExitMs: CODEX_EXEC_EXIT_SETTLE_MS, killScope: 'tree' })
+      const r = await runCodexCli({ ...command, args, cwd: work }, { env, timeoutMs: 60_000, stdin: 'notes', maxOutput: 64 * 1024, settleAfterExitMs: CODEX_EXEC_EXIT_SETTLE_MS, killScope: 'tree' }, deps)
       if (r.killSettled) await r.killSettled
-      longest = Math.max(longest, Date.now() - at)
+      const took = Date.now() - at
+      times.push(took)
       if (r.timedOut) timedOut++
       const code = r.spawnError ? 'not started' : String(r.exitCode)
       codes.set(code, (codes.get(code) ?? 0) + 1)
+      if (steps) stepRan++
+      const ended = logged.slice(linesFrom).some((l) => l.includes('leftover kill of'))
+      say(`${route} run ${i + 1}: exit ${code} after ${took} ms; leftovers step ${steps ? `ran${ended ? ' and ended something' : ''}` : 'did not run'}`)
       // What the first run said, so a reading that could not be taken says why.
       if (i === 0) say(`${route}: the first run ended ${code}; stdout ends ${JSON.stringify(r.stdout.slice(-400))}; stderr ends ${JSON.stringify(r.stderr.slice(-400))}`)
     }
@@ -141,12 +160,15 @@ describe.skipIf(!LIVE)('what a fast-failing Codex run leaves running on Windows'
     const ofARun = left.filter((p) => OF_A_RUN.test(p.name))
     const none = logged.slice(logFrom).filter((l) => l.includes('no leftover kill')).length
     const killed = logged.slice(logFrom).filter((l) => l.includes('leftover kill of')).length
-    say(`${route} (Codex ${VERSION}): ${RUNS} runs, exit ${[...codes].map(([c, n]) => `${c} x${n}`).join(', ')}, longest ${longest} ms, requests to the stand-in ${seen.model - from}; left after ${AFTER_MS / 1000} s: ${ofARun.length} of the images a run is made of, ${left.length - ofARun.length} others; leftovers step ended something ${killed} time(s), said it had nothing to end ${none} time(s)`)
+    const sorted = [...times].sort((a, b) => a - b)
+    const median = sorted[Math.floor(sorted.length / 2)]
+    say(`${route} (Codex ${VERSION}): ${RUNS} runs, exit ${[...codes].map(([c, n]) => `${c} x${n}`).join(', ')}, median ${median} ms, longest ${sorted[sorted.length - 1]} ms, requests to the stand-in ${seen.model - from}; left after ${AFTER_MS / 1000} s: ${ofARun.length} of the images a run is made of, ${left.length - ofARun.length} others; leftovers step ran for ${stepRan} run(s), ended something ${killed} time(s), said it had nothing to end ${none} time(s)`)
     for (const p of ofARun) say(`${route}: left ${line(p)}`)
     if (left.length > ofARun.length) say(`${route}: other new processes ${left.filter((p) => !OF_A_RUN.test(p.name)).map((p) => p.name).join(', ')}`)
     expect(timedOut, 'every run ended by itself').toBe(0)
     expect(codes.has('0') || codes.has('not started'), 'every run started and failed').toBe(false)
     expect(seen.model - from, 'every run reached the stand-in (the first run\'s output says why not)').toBeGreaterThanOrEqual(RUNS)
+    expect(median, 'the runs failed at once').toBeLessThanOrEqual(AT_ONCE_MS)
   }
 
   it('40 runs by the npm route', async () => { await batch('npm') }, 15 * 60_000)
