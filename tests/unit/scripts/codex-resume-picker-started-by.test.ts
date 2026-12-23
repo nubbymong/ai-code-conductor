@@ -45,6 +45,9 @@ const STARTED = {
   user: { source: 'cli', thread_source: 'user' },
   exec: { source: 'exec', thread_source: 'user' },
   old: {},
+  // A client that names its own source: Codex's own /resume lists these two.
+  client: { source: { custom: 'atlas' }, thread_source: 'user' },
+  clientOld: { source: { custom: 'chatgpt' } },
   subagent: { source: { subagent: { thread_spawn: { parent_thread_id: PARENT, depth: 1, agent_nickname: 'Ada', agent_role: 'explorer' } } }, thread_source: 'subagent', parent_thread_id: PARENT, agent_nickname: 'Ada' },
   review: { source: { subagent: 'review' }, thread_source: 'subagent' },
   codexItself: { source: 'cli', thread_source: 'memory_consolidation' },
@@ -81,11 +84,11 @@ function put({ home, n, who = 'user', usedSec = n, fileSec = usedSec, daysAgo = 
 const listed = async (home: string): Promise<string[]> => (await lib.walkRolloutsAsync(home, 30, CWD, 'linux')).map((c) => c.id)
 
 describe('who started a conversation', () => {
-  it('the user\'s own, a codex exec run and a record of an older Codex are listed; a sub-agent\'s and Codex\'s own are not', async () => {
+  it('the user\'s own, a codex exec run, a client\'s own source and a record of an older Codex are listed; a sub-agent\'s and Codex\'s own are not', async () => {
     const home = newHome()
     const kinds = Object.keys(STARTED) as Array<keyof typeof STARTED>
     kinds.forEach((who, i) => put({ home, n: i + 1, who }))
-    const want = kinds.map((who, i) => [who, idOf(i + 1)] as const).filter(([who]) => who === 'user' || who === 'exec' || who === 'old').map(([, id]) => id)
+    const want = kinds.map((who, i) => [who, idOf(i + 1)] as const).filter(([who]) => ['user', 'exec', 'old', 'client', 'clientOld'].includes(who)).map(([, id]) => id)
     expect(await listed(home)).toEqual(want)
   })
 
