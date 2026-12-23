@@ -323,6 +323,8 @@ describe('a start', () => {
 describe('a start that did not start says so at the door', () => {
   const NOT = 'the session did not start'
   const said = (): string[] => printed.filter((l) => l.includes(NOT))
+  /** The same lines as they went to the console's error (a throw) or warn (a refusal). */
+  const at = (level: 'warn' | 'error', id: string): string[] => spies[level === 'warn' ? 1 : 2].mock.calls.map((a) => format(...a)).filter((l) => l.includes(NOT) && l.includes(id))
 
   it('one that throws: that it failed, and the system\'s code, never the error\'s words', async () => {
     const id = newTab()
@@ -331,7 +333,8 @@ describe('a start that did not start says so at the door', () => {
     // A terminal on no account: nothing is checked first, so the start fails within pty:spawn itself.
     await expect(spawnDoor(id, shell())).rejects.toThrow('the program would not start')
     expect(said(), printed.join('\n')).toHaveLength(1)
-    expect(said()[0]).toContain(`[ERROR] [spawn] ${id}: the session did not start: the start failed (ENOENT) |`)
+    expect(said()[0]).toContain(`[spawn] ${id}: the session did not start: the start failed (ENOENT) |`)
+    expect(at('error', id)).toHaveLength(1)
     expect(one(NOT)).toEqual(fieldsOf(id, '1', undefined))
   })
 
@@ -340,7 +343,8 @@ describe('a start that did not start says so at the door', () => {
     h.refusal = 'this assistant is switched off'
     expect(await spawnDoor(id, { cwd: project, configLabel: 'Shop site', profileId: PROFILE_A })).toMatchObject({ started: false })
     expect(said(), printed.join('\n')).toHaveLength(1)
-    expect(said()[0]).toContain(`[WARN] [spawn] ${id}: the session did not start: refused (provider-off) |`)
+    expect(said()[0]).toContain(`[spawn] ${id}: the session did not start: refused (provider-off) |`)
+    expect(at('warn', id)).toHaveLength(1)
     expect(said()[0]).not.toContain('switched off')
     expect(one(NOT)).toEqual(fieldsOf(id, '1', 'Work'))
   })
@@ -349,7 +353,8 @@ describe('a start that did not start says so at the door', () => {
     const id = newTab()
     await expect(spawnDoor(id, { cwd: project, configLabel: 'Shop site', cols: -1 })).rejects.toThrow(/Invalid parameters/)
     expect(said(), printed.join('\n')).toHaveLength(1)
-    expect(said()[0]).toContain(`[ERROR] [spawn] ${id}: the session did not start: invalid parameters |`)
+    expect(said()[0]).toContain(`[spawn] ${id}: the session did not start: invalid parameters |`)
+    expect(at('error', id)).toHaveLength(1)
     printed.length = 0
     // A tab id that is not one is not written into the text.
     await expect(spawnDoor('../../someone/notes', { cwd: project })).rejects.toThrow(/Invalid parameters/)

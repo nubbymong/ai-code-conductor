@@ -9,7 +9,7 @@
 
 import type { HookEvent } from '../shared/hook-types'
 import { APP_PAGES } from '../shared/log-marks'
-import { logInfo } from './debug-logger'
+import { logError, logInfo, logWarn } from './debug-logger'
 import { startedOnOtherAccount } from './log-facts'
 
 /** The kinds. A kind with a `count` is written with how often; the others by what they say, once. */
@@ -166,6 +166,28 @@ export function noteDisplayEvent(): void {
 export function watchLock(power: { on(event: 'lock-screen' | 'unlock-screen', listener: () => void): unknown }): void {
   power.on('lock-screen', () => { mark('locked'); logInfo('[main] the computer was locked') })
   power.on('unlock-screen', () => { mark('unlocked'); logInfo('[main] the computer was unlocked') })
+}
+
+// ── A start that started nothing ────────────────────────────────────────────
+
+/** Why a start that threw started nothing, in the app's own words. */
+export type StartFailure =
+  | 'invalid parameters' | 'its connection does not match a saved config' | 'refused for a session on another machine'
+  | `its account was refused (${string})` | 'a step before the start failed' | 'the start failed'
+
+/** An error's code as a line may carry it. Never its message, which may hold a path or a text of the user. */
+const ERROR_CODE = /^[A-Z][A-Z0-9_]{1,39}$/
+
+/** pty:spawn answered that it started nothing: its one line, with the refusal's code. */
+export function noteStartRefused(tab: string, code: string): void {
+  logWarn(`[spawn] ${tab}: the session did not start: refused (${code})`)
+}
+
+/** pty:spawn threw: its one line, with where it failed and the error's code. A start that waited past pty:spawn's
+ *  answer says its own failure (pty-manager.ts), and no line is written here for it. */
+export function noteStartFailed(tab: string, why: StartFailure, err: unknown): void {
+  const code = (err as { code?: unknown } | null | undefined)?.code
+  logError(`[spawn] ${tab}: the session did not start: ${why}${typeof code === 'string' && ERROR_CODE.test(code) ? ` (${code})` : ''}`)
 }
 
 // ── What only the window knows (log:mark) ───────────────────────────────────
