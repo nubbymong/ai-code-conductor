@@ -39,7 +39,9 @@
 // before the kill could). An exec run whose root has exited settles once that
 // leftovers step has run, or at CODEX_KILL_SETTLE_MS; a step still under way
 // then is reported the same way (`killSettled`, for at most
-// CODEX_LEFTOVERS_WORST_MS from its start). At app
+// CODEX_LEFTOVERS_WORST_MS from its start). On macOS and Linux one whose
+// output closed first answers at once and the step runs behind the answer: a
+// helper with pipes of its own holds none of the run's. At app
 // quit, kills still reading kill what they know at once, an exec run's its
 // whole tree and, on Windows, what its records prove is left
 // (flushPendingCodexKills). See runCodexCli and makeCodexKillTree.
@@ -404,8 +406,9 @@ export interface CodexRunOptions {
    *  after its root exits even while its output pipes are still held open
    *  by a process the CLI started (which inherited them): the pipes are
    *  then destroyed and that run's leftovers are ended
-   *  (CodexKillTree.leftovers) before it settles. Absent: the run settles
-   *  on close, as before (a sign-in's browser may hold them). */
+   *  (CodexKillTree.leftovers) before it settles; on macOS and Linux a run
+   *  that settles on close runs that step behind its answer. Absent: the run
+   *  settles on close and runs none (a sign-in's browser may hold them). */
   settleAfterExitMs?: number
   /** P3.9 round 2: 'tree' stops every process below a still-running root,
    *  of any image (an exec run starts no program of the user's); 'chain'
@@ -1569,7 +1572,16 @@ export function runCodexCli(cmd: CodexCommand, opts: CodexRunOptions, deps: Code
     // While a stop is under way it alone settles the run: a close or an error
     // caused by the kill is not the run's own result.
     child.on('error', (e) => { if (!stopping) finish({ exitCode: null, timedOut: false, spawnError: e.message }) })
-    child.on('close', (code) => { if (!stopping) finish({ exitCode: typeof code === 'number' ? code : null, timedOut: false }) })
+    child.on('close', (code) => {
+      if (stopping) return
+      const first = !settled
+      finish({ exitCode: typeof code === 'number' ? code : null, timedOut: false })
+      // 2.1.3-beta.43: on macOS and Linux a helper with pipes of its own (a git the CLI started) holds none of the
+      // run's, so the close says nothing of it. An exec run's leftovers step then runs here, once, behind the
+      // answer and by its own bounds, with the same proof that a process is the run's.
+      if (!first || afterExit === undefined || deps.platform === 'win32' || exited === undefined) return
+      try { void Promise.resolve(deps.killTree.leftovers?.(child!, { since: spawnedAt, until: exitedAt })).catch(() => {}) } catch { /* best effort */ }
+    })
     timer = setTimeout(() => stop('deadline'), opts.timeoutMs)
     if (deps.killTree.prime) {
       const c = child
