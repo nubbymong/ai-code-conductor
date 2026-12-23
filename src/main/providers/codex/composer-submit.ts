@@ -596,7 +596,8 @@ function stillHolds(draft: string, own: readonly string[], folded: boolean): boo
  *    CODEX177 (2.1.3-beta.37): Enter goes only once the text is still shown
  *    SUBMIT_ENTER_AFTER_SHOWN_MS after the first read that showed it, past
  *    Codex's paste-burst Enter window (CODEX_PASTE_ENTER_WINDOW_MS); a read
- *    that no longer shows it starts that wait again. Then the answer waits,
+ *    that no longer shows it, or a key of the user's meanwhile (one not drawn
+ *    yet would go with it), starts that wait again. Then the answer waits,
  *    within SUBMIT_CLEAR_VERIFY_MS, for the composer to read empty: read
  *    empty, or holding none of the text, delivered. Still holding the text
  *    (or a part of it, or its placeholder) at the end: not delivered
@@ -1251,6 +1252,8 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   let confirmUntil = wroteAt + confirmFor
   let tallest = 0
   let shownSince: number | null = null
+  /** The user's keys at the first read of the text's wait before Enter. */
+  let shownKeys = 0
   let sent: ComposerSubmitResult | null = null
   // #853: Codex's start-up row came up over the text (only a first-prompt
   // command acts on it, below).
@@ -1361,8 +1364,13 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     waiting = false
     const shown = shownBy(screen)
     if (!shown) shownSince = null
-    else if (shownSince === null) shownSince = deps.now()
-    if (shown && deps.now() - (shownSince ?? deps.now()) >= SUBMIT_ENTER_AFTER_SHOWN_MS) { sent = shown; break }
+    else if (shownSince === null) { shownSince = deps.now(); shownKeys = userKeys() }
+    if (shown && deps.now() - (shownSince ?? deps.now()) >= SUBMIT_ENTER_AFTER_SHOWN_MS) {
+      if (userKeys() === shownKeys) { sent = shown; break }
+      // A key of theirs came meanwhile and may not be drawn yet: the wait starts again, and the next read decides.
+      shownSince = deps.now()
+      shownKeys = userKeys()
+    }
     if (!shown && deps.now() >= confirmUntil) {
       if (!parked && !startupRow && unread(screen, keys)) {
         // Words the screen cannot name, and Codex's own report that it is asking: no Enter.
