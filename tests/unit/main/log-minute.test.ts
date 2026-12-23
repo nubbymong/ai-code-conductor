@@ -270,6 +270,11 @@ describe('the counts', () => {
     expect(minuteCounts(['a1', 'b2'], (id) => id === 'b2', work)).toEqual({ sessions: 2, terminals: 2, agents: 2, workflows: 1 })
     expect(minuteCounts([], () => true, work)).toEqual({ sessions: 0, terminals: 0, agents: null, workflows: null })
   })
+
+  it('a tab counts once whichever partner terminals it has: the one on its machine and the one on this computer', () => {
+    const ids = ['a1', 'a1-partner', 'b2', 'b2-partner-here', 'c3-partner-here']
+    expect(minuteCounts(ids, () => false, vi.fn(() => ({ agents: 0, workflows: 0 })))).toMatchObject({ sessions: 3, terminals: 5 })
+  })
 })
 
 describe('what a reading costs', () => {
