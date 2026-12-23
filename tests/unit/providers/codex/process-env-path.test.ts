@@ -3,24 +3,40 @@
 // shell answered (the hook command there is `node '<script>'`, hooks.ts
 // codexHookCommand). The session's launch is built on codexOperationBaseEnv
 // (auth-operations prepareLaunch, deps.baseEnv).
-// No login shell is started here: child_process is replaced.
+// The PATH is asked by the one login-shell question every assistant uses
+// (login-shell.ts). No login shell is started here: child_process is replaced.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { EventEmitter } from 'node:events'
 
-const OPEN = '__CCC_CODEX_PATH_BEGIN__'
-const CLOSE = '__CCC_CODEX_PATH_END__'
+const OPEN = '__CCC_LOGIN_PATH_BEGIN__'
+const CLOSE = '__CCC_LOGIN_PATH_END__'
 let shellAnswer: { err: Error | null; stdout: string } = { err: new Error('no login shell'), stdout: '' }
 const started: string[] = []
-vi.mock('node:child_process', () => ({
-  execFile: (file: string, _args: string[], _opts: unknown, cb: (err: Error | null, stdout: string) => void) => {
+const asked: string[][] = []
+const childProcess = () => ({
+  execFile: (file: string, args: string[], _opts: unknown, cb: (err: Error | null, stdout: string) => void) => {
     started.push(file)
+    asked.push(args)
     cb(shellAnswer.err, shellAnswer.stdout)
   },
-}))
+  // An interactive question (fish), in a session of its own.
+  spawn: (file: string, args: string[]) => {
+    started.push(file)
+    asked.push(args)
+    const stdout = Object.assign(new EventEmitter(), { setEncoding: () => {}, destroy: () => {} })
+    const child = Object.assign(new EventEmitter(), { stdout, pid: undefined, kill: () => true })
+    queueMicrotask(() => { if (shellAnswer.stdout) stdout.emit('data', shellAnswer.stdout); child.emit('exit'); child.emit('close') })
+    return child
+  },
+})
+vi.mock('child_process', () => childProcess())
+vi.mock('node:child_process', () => childProcess())
 
 const { codexOperationBaseEnv } = await import('../../../../src/main/providers/codex/process-env')
 
 beforeEach(() => {
   started.length = 0
+  asked.length = 0
   shellAnswer = { err: new Error('no login shell'), stdout: '' }
 })
 
@@ -32,6 +48,15 @@ describe('the launch environment\'s PATH on macOS and Linux (P3.10 round 3b)', (
       expect(env.HOME).toBe('/home/u')
     }
     expect(started).toEqual(['/bin/zsh', '/bin/zsh'])
+  })
+
+  // Mutation to prove this can fail: ask `-l -c` of every shell, as this
+  // package once did itself.
+  it('a fish user\'s PATH is the one an interactive fish builds', async () => {
+    shellAnswer = { err: null, stdout: `${OPEN}/home/u/.local/share/nvm/v20.11.0/bin:/usr/bin${CLOSE}` }
+    const env = await codexOperationBaseEnv({ PATH: '/usr/bin', HOME: '/home/u', SHELL: '/usr/bin/fish' }, 'linux')
+    expect(env.PATH).toBe('/home/u/.local/share/nvm/v20.11.0/bin:/usr/bin')
+    expect(asked.map((a) => a.slice(0, -1))).toEqual([['-l', '-i', '-c']])
   })
 
   it('an inherited PATH with no absolute entry is dropped, not kept', async () => {

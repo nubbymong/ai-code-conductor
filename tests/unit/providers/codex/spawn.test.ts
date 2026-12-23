@@ -246,6 +246,26 @@ describe('CodexProvider', () => {
       expect(execFileSync).not.toHaveBeenCalled()
     })
 
+    // A fish asked `which` as a plain login shell misses what its interactive
+    // setup adds (nvm.fish): the PATH the login shell gave is searched then.
+    it('when which names none, searches the PATH the login shell gave, and keeps that answer', async () => {
+      const { keepLoginShellPath, _resetKeptLoginShellPathForTest } = await import('../../../../src/main/login-shell')
+      const { promises } = await import('fs')
+      const missing = () => Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+      const stat = vi.spyOn(promises, 'stat').mockImplementation((async (p: unknown) => { if (p === '/nvm/bin/codex') return { isFile: () => true }; throw missing() }) as never)
+      const access = vi.spyOn(promises, 'access').mockImplementation(async () => {})
+      keepLoginShellPath('/usr/bin:/nvm/bin')
+      try {
+        shellAnswers((done) => done(Object.assign(new Error('exit 1'), { code: 1 }), '', ''))
+        expect(await resolveCodexBinaryAsync({ env: SHELL_ENV })).toEqual({ cmd: '/nvm/bin/codex', args: [] })
+        expect(resolveCodexBinary({ env: SHELL_ENV })).toEqual({ cmd: '/nvm/bin/codex', args: [] })
+      } finally {
+        _resetKeptLoginShellPathForTest()
+        stat.mockRestore()
+        access.mockRestore()
+      }
+    })
+
     it('is null when the shell finds none, prints no absolute path, or fails', async () => {
       shellAnswers((done) => done(Object.assign(new Error('exit 1'), { code: 1 }), '', ''))
       expect(await resolveCodexBinaryAsync({ env: SHELL_ENV })).toBeNull()
