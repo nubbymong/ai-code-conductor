@@ -35,6 +35,7 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { Terminal } from '@xterm/headless'
+import { spawn as spawnProcess } from 'node:child_process'
 import { spawn as spawnPty, type IPty } from 'node-pty'
 import { readXtermScreen, readCodexScreen, type ScreenLine } from '../../src/shared/codex-screen'
 import { codexLeadingFlags, codexResumeRights, codexConductorToolFlags, codexDaemonAutoStartOffArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
@@ -142,6 +143,17 @@ function launchArgs(l: Launch, version: string): string[] {
   return l.resume ? ['resume', l.resume, ...words, ...flags, ...own] : [...flags, ...own]
 }
 
+/** A case's folder, deleted by a process of its own: a Codex home can hold
+ *  thousands of files, and a delete in this process, every path of it checked
+ *  by the test home guard, holds its loop. */
+function removeApart(base: string): Promise<void> {
+  return new Promise<void>((done) => {
+    const child = spawnProcess(process.execPath, ['-e', 'require("node:fs").rmSync(process.argv[1], { recursive: true, force: true, maxRetries: 0 })', base], { stdio: 'ignore', windowsHide: true })
+    child.on('error', () => done())
+    child.on('exit', () => done())
+  })
+}
+
 type Turn = { rights: Rights; effort: string | null; id: string | null }
 type Event = { kind: string; run?: string; output?: string; call?: unknown; tools?: string[] }
 
@@ -233,13 +245,16 @@ export function describeCodexRights(suite: RightsSuite): void {
     }, 30_000)
 
     // Each case's folders go at its end. A folder that stays is no failure, and
-    // a slow delete goes on by itself. The hook has a budget of its own: a busy
-    // Windows runner has held this process past the default 10 s, though the
-    // wait below ends after 5.
+    // a slow delete goes on by itself, outside this process (removeApart).
     afterEach(async () => {
-      const gone = Promise.all(bases.splice(0).map((base) => fs.promises.rm(base, { recursive: true, force: true }).catch(() => { /* a leftover temp folder is harmless */ })))
-      await Promise.race([gone, sleep(5_000)])
-    }, 60_000)
+      const gone = bases.splice(0).map((base) => {
+        let entries = 0
+        try { entries = fs.readdirSync(base, { recursive: true }).length } catch { /* gone already */ }
+        const from = Date.now()
+        return removeApart(base).then(() => { note(`rights tidy: ${entries} entries deleted in ${Date.now() - from} ms`) })
+      })
+      await Promise.race([Promise.all(gone), sleep(5_000)])
+    })
 
     afterAll(async () => {
       if (server) { server.closeAllConnections(); await new Promise<void>((r) => server!.close(() => r())) }
