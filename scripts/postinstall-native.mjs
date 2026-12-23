@@ -23,7 +23,8 @@
 // the bundled ConPTY beside a from-source build). A rebuild or post-install
 // that fails fails the install.
 //
-// `npm run rebuild` still rebuilds everything from source on demand; run
+// `npm run rebuild` still rebuilds node-pty from source on demand
+// (better-sqlite3 only where it ships no prebuild); run
 // `node node_modules/node-pty/scripts/post-install.js` after it on Windows
 // (CONTRIBUTING.md).
 

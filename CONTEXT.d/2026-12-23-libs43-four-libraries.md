@@ -1,6 +1,7 @@
 ## 2026-12-23 -- Four library updates (LIBS43)
 
-Four updates, one commit each, so any one can be taken out alone. In each, only
+Four updates, one commit each, so any one can be taken out alone (a revert of
+marked, better-sqlite3 or node-pty needs a small merge by hand). In each, only
 that package moves in the lock file.
 
 - marked 18.4.0 to 18.4.2. Fixes only. 18.4.3 and 18.4.4 were one day old and
