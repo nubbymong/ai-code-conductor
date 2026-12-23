@@ -460,7 +460,34 @@ describe('a sh-family login shell asked for a program, as an interactive one onl
 // the same shell must not drop the folders only the interactive one gave, or
 // the programs the app starts would lose a node manager again.
 describe('the kept PATH after an interactive answer', () => {
-  beforeEach(() => _resetKeptLoginShellPathForTest())
+  beforeEach(() => {
+    exec.calls.length = 0
+    exec.close.length = 0
+    exec.reply = null
+    _resetKeptLoginShellPathForTest()
+  })
+
+  it('a program found by the interactive answer, then a plain one: the interactive folder is still kept', async () => {
+    const answer = (found: string, path: string): string => `${BEGIN}${found}${NEXT}${path}${END}`
+    const replies = [
+      (done: (err: unknown, out: string) => void) => done(Object.assign(new Error('exit 1'), { code: 1 }), answer('', '/ccc-none/usr')),
+      (done: (err: unknown, out: string) => void) => done(null, answer('/nvm/bin/claude', '/nvm/bin:/usr/bin')),
+      (done: (err: unknown, out: string) => void) => done(null, answer('/usr/bin/claude', '/usr/bin')),
+    ]
+    exec.reply = (n, done) => replies[n](done)
+    expect(await findInLoginShell('/bin/bash', {}, ['claude'])).toMatchObject({ interactive: true })
+    expect(await findInLoginShell('/bin/bash', {}, ['claude'])).toMatchObject({ interactive: false })
+    expect(keptLoginShellPath()).toBe('/nvm/bin:/usr/bin')
+  })
+
+  it('fish\'s interactive folders stay after a later question only its plain shell answers', async () => {
+    const printed = [`${BEGIN}/nvm/bin:/usr/bin${END}`, 'only what config.fish printed', `${BEGIN}/usr/bin${END}`]
+    exec.reply = (n, done) => done(null, printed[n])
+    await loginShellPathReadAsync('/usr/bin/fish', {})
+    expect(await loginShellPathReadAsync('/usr/bin/fish', {})).toEqual({ outcome: 'path', path: '/usr/bin' })
+    expect(exec.calls.map((c) => c.how)).toEqual(['spawn', 'spawn', 'execFile'])
+    expect(keptLoginShellPath()).toBe('/nvm/bin:/usr/bin')
+  })
 
   it('keeps the interactive shell\'s folders ahead of a later plain answer\'s, and a later interactive answer replaces them', () => {
     keepLoginShellPath('/nvm/bin:/usr/bin', true, true)

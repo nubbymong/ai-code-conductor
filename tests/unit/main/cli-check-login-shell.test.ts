@@ -88,7 +88,7 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: 
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
 const { registerCliHandlers } = await import('../../../src/main/ipc/cli-handlers')
-const { _resetKeptLoginShellPathForTest } = await import('../../../src/main/login-shell')
+const { _resetKeptLoginShellPathForTest, keepLoginShellPath, keptLoginShellPath } = await import('../../../src/main/login-shell')
 const { IPC } = await import('../../../src/shared/ipc-channels')
 
 const ORIGINAL_PLATFORM = Object.getOwnPropertyDescriptor(process, 'platform')!
@@ -201,6 +201,17 @@ describe('the CLI check on macOS and Linux (IPC.CLI_CHECK)', () => {
     h.ownPath = { path: '/usr/bin:/bin', claude: null }
     h.which = 'exit1'
     expect(await cliCheck()).toBe(false)
+  })
+
+  // The launcher's sh-family shell is not the user's own: what it gives never
+  // replaces what fish gave.
+  it('a fish user\'s kept PATH survives a check in which the sh-family shell answers with another', async () => {
+    h.ownPathShell = true
+    h.ownPath = { path: '/ccc-none/fish/bin', claude: null }
+    keepLoginShellPath('/ccc-none/fish/bin')
+    expect(await cliCheck()).toBe(true)
+    expect(h.asked).toEqual(['plain'])
+    expect(keptLoginShellPath()).toBe('/ccc-none/fish/bin')
   })
 
   it('the user\'s own shell answered with no PATH, and which misses: false, a real not found', async () => {
