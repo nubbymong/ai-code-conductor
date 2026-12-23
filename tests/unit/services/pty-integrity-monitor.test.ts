@@ -45,6 +45,23 @@ describe('PtyIntegrityMonitor', () => {
     expect(m.snapshot().sessions.find(x => x.sessionId === 's1')!.widthDesyncCount).toBe(2)
   })
 
+  // #848: main records the new size before the renderer's next report, which is up to a second later, and the one rule of terminal sizes
+  // changes the width of every tab when the window does. Only a report says what width the renderer is at.
+  it('a true change of width counts no desync; a report with another width does', () => {
+    const { m } = makeMonitor({ eventCap: 100 })
+    const at = (cols: number): void => m.recordRendererReport({ sessionId: 's1', bytesReceived: 0, bytesWritten: 0, strippedBytes: 0, cols, rows: 30, resizeCount: 1 })
+    const desyncs = (): number => m.snapshot().sessions.find((x) => x.sessionId === 's1')!.widthDesyncCount
+    m.recordResizeApplied('s1', 120, 30)
+    at(120)
+    m.recordResizeApplied('s1', 200, 30)
+    expect(desyncs()).toBe(0)
+    expect(m.diagnostics().logs).toEqual([])
+    at(200)
+    expect(desyncs()).toBe(0)
+    at(120)
+    expect(desyncs()).toBe(1)
+  })
+
   it('computes byteGap and emits a byte-gap event once past the threshold', () => {
     const { m } = makeMonitor({ byteGapThreshold: 4096 })
     m.recordPtyData('s1', 10000)
