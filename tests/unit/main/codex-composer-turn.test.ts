@@ -1050,6 +1050,23 @@ describe('a text written into a reply the screen does not show (macOS)', () => {
     expect(given).toBe(1)
   })
 
+  // Now that a text can stand at the prompt for a whole reply, the user is far likelier to be typing there.
+  it('a key of the user\'s whose echo is not drawn yet when the reply ends is not sent with the text', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 10_000 })
+    const read = s.deps.readScreen
+    let pressed = false
+    const late: Partial<ComposerSubmitDeps> = { readScreen: () => {
+      const lines = read()
+      // The first read without the turn: the key is counted 50 ms later and drawn 200 ms later.
+      if (!pressed && s.now >= 10_000) { pressed = true; s.userPressesDrawnLate(' x', s.now + 50, s.now + 200) }
+      return lines
+    } }
+    expect(await held(s, {}, late)).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes).toEqual([HELD])
+    expect(s.sent).toEqual([])
+    expect(s.composer).toBe(`${HELD} x`)
+  })
+
   it('a first-prompt text is not held for a turn: it must never run after another one', async () => {
     const s = codex({ unseen: true, turnEndsAt: 600_000 })
     let interrupted = 0
