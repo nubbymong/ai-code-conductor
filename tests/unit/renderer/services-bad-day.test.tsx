@@ -1,0 +1,327 @@
+// @vitest-environment jsdom
+/**
+ * One card for each machine on a bad day (2.1.3-beta.43, #850): what the drawing does not show and must still be there,
+ * in both views, on made-up machines:
+ *  - a machine that does not answer: its word, its reason and its one action in the card, its mark dim; its figures
+ *    stay with the time they were read and its curves stop where the reports did; with nothing ever read, dashes and the
+ *    sessions by name, never "reachable";
+ *  - a helper that gives no usage (before 0.4.0) or no report: the sessions by name with dashes, and the words for it;
+ *    nothing is asked twice;
+ *  - a service that needs the user: its reason and its action, in Simple under this computer's card;
+ *  - tabs a helper keeps running with no window attached: "Kept: ..." once;
+ *  - before the first answer: every line at its place with no figure, and no dash, no 0 and no error;
+ *  - how everything stands: it never says all running over a card or a row that needs the user or is on its way.
+ */
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
+import React from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { act } from 'react'
+import { createHash } from 'crypto'
+import {
+  createInitialHealth, HELPER_HEALTH_READ_EVERY_MS, HELPER_HEALTH_RECONNECT_MS, type AppUsage, type DiagnosticsSnapshot, type HelperHealthMachine, type HelperHealthSnapshot,
+  type MachineUsage, type ServiceHealth,
+} from '../../../src/shared/service-health'
+import type { MachineStatus } from '../../../src/shared/machines'
+import type { RemoteMachineView } from '../../../src/shared/remote-machines'
+import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
+import { useSettingsStore } from '../../../src/renderer/stores/settingsStore'
+
+;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+
+const MB = 1024 * 1024
+const NOW = 1_765_200_000_000
+const BOX = 'dev-build-0001'
+const sidOfTab = (tab: string) => 'rm' + createHash('sha256').update(`aicc-remote-session\0${tab}`).digest('hex').slice(0, 30)
+const HELD = 'pt' + '1'.repeat(30)
+
+function machine(over: Partial<HelperHealthMachine> & { id: string }): HelperHealthMachine {
+  return {
+    holders: 0, answered: 0, older: 0, held: 0, cpu: null, mem: null, up: null, started: null, errors: 0, version: null, readAt: null,
+    history: { cpu: [], mem: [] }, linkedAt: over.holders ? NOW : null, lostAt: null, stoppedReporting: false,
+    ...over,
+  }
+}
+const HISTORY = { cpu: [10, 20, 30], mem: [60 * MB, 62 * MB, 63 * MB] }
+const here = () => machine({ id: 'this-computer', holders: 1, answered: 1, held: 1, cpu: 40, mem: 63 * MB, up: 600, started: NOW - 600_000, version: [0, 4, 0], readAt: NOW - 1_000, history: HISTORY })
+const box = (over: Partial<HelperHealthMachine> = {}) => machine({ id: BOX, holders: 1, answered: 1, held: 1, cpu: 0, mem: 7 * MB, up: 600, started: NOW - 600_000, version: [0, 4, 0], readAt: NOW - 1_000, history: HISTORY, ...over })
+const snapshot = (b: HelperHealthMachine = box(), capturedAt = NOW): HelperHealthSnapshot => ({ capturedAt, since: NOW - 86_400_000, machines: [here(), b] })
+
+const STATUS = (): MachineStatus => ({
+  id: 'this-computer', name: 'This computer', helper: { state: 'ready', version: '0.4.0' },
+  sessions: [{ id: HELD, kind: 'plain', label: 'held one', startedAt: NOW - 1000, attached: true, tabOpen: true, tabId: 'tab-alpha' }],
+  system: { kind: 'windows', name: 'Windows 11', arch: 'x86-64' },
+}) as MachineStatus
+
+const view = (over: Partial<RemoteMachineView> = {}): RemoteMachineView => ({
+  did: BOX, hostName: 'Build box', kind: 'linux', os: 'Ubuntu 24.04', arch: 'x86-64', reachable: true, label: 'saved', name: 'saved', target: 'dev@build-box:22',
+  checked: true, lastCheck: { at: NOW - 300_000, ok: true }, helperVersion: '0.4.0', inUse: 1, lastSeen: NOW - 3_600_000,
+  ...over,
+}) as RemoteMachineView
+
+const SERVICE = (id: string, label: string, over: Partial<ServiceHealth> = {}): ServiceHealth =>
+  ({ ...createInitialHealth(id, label, 'utility-process'), state: 'listening', pid: 4242, startedAt: NOW - 600_000, ...over }) as ServiceHealth
+const diag = (hooks: Partial<ServiceHealth> = {}): DiagnosticsSnapshot => ({
+  capturedAt: NOW,
+  services: [
+    SERVICE('hooks', 'Hooks gateway', { port: 19334, ...hooks }), SERVICE('logging', 'Transcripts'), SERVICE('tokenomics', 'Tokenomics'),
+    SERVICE('watchdog', 'Watchdog', { host: 'in-process' }), SERVICE('mcp', 'MCP server', { host: 'in-process', port: 19333 }),
+    { ...createInitialHealth('helper', 'Session helper', 'helper'), state: 'listening' } as ServiceHealth,
+  ],
+})
+
+const APP: AppUsage = { at: NOW, main: { cpu: 100, mem: 100 * MB }, window: { cpu: 100, mem: 100 * MB }, gpu: { cpu: 100, mem: 100 * MB }, started: NOW - 600_000 }
+const USAGE: Record<string, MachineUsage> = {
+  'this-computer': { machine: 'this-computer', at: NOW, helper: { cpu: 40, mem: 63 * MB }, sessions: [{ session: HELD, cpu: 20, mem: 268 * MB }], unread: 0 },
+  [BOX]: { machine: BOX, at: NOW + 1_000, helper: { cpu: 10, mem: 13 * MB }, sessions: [{ session: sidOfTab('tab-build'), cpu: 30, mem: 212 * MB }], unread: 0 },
+}
+
+interface Mock {
+  helpers: ReturnType<typeof vi.fn>
+  appUsage: ReturnType<typeof vi.fn>
+  machineUsage: ReturnType<typeof vi.fn>
+  restart: ReturnType<typeof vi.fn>
+}
+function mockApi(o: { snap?: HelperHealthSnapshot; views?: RemoteMachineView[]; diag?: DiagnosticsSnapshot; status?: MachineStatus; usage?: (key: string) => Promise<MachineUsage> } = {}): Mock {
+  const api: Mock = {
+    helpers: vi.fn().mockResolvedValue(o.snap ?? snapshot()),
+    appUsage: vi.fn().mockResolvedValue(APP),
+    machineUsage: vi.fn(o.usage ?? (async (key: string) => USAGE[key])),
+    restart: vi.fn().mockResolvedValue({ ok: true }),
+  }
+  ;(globalThis as any).window.electronAPI = {
+    serviceHealth: {
+      get: vi.fn().mockResolvedValue(o.diag ?? diag()), restart: api.restart, onUpdate: vi.fn(() => () => {}),
+      helpers: api.helpers, appUsage: api.appUsage, machineUsage: api.machineUsage,
+    },
+    machines: { status: vi.fn().mockResolvedValue(o.status ?? STATUS()), runSelfTest: vi.fn().mockResolvedValue({ ok: true }), remote: { state: vi.fn().mockResolvedValue({ machines: o.views ?? [view()] }), check: vi.fn().mockResolvedValue({ ok: true }) } },
+    debug: { openFolder: vi.fn().mockResolvedValue('') },
+  }
+  return api
+}
+
+const { default: ConductorServicesPanel } = await import('../../../src/renderer/components/ConductorServicesPanel')
+
+let root: Root | null = null
+let container: HTMLElement | null = null
+async function settle(): Promise<void> {
+  // Without the timers: a test with fake ones moves them itself.
+  for (let i = 0; i < 12; i++) await act(async () => { await Promise.resolve() })
+}
+type View = 'simple' | 'advanced'
+const VIEWS: readonly View[] = ['simple', 'advanced']
+async function render(v: View): Promise<HTMLElement> {
+  useSettingsStore.setState({ settings: { ...useSettingsStore.getState().settings, servicesView: v }, updateSettings: vi.fn() as never })
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+  await act(async () => { root!.render(React.createElement(ConductorServicesPanel, { open: true, onClose: () => {}, onOpenMachine: () => {} })) })
+  await settle()
+  return container
+}
+
+const text = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
+const q = (c: ParentNode, sel: string) => c.querySelector(sel) as HTMLElement | null
+const all = (c: ParentNode, sel: string) => Array.from(c.querySelectorAll(sel)) as HTMLElement[]
+const card = (c: ParentNode, did = BOX) => q(c, `.svc-card[data-helper="${did}"]`)!
+const byId = (c: ParentNode, id: string) => q(c, `[data-testid="${id}"]`)
+/** A card's figures block (shut and out of sight in Simple, there all the same). */
+const block = (c: ParentNode, part: string, slug = 'build-box') => byId(c, `svc-helper-${slug}-usage-${part}`)!
+const lines = (el: ParentNode) => all(el, '.svc-use-r').map((r) => [text(q(r, '.svc-use-l, .svc-use-n')), text(q(r, '[data-cell="cpu"]')), text(q(r, '[data-cell="mem"]'))])
+const stats = (c: ParentNode, did = BOX) => all(card(c, did), '[data-stats] > :not(.svc-sep)').map((el) => text(el))
+const standing = (c: ParentNode) => text(byId(c, 'services-standing'))
+const tick = async (ms = HELPER_HEALTH_READ_EVERY_MS) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }); await settle() }
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: false })
+  vi.setSystemTime(NOW)
+  useSessionStore.setState({
+    sessions: [
+      { id: 'tab-alpha', label: 'App Dev', color: '#c071e0', sessionType: 'local' },
+      { id: 'tab-build', label: 'Build tab', color: '#34b39a', sessionType: 'ssh', remoteDid: BOX, sshConfig: { host: 'build-box', port: 22, username: 'dev' } },
+    ] as any,
+  })
+})
+
+afterEach(async () => {
+  if (root) await act(async () => { root!.unmount() })
+  container?.remove()
+  root = null
+  container = null
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+  useSessionStore.setState({ sessions: [] })
+})
+
+describe.each(VIEWS)('a machine that does not answer (%s)', (v) => {
+  it('it read once, then its link goes: unreachable with its reason and Reconnect; its figures keep their time and its curves stop where the reports did', async () => {
+    const api = mockApi()
+    const c = await render(v)
+    expect(lines(block(c, 'helper'))).toEqual([['Helper', '0.1%', '13 MB']])
+    const read = text(block(c, 'time'))
+    const curve = q(card(c), '[data-testid="services-spark-cpu"] .sp-line')!.getAttribute('d')
+    expect(stats(c)).toEqual(['1 session', '0.4% CPU', '225 MB', 'reachable'])
+    api.helpers.mockResolvedValue(snapshot(box({ holders: 0, answered: 0, held: 0, cpu: null, mem: null, linkedAt: NOW, history: { cpu: [], mem: [] } }), NOW + HELPER_HEALTH_READ_EVERY_MS))
+    await tick()
+    expect([text(q(card(c), '.svc-st')), card(c).getAttribute('data-tone')]).toEqual(['reconnecting', 'busy'])
+    expect(standing(c)).toBe('reconnecting')
+    api.helpers.mockResolvedValue(snapshot(box({ holders: 0, answered: 0, held: 0, cpu: null, mem: null, linkedAt: NOW, history: { cpu: [], mem: [] } }), NOW + HELPER_HEALTH_RECONNECT_MS + HELPER_HEALTH_READ_EVERY_MS))
+    await tick()
+    const x = card(c)
+    expect([text(q(x, '.svc-st')), x.getAttribute('data-tone')]).toEqual(['unreachable', 'needs'])
+    expect(standing(c)).toBe('unreachable')
+    expect(q(x, '[data-testid="machine-mark"]')!.getAttribute('data-dim')).toBe('true')
+    expect(text(q(x, '[data-reason]'))).toMatch(/^Last seen /)
+    expect(text(q(x, '[data-testid="services-card-action-build-box"]'))).toBe('Reconnect')
+    // The line under the system line is the reason's now, and says no figure of then.
+    expect(x.hasAttribute('data-why')).toBe(true)
+    expect(stats(c)).toEqual(['1 session'])
+    expect(lines(block(c, 'helper'))).toEqual([['Helper', '0.1%', '13 MB']])
+    expect(text(block(c, 'time'))).toBe(read)
+    expect(q(x, '[data-testid="services-spark-cpu"] .sp-line')!.getAttribute('d')).toBe(curve)
+    expect(api.machineUsage.mock.calls.filter((k) => k[0] === BOX)).toHaveLength(1)
+  })
+
+  it('nothing was ever read of it: a dash in each figure of its helper and its sessions, the session by name, and not reachable', async () => {
+    const api = mockApi({ snap: snapshot(box({ holders: 0, answered: 0, held: 0, cpu: null, mem: null, linkedAt: null, history: { cpu: [], mem: [] } })), views: [view({ reachable: false, lastCheck: { at: NOW - 60_000, ok: false, detail: 'no route to host' }, lastCheckData: 'no route to host' })] })
+    const c = await render(v)
+    const x = card(c)
+    expect([text(q(x, '.svc-st')), x.getAttribute('data-tone')]).toEqual(['unreachable', 'needs'])
+    expect(text(q(x, '[data-reason]'))).toContain('no route to host')
+    expect(stats(c)).toEqual(['1 session'])
+    expect(lines(block(c, 'helper'))).toEqual([['Helper', '-', '-']])
+    expect(lines(block(c, 'sessions'))).toEqual([['Sessions', '-', '-'], ['Build tab', '-', '-']])
+    expect(text(block(c, 'time'))).toBe('-')
+    expect(api.machineUsage.mock.calls.map((k) => k[0])).toEqual(['this-computer'])
+    expect(x.textContent).not.toMatch(/\breachable\b(?<!un)/)
+  })
+})
+
+describe.each(VIEWS)('a helper that gives no figures (%s)', (v) => {
+  it('before 0.4.0 it answers no usage: the sessions by name with dashes, the line says how many gave none, and nothing is asked twice', async () => {
+    const api = mockApi({
+      snap: snapshot(box({ answered: 0, older: 1, held: 0, cpu: null, mem: null, up: null, started: null, version: [0, 2, 0], readAt: null, history: { cpu: [], mem: [] } })),
+      usage: async (key) => (key === BOX ? { machine: BOX, at: NOW, helper: { cpu: null, mem: null }, sessions: [], unread: 1 } : USAGE[key]),
+    })
+    const c = await render(v)
+    await tick()
+    await tick()
+    expect(lines(block(c, 'sessions'))).toEqual([['Sessions', '-', '-'], ['Build tab', '-', '-']])
+    expect(stats(c)).toEqual(['1 session', '1 no report', 'reachable'])
+    expect(q(block(c, 'helper'), '[data-no-report]')).not.toBeNull()
+    expect(api.machineUsage.mock.calls.filter((k) => k[0] === BOX)).toHaveLength(1)
+  })
+
+  it('only some of its holders answer: the others are counted beside the figures', async () => {
+    mockApi({
+      snap: snapshot(box({ holders: 3, answered: 1, older: 2, held: 1 })),
+      usage: async (key) => (key === BOX ? { ...USAGE[BOX], unread: 2 } : USAGE[key]),
+    })
+    const c = await render(v)
+    expect(stats(c)).toEqual(['3 sessions', '0.4% CPU', '225 MB', '2 no report', 'reachable'])
+  })
+})
+
+describe.each(VIEWS)('a service that needs the user (%s)', (v) => {
+  it('its reason and its one action in its row, and the head says the word; no card says it', async () => {
+    const api = mockApi({ diag: diag({ state: 'crashed', lastError: { message: 'exited with code 1', ts: NOW - 1000 }, pid: undefined, startedAt: undefined }) })
+    const c = await render(v)
+    await tick()
+    const row = q(c, '[data-service-id="hooks"]')!
+    expect(row.getAttribute('data-tone')).toBe('needs')
+    expect(text(q(row, '[data-reason]'))).toContain('exited with code 1')
+    const action = all(row, '.svc-why .svc-act')
+    expect(action.map((b) => text(b))).toEqual(['Restart'])
+    expect(standing(c)).toBe('down')
+    expect(card(c, 'this-computer').getAttribute('data-tone')).toBe('ok')
+    // In Simple it is shown under this computer's card, and no service that is well beside it.
+    const rows = all(c, '[data-service-id]')
+    expect(rows.map((r) => r.getAttribute('data-service-id'))).toEqual(v === 'simple' ? ['hooks'] : ['hooks', 'logging', 'tokenomics', 'watchdog', 'mcp'])
+    expect(card(c, 'this-computer').contains(row)).toBe(true)
+    await act(async () => { action[0].click() })
+    await settle()
+    expect(api.restart).toHaveBeenCalledWith('hooks')
+  })
+
+  it('a service not answering says today\'s words in the head and in its row', async () => {
+    mockApi({ diag: diag({ state: 'not-answering' }) })
+    const c = await render(v)
+    expect(standing(c)).toBe('not answering')
+    expect(text(q(q(c, '[data-service-id="hooks"]')!, '.svc-st'))).toBe('not answering')
+  })
+})
+
+describe.each(VIEWS)('tabs a helper keeps running with no window (%s)', (v) => {
+  const kept = (): MachineStatus => ({
+    ...STATUS(),
+    sessions: ['App Dev', 'Docs', 'Release notes', 'Demo'].map((label, i) => ({ id: 'ag' + String(i).repeat(30), kind: 'claude', label, startedAt: NOW - 5000, attached: false, tabOpen: true })),
+  }) as MachineStatus
+
+  it('"Kept" stands once, with their number and, in Advanced, the list under it in the Sessions block', async () => {
+    mockApi({ status: kept() })
+    const c = await render(v)
+    const own = card(c, 'this-computer')
+    const said = all(own, '[data-keeps]')
+    expect(said.map((el) => text(el))).toEqual(['Kept: 4'])
+    expect(!!said[0].closest('[data-testid="svc-helper-this-computer-usage-sessions"]')).toBe(v === 'advanced')
+    expect(all(own, '[data-keeps-list] li').map((li) => text(li))).toEqual(v === 'advanced' ? ['App Dev', 'Docs', 'Release notes', 'Demo'] : [])
+  })
+})
+
+describe.each(VIEWS)('before the first answer (%s)', (v) => {
+  it('every line stands at its place with no figure, dash, 0 or error; the card\'s line says its sessions alone', async () => {
+    mockApi({ usage: () => new Promise<MachineUsage>(() => {}) })
+    const c = await render(v)
+    // 'reachable' is the last Check's word, not a figure: it stands from the start, so nothing moves when they come.
+    expect(stats(c)).toEqual(['1 session', 'reachable'])
+    expect(stats(c, 'this-computer')).toEqual(['1 session'])
+    expect(lines(block(c, 'helper'))).toEqual([['Helper', '', '']])
+    expect(lines(block(c, 'sessions'))).toEqual([['Sessions', '', ''], ['Build tab', '', '']])
+    expect(text(block(c, 'time'))).toBe('')
+    expect(c.querySelector('[role="progressbar"], .animate-spin')).toBeNull()
+  })
+
+  it('the first read of the services is still on its way: no word yet on how everything stands', async () => {
+    mockApi()
+    ;(globalThis as any).window.electronAPI.serviceHealth.get = vi.fn(() => new Promise(() => {}))
+    const c = await render(v)
+    expect(byId(c, 'services-standing')).toBeNull()
+    expect(byId(c, 'services-counts')).toBeNull()
+  })
+})
+
+describe.each(VIEWS)('how everything stands (%s)', (v) => {
+  it('all well with one service asleep and one switched off: all running, with the counts', async () => {
+    mockApi({
+      diag: {
+        capturedAt: NOW,
+        services: [
+          SERVICE('hooks', 'Hooks gateway', { state: 'stopped', pid: undefined, startedAt: undefined }),
+          SERVICE('tokenomics', 'Tokenomics', { state: 'stopped', onDemand: true, pid: undefined, startedAt: undefined }),
+          SERVICE('logging', 'Transcripts'),
+        ],
+      },
+    })
+    const c = await render(v)
+    expect(standing(c)).toBe('all running')
+    expect(text(byId(c, 'services-counts'))).toBe('3 services, 2 machines, 2 sessions')
+  })
+
+  it('a machine that cannot be reached beside a service that is down: the service comes first', async () => {
+    mockApi({ diag: diag({ state: 'crashed' }), views: [view({ reachable: false, lastCheck: { at: NOW, ok: false } })], snap: snapshot(box({ holders: 0, answered: 0, held: 0, linkedAt: null })) })
+    const c = await render(v)
+    expect(standing(c)).toBe('down')
+  })
+
+  it('a service down for one second is said by the page at once', async () => {
+    mockApi({ diag: diag({ state: 'crashed', stateSince: NOW - 1_000 } as Partial<ServiceHealth>) })
+    const c = await render(v)
+    expect(standing(c)).toBe('down')
+  })
+
+  it('this computer\'s helper failed: the head says so', async () => {
+    mockApi({ status: { ...STATUS(), helper: { state: 'failed', detail: 'helper exited' } } as MachineStatus, snap: { capturedAt: NOW, since: NOW, machines: [machine({ id: 'this-computer' }), box()] }, diag: { capturedAt: NOW, services: [SERVICE('logging', 'Transcripts'), { ...createInitialHealth('helper', 'Session helper', 'helper'), state: 'crashed' } as ServiceHealth] } })
+    const c = await render(v)
+    expect(standing(c)).toBe('failed')
+    expect(text(q(card(c, 'this-computer'), '.svc-st'))).toBe('failed')
+  })
+})
