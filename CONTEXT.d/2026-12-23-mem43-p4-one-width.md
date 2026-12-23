@@ -60,7 +60,12 @@ After the review of it:
   terminal holds, and the runner has none signed in. Both assistants' recorded
   redraws after a size are held on a real xterm
   (`tests/unit/renderer/terminal-size-order.test.ts`).
-- Readings, `terminal-memory` with twelve terminals: the longest page task was
-  61 ms (69 ms in the run of pull request 3) and the freeze record held no stall.
-  No cause is named yet for the stalls of 1.0 to 1.5 s, so #848 stays open for
-  that part.
+- Readings, `window-screen` on Windows, with twelve terminals: the longest page
+  task was 58 ms in run 51291836983 (61 ms in an earlier run of this work, 69 ms
+  in the run of pull request 3) and the freeze record's line of the change held no
+  stall. No cause is named yet for the stalls of 1.0 to 1.5 s, so #848 stays open
+  for that part.
+- The second review: a tab just shown decided whether to keep its columns when
+  its size was asked, so a width that changed during the wait was marked taken.
+  It is decided when the size is taken. A replay let go early (a program's end, a
+  second replay) takes the holder's size before the output ahead of it is parsed.
