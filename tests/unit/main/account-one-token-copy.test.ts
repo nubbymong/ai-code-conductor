@@ -30,6 +30,7 @@ vi.mock('../../../src/main/debug-logger', async (importOriginal) => {
 import * as profiles from '../../../src/main/account-profiles'
 import * as identity from '../../../src/main/claude-account-identity'
 import { runFirstRunCapture } from '../../../src/main/first-run-accounts'
+import type { SaveRequest } from '../../../src/main/offthread-save'
 
 let base = ''
 let realHome = ''
@@ -217,7 +218,7 @@ describe('the start removes the copies an earlier version kept', () => {
     identity.captureClaudeAccount('s-open', open)
     const before = [open, closed].map((id) => fs.readFileSync(ownCred(id), 'utf8'))
 
-    expect(profiles.removeStoredSignInCopies()).toEqual({ removed: 2, left: 0 })
+    expect(await profiles.removeStoredSignInCopies()).toEqual({ removed: 2, rewritten: 0, left: 0 })
 
     expect([open, closed].map((id) => fs.readFileSync(ownCred(id), 'utf8'))).toEqual(before)
     expect([signedIn(open), signedIn(closed)]).toEqual([true, true])
@@ -229,7 +230,7 @@ describe('the start removes the copies an earlier version kept', () => {
     expect(tokenFiles('tok-closed')).toEqual(onlyOwn(closed))
   })
 
-  it('an account whose own sign-in file is gone reads signed out before and after: nothing in the app signs it in from a stored copy', () => {
+  it('an account whose own sign-in file is gone reads signed out before and after: nothing in the app signs it in from a stored copy', async () => {
     const id = account('a@example.test', 'tok-a')
     plantCopy(id, 'tok-only', 'a@example.test')
     fs.rmSync(ownCred(id))
@@ -238,13 +239,13 @@ describe('the start removes the copies an earlier version kept', () => {
     expect(profiles.restoreProfileIdentityFromCanonical(id)).toBe(true)
     expect(fs.existsSync(ownCred(id))).toBe(false)
 
-    profiles.removeStoredSignInCopies()
+    await profiles.removeStoredSignInCopies()
     expect(signedIn(id)).toBe(false)
     expect(tokenFiles('tok-only')).toEqual([])
     expect(profiles.readCanonicalIdentityEmail(id)).toBe('a@example.test')
   })
 
-  it('removes those files and nothing else, from listed accounts and from a folder no longer listed', () => {
+  it('removes those files and nothing else, from listed accounts and from a folder no longer listed', async () => {
     const a = account('a@example.test', 'tok-a')
     const b = account('b@example.test', 'tok-b')
     plantCopy(a, 'tok-a')
@@ -258,7 +259,7 @@ describe('the start removes the copies an earlier version kept', () => {
     fs.writeFileSync(profiles.getAccountIdentityDir(b), 'not a folder')
     const before = filesUnder(base)
 
-    expect(profiles.removeStoredSignInCopies()).toEqual({ removed: 2, left: 0 })
+    expect(await profiles.removeStoredSignInCopies()).toEqual({ removed: 2, rewritten: 0, left: 0 })
 
     const after = filesUnder(base)
     const gone = [...before.keys()].filter((k) => !after.has(k)).sort()
@@ -267,7 +268,7 @@ describe('the start removes the copies an earlier version kept', () => {
     for (const [k, v] of after) expect(v, k).toBe(before.get(k))
   })
 
-  it('a copy that cannot be removed is left for the next start and stops nothing', () => {
+  it('a copy that cannot be removed is left for the next start and stops nothing', async () => {
     const a = account('a@example.test', 'tok-a')
     const b = account('b@example.test', 'tok-b')
     plantCopy(a, 'tok-a')
@@ -278,37 +279,133 @@ describe('the start removes the copies an earlier version kept', () => {
       return real(p, o)
     }) as typeof fs.rmSync)
 
-    expect(profiles.removeStoredSignInCopies()).toEqual({ removed: 1, left: 1 })
+    expect(await profiles.removeStoredSignInCopies()).toEqual({ removed: 1, rewritten: 0, left: 1 })
     expect(fs.existsSync(copyOf(b))).toBe(false)
     held.mockRestore()
-    expect(profiles.removeStoredSignInCopies()).toEqual({ removed: 1, left: 0 })
+    expect(await profiles.removeStoredSignInCopies()).toEqual({ removed: 1, rewritten: 0, left: 0 })
     expect(fs.existsSync(copyOf(a))).toBe(false)
   })
 
-  it('says it in one line with counts and no path or account; with nothing to do it says nothing', () => {
+  it('says it in one line with counts and no path or account; with nothing to do it says nothing', async () => {
     const a = account('a@example.test', 'tok-a')
     plantCopy(a, 'tok-a')
     h.lines.length = 0
-    profiles.removeStoredSignInCopies()
+    await profiles.removeStoredSignInCopies()
     expect(h.lines).toHaveLength(1)
     expect(h.lines[0]).toContain('removed 1 ')
     expect(h.lines[0]).not.toContain(base)
     expect(h.lines[0]).not.toContain(a)
     expect(h.lines[0]).not.toContain('tok-')
     h.lines.length = 0
-    expect(profiles.removeStoredSignInCopies()).toEqual({ removed: 0, left: 0 })
+    expect(await profiles.removeStoredSignInCopies()).toEqual({ removed: 0, rewritten: 0, left: 0 })
     expect(h.lines).toEqual([])
   })
 
-  it('a copy an older version run afterwards makes again goes at the next start; with no accounts folder there is nothing to do', () => {
-    expect(profiles.removeStoredSignInCopies()).toEqual({ removed: 0, left: 0 })
+  it('a copy an older version run afterwards makes again goes at the next start; with no accounts folder there is nothing to do', async () => {
+    expect(await profiles.removeStoredSignInCopies()).toEqual({ removed: 0, rewritten: 0, left: 0 })
     const a = account('a@example.test', 'tok-a')
     plantCopy(a, 'tok-a')
-    profiles.removeStoredSignInCopies()
+    await profiles.removeStoredSignInCopies()
     plantCopy(a, 'tok-a') // the older version's next backup
-    expect(profiles.removeStoredSignInCopies()).toEqual({ removed: 1, left: 0 })
+    expect(await profiles.removeStoredSignInCopies()).toEqual({ removed: 1, rewritten: 0, left: 0 })
     // What an older version reads is there: the identity, and the account folder's own sign-in.
     expect(emailIn(identityFile(a))).toBe('a@example.test')
     expect(signedIn(a)).toBe(true)
+  })
+})
+
+/** What an earlier version wrote into the identity folder: the file as Claude Code had it, token fields and all. */
+function plantOldIdentity(id: string, email = 'a@example.test'): string {
+  fs.mkdirSync(profiles.getAccountIdentityDir(id), { recursive: true })
+  const text = JSON.stringify({
+    oauthAccount: { emailAddress: email },
+    primaryApiKey: 'tok-key',
+    mcpServers: { thing: { env: { THING_TOKEN: 'tok-env' } } },
+    projects: { '/work': { hasTrustDialogAccepted: true } },
+  }, null, 2)
+  fs.writeFileSync(identityFile(id), text)
+  return text
+}
+/** The start's write made on this thread, so a case reads it at once: the folder proven, the text saved. */
+const here = { prove: async (): Promise<boolean> => true, save: (r: SaveRequest): boolean => r.now(r.text) }
+
+describe('the start writes an older identity file again without its token fields', () => {
+  it('a signed-out account with an older identity file holds no token field after the start, and its email still reads', async () => {
+    const id = account('a@example.test', 'tok-a')
+    plantOldIdentity(id)
+    // Signed out before the update: no account in its own identity file, so no backup ever writes the copy.
+    fs.writeFileSync(path.join(homeOf(id), '.claude.json'), JSON.stringify({ projects: {} }))
+    fs.rmSync(ownCred(id))
+
+    expect(await profiles.removeStoredSignInCopies(here)).toEqual({ removed: 0, rewritten: 1, left: 0 })
+
+    const kept = fs.readFileSync(identityFile(id), 'utf8')
+    expect(kept).not.toContain('tok-')
+    expect(JSON.parse(kept).projects).toEqual({ '/work': { hasTrustDialogAccepted: true } })
+    expect(profiles.readCanonicalIdentityEmail(id)).toBe('a@example.test')
+    // The next start finds nothing to do, and proves no folder for it.
+    const prove = vi.fn(async () => true)
+    expect(await profiles.removeStoredSignInCopies({ ...here, prove })).toEqual({ removed: 0, rewritten: 0, left: 0 })
+    expect(prove).not.toHaveBeenCalled()
+  })
+
+  it('an identity file with no token field is not touched, and no folder is proven for it', async () => {
+    const id = account('a@example.test', 'tok-a')
+    fs.mkdirSync(profiles.getAccountIdentityDir(id), { recursive: true })
+    const text = JSON.stringify({ oauthAccount: { emailAddress: 'a@example.test' }, projects: {} }, null, 2)
+    fs.writeFileSync(identityFile(id), text)
+    const prove = vi.fn(async () => true)
+    expect(await profiles.removeStoredSignInCopies({ ...here, prove })).toEqual({ removed: 0, rewritten: 0, left: 0 })
+    expect(prove).not.toHaveBeenCalled()
+    expect(fs.readFileSync(identityFile(id), 'utf8')).toBe(text)
+  })
+
+  it('the calling thread writes nothing: the folder is proven first, then the text is handed to the save', async () => {
+    const id = account('a@example.test', 'tok-a')
+    const planted = plantOldIdentity(id)
+    const order: string[] = []
+    const saves: SaveRequest[] = []
+    await profiles.removeStoredSignInCopies({
+      prove: async (p) => { order.push(`prove ${p}`); return true },
+      save: (r) => { order.push('save'); saves.push(r); return true },
+    })
+    expect(order).toEqual([`prove ${id}`, 'save'])
+    expect(fs.readFileSync(identityFile(id), 'utf8')).toBe(planted)
+    expect(saves[0].file).toBe(identityFile(id))
+    expect(saves[0].keep).toBe(false)
+    expect(saves[0].text).not.toContain('tok-')
+  })
+
+  it('a folder that cannot be shown owner-only is left for the next start, and the others are still done', async () => {
+    const a = account('a@example.test', 'tok-a')
+    const b = account('b@example.test', 'tok-b')
+    const planted = plantOldIdentity(a)
+    plantOldIdentity(b, 'b@example.test')
+    expect(await profiles.removeStoredSignInCopies({ ...here, prove: async (p) => p !== a })).toEqual({ removed: 0, rewritten: 1, left: 1 })
+    expect(fs.readFileSync(identityFile(a), 'utf8')).toBe(planted)
+    expect(fs.readFileSync(identityFile(b), 'utf8')).not.toContain('tok-')
+  })
+
+  it('a file that is not JSON is written again as an empty object', async () => {
+    const id = account('a@example.test', 'tok-a')
+    fs.mkdirSync(profiles.getAccountIdentityDir(id), { recursive: true })
+    fs.writeFileSync(identityFile(id), '{"primaryApiKey":"tok-torn')
+    expect(await profiles.removeStoredSignInCopies(here)).toEqual({ removed: 0, rewritten: 1, left: 0 })
+    expect(fs.readFileSync(identityFile(id), 'utf8')).toBe('{}')
+  })
+
+  it.each(['identity folder', 'identity file'])('never through a link: an %s that reads as one is not read or written', async (which) => {
+    const id = account('a@example.test', 'tok-a')
+    const planted = plantOldIdentity(id)
+    const linked = which === 'identity folder' ? profiles.getAccountIdentityDir(id) : identityFile(id)
+    const real = fs.promises.lstat.bind(fs.promises)
+    // A link is simulated by what lstat reports (the real ones: claude-identity-copy-links.test.ts).
+    vi.spyOn(fs.promises, 'lstat').mockImplementation((async (p: fs.PathLike) => String(p) === linked
+      ? { isDirectory: () => false, isFile: () => false, isSymbolicLink: () => true } as fs.Stats
+      : real(p)) as typeof fs.promises.lstat)
+    const prove = vi.fn(async () => true)
+    expect(await profiles.removeStoredSignInCopies({ ...here, prove })).toEqual({ removed: 0, rewritten: 0, left: 0 })
+    expect(prove).not.toHaveBeenCalled()
+    expect(fs.readFileSync(identityFile(id), 'utf8')).toBe(planted)
   })
 })
