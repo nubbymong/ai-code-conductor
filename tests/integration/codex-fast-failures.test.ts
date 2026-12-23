@@ -76,7 +76,9 @@ describe.skipIf(!LIVE)('what a fast-failing Codex run leaves running on Windows'
   let url = ''
 
   beforeAll(async () => {
-    base = fs.realpathSync.native(fs.mkdtempSync(path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'fast-')))
+    // Under the temp folder: the npm launcher runs guarded as a test's node
+    // child is, and a Codex home anywhere else reads to it as a real one.
+    base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-fast-')))
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()))
     url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   }, 60_000)
@@ -85,7 +87,7 @@ describe.skipIf(!LIVE)('what a fast-failing Codex run leaves running on Windows'
     server.closeAllConnections()
     await new Promise<void>((r) => server.close(() => r()))
     // Only the folder this file made; a program still running may hold a file in it.
-    try { if (/^fast-/.test(path.basename(base))) fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }) } catch { say(`the temp folder is still held`) }
+    try { if (/^ccc-fast-/.test(path.basename(base))) fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }) } catch { say(`the temp folder is still held`) }
   }, 60_000)
 
   async function batch(route: 'npm' | 'direct') {
@@ -144,7 +146,7 @@ describe.skipIf(!LIVE)('what a fast-failing Codex run leaves running on Windows'
     if (left.length > ofARun.length) say(`${route}: other new processes ${left.filter((p) => !OF_A_RUN.test(p.name)).map((p) => p.name).join(', ')}`)
     expect(timedOut, 'every run ended by itself').toBe(0)
     expect(codes.has('0') || codes.has('not started'), 'every run started and failed').toBe(false)
-    expect(seen.model - from, 'every run reached the stand-in').toBeGreaterThanOrEqual(RUNS)
+    expect(seen.model - from, 'every run reached the stand-in (the first run\'s output says why not)').toBeGreaterThanOrEqual(RUNS)
   }
 
   it('40 runs by the npm route', async () => { await batch('npm') }, 15 * 60_000)
