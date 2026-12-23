@@ -889,3 +889,58 @@ describe('#880: a canvas note held by the door for a turn', () => {
     expect(said).toEqual([])
   })
 })
+
+// 2.1.3-beta.43 (fault 11): a text that waits for the turn (a canvas note, a Watchdog retry) is written into a reply the
+// screen does not show (macOS). Only the queue hint under it then says a turn runs.
+describe('a text written into a reply the screen does not show (macOS)', () => {
+  const HELD = 'Review R3: 5 notes on the canvas'
+  const held = (s: ReturnType<typeof codex>, opts: Record<string, unknown> = {}, over: Partial<ComposerSubmitDeps> = {}) =>
+    submitToCodexComposer(HELD, { ...s.deps, ...over }, { readyWaitMs: 5_000, whileWorking: 'after', ...opts })
+  /** Things that happen once the app's text is in the prompt: each at its time, as the app waits. */
+  const then = (s: ReturnType<typeof codex>, ...events: Array<[number, () => void]>): Partial<ComposerSubmitDeps> => {
+    const left = [...events]
+    return { sleep: async (ms) => { await s.deps.sleep(ms); while (left.length && s.now >= left[0][0]) left.shift()![1]() } }
+  }
+
+  it('a note waits for the reply to end, past its door\'s own wait, then goes once: nothing is taken back', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 60_000 })
+    let told = 0
+    expect(await held(s, { onWaiting: () => { told++ } })).toEqual({ delivered: true })
+    expect(s.writes).toEqual([HELD, ENTER])
+    expect(s.sent).toEqual([{ text: HELD, inTurn: false }])
+    expect(s.now).toBeGreaterThanOrEqual(60_000)
+    expect(told).toBe(1)
+  })
+
+  it('a retry waits to its own limit, and only then is taken back', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000 })
+    expect(await held(s, { whileWorking: undefined, readyWaitMs: 20_000 })).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes).toEqual([HELD, TAKE_BACK_KEY])
+    expect(s.composer).toBe('')
+    expect(s.now).toBeGreaterThanOrEqual(20_000)
+    expect(s.now).toBeLessThan(25_000)
+  })
+
+  it('one its caller no longer wants is taken back, and no Enter ever goes', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000 })
+    expect(await held(s, { stillWanted: () => s.now < 10_000 })).toEqual({ delivered: false, reason: 'session-gone' })
+    expect(s.writes).toEqual([HELD, TAKE_BACK_KEY])
+    expect(s.sent).toEqual([])
+  })
+
+  it('the user typing beside it gets today\'s answer, and nothing of theirs is taken back', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000 })
+    expect(await held(s, {}, then(s, [1_000, () => s.userPressesNow(' and more')]))).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes).toEqual([HELD])
+    expect(s.composer).toBe(`${HELD} and more`)
+  })
+
+  it('a first-prompt text is not held for a turn: it must never run after another one', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000 })
+    let interrupted = 0
+    expect(await held(s, { whileWorking: undefined, firstReady: { interrupted: () => { interrupted++ } } })).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes).toEqual([HELD, TAKE_BACK_KEY])
+    expect(interrupted).toBe(1)
+    expect(s.now).toBeLessThan(12_000)
+  })
+})
