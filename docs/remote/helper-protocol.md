@@ -1594,16 +1594,18 @@ has seen; a gap is logged, and noted on the session if a hook event was lost.
   `ring_end`, over a dropped connection too (the attach again, with no new
   gap, holds its own replay to its `ring_end`), and at most until the
   terminal ends or 2 s pass. A take-over on a holder that offers the screen
-  reads (section 15) also keeps the replay, cut or whole, until the tab is at
-  the holder's size, at most 3 s after it read that size, and sends the holder
-  no size meanwhile (2.1.3-beta.13). When the tab does not get there within
-  those 3 s (its window changed size between the two runs), from
-  2.1.3-beta.15 the app tells the tab the holder's size and the replay's
-  length just before the replay. The tab writes the replay at the holder's
-  size and is then fitted to its own, and the holder hears the tab's size
-  only after that fit, or 3 s after the replay if the tab gives none. A
-  replay that turns out to have nothing to show sends the tab's size when it
-  comes due. The replay is shown in one piece: the cancel
+  reads (section 15) asks the holder's size before its attach (2.1.3-beta.13;
+  from 2.1.3-beta.43 a take-over on another machine does too). Nothing waits
+  for the tab to reach that size (until 2.1.3-beta.43 it waited up to 3 s): a
+  tab at the holder's size has its replay shown as it comes, and one at
+  another size has it written at the holder's size (2.1.3-beta.15). For that
+  one the app keeps the replay, cut or whole, until it is all in (or the 2 s
+  above pass), then tells the tab the holder's size and the replay's length
+  just before the replay. The tab writes the replay at that size and is then
+  fitted to its own, and the holder hears the tab's size only after that fit,
+  or 3 s after the replay if the tab gives none. A replay that turns out to
+  have nothing to show sends the tab's size when it comes due. The replay is
+  shown in one piece: the cancel
   character, the attribute reset and one line of its own, "[Earlier output
   of this terminal is no longer held, so it is not shown.]", then only the
   last of the replay that the tab's scrollback keeps (10,000 lines less a
@@ -3121,8 +3123,9 @@ screen shows (ADR-030 row 4). A relay (a connection that opened a tool
 stream) asks for neither: `unknown-type` and a close, as for the terminal
 messages. From 2.1.3-beta.13 a plain terminal's connections ack `screen`,
 and a take-over asks `screen.read` once, before its attach, for the
-holder's size: its replay waits for the tab to be at that size, and from
-2.1.3-beta.15 is written at that size when the tab does not get there
+holder's size: a tab at that size has its replay shown as it comes, and one
+at another size has it written at the holder's size (from 2.1.3-beta.15;
+nothing waits for the tab to reach that size from 2.1.3-beta.43)
 (src/main/session-helper/helper-pty.ts). From 2.1.3-beta.14 a held Codex
 session's connections ack `screen` and `title`, and the app's composer rule
 for that session reads `screen.read` each time it looks, in place of a pane of
@@ -3134,9 +3137,11 @@ helper tab on another machine whose CLI reads pictures through the clipboard
 stand-in (below) acks `screen` and `title` on its own connection, and the
 Claude package's clipboard paste reads `screen.read` for Claude Code's
 `[Image #N]` placeholder after the paste key (src/main/providers/claude/
-run-screen.ts holderPlaceholders); that tab's take-over asks no size first
-(helper-pty.ts `sizeFromHolder`), so its replay is shown as before. Nothing
-else in the app asks yet.
+run-screen.ts holderPlaceholders). From 2.1.3-beta.43 a take-over on another
+machine reads the holder's size as one on this computer does; a tab whose CLI
+reads no pictures that way acks `screen` alone for it, and a holder that
+offers no screen reads cannot say its size, so its replay is shown as it
+comes. Nothing else in the app asks yet.
 
 - **`screen.read`** `{id}` is answered `screen.rows`: `cols` and `rows`, the
   screen's size; `cursor` `{row, col}`, the cursor's cell from 0 (its column
