@@ -505,3 +505,29 @@ describe('transcript-binder — registerRun re-bind on restart (no endRun)', () 
     expect(binds).toHaveLength(0)  // cleared by registerRun, nothing to commit
   })
 })
+
+describe('transcript-binder -- a run that is not indexed', () => {
+  it('registerRun with no folder searches for nothing: no timer, no scan, and no folder in its line', () => {
+    const bindOnce = vi.fn(() => ({ path: '/home/.claude/projects/proj/other.jsonl', confidence: 'heuristic' as const }))
+    const lines: string[] = []
+    const { binder, binds, timers } = makeHarness({ heuristicBinder: { bindOnce, forget: vi.fn() }, log: (m) => { lines.push(m) } })
+    binder.registerRun('s1', null, 1_000)
+    expect(timers.pending()).toBe(0)
+    timers.advance(200_000)
+    expect(bindOnce).not.toHaveBeenCalled()
+    expect(binds).toEqual([])
+    expect(lines.join('\n')).not.toMatch(/cwd=/)
+  })
+
+  it('and it still starts the run afresh: the next name binds, even the one the last run held', () => {
+    const { binder, binds, timers } = makeHarness()
+    const conv = 'F:/junction/.claude/projects/proj/conv.jsonl'
+    binder.notifyTranscriptPath('s1', conv)
+    timers.advance(100)
+    binder.registerRun('s1', null, 2_000)
+    expect(binder.getExactResumeTarget('s1')).toBeNull()
+    binder.notifyTranscriptPath('s1', conv)
+    timers.advance(100)
+    expect(binds).toHaveLength(2)
+  })
+})

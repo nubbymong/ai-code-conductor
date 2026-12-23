@@ -565,6 +565,15 @@ describe('logs2 IPC handlers', () => {
     expect(sidecar.writeNameSidecar).not.toHaveBeenCalled()
   })
 
+  // With Transcripts off the binder still knows the conversation; a name file is a Transcripts write, so none is made.
+  it('rename with no log service (Transcripts off) writes no name file beside a bound transcript', async () => {
+    supervisorPresent = false
+    exactPathForRename = 'C:\\p\\aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.jsonl'
+    await invoke(IPC.LOGS2_RENAME_SESSION, { sessionId: 's5', configLabel: 'Config A', customName: 'Auth Bug' })
+    expect(sidecar.writeNameSidecar).not.toHaveBeenCalled()
+    expect(sidecar.rememberSessionName).toHaveBeenCalledWith('s5', 'Auth Bug')
+  })
+
   it('a blank customName is the cleared signal (empty string, not the config label)', async () => {
     exactPathForRename = 'C:\\p\\aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.jsonl'
     await invoke(IPC.LOGS2_RENAME_SESSION, { sessionId: 's3', configLabel: 'Config A', customName: '' })
