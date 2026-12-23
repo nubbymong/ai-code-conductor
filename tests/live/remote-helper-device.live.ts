@@ -129,7 +129,7 @@ import * as os from 'os'
 import * as path from 'path'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
 import { nodeSshRunner, execArgv, sshEnv, newNonce, readScriptResult, runScript, afterHashLine, openScriptStream, type SshRunner, type SshTarget } from '../../src/main/remote-helper/ssh-exec'
-import { POST_CONNECT_CLI_WRAPPER, RemoteHelperPty, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, type RemoteLaunchPlan } from '../../src/main/remote-helper/session'
+import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_WRAPPER, RemoteHelperPty, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, type RemoteLaunchPlan } from '../../src/main/remote-helper/session'
 import { HolderConnection, openHolderLinks } from '../../src/main/session-helper/connection'
 import { HelperHealthCollector } from '../../src/main/helper-health'
 import { createMachineUsageReader } from '../../src/main/helper-usage'
@@ -1136,6 +1136,82 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     }
     await untilHost('the holder to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
   })
+
+  // 2.1.3-beta.43 (the zsh report, a Ctrl-C lost before the program has the terminal): a reading for what would
+  // mend it. zsh runs a trap only once its foreground job has ended unless TRAPS_ASYNC is set. Read on a machine
+  // whose login shell is zsh: SIGINT to the wrapper's shell alone, as in e2e-plain-7, with the wrapper as it is and
+  // with TRAPS_ASYNC set around the command, for a program that ends on Ctrl-C (sleep) and for one that answers it
+  // itself (it asks "really quit?" and reads the answer from the terminal). Read each time: whether the shell's stop
+  // ran at once, the program's process group, the terminal's foreground group and its state before and after, and,
+  // for the asking program, whether a Ctrl-C typed after it reaches the program and whether its answer does.
+  // Nothing is asserted of what the shell does: the reading decides whether the guard changes. Readings:
+  // ctrl-c-traps-async, and a line in the job's log.
+  it('zsh only: what TRAPS_ASYNC around a post-connect command would do when the shell alone gets the Ctrl-C, for a program that ends on it and for one that answers it itself (a reading)', async () => {
+    if (!machine.shell.endsWith('/zsh')) {
+      console.log(`Ctrl-C reading, TRAPS_ASYNC (${LEG.row.id}, ${LEG.os} ${LEG.arch}): not read, the login shell is ${machine.shell}`)
+      return
+    }
+    const asking = [
+      'trap \'printf "ASKED-really-quit "; IFS= read -r a; echo "ANSWER:[$a]"; [ "$a" = y ] && exit 130\' INT',
+      'echo "ASK:ready"',
+      'while :; do sleep 1; done',
+    ].join('\n')
+    sshRun('cat > "$HOME/aicc-e2e-ask.sh"', Buffer.from(`${asking}\n`))
+    const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+    // The patterns match the program's own command line only, never the shell that runs these pgreps.
+    const programs = [
+      { name: 'ends', command: 'echo "T12:$((6+6))"; sleep 115', ready: 'T12:12', pattern: '^sleep 115$', asks: false },
+      { name: 'asks', command: 'sh "$HOME/aicc-e2e-ask.sh"', ready: 'ASK:ready', pattern: '^sh /.*/aicc-e2e-[a]sk[.]sh$', asks: true },
+    ]
+    const stateOf = (pattern: string): string => sshRun(`s=$(pgrep -u "$(id -u)" -f -- "${pattern}" | head -n 1); [ -n "$s" ] || { echo none; exit 0; }; ps -o pid=,ppid=,pgid=,tpgid=,stat= -p "$s"`).out.trim()
+    const results: unknown[] = []
+    try {
+      for (const traps of ['as-it-is', 'traps-async'] as const) for (const program of programs) {
+        const id = `e2e-plain-8-${program.name}-${traps}`
+        const spec = remotePlainLaunchSpec(machine, plainTerminalOf(id, { postCommand: program.command }), {}, '~', 100, 30)
+        const argv = traps === 'as-it-is' ? spec.argv : spec.argv.map((a) => (a === POST_CONNECT_WRAPPER ? a.replace('eval "$aicc_post_connect"', 'setopt TRAPS_ASYNC; eval "$aicc_post_connect"; unsetopt TRAPS_ASYNC') : a))
+        if (traps === 'traps-async') expect(argv, 'the wrapper took the setopt').not.toEqual(spec.argv)
+        inUse = 1
+        const pty = new RemoteHelperPty({ appPtyId: id, machine, installId: machines.installId(), runner, spec: { ...spec, argv }, kind: 'away', log: sessionLog })
+        let out = ''
+        pty.onData((x) => { out += x })
+        try {
+          await until('the post-connect command to run', () => out.includes(program.ready))
+          await untilHost('the program to run on the host', `pgrep -u "$(id -u)" -f -- "${program.pattern}" | wc -l | tr -d ' '`, '1')
+          const before = stateOf(program.pattern)
+          const wrapper = /^\s*\d+\s+(\d+)\s/.exec(before)?.[1]
+          if (wrapper === undefined) throw new Error(`no shell read for the program: ${before}`)
+          sshRun(`kill -INT ${wrapper}`)
+          await pause(5000)
+          const stopAtOnce = !sshRun(`ps -ww -o args= -p ${wrapper}`).out.includes('aicc_post_connect')
+          const after = stateOf(program.pattern)
+          const shell = sshRun(`ps -o pid=,pgid=,tpgid=,stat= -p ${wrapper}`).out.trim()
+          let typed: { asked: boolean; answerReached: boolean; after: string } | null = null
+          if (program.asks) {
+            const from = out.length
+            pty.write('\x03')
+            await pause(3000)
+            const asked = out.slice(from).includes('ASKED-really-quit')
+            pty.write('n\r')
+            await pause(3000)
+            typed = { asked, answerReached: out.slice(from).includes('ANSWER:[n]'), after: stateOf(program.pattern) }
+          }
+          results.push({ traps, program: program.name, before, stopAtOnce, after, shell, typed })
+        } finally {
+          pty.kill()
+          await pty.ended
+          inUse = 0
+          if (OUT) fs.writeFileSync(path.join(OUT, `${id}.txt`), out)
+          sshRun(`pkill -KILL -u "$(id -u)" -f -- "${program.pattern}"; true`)
+        }
+        await untilHost('the holder to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l | tr -d ' '`, '0')
+      }
+    } finally {
+      sshRun('rm -f "$HOME/aicc-e2e-ask.sh"')
+    }
+    note('ctrl-c-traps-async', results)
+    console.log(`Ctrl-C reading, TRAPS_ASYNC (${LEG.row.id}, ${LEG.os} ${LEG.arch}): ${JSON.stringify(results)}`)
+  }, 600_000)
 
   // Recheck C2: `exit` in the post-connect command ends the
   // tab with its status, as it ends the usual path's connection; the stop
