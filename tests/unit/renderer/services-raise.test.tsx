@@ -401,7 +401,7 @@ describe('the Services part of the title bar', () => {
 describe('Slow now, from today\'s freezes (STAT40)', () => {
   const NOW = Date.UTC(2026, 11, 17, 9, 30, 0)
   const MIN = 60_000
-  const frz = (end: number, ms: number) => ({ at: end - ms, ms, kind: 'main' as const, what: 'readFileSync of state.json', short: 'readFileSync', report: 'report' })
+  const frz = (end: number, ms: number) => ({ at: end - ms, ms, kind: 'main' as const, report: 'report' })
   const slowSnap = (over: Partial<DiagnosticsSnapshot> = {}, state: ServiceState = 'listening') => snap({ capturedAt: NOW, freezes: [frz(NOW - 1_000, 20_000)], ...over }, state)
   beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(NOW) })
   afterEach(() => { vi.useRealTimers(); useSessionStore.setState({ activeSessionId: null }) })

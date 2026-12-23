@@ -142,9 +142,10 @@ export interface WatchdogMonitorSnapshot {
   sessions: WatchdogSessionMonitor[]
 }
 
-/** One freeze of today, as the Services panel lists it and its Copy report
- *  copies it (2.1.3-beta.34 freeze tracking; main's freeze-record.ts writes each to
- *  freezes.jsonl beside app.log). */
+/** One freeze of today, as the window reads it: Slow takes its time, length and
+ *  kind, and the Services panel's Copy report copies its text (2.1.3-beta.34
+ *  freeze tracking; main's freeze-record.ts writes each to freezes.jsonl beside
+ *  app.log). */
 export interface FreezeEntry {
   /** When it began (Date.now() time). */
   at: number
@@ -152,14 +153,7 @@ export interface FreezeEntry {
   ms: number
   /** 'main': the app's main process was held; 'window': the window did not answer. */
   kind: 'main' | 'window'
-  /** What was in flight, as the log line names it (the hover title and the
-   *  report keep it). */
-  what: string
-  /** What the Services list shows: the operations in flight, else the
-   *  slowest that overlapped with its time, else 'Not tracked'; 'Window' for
-   *  a window freeze. Data, never a sentence. */
-  short: string
-  /** The text "Copy report" puts on the clipboard. */
+  /** The text "Copy report" puts on the clipboard: it says what was in flight. */
   report: string
 }
 
@@ -208,7 +202,7 @@ export interface DiagnosticsSnapshot {
   services: ServiceHealth[]
   watchdog?: WatchdogMonitorSnapshot
   /** Today's freezes, oldest first: every build from 2.1.3-beta.40 (they were
-   *  betas only), for the Services list and for Slow in the title bar. */
+   *  betas only), for Copy report and for Slow in the title bar. */
   freezes?: FreezeEntry[]
   /** The last run's hang, when it left one: on every build. */
   hang?: HangNotice

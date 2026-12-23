@@ -33,7 +33,7 @@ const WEEK: WeekRow[] = [
   { cause: 'Not tracked', times: 4, ms: 5_900 },
   { cause: 'Utility tokenomics CPU', times: 7, ms: 7 * 3_600_000 },
 ]
-const FROZE = { at: T - 60_000, ms: 8_800, kind: 'main' as const, what: 'ipc session:save', short: 'ipc session:save', report: 'r2' }
+const FROZE = { at: T - 60_000, ms: 8_800, kind: 'main' as const, report: 'r2' }
 
 // Services v2 (#850): the week is one line, the week's own total (Times, Length) and one Copy that carries the week's
 // rows and then each of today's freezes with its report, the two texts the two tables had.

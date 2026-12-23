@@ -332,7 +332,7 @@ describe('Advanced: every item open, and the second column', () => {
   })
 
   it('Advanced is one column: the week\'s line below the two sections, none in Simple, and no block of the terminals, the Watchdog or events', async () => {
-    mockApi({ diag: { ...DIAG, weekTotal: { times: 3, ms: 9_000 }, freezes: [{ at: NOW - 60_000, ms: 8_800, kind: 'main', what: 'ipc session:save', short: 'ipc session:save', report: 'r1' }] } })
+    mockApi({ diag: { ...DIAG, weekTotal: { times: 3, ms: 9_000 }, freezes: [{ at: NOW - 60_000, ms: 8_800, kind: 'main', report: 'r1' }] } })
     const c = await render()
     expect(c.querySelector('[data-testid="services-week"]')).toBeNull()
     await click(c.querySelector('[data-testid="services-view-advanced"]'))

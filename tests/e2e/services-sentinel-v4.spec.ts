@@ -642,7 +642,7 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     test.setTimeout(60_000)
     await shut()
     const now = Date.now()
-    const freezes = [{ at: now - 3 * 60_000 - 24_000, ms: 24_000, kind: 'main', what: 'readFileSync of settings.json', short: 'readFileSync', report: 'froze 24 s' }]
+    const freezes = [{ at: now - 3 * 60_000 - 24_000, ms: 24_000, kind: 'main', report: 'froze 24 s' }]
     await slowRows({ freezes, weekTotal: { times: 1, ms: 24_000 } })
     await expect(pill().locator('.cap-word[data-on]')).toHaveText('Slow', { timeout: 15_000 })
     await expect(pill()).toHaveAttribute('title', 'Services: slow')
@@ -682,7 +682,7 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
       { 'machines:status': 20, 'serviceHealth:helpers': 20, 'machines:remote:state': 20 },
     )
     const now = Date.now()
-    const freezes = [{ at: now - 3 * 60_000 - 24_000, ms: 24_000, kind: 'main', what: 'readFileSync of settings.json', short: 'readFileSync', report: 'froze 24 s' }]
+    const freezes = [{ at: now - 3 * 60_000 - 24_000, ms: 24_000, kind: 'main', report: 'froze 24 s' }]
     await slowRows({ freezes, weekTotal: { times: 1, ms: 24_000 } })
     await expect(pill().locator('.cap-word[data-on]')).toHaveText('Slow', { timeout: 15_000 })
     await pill().click()

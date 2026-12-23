@@ -17,7 +17,7 @@ const MIN = 60_000
 
 /** A freeze that ENDED at `end` and held the app `ms`. */
 function frz(end: number, ms: number, kind: FreezeEntry['kind'] = 'main'): FreezeEntry {
-  return { at: end - ms, ms, kind, what: 'readFileSync of state.json', short: 'readFileSync', report: 'report' }
+  return { at: end - ms, ms, kind, report: 'report' }
 }
 
 describe('the numbers', () => {

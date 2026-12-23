@@ -387,7 +387,7 @@ describe('service registry: restart goes to whatever owns the row', () => {
 // 2.1.3-beta.34 (freeze tracking): today's freezes ride the same snapshot,
 // on betas only (main's source gives none on a stable build).
 describe('service registry: today\'s freezes', () => {
-  const F = { at: 1_000, ms: 6_000, kind: 'main' as const, what: 'ipc session:save', report: 'r' }
+  const F = { at: 1_000, ms: 6_000, kind: 'main' as const, report: 'r' }
   it('a list is carried as it is; none, an empty one or a source that throws leaves it out, and the rows still arrive', () => {
     expect(createServiceRegistry(sources({ freezes: () => [F] })).snapshot().freezes).toEqual([F])
     expect('freezes' in createServiceRegistry(sources()).snapshot()).toBe(false)

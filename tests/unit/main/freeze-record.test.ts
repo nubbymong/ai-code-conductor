@@ -248,7 +248,7 @@ describe('a freeze still being collected at the quit', () => {
   })
 })
 
-describe('the short form the Services list shows', () => {
+describe('the short form of a freeze for the week\'s causes', () => {
   const rec = (over: Partial<Parameters<typeof R.shortWhat>[0]>): Parameters<typeof R.shortWhat>[0] => ({
     v: 1, at: 'x', atMs: 1, kind: 'main', ms: 3_000, what: 'w', window: { unresponsive: false, unresponsiveMs: 0, longTasks: null }, poolwatch: null, app: 'a', ...over,
   })
