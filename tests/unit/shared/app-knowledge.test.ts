@@ -3869,7 +3869,10 @@ describe('right-click paste only on the input line', () => {
   it('the Settings help line for the copy and paste switch says the same, and no longer that any right-click pastes', () => {
     const settings = fs.readFileSync(path.join(__dirname, '../../../src/renderer/components/SettingsPage.tsx'), 'utf8')
     expect(settings).toContain('Select and right-click to copy, instead of the assistant taking the mouse')
-    expect(settings).toContain('With nothing selected, a right-click pastes on the input line only, and opens the menu anywhere else.')
+    expect(settings).toContain('With nothing selected, a right-click pastes on the input line and opens the menu anywhere else.')
+    // One sentence under the switch: that clicking to expand is off with it on is the guide's to say.
+    expect(settings).not.toContain('Clicking to expand')
+    expect(shortcuts()).toContain('select text and right-click to copy it. With it on, clicking to expand in Claude Code is off.')
     expect(settings).not.toContain('right-click with nothing selected to paste')
     expect(shortcuts()).toContain('That switch, Clickable question options, Disable background tasks and Start in PowerShell are for Claude Code, and a line under each says so: Codex takes the mouse itself, unless its own /tui is set to Scrollback (a right-click in its tab then follows the first switch), has no clickable answers and no such detach, and starts directly.')
   })

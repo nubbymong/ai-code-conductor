@@ -96,6 +96,15 @@ describe('Settings, Terminal: which assistants a switch reaches', () => {
     }
   })
 
+  it('each of the four switches has one help sentence at most, besides the line on who it reaches', async () => {
+    const card = await terminalCard()
+    for (const setting of SWITCHES) {
+      const help = Array.from(rowOf(card, setting).querySelectorAll<HTMLElement>('span.block:not([data-testid])'))
+      const sentences = help.flatMap((s) => s.textContent!.split(/\.(?:\s|$)/).filter(Boolean))
+      expect({ setting, one: help.length <= 1 && sentences.length <= 1 }).toEqual({ setting, one: true })
+    }
+  })
+
   it('the copy and paste switch says what it does, and saves the same key', async () => {
     const card = await terminalCard()
     const row = rowOf(card, 'classicTerminalCopyPaste')
