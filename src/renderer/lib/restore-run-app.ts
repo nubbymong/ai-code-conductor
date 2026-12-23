@@ -6,10 +6,10 @@
  *            (components/terminal/terminalSize.ts), so nothing is resized at the user's first click. No other way to start a CLI exists here.
  *   read     ready = the session has drawn at the tab's own size and its card has its status; or it cannot start by rule (Not started). Drawn:
  *            the spawn answered, its link is live and, for a session that runs a CLI, its first output has come. The screen the app before left,
- *            written at its holder's width (shared/replay-at-holder-size.ts), is not that output, nor is what comes while it is still being written:
- *            the program's own drawing, once it has the tab's size, is (2.1.3-beta.43, #877). What comes while it is written after main has stopped
- *            waiting for the tab's size (FIT_WAIT_MAX_MS) counts once the write ends. A terminal only tab waits too, when main says its start took
- *            over a held terminal, or it was sent such a screen.
+ *            written at its holder's width (shared/replay-at-holder-size.ts), is not that output, nor is anything before main says that screen is
+ *            over (all of it sent, and the tab's size gone to the program): the program's own drawing after that is (2.1.3-beta.43, #877). What
+ *            comes after that word while the screen is still being written counts once the write ends. A terminal only tab waits too, when main
+ *            says its start took over a held terminal, or it was sent such a screen.
  *            Status: only a session taken over whose card showed one before (hadStatus, markSavedForUpdate) is waited for; a tab that had none, a
  *            run that started anew and a terminal have none to wait for. A tab whose last start reached nothing is unreached; a start that opened
  *            a question for the user is an ask. A CLI tab that has printed nothing yet but whose machine main says has answered (a session-helper
@@ -35,7 +35,7 @@ import { useStartNowStore } from '../components/terminal/coveredPane'
 import { terminalSize } from '../components/terminal/terminalSize'
 import { hasSpawned, isTakenOver, onSpawned } from '../ptyTracker'
 import { shouldGateAccountChoice } from '../utils/sessionLaunch'
-import { FIT_WAIT_MAX_MS, readReplayAtHolderSize } from '../../shared/replay-at-holder-size'
+import { isReplayOver, readReplayAtHolderSize } from '../../shared/replay-at-holder-size'
 import { resolveLaunchAccount, launchStep, providerOffForLaunch, launchStepRunsHere } from '../utils/launchAccount'
 
 /** What the cover says of a session waiting for the user. */
@@ -50,9 +50,9 @@ export const ASK_WORDS = Object.freeze({
 const firstOutput = new Set<string>()
 /** The length of the replay a tab is about to be sent at its holder's size: the screen the app before left, at its width. */
 const oldScreenLength = new Map<string, number>()
-/** Tabs sent that screen, with when it came: they wait for what their program draws at their own width. */
-const redrawOwed = new Map<string, number>()
-/** Tabs whose program drew while that screen was still being written, after main had gone on without their size: back once the write ends. */
+/** Tabs sent that screen, and whether main has said it is over: they wait for what their program draws after that, at their own width. */
+const redrawOwed = new Map<string, boolean>()
+/** Tabs whose program drew after that word while the screen was still being written: back once the write ends. */
 const drewWhileWriting = new Set<string>()
 /** Whether a tab's own screen is drawn. */
 const drawn = (id: string): boolean => firstOutput.has(id) || (drewWhileWriting.has(id) && !terminalSize.replaying(id))
@@ -70,21 +70,23 @@ function listenForFirstOutput(id: string, onHeard?: () => void): void {
   if (onHeard) tellAtFirstOutput.set(id, onHeard)
   if (listening.has(id)) return
   // Heard with the output and before the tab's view hears it: main says it just before the replay it names.
-  const offReplay = window.electronAPI?.pty?.onReplayAtHolderSize?.(id, (said) => { const notice = readReplayAtHolderSize(said); if (notice) oldScreenLength.set(id, notice.length) })
+  const offReplay = window.electronAPI?.pty?.onReplayAtHolderSize?.(id, (said) => {
+    const notice = readReplayAtHolderSize(said)
+    if (notice) oldScreenLength.set(id, notice.length)
+    else if (isReplayOver(said) && redrawOwed.has(id)) redrawOwed.set(id, true)
+  })
   const off = window.electronAPI?.pty?.onData?.(id, (data) => {
     if (firstOutput.has(id)) return
     const old = oldScreenLength.get(id)
     if (old !== undefined) {
       oldScreenLength.delete(id)
-      if (data.length === old) { redrawOwed.set(id, Date.now()); return }
+      if (data.length === old) { redrawOwed.set(id, false); return }
     }
-    // Written at the old width still, so the tab's size has not gone to the session: not its drawing at its own, unless main has waited its
-    // time for that size and gone on without it, when what comes may be the only drawing there is.
-    const oldSince = redrawOwed.get(id)
-    if (oldSince !== undefined && terminalSize.replaying(id)) {
-      if (Date.now() - oldSince >= FIT_WAIT_MAX_MS) drewWhileWriting.add(id)
-      return
-    }
+    // Before main's word, what comes is the old screen still, or was drawn at its width. After it, the program may draw while the tab is
+    // still writing that screen, and nothing more: that counts once the write ends.
+    const over = redrawOwed.get(id)
+    if (over === false) return
+    if (over && terminalSize.replaying(id)) { drewWhileWriting.add(id); return }
     firstOutput.add(id)
     listening.get(id)?.()
     listening.delete(id)

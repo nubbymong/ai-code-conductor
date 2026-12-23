@@ -48,7 +48,7 @@
  * session's queue first is a send on another per-session channel that the
  * renderer orders against this output: the exit, the replay-at-holder-size
  * notice (the renderer matches the next chunk by its length, so that chunk
- * goes alone), the usual-path and plan-mode notes, and the SSH flow state.
+ * goes alone) and the word that ends it, the usual-path and plan-mode notes, and the SSH flow state.
  */
 import { ptyDataChannel } from '../shared/ipc-channels'
 import { getPtyIntegrityMonitor } from './services/pty-integrity-monitor'

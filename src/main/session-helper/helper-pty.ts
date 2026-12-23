@@ -58,7 +58,8 @@
  * writes it at that size and is fitted to the tab after it, and the holder
  * hears the tab's size only once the tab gives it after that fit, or
  * FIT_WAIT_MAX_MS later (2.1.3-beta.15, plan section C8 (planned for
- * beta.14)). Nothing waits for the tab to reach the holder's size (until
+ * beta.14)). The tab is told once when that replay is over (sayOldScreenOver,
+ * #877). Nothing waits for the tab to reach the holder's size (until
  * beta.43 a tab at another width waited 3 s for a size it never took, and was
  * written at the old one all the same), and the program draws once, for the
  * size the tab has. With no tab to tell
@@ -101,7 +102,7 @@ import { TERMINAL_SCROLLBACK_LINES } from '../../shared/terminal-scrollback'
 import { replayTail, rowsOf } from './replay-tail'
 import { ReplayQueryFilter } from './replay-queries'
 import { PTY_IO_FAILED_GRACE_MS, PTY_IO_FAILED_TEXT, guardPtyIo } from '../pty-input-guard'
-import { FIT_WAIT_MAX_MS, type ReplayAtHolderSize } from '../../shared/replay-at-holder-size'
+import { FIT_WAIT_MAX_MS, REPLAY_OVER, type ReplayAtHolderSize, type ReplayOver } from '../../shared/replay-at-holder-size'
 import { TMUX_WHEEL_EXIT_KEY } from '../../shared/tmux-wheel'
 import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
 import type { HeldLinkState, HeldReconnectAnswer } from '../../shared/held-link'
@@ -339,7 +340,7 @@ export { FIT_WAIT_MAX_MS }
  * the PTY handlers send it on the tab's own channel, to the window its output
  * goes to (ipc/pty-handlers.ts). Answers whether the tab could be told.
  */
-export type ReplayAtHolderSizeNotice = (sessionId: string, notice: ReplayAtHolderSize) => boolean
+export type ReplayAtHolderSizeNotice = (sessionId: string, notice: ReplayAtHolderSize | ReplayOver) => boolean
 let replayAtHolderSizeNotice: ReplayAtHolderSizeNotice | undefined
 
 /** Set once by the PTY handlers, with the app's window, for every terminal
@@ -590,6 +591,8 @@ export class HelperPty implements IPty {
    *  gives once the replay is written and it is fitted; FIT_WAIT_MAX_MS at
    *  most (endFitWait). */
   private fitWait: ReturnType<typeof setTimeout> | undefined
+  /** The offset that replay ends at, from when the tab is told of it until it is told the replay is over. */
+  private oldScreenEnd: number | undefined
   /** Bytes at the replay's very start that continue a character cut in half
    *  are dropped: at most this many more. */
   private cutBytes = 0
@@ -1368,7 +1371,7 @@ export class HelperPty implements IPty {
     const text = held.parts.join('')
     // The tab is at another size than the holder's: shown at the holder's
     // size, which the tab's terminal takes for it.
-    const at = this.replayAt
+    const at = this.replayAt && { ...this.replayAt, end: held.end }
     this.replayAt = undefined
     // A whole replay left nothing out: shown as it is.
     if (held.whole) {
@@ -1429,10 +1432,11 @@ export class HelperPty implements IPty {
    * the terminal goes on, what is held for it then waits for the tab's
    * size (fitWait). A tab that could not be told is shown it as it comes.
    */
-  private showReplay(text: string, at: { cols: number; rows: number } | undefined): void {
+  private showReplay(text: string, at: { cols: number; rows: number; end: number } | undefined): void {
     if (at) {
       let told = false
       try { told = replayAtHolderSizeNotice?.(this.label, { cols: at.cols, rows: at.rows, length: text.length }) === true } catch { /* no window: shown as it comes */ }
+      if (told) this.oldScreenEnd = at.end
       // Attached or still attaching: a replay in before its attach is settled waits for the fit just the same, so no size goes to the holder with it.
       if (told && this.conn && !this.ending && !this.exited && !this.replaced && !this.released) {
         clearTimeout(this.fitWait)
@@ -1440,6 +1444,17 @@ export class HelperPty implements IPty {
       }
     }
     this.show(text)
+  }
+
+  /**
+   * Says once that the replay written at the holder's size is over (2.1.3-beta.43, #877), so the window counts what comes after as the
+   * program's own: all of it has been sent, and the tab's size has gone out. `gone`: this terminal is over, so no more of it can come.
+   */
+  private sayOldScreenOver(gone = false): void {
+    const end = this.oldScreenEnd
+    if (end === undefined || (!gone && (this.offset < end || this.sizeChanged || this.redraw))) return
+    this.oldScreenEnd = undefined
+    try { replayAtHolderSizeNotice?.(this.label, REPLAY_OVER) } catch { /* no window */ }
   }
 
   /**
@@ -1496,6 +1511,7 @@ export class HelperPty implements IPty {
       // leaves the holder's size unknown, so the attach again sends the tab's.
       this.sizeChanged = false
       conn.request({ t: 'term.resize', cols, rows }).catch(() => { if (conn.isClosed) this.sizeChanged = true })
+      this.sayOldScreenOver()
       return
     }
     // The holder's size differs from the tab's until the second half: an
@@ -1510,6 +1526,7 @@ export class HelperPty implements IPty {
       // tab's (the request fails before the close attaches again).
       this.sizeChanged = false
       conn.request({ t: 'term.resize', cols: this.size.cols, rows: this.size.rows }).catch(() => { if (conn.isClosed) this.sizeChanged = true })
+      this.sayOldScreenOver()
     }, REDRAW_BACK_MS)
   }
 
@@ -1554,6 +1571,7 @@ export class HelperPty implements IPty {
       } else if (text) this.show(text)
       // After the held text, never before it.
       if (this.redraw) this.redrawOnce(conn)
+      this.sayOldScreenOver()
     })
     conn.on('exit', (code: number | null) => {
       if (this.conn !== conn || this.exited) return
@@ -1801,6 +1819,7 @@ export class HelperPty implements IPty {
     const conn = this.conn
     if (!conn) return
     conn.request({ t: 'term.resize', cols: this.size.cols, rows: this.size.rows }).catch(() => { /* the next resize tries again */ })
+    this.sayOldScreenOver()
   }
 
   private setDetached(): void {
@@ -2101,6 +2120,7 @@ export class HelperPty implements IPty {
     this.stopRedraw()
     this.flushDecoder()
     this.endQueries()
+    this.sayOldScreenOver(true)
     this.closeRetry()
     this.sayLink('none')
     this.exitEmitter.fire(signal === undefined ? { exitCode } : { exitCode, signal })

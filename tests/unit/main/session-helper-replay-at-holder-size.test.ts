@@ -430,6 +430,8 @@ describe("a tab at another size than its holder's: the replay is written at the 
     await settle(() => r.sent.length === 1, 'the redraw')
     expect(r.told()).toHaveLength(1)
     expect(sizes(r)).toEqual([{ cols: 93, rows: 26 }])
+    await vi.advanceTimersByTimeAsync(300)
+    await settle(() => r.sent.length === 2, "the redraw's second half")
     expect(r.over()).toEqual([])
   }))
 })
