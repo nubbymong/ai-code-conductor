@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-23T11:13:23.533Z",
-  "head": "bec8ccd7d5238e4fed280c235ec8737111b89927",
-  "tree": "41812598b662632dd9b76c5341f1123bc3c64726",
+  "generatedAt": "2026-12-23T11:42:12.498Z",
+  "head": "3830134ea702da9147b5ecddb3e8c9329b73375b",
+  "tree": "75f5f3600c455de9874caacace4879971d68c0ca",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6282,
-  "excludedFileCount": 1161,
-  "scannedFileCount": 5121,
+  "trackedFileCount": 6286,
+  "excludedFileCount": 1162,
+  "scannedFileCount": 5124,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -9962,7 +9962,7 @@
         "P05",
         "P13"
       ],
-      "lineCount": 3
+      "lineCount": 5
     },
     {
       "path": "tests/unit/renderer/restore-run-wiring.test.ts",
@@ -10340,7 +10340,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 213
+      "lineCount": 216
     },
     {
       "path": "tests/unit/renderer/terminalview-console-repaint.test.tsx",
