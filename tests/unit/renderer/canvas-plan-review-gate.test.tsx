@@ -27,6 +27,7 @@ const { planApproveBlock, decisionLabels, deliverAgentMarker } = await import('.
 const { useCanvasReviewStore } = await import('../../../src/renderer/stores/canvasReviewStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
+const { setupCodexMarkerNoticeListener, _resetCodexMarkerNoticesForTest } = await import('../../../src/renderer/stores/codexMarkerNoticeStore')
 
 const SID = 'session-1'
 const CID = 'canvas-a'
@@ -466,6 +467,37 @@ describe('the agent marker leaves through the queue', () => {
     } finally {
       useSessionStore.setState({ sessions: before })
       usePasteHintStore.setState({ hints: {}, notices: {}, held: {}, queued: {} })
+      delete api.canvas.agentMarker
+    }
+  })
+
+  // #880: the window's own word for a queued note and main's later "over" must have one key (the line and the canvas),
+  // or nothing takes the word away. Mutant: the panel leaves the canvas out of its own word.
+  it('a queued note\'s word goes when main says that note is over', async () => {
+    const api = (globalThis as any).window.electronAPI
+    const kept = { undelivered: api.canvas.onAgentMarkerUndelivered, waiting: api.canvas.onAgentMarkerWaiting }
+    let mainSays: (word: unknown) => void = () => {}
+    api.canvas.agentMarker = vi.fn(async () => ({ delivery: 'queued' }))
+    api.canvas.onAgentMarkerUndelivered = () => () => {}
+    api.canvas.onAgentMarkerWaiting = (cb: (word: unknown) => void) => { mainSays = cb; return () => {} }
+    _resetCodexMarkerNoticesForTest()
+    setupCodexMarkerNoticeListener()
+    const before = useSessionStore.getState().sessions
+    useSessionStore.setState({ sessions: [{ id: SID, label: 'a', provider: 'codex', sessionType: 'local', createdAt: 1 } as never] })
+    usePasteHintStore.setState({ hints: {}, notices: {}, held: {}, queued: {} })
+    try {
+      const line = `Review R1 · 1 note · canvas ${CID}`
+      deliverAgentMarker(SID, CID, line)
+      await new Promise((r) => setTimeout(r, 0))
+      expect(usePasteHintStore.getState().notices[SID]).toMatchObject({ text: 'Waiting for Codex' })
+      mainSays({ sessionId: SID, line, canvasId: CID, over: true })
+      expect(usePasteHintStore.getState().notices[SID]).toBeUndefined()
+    } finally {
+      useSessionStore.setState({ sessions: before })
+      usePasteHintStore.setState({ hints: {}, notices: {}, held: {}, queued: {} })
+      _resetCodexMarkerNoticesForTest()
+      api.canvas.onAgentMarkerUndelivered = kept.undelivered
+      api.canvas.onAgentMarkerWaiting = kept.waiting
       delete api.canvas.agentMarker
     }
   })

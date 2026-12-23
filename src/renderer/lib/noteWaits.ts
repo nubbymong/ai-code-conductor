@@ -9,7 +9,7 @@ export const waitingNotes = new Map<string, Set<string>>()
 
 /** #880: a note held until the session's turn ends says so in its tab at once; `over`, once it was typed or dropped,
  *  takes that word away, unless another note of the tab still waits. */
-export function sayNoteWaits(sessionId: string, note: { line: string; canvasId?: string }, over = false): void {
+export function sayNoteWaits(sessionId: string, note: { line: string; canvasId: string | undefined }, over = false): void {
   const notes = waitingNotes.get(sessionId) ?? new Set<string>()
   const key = JSON.stringify([note.canvasId, note.line])
   if (over) {

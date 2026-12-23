@@ -78,7 +78,7 @@ export function setupCodexMarkerNoticeListener(): void {
   if (typeof subscribe !== 'function') return
   listening = true
   // #880: the door that types a note found a turn on screen (a tab that sends no turn events).
-  window.electronAPI?.canvas?.onAgentMarkerWaiting?.((word) => sayNoteWaits(word.sessionId, word, word.over))
+  window.electronAPI?.canvas?.onAgentMarkerWaiting?.((word) => sayNoteWaits(word.sessionId, { line: word.line, canvasId: word.canvasId }, word.over))
   subscribe((raw) => {
     const notice = parseMarkerUndelivered(raw)
     if (!notice) return
