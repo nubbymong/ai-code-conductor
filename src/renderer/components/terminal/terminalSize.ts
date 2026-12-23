@@ -99,7 +99,7 @@ export interface TerminalSizes {
   /** A held terminal's replay: drawn at its holder's size, then at the rule's. */
   drawAt(id: string, at: { cols: number; rows: number }, write: (parsed: () => void) => void): void
   /** Tell main a size: the one place of the window that does. The rows-only nudges use it with the terminal's own columns. */
-  send(id: string, cols: number, rows: number): void
+  send(id: string, cols: number, rows: number, nudge?: boolean): void
   /** The size main was last told for `id`. */
   sent(id: string): { cols: number; rows: number } | undefined
   /** The columns the rule gives the tab `id`'s terminals on screen, or null before the first measure. */
@@ -238,9 +238,11 @@ export function createTerminalSize(opts: { idle?: (step: () => void) => () => vo
     const s = lastSent.get(id)
     return !s || (s.cols === cols && s.rows === rows)
   }
-  const send = (id: string, cols: number, rows: number): void => {
+  const send = (id: string, cols: number, rows: number, nudge?: boolean): void => {
     lastSent.set(id, { cols, rows })
-    window.electronAPI.pty.resize(id, cols, rows)
+    // A nudge is no size of the tab's terminal: main's copy of what the tab was sent keeps the terminal's (#848).
+    if (nudge) window.electronAPI.pty.resize(id, cols, rows, true)
+    else window.electronAPI.pty.resize(id, cols, rows)
   }
   /** Main is told the terminal's size, where it differs from what it was told (or `even` so). */
   const sendTerm = (e: Entry, even = false): void => {

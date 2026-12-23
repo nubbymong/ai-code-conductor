@@ -1740,7 +1740,7 @@
   {
    "file": "src/renderer/components/LogsButton.tsx",
    "in": "dimTitle",
-   "asks": "case 'ssh': { const where = machineName || remoteHost return where ? `${where}: not read` : 'Not read' }",
+   "asks": "case 'ssh': return transcriptsNotRead(machineName, remoteHost)",
    "entry": "K11",
    "why": "The Transcripts button’s tooltip for a session on another machine says the transcript is not read and names the machine; a local session’s says what its transcript has. A listed difference: transcripts are missing for a machine (D25)."
   },

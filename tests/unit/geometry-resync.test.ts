@@ -52,6 +52,14 @@ describe('createGeometryResync', () => {
     expect(h.calls).toEqual(['resize 120x39', 'resize 120x40', 'refresh', 'settleStrong'])
   })
 
+  it('says the shrink is a nudge and the restore is not, so the copy of the sent text keeps the real size (#848)', () => {
+    const said: Array<[number, boolean]> = []
+    const h = harness({ resizePty: (_c, r, nudge) => { said.push([r, !!nudge]) } })
+    h.resync.fire()
+    h.firePending()
+    expect(said).toEqual([[39, true], [40, false]])
+  })
+
   it('re-reads geometry at restore time — a user resize inside the window wins', () => {
     const h = harness()
     h.resync.fire()

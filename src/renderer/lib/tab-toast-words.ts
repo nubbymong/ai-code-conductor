@@ -77,6 +77,9 @@ export const TOAST_WORDS = {
    *  text for the clipboard that the app did not take. Once in a tab; its hover
    *  is COPY_NOT_TAKEN_WHY. */
   copyNotTaken: 'Copy not taken',
+  /** #848: the earlier lines of a terminal are being read, and they could not be. */
+  loading: 'Loading',
+  earlierNotRead: 'Earlier lines not read',
 } as const
 
 /** The hover of "Copy not taken": when a program's copy is taken. */

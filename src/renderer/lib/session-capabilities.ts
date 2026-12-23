@@ -86,6 +86,12 @@ export interface SessionCapabilities {
 
 const AGENT_NAMES: Record<AgentId, string> = { claude: 'Claude', codex: 'Codex' }
 
+/** Why a session on another machine shows nothing of its transcripts: its machine, not read. */
+export function transcriptsNotRead(machineName?: string, remoteHost?: string): string {
+  const where = machineName || remoteHost
+  return where ? `${where}: not read` : 'Not read'
+}
+
 export function sessionCapabilities(session: CapabilitySource | null | undefined, machineName?: string): SessionCapabilities {
   const provider: AgentId = session?.provider === 'codex' ? 'codex' : 'claude'
   const shellOnly = !!session?.shellOnly

@@ -33,7 +33,8 @@ export interface GeometryResyncDeps {
    *  land inside the shrink window, and restoring a stale capture would stomp
    *  it (see the post-resume nudge's identical rule). */
   getGeometry: () => { cols: number; rows: number }
-  resizePty: (cols: number, rows: number) => void
+  /** `nudge`: a size sent only to make the program draw again. */
+  resizePty: (cols: number, rows: number, nudge?: boolean) => void
   /** Repaint every row of the live viewport. */
   refresh: () => void
   /** The atlas-clearing settle sweep, for GPU-side stale cells. */
@@ -67,7 +68,7 @@ export function createGeometryResync(deps: GeometryResyncDeps): GeometryResync {
     const { cols, rows } = deps.getGeometry()
     if (cols <= 0 || rows <= 2) return false
     shrunkFrom = { cols, rows }
-    deps.resizePty(cols, rows - 1)
+    deps.resizePty(cols, rows - 1, true)
     restoreTimer = setTimer(() => {
       restoreTimer = null
       shrunkFrom = null

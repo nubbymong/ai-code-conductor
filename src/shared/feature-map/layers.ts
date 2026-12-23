@@ -8,6 +8,7 @@ export const LAYERS = [
   { id: 'machines', name: 'Machines', where: 'the Machines page: a card for each machine, and the bar that opens on it' },
   { id: 'accounts', name: 'Accounts', where: 'the Accounts page: a card for each account, and the bar that opens on it' },
   { id: 'status-strip', name: 'Status strip', where: "the strip under a session's terminal: its account, mode, model and meters" },
+  { id: 'terminal', name: 'Terminal', where: "a session's terminal, where its program's text is" },
 ] as const
 
 export type LayerId = (typeof LAYERS)[number]['id']

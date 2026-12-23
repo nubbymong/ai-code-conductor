@@ -2,7 +2,7 @@ import React from 'react'
 import { useLogsStore } from '../stores/useLogsStore'
 import { toggleAltPane } from '../stores/altPane'
 import { useSettingsStore } from '../stores/settingsStore'
-import type { LogsEmptyReason } from '../lib/session-capabilities'
+import { transcriptsNotRead, type LogsEmptyReason } from '../lib/session-capabilities'
 
 interface Props {
   sessionId: string
@@ -24,10 +24,7 @@ interface Props {
 const dimTitle = (reason: LogsEmptyReason, machineName?: string, remoteHost?: string): string => {
   switch (reason) {
     case 'shell-only': return 'Transcripts — nothing to show here: a shell has no transcript'
-    case 'ssh': {
-      const where = machineName || remoteHost
-      return where ? `${where}: not read` : 'Not read'
-    }
+    case 'ssh': return transcriptsNotRead(machineName, remoteHost)
   }
 }
 

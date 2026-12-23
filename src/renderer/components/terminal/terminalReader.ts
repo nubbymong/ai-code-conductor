@@ -376,7 +376,8 @@ export function createEarlierReader(host: EarlierHost): EarlierReader {
       if (drawn !== d) return
       const buf = d.term.buffer.active
       if (buf.viewportY < buf.baseY) above = true
-      else if (above) { close(); return }
+      // Back at its bottom: it is let go of, and the live one shows its own.
+      else if (above) { host.live.scrollToLine(host.live.buffer.normal.baseY); close(); return }
       if (atTop !== (buf.viewportY === 0)) { atTop = !atTop; host.changed() }
     })
     atTop = d.term.buffer.active.viewportY === 0

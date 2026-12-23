@@ -762,3 +762,11 @@ describe('the size main was last told', () => {
     expect([sizes.sent('t2'), sizes.sent('t1')]).toEqual([undefined, { cols: 238, rows: 27 }])
   })
 })
+
+describe('a nudge is marked, a size is not (#848)', () => {
+  it('passes the mark only for a nudge', () => {
+    sizes.send('s-1', 80, 23, true)
+    sizes.send('s-1', 80, 24)
+    expect(sent.mock.calls).toEqual([['s-1', 80, 23, true], ['s-1', 80, 24]])
+  })
+})

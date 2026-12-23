@@ -436,7 +436,8 @@ describe('when it is asked for and let go', () => {
       expect(t.made.at(-1)!.disposed).toBe(true)
       expect(t.state.open).toBeNull()
       expect(t.state.requests).toBe(i)
-      t.live.scrollToBottom()
+      // The live one is at its bottom, where the reader was let go of.
+      expect(t.live.buffer.normal.viewportY).toBe(t.live.buffer.normal.baseY)
     }
     t.release()
   })
