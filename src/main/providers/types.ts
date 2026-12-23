@@ -1603,7 +1603,7 @@ export interface SessionRunScreen {
    *  caller named one. A rule that reads the screen answers whether it was
    *  delivered, waiting up to `readyWaitMs`; a rule that holds the line for
    *  later answers nothing and tells the canvas itself. */
-  marker?(sessionId: string, line: string, opts: { readyWaitMs: number; canvasId?: string }, typing: RunScreenTyping): void | Promise<SubmitTextResult>
+  marker?(sessionId: string, line: string, opts: { readyWaitMs: number; canvasId?: string; onWaiting?: () => void }, typing: RunScreenTyping): void | Promise<SubmitTextResult>
   /** Ask Conductor's question (askQuestion, handOffAskQuestion), for a
    *  session that launched as Ask, waiting up to `readyWaitMs` for the
    *  ready, empty composer; `removed` is told how many characters were taken

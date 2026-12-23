@@ -31,11 +31,7 @@ import {
 import { PAGE_REPORTED_MARK, PAGE_REPORTED_TITLE } from '../canvas/page-reported'
 import { useCanvasStore } from '../stores/canvasStore'
 import { useExcalidrawStore } from '../stores/excalidrawStore'
-import { useSessionStore } from '../stores/sessionStore'
-import { usePasteHintStore } from '../stores/pasteHintStore'
-import { TOAST_MS, waitingFor } from '../lib/tab-toast-words'
-import { waitingName } from '../lib/commandBroadcast'
-import { tabRunStamp } from './TabToast'
+import { sayNoteWaits } from '../stores/codexMarkerNoticeStore'
 import { imageFileFromClipboard, pastedImageToPng } from '../utils/canvasPasteImage'
 import { DismissButton } from './ui/DismissButton'
 
@@ -253,13 +249,6 @@ export function deliverAgentMarker(sessionId: string, canvasId: string, line: st
     }
     window.electronAPI?.pty?.write?.(sessionId, line + '\r')
   } catch { /* a marker is never worth an exception in the submit path */ }
-}
-
-/** #880: a note main holds until the session's turn ends says so in its tab at once. */
-function sayNoteWaits(sessionId: string): void {
-  const session = useSessionStore.getState().sessions.find((s) => s.id === sessionId)
-  if (!session) return
-  usePasteHintStore.getState().notify(sessionId, { text: waitingFor(waitingName([session], [sessionId])), tone: 'info', ms: TOAST_MS.paste, origin: 'note', run: tabRunStamp(session), untilSeen: true })
 }
 
 /**

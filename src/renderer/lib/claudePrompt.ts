@@ -196,7 +196,7 @@ export function answerClaudeMarkerAsk(raw: unknown, deps: ClaudePromptDeps = def
   if (typedMarkers.has(key)) return { requestId, ok: true }
   if (ask.mode === 'probe') {
     const refusal = markerRefusal(ask.sessionId, deps)
-    return refusal ? { requestId, ok: false, reason: refusal } : { requestId, ok: true }
+    return refusal ? { requestId, ok: false, reason: refusal, ...(refusal.startsWith(CLAUDE_BUSY_NOW) ? { turn: true } : {}) } : { requestId, ok: true }
   }
   // One read of the screen decides it (the refusal and its why), and the
   // line is written on it at once: nothing runs between the read and the

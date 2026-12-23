@@ -1,5 +1,10 @@
 import { create } from 'zustand'
 import type { CanvasMarkerUndelivered, SubmitNotDeliveredReason } from '../../shared/types'
+import { useSessionStore } from './sessionStore'
+import { usePasteHintStore } from './pasteHintStore'
+import { TOAST_MS, waitingFor } from '../lib/tab-toast-words'
+import { waitingName } from '../lib/commandBroadcast'
+import { tabRunStamp } from '../components/TabToast'
 
 /**
  * Filed Agent Canvas reviews and verdicts a session did not get (WP2 PR 4,
@@ -68,6 +73,13 @@ export const useCodexMarkerNoticeStore = create<MarkerNoticeState>((set) => ({
   }),
 }))
 
+/** #880: a note held until the session's turn ends says so in its tab at once. */
+export function sayNoteWaits(sessionId: string): void {
+  const session = useSessionStore.getState().sessions.find((s) => s.id === sessionId)
+  if (!session) return
+  usePasteHintStore.getState().notify(sessionId, { text: waitingFor(waitingName([session], [sessionId])), tone: 'info', ms: TOAST_MS.paste, origin: 'note', run: tabRunStamp(session), untilSeen: true })
+}
+
 let listening = false
 
 /** Listen for main's pushes, once for the renderer's life. Idempotent. */
@@ -76,6 +88,8 @@ export function setupCodexMarkerNoticeListener(): void {
   const subscribe = window.electronAPI?.canvas?.onAgentMarkerUndelivered
   if (typeof subscribe !== 'function') return
   listening = true
+  // #880: the door that types a note found a turn on screen (a tab that sends no turn events).
+  window.electronAPI?.canvas?.onAgentMarkerWaiting?.(sayNoteWaits)
   subscribe((raw) => {
     const notice = parseMarkerUndelivered(raw)
     if (notice) useCodexMarkerNoticeStore.getState().add(notice)

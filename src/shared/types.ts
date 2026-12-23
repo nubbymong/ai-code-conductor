@@ -1025,6 +1025,8 @@ export interface ClaudeMarkerAnswer {
   takes?: boolean
   /** A 'read' only (#880): the prompt holds unsent text. */
   draft?: boolean
+  /** A 'probe' not ok (#880): a running turn is what holds the line. */
+  turn?: boolean
 }
 
 /** Whether a session's launch had the Agent Canvas and vision skills in its

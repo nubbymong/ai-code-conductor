@@ -262,7 +262,7 @@ async function sendClaudePrompt(sessionId: string, text: string, opts: { enterDe
  * probe reads it, and a type reads it again and types the line only while it
  * still reads Claude Code's ready, empty prompt (holderMarkerReader).
  */
-function holdClaudeMarker(sessionId: string, line: string, canvasId: string | undefined, typing: RunScreenTyping): void {
+function holdClaudeMarker(sessionId: string, line: string, canvasId: string | undefined, typing: RunScreenTyping, waiting?: () => void): void {
   const owed = typing.owedWrite
   const enter: ClaudeMarkerEnter | undefined = !typing.wholeWrites
     ? undefined
@@ -278,7 +278,7 @@ function holdClaudeMarker(sessionId: string, line: string, canvasId: string | un
         return true
       }
   const reader = typing.heldScreen ? holderMarkerReader(line, typing, enter !== undefined) : undefined
-  queueClaudeMarkerLine(sessionId, line, () => typing.live(), canvasId, enter, reader)
+  queueClaudeMarkerLine(sessionId, line, () => typing.live(), canvasId, enter, reader, waiting)
 }
 
 /** Why Claude Code's prompt on a holder's screen does not read ready and
@@ -308,7 +308,8 @@ async function holderNotReady(read: () => Promise<HeldScreenRows>): Promise<stri
  */
 export function holderMarkerReader(line: string, typing: RunScreenTyping, enterApart: boolean): ClaudeMarkerReader {
   const read = typing.heldScreen
-  const answer = (ok: boolean, reason?: string): ClaudeMarkerAnswer => ({ requestId: 'held-screen', ok, ...(reason !== undefined ? { reason } : {}) })
+  // A reason starts with the screen's word: 'busy' is a running turn.
+  const answer = (ok: boolean, reason?: string): ClaudeMarkerAnswer => ({ requestId: 'held-screen', ok, ...(reason !== undefined ? { reason } : {}), ...(reason?.startsWith('busy ') ? { turn: true } : {}) })
   const notReady = async (): Promise<string | null | undefined> => {
     if (!read || !typing.live()) return undefined
     try { return await holderNotReady(read) } catch { return undefined }
@@ -713,7 +714,7 @@ export const CLAUDE_RUN_SCREEN: SessionRunScreen & Required<PromptRefusalReader>
   // a member of SessionRunScreen (providers/types.ts): read where a run
   // screen has it.
   promptRefusal: (sessionId: string, typing: RunScreenTyping) => claudePromptRefusal(sessionId, typing),
-  marker: (sessionId, line, opts, typing) => holdClaudeMarker(sessionId, line, opts.canvasId, typing),
+  marker: (sessionId, line, opts, typing) => holdClaudeMarker(sessionId, line, opts.canvasId, typing, opts.onWaiting),
   // A held session's placeholder on its holder's screen (2.1.3-beta.21; every
   // held tab's from 2.1.3-beta.31), else on its terminal view.
   clipboard: (sessionId, key, sentence, opts, typing) => claudeClipboard(sessionId, key, sentence, opts, typing),

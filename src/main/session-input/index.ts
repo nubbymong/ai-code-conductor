@@ -683,7 +683,7 @@ export function pasteFromClipboard(sessionId: string, key: string, sentence: str
  * not delivered (the session gone), so its canvas is told; so does a session
  * whose provider has no marker member, with one log line, and nothing typed.
  */
-export function submitMarker(sessionId: string, line: string, canvasId?: string): void | Promise<SubmitTextResult> {
+export function submitMarker(sessionId: string, line: string, canvasId?: string, onWaiting?: () => void): void | Promise<SubmitTextResult> {
   const run = port().run(sessionId)
   if (!run) {
     logInfo(`[canvas-marker] ${sessionId}: no running session, so a marker was not typed`)
@@ -694,7 +694,7 @@ export function submitMarker(sessionId: string, line: string, canvasId?: string)
     notTaken(sessionId, 'a canvas marker')
     return Promise.resolve({ delivered: false, reason: 'session-gone' })
   }
-  return screen.marker(sessionId, line, { readyWaitMs: MARKER_FALLBACK_FLUSH_MS, ...(canvasId !== undefined ? { canvasId } : {}) }, typingFor(sessionId, run))
+  return screen.marker(sessionId, line, { readyWaitMs: MARKER_FALLBACK_FLUSH_MS, ...(canvasId !== undefined ? { canvasId } : {}), ...(onWaiting ? { onWaiting } : {}) }, typingFor(sessionId, run))
 }
 
 /**

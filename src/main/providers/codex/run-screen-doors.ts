@@ -138,9 +138,9 @@ export function codexDoorMembers(base: CodexScreenPrimitives): Required<Pick<Ses
      *  its Enter (PB3). While a turn runs it waits for the turn to end, as a
      *  Claude Code session's does, and that time does not count in the marker
      *  queue's own fallback bound (2.1.3-beta.42, #851). */
-    marker(sessionId: string, line: string, opts: { readyWaitMs: number }): Promise<SubmitTextResult> {
+    marker(sessionId: string, line: string, opts: { readyWaitMs: number; onWaiting?: () => void }): Promise<SubmitTextResult> {
       // The primitive answers a session whose screen it does not read itself (review A-8).
-      return base.submit(sessionId, line, { readyWaitMs: opts.readyWaitMs, whileWorking: 'after' })
+      return base.submit(sessionId, line, { readyWaitMs: opts.readyWaitMs, whileWorking: 'after', ...(opts.onWaiting ? { onWaiting: opts.onWaiting } : {}) })
     },
     /** Ask Conductor's question (WP2 PR 4, P4.3, row 53): the characters
      *  Codex's prompt would drop are removed first and `removed` told how
