@@ -322,6 +322,38 @@ describe('its bounds', () => {
   }, 120_000)
 })
 
+describe('the first question\'s part of the copy', () => {
+  const FIRST = 2 * 1024 * 1024
+  const view = (id: string): string => copyOf(id, false)!.parts.map((p) => p.text).join('')
+
+  it('the newest 2 MiB in whole blocks, at a line\'s start, packed or not; the whole copy when it is no more than that', async () => {
+    const id = tab()
+    const chunks: string[] = []
+    for (let i = 0, sent = 0; sent < 3 * FIRST; i++) { const c = `line ${i} ${'x'.repeat(200)}\r\n`; chunks.push(c); sent += c.length; copyOutput(id, c) }
+    const before = view(id)
+    await copyPackedForTest()
+    const got = view(id)
+    expect(got).toBe(before)
+    expect(got.length).toBeLessThanOrEqual(FIRST)
+    expect(got.length).toBeGreaterThan(FIRST - 2 * COPY_BLOCK_BYTES)
+    expect(got.startsWith('line ')).toBe(true)
+    expect(chunks.join('').endsWith(got)).toBe(true)
+    expect(all(id)).toBe(chunks.join(''))
+    const small = tab()
+    copyOutput(small, 'a\r\nb\r\n')
+    expect(view(small)).toBe('a\r\nb\r\n')
+  })
+
+  it('says the alternate screen as it was where its text starts, and the copy\'s word for all of it', () => {
+    const id = tab()
+    copyOutput(id, '\x1b[?1049hfull screen\r\n')
+    for (let i = 0; i < 40; i++) copyOutput(id, `${'p'.repeat(COPY_BLOCK_BYTES - 2)}\r\n`)
+    expect(copyOf(id, false)!.alternate).toBe(true)
+    expect(copyOf(id, true)!.alternate).toBe(false)
+    expect(copyOf(id, false)!.word).toBe('whole')
+  })
+})
+
 describe('a full or closed block is held packed', () => {
   const text = (n: number): string => `row ${n} ${'the same words again and again '.repeat(40)}\r\n`
 

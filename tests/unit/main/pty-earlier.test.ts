@@ -60,7 +60,7 @@ const { copyOf, releaseCopy, COPY_BLOCK_BYTES } = await import('../../../src/mai
 registerPtyHandlers(() => win as never)
 
 const fromApp = { sender: webContents, senderFrame: mainFrame }
-const ask = (id: unknown, e: unknown = fromApp): void => { H.on.get('pty:earlier')!(e, id) }
+const ask = (id: unknown, e: unknown = fromApp, ...rest: unknown[]): void => { H.on.get('pty:earlier')!(e, id, ...rest) }
 const spawn = async (id: string, options?: unknown): Promise<void> => { await H.handle.get('pty:spawn')!(fromApp, id, options) }
 const resize = (id: string, ...rest: unknown[]): void => { H.on.get('pty:resize')!(fromApp, id, ...rest) }
 const messages = (id: string): Array<Record<string, unknown>> => sent.filter(([c]) => c === `pty:earlier:${id}`).map(([, d]) => d as Record<string, unknown>)
@@ -90,6 +90,26 @@ describe('the window asks for a tab\'s earlier lines', () => {
     // Output after the question goes on the data channel, after the copy and not in it.
     emitSessionOutput(win, id, 'later')
     expect(sent.at(-1)).toEqual([`pty:data:${id}`, 'later'])
+    releaseCopy(id)
+  })
+
+  it('the first question is answered with the newest 2 MiB alone, in whole blocks; all, with true and nothing else, with the whole copy', async () => {
+    const id = tab()
+    await spawn(id, { cols: 103, rows: 27 })
+    for (let i = 0; i < 100; i++) emitSessionOutput(win, id, `${String(i).padStart(3, '0')} ${'z'.repeat(COPY_BLOCK_BYTES - 10)}\r\n`)
+    const length = (...rest: unknown[]): number => {
+      sent.length = 0
+      ask(id, fromApp, ...rest)
+      return messages(id).slice(0, -1).reduce((n, m) => n + (m.text as string).length, 0)
+    }
+    const all = length(true)
+    expect(all).toBe(100 * (COPY_BLOCK_BYTES - 4))
+    for (const not of [[], [false], ['true'], [1], [{}]]) {
+      const got = length(...not)
+      expect(got, JSON.stringify(not)).toBeLessThanOrEqual(2 * 1024 * 1024)
+      expect(got, JSON.stringify(not)).toBeGreaterThan(2 * 1024 * 1024 - 2 * COPY_BLOCK_BYTES)
+      expect(messages(id).at(-1)).toEqual({ kind: 'end', word: 'whole', alternate: false })
+    }
     releaseCopy(id)
   })
 
