@@ -587,7 +587,7 @@ function onRun<T>(sessionId: string, tag: string, gone: T, body: (deps: Composer
         live,
         now: () => Date.now(),
         sleep,
-        log: (msg) => logInfo(`[${tag}] ${sessionId}: ${msg}`),
+        log: (msg, own) => logInfo(`[${own ?? tag}] ${sessionId}: ${msg}`),
         ...pane.turn,
         whileWaiting: async (over) => {
           const place = waited.leave ? null : pane.afterTurn()
@@ -837,7 +837,7 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
     // nothing, which a sentence that went leaves; the check after its Enter
     // reads the raw screen, so it reads as cleared at once.
     readScreenAfterEnter: () => deps.readScreen(),
-    log: (msg) => { try { deps.log?.(`the sentence: ${msg}`) } catch { /* a log line never breaks the rule */ } },
+    log: (msg, own) => { try { deps.log?.(own ? msg : `the sentence: ${msg}`, own) } catch { /* a log line never breaks the rule */ } },
   }
   const result = await submitToCodexComposer(` ${sentence}`, past, { readyWaitMs: IMAGE_SENTENCE_READY_WAIT_MS, takeBack: false, whileWorking: 'take' })
   if (result.delivered) return { outcome: 'sent' }

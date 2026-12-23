@@ -304,7 +304,8 @@ export interface ComposerSubmitDeps {
   asking?: () => boolean
   now: () => number
   sleep: (ms: number) => Promise<void>
-  log?: (msg: string) => void
+  /** `tag`: a line of its own kind, kept apart from the caller's (the outcome) line. */
+  log?: (msg: string, tag?: string) => void
 }
 
 export interface ComposerSubmitOptions {
@@ -630,7 +631,7 @@ function stillHolds(draft: string, own: readonly string[], folded: boolean): boo
  */
 export async function submitToCodexComposer(text: string, deps: ComposerSubmitDeps, opts: ComposerSubmitOptions, tries = 1): Promise<ComposerSubmitResult> {
   const models = deps.models ?? null
-  const log = (msg: string): void => { try { deps.log?.(msg) } catch { /* a log line never breaks the rule */ } }
+  const log = (msg: string, tag?: string): void => { try { deps.log?.(msg, tag) } catch { /* a log line never breaks the rule */ } }
   const userKeys = (): number => { try { return deps.userKeys?.() ?? 0 } catch { return 0 } }
   const asking = (): boolean => {
     try { return deps.asking?.() === true } catch { return false }
@@ -1049,6 +1050,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     let shownSince: number | null = null
     let wasShown = false
     let sent: ComposerSubmitResult | null = null
+    let inTurn = false
     for (;;) {
       await deps.sleep(shownSince === null ? SUBMIT_CONFIRM_POLL_MS : Math.max(1, shownSince + SUBMIT_ENTER_AFTER_SHOWN_MS - deps.now()))
       if (!deps.live()) return notDelivered('session-gone')
@@ -1063,7 +1065,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       if (shown) {
         wasShown = true
         shownSince ??= deps.now()
-        if (deps.now() - shownSince >= SUBMIT_ENTER_AFTER_SHOWN_MS) { sent = shown; break }
+        if (deps.now() - shownSince >= SUBMIT_ENTER_AFTER_SHOWN_MS) { sent = shown; inTurn = turnRunning(shot, models); break }
         continue
       }
       shownSince = null
@@ -1092,7 +1094,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
 
     // Then Delete and Enter. Delivered only once the composer reads without
     // the text (a command: or its own picker or full-access question).
-    log(`typed into a turn: the text went ${textAfter} ms and its Enter ${deps.now() - unseenAt} ms after the read before (the clock is ${holdMs} ms); the text ${wroteAt - slashAt} ms after the read that showed the "/" began`)
+    log(`${inTurn ? 'typed into a turn' : 'typed, the "/" first'}: the text went ${textAfter} ms and its Enter ${deps.now() - unseenAt} ms after the read before (the clock is ${holdMs} ms); the text ${wroteAt - slashAt} ms after the read that showed the "/" began`, 'codex-typed')
     deps.write(TURN_ENTER)
     if ('leftOut' in sent) log(`the composer dropped ${sent.leftOut} character(s) outside the BMP from the paste; the rest was sent without them`)
     const enteredAt = deps.now()
