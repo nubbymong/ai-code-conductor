@@ -306,7 +306,7 @@ describe('a button set to "Send to every open session" asks first: All, or the s
     // How many did not get it, as a count (fix round 1: never
     // "Review all 1", read as a number), and why; it waits, with Send again
     // to that session.
-    expect(note()).toBe('Not delivered to 1 session')
+    expect(note()).toBe('Not delivered to remote')
     expect(usePasteHintStore.getState().notices['s-1']).toMatchObject({ tone: 'needs', ms: null, hint: ['1 busy'] })
     expect(usePasteHintStore.getState().notices['s-1']!.action!.label).toBe('Send again')
   })
@@ -1166,7 +1166,7 @@ describe('a text that waits for a session\'s turn to end', () => {
     await press('Review all')
     await click('broadcast-chooser-send')
     await go({ outcome: 'not-sent', reason: 'session-gone' })
-    expect(note()).toBe('Not delivered to 1 session')
+    expect(note()).toBe('Not delivered to cx work')
   })
 
   /** s-3's first send waits and `go` answers it; every other send answers from ANSWERS. */
@@ -1190,7 +1190,7 @@ describe('a text that waits for a session\'s turn to end', () => {
     const go = waitingFirst()
     render()
     await sendToAll()
-    expect(toast()).toMatchObject({ text: 'Not delivered to 1 session', hint: ['1 question on screen, 1 waiting'] })
+    expect(toast()).toMatchObject({ text: 'Not delivered to remote', hint: ['1 question on screen, 1 waiting'] })
     ANSWERS = {}
     await sendAgain()
     expect(toast()).toMatchObject({ text: 'Waiting for Codex', hint: ['2 sent'] })
@@ -1212,12 +1212,12 @@ describe('a text that waits for a session\'s turn to end', () => {
     })
     render()
     await sendToAll()
-    expect(toast()).toMatchObject({ text: 'Not delivered to 1 session', hint: ['1 busy'] })
+    expect(toast()).toMatchObject({ text: 'Not delivered to cx work', hint: ['1 busy'] })
     await sendAgain()
     act(() => { usePasteHintStore.getState().dismiss('s-1', toast()!.key) })
     expect(toast()).toBeUndefined()
     await act(async () => { go({ outcome: 'not-sent', reason: 'busy-timeout' }); await settle() })
-    expect(toast()).toMatchObject({ text: 'Not delivered to 1 session', hint: ['1 busy'] })
+    expect(toast()).toMatchObject({ text: 'Not delivered to cx work', hint: ['1 busy'] })
     expect(toast()!.action!.label).toBe('Send again')
   })
 
@@ -1229,11 +1229,11 @@ describe('a text that waits for a session\'s turn to end', () => {
     ANSWERS = { 's-2': { outcome: 'not-sent', reason: 'busy-timeout' } }
     await sendToAll()
     const newer = toast()!
-    expect(newer).toMatchObject({ text: 'Not delivered to 1 session', hint: ['1 busy'] })
+    expect(newer).toMatchObject({ text: 'Not delivered to remote', hint: ['1 busy'] })
     await go({ outcome: 'not-sent', reason: 'busy-timeout', why: 'working' })
     expect(toast()!.key).toBe(newer.key)
     act(() => { usePasteHintStore.getState().dismiss('s-1', newer.key) })
-    expect(toast()).toMatchObject({ text: 'Not delivered to 1 session', hint: ['1 working'], tone: 'needs' })
+    expect(toast()).toMatchObject({ text: 'Not delivered to cx work', hint: ['1 working'], tone: 'needs' })
     // It is held as any notice that waits for an answer is: a timed note over it gives way to it again.
     expect(usePasteHintStore.getState().held['s-1']?.key).toBe(toast()!.key)
     submitPrompt.mockClear()
@@ -1256,7 +1256,7 @@ describe('a text that waits for a session\'s turn to end', () => {
     act(() => { usePasteHintStore.getState().clear('s-1') })
     expect(toast()!.key).toBe(newer.key)
     act(() => { usePasteHintStore.getState().dismiss('s-1', newer.key) })
-    expect(toast()).toMatchObject({ text: 'Not delivered to 1 session', hint: ['1 working'] })
+    expect(toast()).toMatchObject({ text: 'Not delivered to cx work', hint: ['1 working'] })
   })
 
   it('an older broadcast\'s late count with no miss says nothing after a newer one', async () => {
@@ -1318,7 +1318,7 @@ describe('a session that got nothing says so in its own tab (#880)', () => {
     expect(at('s-2')).toMatchObject({ text: 'A question is open: answer it first', tone: 'needs', ms: null, copy: 'review the open diff' })
     expect(at('s-2')!.action!.label).toBe('Send again')
     expect(at('s-3')).toBeUndefined()
-    expect(at('s-1')).toMatchObject({ text: 'Not delivered to 1 session' })
+    expect(at('s-1')).toMatchObject({ text: 'Not delivered to remote' })
     ANSWERS = {}
     submitPrompt.mockClear()
     await pressAction('s-2')
@@ -1373,13 +1373,13 @@ describe('a session that got nothing says so in its own tab (#880)', () => {
     ANSWERS = { 's-5': { outcome: 'not-sent', reason: 'refused-text' } }
     render()
     await sendToAll()
-    expect(at('s-1')).toMatchObject({ text: 'Not delivered to 1 session' })
+    expect(at('s-1')).toMatchObject({ text: 'Not delivered to s-5' })
     SESSIONS = [...SESSIONS, { ...OPEN[0], id: 's-8' }]
     render()
     SESSIONS = SESSIONS.slice(0, -1)
     render()
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
-    expect(at('s-1')).toMatchObject({ text: 'Not delivered to 1 session' })
+    expect(at('s-1')).toMatchObject({ text: 'Not delivered to s-5' })
     expect(at('s-5')).toMatchObject({ text: 'Not sent: text refused' })
   })
 })

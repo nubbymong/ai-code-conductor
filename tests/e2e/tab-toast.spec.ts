@@ -514,7 +514,7 @@ test.describe('A tab\'s notice is its toast', () => {
     await expect(page().locator('[data-testid="machines-bar-setup-row"][data-arrived]')).toHaveCount(0, { timeout: 10_000 })
   })
 
-  test('a broadcast one tab missed: the pressed tab keeps its count across a page opened and closed, the missed tab says so with Send again (#880)', async () => {
+  test('a broadcast one tab missed: the pressed tab keeps its note across a page opened and closed, the missed tab says so with Send again (#880)', async () => {
     test.setTimeout(60_000)
     await showTab(TAB_1)
     await page().locator(`[data-testid="command-chip"][data-command-id="${CAST}"]`).click()
@@ -524,8 +524,8 @@ test.describe('A tab\'s notice is its toast', () => {
     await expect(page().locator('[data-testid="tab-pages"] [data-testid="page-tab"][data-page="machines"]')).toHaveAttribute('aria-current', 'page', { timeout: 15_000 })
     await page().keyboard.press('Control+w')
     await showTab(TAB_1)
-    // A send that missed a tab is counted by the miss: the other tab took it and this note says how many did not.
-    await expect(page().getByTestId('tab-toast-text')).toContainText('Not delivered to 1 session', { timeout: 30_000 })
+    // A send that missed a tab is counted by the miss: the other tab took it and this note names the one that did not (#888).
+    await expect(page().getByTestId('tab-toast-text')).toContainText('Not delivered to Toast 2', { timeout: 30_000 })
     await expect(toastOpen()).toHaveCount(1)
     record('broadcast-pressed', await page().getByTestId('tab-toast-text').innerText())
     await showTab(TAB_2)

@@ -33,7 +33,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import {
   broadcastTargets, isBroadcastTarget, broadcastBlocker, isBroadcastButton,
-  tallyBroadcast, broadcastNote, broadcastPrompt, broadcastChoices, liveBroadcastPick, chooserStartPick, leftOutOf, announcementText,
+  tallyBroadcast, broadcastNote, loneMissName, broadcastPrompt, broadcastChoices, liveBroadcastPick, chooserStartPick, leftOutOf, announcementText,
   missCauseOf, missedCount, resendIdsOf, waitingName,
   sessionSide, broadcastTargetsOn, broadcastCounts, savedBroadcastSide, choicesOnSide, BROADCAST_SIDES,
   type BroadcastSession, type BroadcastChoiceSession, type BroadcastTally,
@@ -269,6 +269,27 @@ describe('each session\'s own path decides, and one note counts it (#399 Q3)', (
       expect(n.text).not.toMatch(/\S+ \d+ not delivered/)
     }
     expect(broadcastNote(many)!.text).toBe('Not delivered to 97 sessions')
+  })
+
+  // #888: one miss is named, by the name its tab shows, so nobody takes it for the tab they are reading.
+  it('exactly one session missed is named by its caller; two or more keep the count', () => {
+    const busy: PromptButtonResult = { outcome: 'not-sent', reason: 'busy-timeout' }
+    const one = tallyBroadcast([{ outcome: 'sent' }, busy], ['a', 'b'])
+    expect(broadcastNote(one, 'agents', 'api work')).toEqual({ text: 'Not delivered to api work', hint: '1 busy', tone: 'needs' })
+    expect(broadcastNote(one)).toEqual({ text: 'Not delivered to 1 session', hint: '1 busy', tone: 'needs' })
+    const two = tallyBroadcast([busy, busy], ['a', 'b'])
+    expect(broadcastNote(two, 'agents', 'api work')!.text).toBe('Not delivered to 2 sessions')
+  })
+
+  it('the lone miss is the name on its tab: the given name, else the label; none for two, or a session gone from the list', () => {
+    const sessions = [{ id: 'a', label: 'api', customName: '  api work ' }, { id: 'b', label: 'web', customName: '  ' }] as never
+    const miss = (ids: string[]) => ({ misses: ids.map((id) => ({ id, cause: 'busy' as const })) })
+    expect(loneMissName(sessions, miss(['a']))).toBe('api work')
+    expect(loneMissName(sessions, miss(['b']))).toBe('web')
+    expect(loneMissName(sessions, miss(['a', 'b']))).toBeUndefined()
+    expect(loneMissName(sessions, miss(['c']))).toBeUndefined()
+    // One that may already have it is not one it was not delivered to.
+    expect(loneMissName(sessions, { misses: [{ id: 'a', cause: 'maybe-sent' }, { id: 'b', cause: 'question' }] })).toBe('web')
   })
 
   it('a press every session dropped as a repeat says nothing, as a single press does', () => {
