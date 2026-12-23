@@ -14,11 +14,15 @@ Part of #849. ADR-070.
 - Each machine's session helpers give one line a minute, one for what they
   measured over a time without a link, and one for each change of state.
 - `freeze-counts.jsonl` ends, with `sync-call-counts.ts` and
-  `hourly-processes.ts`. This week's process rows are fed once an hour by the
-  minute reading and count from the app's start. Lost with the file: how often
+  `hourly-processes.ts`. The week's rows for a background process are fed once
+  an hour by the minute reading and count from when the app started, which their
+  Copy says; the freezes' total stays the week's. Lost with the file: how often
   quick file calls ran.
+- A start that did not start is said once at `pty:spawn`, with its refusal's
+  code or a reason from a closed list and the error's code, never its words.
 - `tests/unit/main/log-explains.test.ts` is the proof: a slow growth, a lost
-  link and a failed start, each found in the one log with one search.
+  link and a failed start, each found in the one log with one search
+  (`log-scope.test.ts` drives the real `pty:spawn` door for the failed start).
 
 ADR-009 note. One new channel, `log:mark`, window to main, one way: the app's
 own window and main frame only, a closed list (a paste's size in KB, a page's
