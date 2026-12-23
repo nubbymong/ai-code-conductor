@@ -3874,7 +3874,7 @@ describe('right-click paste only on the input line', () => {
     expect(settings).not.toContain('Clicking to expand')
     expect(shortcuts()).toContain('select text and right-click to copy it. With it on, clicking to expand in Claude Code is off.')
     expect(settings).not.toContain('right-click with nothing selected to paste')
-    expect(shortcuts()).toContain('That switch, Clickable question options, Disable background tasks and Start in PowerShell are for Claude Code, and with Codex in use a line under each says so: Codex takes the mouse itself, unless its own /tui is set to Scrollback (a right-click in its tab then follows the first switch), has no clickable answers, does not move a session into the background, and starts directly.')
+    expect(shortcuts()).toContain('That switch, Clickable question options, Disable background tasks and, on Windows, Start in PowerShell are for Claude Code, and with Codex in use a line under each says so: Codex takes the mouse itself, unless its own /tui is set to Scrollback (a right-click in its tab then follows the first switch), has no clickable answers, does not move a session into the background, and starts directly.')
   })
 })
 
