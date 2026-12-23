@@ -137,7 +137,7 @@ const PRESSES = new Set(['keyDown', 'rawKeyDown', 'char', 'mouseDown', 'mouseWhe
  *  window moved under a still pointer gets these too. */
 const POINTER = new Set(['mouseMove', 'mouseEnter', 'mouseLeave'])
 
-type TimerName = 'quiet' | 'cap' | 'askQuiet' | 'askCap' | 'hold' | 'wait' | 'pointer'
+type TimerName = 'quiet' | 'cap' | 'askQuiet' | 'askCap' | 'hold' | 'wait' | 'pointer' | 'leave'
 interface Home { display: HomeDisplay; bounds: Rect; maximized: boolean; fullScreen: boolean }
 
 /** Whether the system lets the window be placed: not under Wayland, where a
@@ -239,6 +239,8 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
   let away: { waited: boolean; accepted: boolean; since: number } | null = null
   /** Home's display is back but the window was minimised. */
   let owed = false
+  /** The window was asked to leave full screen so it can be moved: the rest of the putting back waits for its word. */
+  let leaving: (() => void) | null = null
   /** For each display, the others it was ever read in one list with. */
   const besides = new Map<number, Map<number, HomeDisplay>>()
   /** The displays at the last settle. */
@@ -327,6 +329,8 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
     stop('askCap')
     stop('wait')
     stop('pointer')
+    stop('leave')
+    leaving = null
     away = null
     if (!change) {
       change = { restoring: false, puts: 0, from: clock.now(), screens: false, dragged: false }
@@ -362,7 +366,8 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
   }
 
   function finish(): void {
-    if (!change) return
+    // While the window is on its way out of full screen, its word or the wait's end brings this back.
+    if (!change || leaving) return
     stop('quiet')
     stop('cap')
     if (win.isDestroyed()) return done('the window went')
@@ -412,13 +417,29 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
 
   function put(h: Home, display: HomeDisplay): void {
     const to = placeOn(h, display)
-    if (win.isFullScreen()) win.setFullScreen(false)
-    if (win.isMaximized()) win.unmaximize()
-    win.setBounds(to)
-    // Between two displays of two scales the first call can land wrong.
-    if (!near(win.getBounds(), to)) win.setBounds(to)
-    if (h.maximized) win.maximize()
-    if (h.fullScreen) win.setFullScreen(true)
+    const place = (): void => {
+      if (win.isMaximized()) win.unmaximize()
+      win.setBounds(to)
+      // Between two displays of two scales the first call can land wrong.
+      if (!near(win.getBounds(), to)) win.setBounds(to)
+      if (h.maximized) win.maximize()
+      if (h.fullScreen) win.setFullScreen(true)
+    }
+    if (!win.isFullScreen()) return place()
+    // macOS leaves full screen in its own time and takes no place until it has
+    // ('leave-full-screen'); where it says so at once, this is all one step.
+    leaving = place
+    arm('leave', RESTORE_CAP_MS, () => { leaving = null; finish() })
+    win.setFullScreen(false)
+  }
+
+  function onLeftFullScreen(): void {
+    const place = leaving
+    if (!place || win.isDestroyed()) return
+    leaving = null
+    stop('leave')
+    place()
+    if (change) arm('quiet', QUIET_MS, finish)
   }
 
   // ── Home ──────────────────────────────────────────────────────────────────
@@ -443,7 +464,7 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
   }
 
   function hold(): void {
-    if (change || win.isDestroyed()) return
+    if (change || leaving || win.isDestroyed()) return
     // The system may move the window before it tells of the screen.
     if (listOf(readDisplays()) !== seen) { begin(true); return }
     const since = clock.now() - changedAt
@@ -535,6 +556,7 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
   }
   listen(win, 'will-move', userHasIt)
   if (deps.willResizeIsUsers) listen(win, 'will-resize', userHasIt)
+  listen(win, 'leave-full-screen', onLeftFullScreen)
   listen(win, 'restore', onRestore)
   listen(win, 'closed', dispose)
   listen(contents, 'input-event', onInput as unknown as (...args: never[]) => void)
@@ -543,7 +565,7 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
 
   return {
     settled,
-    awayHome: () => (home && (change || away || owed) ? { ...home.bounds, isMaximized: home.maximized } : null),
+    awayHome: () => (home && (change || away || owed || leaving) ? { ...home.bounds, isMaximized: home.maximized } : null),
     dispose,
   }
 }
