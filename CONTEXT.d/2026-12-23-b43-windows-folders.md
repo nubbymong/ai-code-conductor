@@ -44,6 +44,8 @@ running at the prompt was gone after each close. At a plain prompt: 3 ms, 16 to
 17 ms, 59 to 64 ms. All under the 500 ms that would have asked for a mend (CI
 run 51356223074). SSH tabs run through the session helper's own ssh, which is
 no console terminal, so from beta.44 nothing of this fault is left on any tab.
+Where the session helper carries a local tab, its close is not made on the main
+thread; the main process's own close was the route measured.
 
 **Sign out after a failed sign-in.** A sign-in that fails leaves the account
 reading signed out, and the menu offered Sign out only to the others. The
