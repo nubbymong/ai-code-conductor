@@ -113,7 +113,7 @@ describe('the Feature Guide, Ask Conductor, the tips, the tour card, the README 
     const row = /title: 'Freezes are recorded\.', desc: '([^']*)'/.exec(page)
     expect(row, 'the Freezes are recorded row').not.toBeNull()
     const desc = row![1]
-    expect(desc).toContain('Every freeze of 2 s or more is logged and listed in Services, Advanced; a slow one makes Services say Slow.')
+    expect(desc).toContain('Every freeze of 2 s or more is logged and counted in Services, Advanced; a slow one makes Services say Slow.')
     expect(desc).not.toContain('Froze')
     expect(desc).not.toContain('on a beta')
     expect(desc).not.toContain('Copy report')

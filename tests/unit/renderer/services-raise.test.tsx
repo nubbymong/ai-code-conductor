@@ -3,8 +3,8 @@
 // bar. The Services part says Slow in amber when the snapshot carries a raised
 // cause it has not shown (a freeze cause seen 3 times or 60 s in the week, or a
 // background process over 5 % of a core for six hours), and a press opens
-// Services in Advanced at This week. It says it for a cause until its row of
-// This week has been drawn (#827, below); a cause new after that says it again.
+// Services in Advanced at the week's line. It says it for a cause until that
+// line has been on show (#827, below); a cause new after that says it again.
 // It is never a toast. A worse state of its own (Degraded, Down) decides the
 // part as it did.
 //
@@ -13,9 +13,9 @@
 // holds the rule; the cases at the end of "the Services part" hold what the part and the
 // overlay do with it).
 //
-// #827 (2.1.3-beta.42): a cause is SEEN when its row of This week was drawn while Services was open, in Advanced; not when
-// Services opens in Simple, where This week is not drawn. The tests that open Services in Advanced mount the real panel beside
-// the part (its feed reads what the panel tells the title bar's store); the cases for Simple, for a row that is not drawn, and for
+// #827 (2.1.3-beta.42): a cause is SEEN when the week was on show while Services was open, in Advanced; not when
+// Services opens in Simple, where the line is not drawn. The tests that open Services in Advanced mount the real panel beside
+// the part (its feed reads what the panel tells the title bar's store); the cases for Simple, for a cause not in the week, and for
 // the heal after an update are at the end of "the Services part of the title bar".
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
@@ -25,7 +25,7 @@ import { createInitialHealth, type DiagnosticsSnapshot, type ServiceState } from
 import { DEFAULT_SETTINGS, useSettingsStore, type AppSettings } from '../../../src/renderer/stores/settingsStore'
 import { usePasteHintStore } from '../../../src/renderer/stores/pasteHintStore'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
-import { nextSeen, requestFreezesFocus, requestWeekFocus, seenOf, takeFreezesFocus, takeWeekFocus, unseenRaise } from '../../../src/renderer/lib/week-raise'
+import { nextSeen, requestWeekFocus, seenOf, takeWeekFocus, unseenRaise } from '../../../src/renderer/lib/week-raise'
 import { useTitleStatusStore } from '../../../src/renderer/stores/titleStatusStore'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -49,6 +49,9 @@ let root: Root | null = null
 let container: HTMLElement | null = null
 async function settle(): Promise<void> {
   for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve() })
+  // The overlay's frame shows itself one task later (and only then can it give focus).
+  await act(async () => { await (vi.isFakeTimers() ? vi.advanceTimersByTimeAsync(0) : new Promise<void>((r) => setTimeout(r, 0))) })
+  await act(async () => { await Promise.resolve() })
 }
 function mockApi(first: DiagnosticsSnapshot): void {
   pushed = []
@@ -113,7 +116,7 @@ describe('the Services part of the title bar', () => {
     expect(p.btn().title).toBe('Services: all running')
   })
 
-  it('opening Services in Advanced, where This week is drawn, clears it, and it stays clear after it closes', async () => {
+  it('opening Services in Advanced, where the week line is drawn, clears it, and it stays clear after it closes', async () => {
     const p = await mountPill(snap({ week: WEEK, raise: [WEEK[0].cause] }), () => {}, false, undefined, true, 'advanced')
     expect(said(p.btn())).toBe('Slow')
     await p.show(true)
@@ -186,9 +189,9 @@ describe('the Services part of the title bar', () => {
     expect(said(p.btn())).toBeNull()
   })
 
-  // #827: a cause is seen when its row of This week was drawn while Services was open, not when Services opens in a view that
+  // #827: a cause is seen when the week was on show while Services was open, not when Services opens in a view that
   // does not draw it.
-  describe('seen means its row of This week was drawn', () => {
+  describe('seen means the week line was on show', () => {
     const CAUSE = WEEK[0].cause
     const raised = (over: Partial<DiagnosticsSnapshot> = {}) => snap({ week: WEEK, raise: [CAUSE], weekRead: true, ...over })
     /** How many times the saved list of seen causes was replaced from here on. */
@@ -216,7 +219,7 @@ describe('the Services part of the title bar', () => {
       w.stop()
     })
 
-    it('then Advanced, with the week drawn: seen, saved once, the part quiet; shut and opened again it stays quiet', async () => {
+    it('then Advanced, with the week line drawn: seen, saved once, the part quiet; shut and opened again it stays quiet', async () => {
       const p = await mountPill(raised(), () => {}, true, undefined, true, 'simple')
       expect(said(p.btn())).toBe('Slow')
       const w = watchSeen()
@@ -264,8 +267,8 @@ describe('the Services part of the title bar', () => {
       expect(said(p.btn())).toBe('Slow')
     })
 
-    it('a raised cause whose row This week does not draw is not seen, however open Services is', async () => {
-      // Never sent by main (it keeps the raised rows first); the rule is that it takes the row to be drawn.
+    it('a raised cause that is not in the week the line stands for is not seen, however open Services is', async () => {
+      // Never sent by main (it keeps the raised rows first); the rule is that the week on show holds it.
       const p = await mountPill(raised({ week: [WEEK[1]] }), () => {}, true, undefined, true, 'advanced')
       expect(drawn()).toEqual([WEEK[1].cause])
       expect(seenList()).toEqual([])
@@ -363,7 +366,7 @@ describe('the Services part of the title bar', () => {
     expect(notify).not.toHaveBeenCalled()
   })
 
-  it('a press with a cause unseen asks Services to open at This week; with none, it asks nothing', async () => {
+  it('a press with a cause unseen asks Services to open at the week line; with none, it asks nothing', async () => {
     const onOpen = vi.fn()
     const raised = await mountPill(snap({ week: WEEK, raise: [WEEK[0].cause] }), onOpen)
     await act(async () => { raised.btn().click() })
@@ -485,7 +488,6 @@ describe('Slow now, from today\'s freezes (STAT40)', () => {
   it('a press that closes Services, while a freeze is slow, asks it for nothing', async () => {
     const p = await mountPill(slowSnap(), () => {}, true)
     await act(async () => { p.btn().click() })
-    expect(takeFreezesFocus()).toBe(false)
     expect(takeWeekFocus()).toBe(false)
   })
 
@@ -498,10 +500,9 @@ describe('Slow now, from today\'s freezes (STAT40)', () => {
     expect(takeWeekFocus()).toBe(false)
   })
 
-  it('a press for a raised cause alone still asks for This week', async () => {
+  it('a press for a raised cause alone asks for the week line too', async () => {
     const p = await mountPill(snap({ week: WEEK, raise: [WEEK[0].cause] }))
     await act(async () => { p.btn().click() })
-    expect(takeFreezesFocus()).toBe(false)
     expect(takeWeekFocus()).toBe(true)
   })
 
@@ -510,7 +511,6 @@ describe('Slow now, from today\'s freezes (STAT40)', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
     expect(said(p.btn())).toBe('Degraded')
     await act(async () => { p.btn().click() })
-    expect(takeFreezesFocus()).toBe(false)
     expect(takeWeekFocus()).toBe(false)
   })
 
@@ -601,82 +601,7 @@ describe('Services opened from a raise', () => {
     expect(useSettingsStore.getState().settings.servicesView).toBe('simple')
   })
 
-  it('opened from the mark, the raised row is the one scrolled to and it carries the mark; a row that is not raised does not', async () => {
-    useSettingsStore.getState().hydrate(stored({ servicesView: 'simple' }))
-    const scroll = vi.fn()
-    ;(Element.prototype as any).scrollIntoView = scroll
-    requestWeekFocus()
-    // The raised cause is the second row: neither the section's head nor the first row is where it goes.
-    const c = await mountPanel(snap({ week: WEEK, raise: [WEEK[1].cause] }))
-    expect(scroll).toHaveBeenCalledTimes(1)
-    const target = scroll.mock.contexts[0] as Element
-    expect(target.hasAttribute('data-raised')).toBe(true)
-    expect(target.textContent).toContain(WEEK[1].cause)
-    expect(target.querySelector('[data-raised-mark]')).not.toBeNull()
-    const rows = [...c.querySelectorAll('[data-testid="services-week"] .svc-tr:not(.svc-th)')]
-    expect(rows.map((r) => r.hasAttribute('data-raised'))).toEqual([false, true])
-    expect(rows[0].querySelector('[data-raised-mark]')).toBeNull()
-  })
-
-  it('opened from the mark with no raised row in the week, it goes to the head of This week and nothing is marked', async () => {
-    useSettingsStore.getState().hydrate(stored({ servicesView: 'simple' }))
-    const scroll = vi.fn()
-    ;(Element.prototype as any).scrollIntoView = scroll
-    requestWeekFocus()
-    const c = await mountPanel(snap({ week: WEEK, raise: [] }))
-    expect((scroll.mock.contexts[0] as Element).getAttribute('data-testid')).toBe('services-week')
-    expect(c.querySelector('[data-raised], [data-raised-mark]')).toBeNull()
-  })
-
-  it('with two raised causes and the first already seen, it is the row Slow was said for that is scrolled to, and both stay marked', async () => {
-    useSettingsStore.getState().hydrate(stored({ servicesView: 'simple', servicesWeekSeen: [WEEK[0].cause] }))
-    const scroll = vi.fn()
-    ;(Element.prototype as any).scrollIntoView = scroll
-    requestWeekFocus()
-    const c = await mountPanel(snap({ week: WEEK, raise: [WEEK[0].cause, WEEK[1].cause], weekRead: true }))
-    expect(scroll).toHaveBeenCalledTimes(1)
-    const target = scroll.mock.contexts[0] as Element
-    expect(target.hasAttribute('data-raised')).toBe(true)
-    expect(target.textContent).toContain(WEEK[1].cause)
-    expect(target.textContent).not.toContain(WEEK[0].cause)
-    const rows = [...c.querySelectorAll('[data-testid="services-week"] .svc-tr:not(.svc-th)')]
-    expect(rows.map((r) => r.hasAttribute('data-raised'))).toEqual([true, true])
-  })
-
-  it('with every raised cause already seen it goes to the first raised row of the table, and with none seen it goes to the first of them too', async () => {
-    const scroll = vi.fn()
-    ;(Element.prototype as any).scrollIntoView = scroll
-    useSettingsStore.getState().hydrate(stored({ servicesView: 'simple', servicesWeekSeen: [WEEK[1].cause, WEEK[0].cause] }))
-    requestWeekFocus()
-    await mountPanel(snap({ week: WEEK, raise: [WEEK[0].cause, WEEK[1].cause], weekRead: true }))
-    expect(scroll).toHaveBeenCalledTimes(1)
-    // The row itself, not the section that holds it: the whole of This week contains the cause's text too.
-    expect((scroll.mock.contexts[0] as Element).getAttribute('data-raised')).toBe(WEEK[0].cause)
-    await act(async () => { root!.unmount() })
-    root = null
-    container!.remove()
-    scroll.mockClear()
-    useSettingsStore.getState().hydrate(stored({ servicesView: 'simple' }))
-    requestWeekFocus()
-    await mountPanel(snap({ week: WEEK, raise: [WEEK[1].cause, WEEK[0].cause], weekRead: true }))
-    expect(scroll).toHaveBeenCalledTimes(1)
-    // The row itself, not the section that holds it: the whole of This week contains the cause's text too.
-    expect((scroll.mock.contexts[0] as Element).getAttribute('data-raised')).toBe(WEEK[0].cause)
-  })
-
-  it('the row stays marked for as long as the cause is raised, seen or not, and the mark goes when the cause leaves the raise', async () => {
-    useSettingsStore.getState().hydrate(stored({ servicesView: 'advanced', servicesWeekSeen: [WEEK[0].cause] }))
-    const c = await mountPanel(snap({ week: WEEK, raise: [WEEK[0].cause], weekRead: true }))
-    expect(c.querySelectorAll('[data-testid="services-week"] [data-raised]')).toHaveLength(1)
-    await act(async () => { for (const cb of pushed) cb(snap({ week: WEEK, raise: [WEEK[0].cause], weekRead: true })) })
-    await settle()
-    expect(c.querySelectorAll('[data-testid="services-week"] [data-raised]')).toHaveLength(1)
-    await act(async () => { for (const cb of pushed) cb(snap({ week: WEEK, raise: [], weekRead: true })) })
-    await settle()
-    expect(c.querySelector('[data-raised], [data-raised-mark]')).toBeNull()
-  })
-
-  it('tells the title bar the causes of the rows it draws: open and in Advanced only, none in Simple, none once it is shut or gone', async () => {
+  it('tells the title bar the causes the line on show stands for: open and in Advanced only, none in Simple, none once it is shut or gone', async () => {
     const drawn = () => useTitleStatusStore.getState().weekDrawn
     useSettingsStore.getState().hydrate(stored({ servicesView: 'advanced' }))
     const c = await mountPanel(snap({ week: WEEK, raise: [WEEK[0].cause] }))
@@ -712,7 +637,7 @@ describe('Services opened from a raise', () => {
     expect(takeWeekFocus()).toBe(false)
   })
 
-  it('Copy in the panel puts the rows on the clipboard and says Copied', async () => {
+  it('the line\'s Copy in the panel puts the rows on the clipboard and says Copied', async () => {
     useSettingsStore.getState().hydrate(stored({ servicesView: 'advanced' }))
     const write = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: write }, configurable: true })

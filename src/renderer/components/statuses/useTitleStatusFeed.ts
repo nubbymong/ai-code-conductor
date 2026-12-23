@@ -10,7 +10,7 @@ import { listenForLinkRetry } from '../../lib/linkRetry'
 import { useSessionStore } from '../../stores/sessionStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { usePasteHintStore } from '../../stores/pasteHintStore'
-import { resetTitleStatus, useTitleStatusStore, type MachineNews, type SentinelNow, type ServicesNow } from '../../stores/titleStatusStore'
+import { resetTitleStatus, useTitleStatusStore, type MachineNews, type SentinelNow } from '../../stores/titleStatusStore'
 import { useMachineParts } from './useMachineParts'
 import { useSentinelStore } from '../../stores/sentinelStore'
 import { useAppMetaStore } from '../../stores/appMetaStore'
@@ -31,7 +31,7 @@ import { sentinelCheckFailed, sentinelNewsKeys, sentinelSeenOf } from '../../lib
  *  - the diagnostics snapshot (get, then pushes);
  *  - the last run's hang, said once in the active tab's toast (hang-notice.ts);
  *  - the helper cards, as Services reads them, kept as the latest (the machine part and Ask Conductor read them);
- *  - the raised causes whose row of This week has been drawn (servicesWeekSeen);
+ *  - the raised causes the Services week line has shown (servicesWeekSeen);
  *  - T2, the wrong-hold timeout: a service that is down, degraded or on fallback is news only after 10 s of it;
  *  - T3, the one timeout of Slow now;
  *  - the machine part's words from main (listenForLinkRetry), and which machines they make news (T1);
@@ -87,10 +87,10 @@ export function useTitleStatusFeed(servicesOpen: boolean): void {
   //  - Slow now (STAT40; every build): a freeze of 20 s, or three of 5 s within 10 min. It holds for 10 min after the
   //    last of them, and the one timeout below judges it again at that time.
   //  - A cause that keeps coming back (FRZ40 PR 4; the snapshot's `raise`, betas only; only the running build's
-  //    freezes raise, #827), said until its row of This week has been drawn, once per cause.
+  //    freezes raise, #827), said until the week line has been on show, once per cause.
   // Slow now wins. A state of its own that is worse (Down, Degraded, Fallback) decides first. A raised cause is seen
-  // when Services is open in Advanced with its row drawn (the panel tells the store which rows: weekDrawn); opening
-  // Services in Simple, where This week is not drawn, sees nothing and the part goes on saying Slow. What is seen is
+  // when Services is open in Advanced with the week line on show (the panel tells the store which causes it stands for:
+  // weekDrawn); opening Services in Simple, where the line is not drawn, sees nothing and the part goes on saying Slow. What is seen is
   // kept in the settings (servicesWeekSeen), so a restart does not say it again; a cause that has left the raise is
   // dropped from the list, so a return is said again, and after an update the list clears itself of what the new
   // build no longer raises. Nothing is said before the settings are loaded.
@@ -117,16 +117,15 @@ export function useTitleStatusFeed(servicesOpen: boolean): void {
     return () => clearTimeout(t)
   }, [wrong])
 
-  // Slow now is a state and is said while Services is open too; a raised cause is news that showing its row marks as
-  // seen, so it is not said while its row is on show. Open in Simple it is not on show, and the part says it.
+  // Slow now is a state and is said while Services is open too; a raised cause is news that showing the week line marks as
+  // seen, so it is not said while the line is on show. Open in Simple it is not on show, and the part says it.
   const says = reason !== null && (reason.why === 'now' || !raiseOnShow(unseenRaise(snap, new Set(seen)), drawn))
   const reading = worstService(wrong && !wrongLong ? holdWrong(services) : services, says)
   const slow = says && reading.word === SLOW_WORD
-  const why: ServicesNow['why'] = reason ? reason.why : null
   useEffect(() => {
     const was = useTitleStatusStore.getState().services
-    if (was.reading.tone === reading.tone && was.reading.word === reading.word && was.reading.tip === reading.tip && was.slow === slow && was.why === why) return
-    useTitleStatusStore.setState({ services: { reading, slow, why } })
+    if (was.reading.tone === reading.tone && was.reading.word === reading.word && was.reading.tip === reading.tip && was.slow === slow) return
+    useTitleStatusStore.setState({ services: { reading, slow } })
   })
 
   // T1: the machines whose link is news, as the fold reads them. Written only when they change.

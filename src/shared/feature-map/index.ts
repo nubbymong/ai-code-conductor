@@ -180,7 +180,7 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/sentinel/HarnessMark.tsx': 1,
     'src/renderer/components/sentinel/SentinelDot.tsx': 2,
     'src/renderer/components/sentinel/SentinelPanel.tsx': 25,
-    'src/renderer/components/services/ServicesParts.tsx': 19,
+    'src/renderer/components/services/ServicesParts.tsx': 15,
     'src/renderer/components/services/UsageBlock.tsx': 3,
     'src/renderer/components/session/SessionGitHubConfig.tsx': 5,
     'src/renderer/components/SessionHeader.tsx': 15,

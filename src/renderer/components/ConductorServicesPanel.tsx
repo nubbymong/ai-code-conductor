@@ -14,7 +14,7 @@ import {
   HELPER_ACTION, SERVICES_MACHINES_EVERY_READS, appUsageGroups, endedTabsByMachine, helperCards, helperKey, machineUsageGroups, reachStatesOf, restartOf, serviceKey, servicesViewOf, terminalName, uniqueSlugs, usageSlug, waitStarts,
   type HelperCardModel, type UsageName,
 } from './services/servicesModel'
-import { AdvancedColumn, HelperCard, ServiceRow, type HelperCardUsage } from './services/ServicesParts'
+import { HelperCard, ServiceRow, WeekLine, type HelperCardUsage } from './services/ServicesParts'
 import { DotsButton, ItemMenu, type MenuAt, type MenuEntry } from './ui/ItemMenu'
 import { helperCardMenu, serviceRowMenu, servicesHeadMenu } from './services/servicesMenus'
 import { UsageBlock, UsageChevron } from './services/UsageBlock'
@@ -25,7 +25,7 @@ import { useResolvedTheme } from '../hooks/useThemeController'
 import { sessionMachine } from '../utils/hostAccounts'
 import { partnerPtyIdOf } from '../../shared/multi-spawn-rule'
 import { hasSpawned } from '../ptyTracker'
-import { seenOf, takeFreezesFocus, takeWeekFocus, unseenRaise } from '../lib/week-raise'
+import { takeWeekFocus } from '../lib/week-raise'
 import { setWeekDrawn } from '../stores/titleStatusStore'
 
 // The Services overlay, under the title bar's Conductor pill.
@@ -61,8 +61,7 @@ import { setWeekDrawn } from '../stores/titleStatusStore'
 // head when the window is short.
 
 /** The width of each view (the mockup's --svc-w and --svc-wide). */
-const SIMPLE_W = 380
-const ADVANCED_W = 692
+const PANEL_W = 380
 
 /** The app's own read's place, and a machine's (by its card's key). */
 const APP_READ = 'app'
@@ -127,7 +126,6 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const noteSeq = useRef(0)
   const [noteOn, setNoteOn] = useState(false)
   const [checking, setChecking] = useState<ReadonlySet<string>>(new Set())
-  const [shift, setShift] = useState(0)
   const ref = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const [more, setMore] = useState(false)
@@ -207,16 +205,6 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     menuOpen: !!menu, closeMenu,
   })
 
-  // Advanced grows to the right; where the window ends first, the panel moves left by what it lacks.
-  useLayoutEffect(() => {
-    const host = (ref.current?.offsetParent as HTMLElement | null)?.getBoundingClientRect()
-    if (!host) { setShift(0); return }
-    const width = view === 'advanced' ? ADVANCED_W : SIMPLE_W
-    const left = host.right - SIMPLE_W
-    const over = left + width - (window.innerWidth - 8)
-    setShift(Math.max(0, Math.min(over, left - 8)))
-  }, [view, entered])
-
   /** The note fades 2.2 s after it is said, or after it is let go. */
   const fadeNote = useCallback(() => {
     if (noteTimer.current != null) window.clearTimeout(noteTimer.current)
@@ -261,41 +249,28 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     void updateSettings({ servicesView: v })
   }
 
-  // 2.1.3-beta.40: opened from Slow (the title bar), it opens in Advanced at This week (a cause the
-  // week raised, FRZ40 PR 4) or at Freezes today (a freeze that is slow now, STAT40). The view is
-  // not kept: it is the user's to choose.
-  const [focusAt, setFocusAt] = useState<'week' | 'freezes' | null>(null)
+  // 2.1.3-beta.40: opened from Slow (the title bar), for either reason (a freeze that is slow now, STAT40; a cause the week
+  // raised, FRZ40 PR 4), it opens in Advanced with the week's line in view and focused (2.1.3-beta.43, #850). The view is not
+  // kept: it is the user's to choose.
+  const [toLine, setToLine] = useState(false)
   useEffect(() => {
-    if (!open) return
-    const freezes = takeFreezesFocus()
-    const week = takeWeekFocus()
-    if (!freezes && !week) return
+    if (!open || !takeWeekFocus()) return
     setViewState('advanced')
-    setFocusAt(freezes ? 'freezes' : 'week')
+    setToLine(true)
   }, [open])
-  const focusShown = focusAt === 'week' ? (snap?.week?.length ?? 0) > 0 : focusAt === 'freezes' ? (snap?.freezes?.length ?? 0) > 0 : false
   useEffect(() => {
-    if (!focusAt || !focusShown) return
-    // At This week (#827): the raised row Slow was said for, that is the first raised cause not yet in the saved list of seen
-    // ones, else the first raised row, else the section's head; Freezes today is the section. The saved list is read here, at
-    // the moment of the scroll: this effect is declared before the one below that tells the store the rows are drawn, and it is
-    // that one that makes the cause seen (the title bar's feed saves it in a later render), so the list is still the old one
-    // here. Keep the order.
-    let el: Element | null | undefined = null
-    if (focusAt === 'week') {
-      const raisedRows = [...(ref.current?.querySelectorAll('[data-testid="services-week"] [data-raised]') ?? [])]
-      const unseen = new Set(unseenRaise(snap, new Set(seenOf(useSettingsStore.getState().settings.servicesWeekSeen))))
-      el = raisedRows.find((r) => unseen.has(r.getAttribute('data-raised') ?? '')) ?? raisedRows[0]
-    }
-    el = el ?? ref.current?.querySelector(`[data-testid="services-${focusAt}"]`)
-    if (!el) return
-    el.scrollIntoView?.({ block: 'nearest' })
-    setFocusAt(null)
-  }, [focusAt, focusShown, view])
+    // Once it is shown: a hidden panel cannot take focus, and the frame gives the panel its own first.
+    if (!toLine || !entered || view !== 'advanced') return
+    const line = ref.current?.querySelector<HTMLElement>('[data-testid="services-week"]')
+    if (!line) return
+    line.scrollIntoView?.({ block: 'nearest' })
+    line.focus({ preventScroll: true })
+    setToLine(false)
+  }, [toLine, entered, view])
 
-  // 2.1.3-beta.42 (#827): a raised cause is SEEN when its row of This week is drawn while this is open, so the title bar's store is
-  // told which rows are on show: this snapshot's rows while open in Advanced (the column is mounted in Simple too, but hidden there),
-  // none otherwise, and none once this is gone.
+  // 2.1.3-beta.42 (#827): a raised cause is SEEN when the week is on show while this is open, so the title bar's store is told which
+  // causes the line on show stands for: this snapshot's week while open in Advanced (the line is not drawn in Simple), none
+  // otherwise, and none once this is gone.
   const weekCauses = useMemo(() => (open && view === 'advanced' ? (snap?.week ?? []).map((w) => w.cause) : []), [open, view, snap])
   useEffect(() => { setWeekDrawn(weekCauses) }, [weekCauses])
   useEffect(() => () => setWeekDrawn([]), [])
@@ -541,7 +516,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
         data-testid="services-panel"
         data-view={view}
         data-open={entered ? 'true' : 'false'}
-        style={{ left: `calc(100% - ${SIMPLE_W}px - ${shift}px)` }}
+        style={{ left: `calc(100% - ${PANEL_W}px)` }}
         onKeyDown={(e) => {
           if (e.key !== 'Escape') return
           // Prevented too, so no other listener acts on it.
@@ -662,10 +637,10 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
               })}
             </div>
           </section>
+
+          {advanced && <WeekLine snap={snap} onCopyText={(t) => void copyText(t)} />}
           </div>
         </div>
-
-        <AdvancedColumn snap={snap} onCopyText={(t) => void copyText(t)} />
       </div>
       {menu && <ItemMenu label={menu.label} items={menu.items} at={menu.at} onClose={closeMenu} testId="services-menu" />}
     </>

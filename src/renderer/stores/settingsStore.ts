@@ -382,7 +382,7 @@ export interface AppSettings {
    *  and any other value read Simple. */
   servicesView?: 'simple' | 'advanced'
   /** 2.1.3-beta.40 (FRZ40 PR 4): the repeated causes the Services part of the title bar has said
-   *  Slow for and whose row of This week has been drawn (2.1.3-beta.42, #827: Services open in
+   *  Slow for and that the week line has since shown (2.1.3-beta.42, #827: Services open in
    *  Advanced; opening it in Simple sees none), kept so a restart does not say them again. A cause is
    *  dropped when it leaves the week's raise, so a return says Slow again (lib/week-raise.ts
    *  seenOf and nextSeen). Absent = none seen. */
