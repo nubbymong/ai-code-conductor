@@ -316,8 +316,9 @@ describe('a canvas marker into a Claude Code session waits for its ready, empty 
 
   it("the app's wiring hands each marker's canvas on to the session input module's submitMarker", () => {
     const src = fs.readFileSync(path.join(process.cwd(), 'src', 'main', 'index.ts'), 'utf8')
-    // #880: with the word to the tab, where the door holds the line for a running turn.
-    expect(src).toMatch(/write:\s*\(sessionId,\s*line,\s*canvasId\)\s*=>\s*submitMarker\(sessionId,\s*line,\s*canvasId,\s*\(\)\s*=>\s*\{[^}]*IPC\.CANVAS_AGENT_MARKER_WAITING,\s*sessionId\)/)
+    // #880: with the word to the tab, where the door holds the line for a running turn, and the word taken back once
+    // that line was typed or dropped.
+    expect(src).toMatch(/write:\s*\(sessionId,\s*line,\s*canvasId\)\s*=>\s*\{[\s\S]{0,300}?IPC\.CANVAS_AGENT_MARKER_WAITING,\s*\{\s*sessionId,\s*over: over === true\s*\}[\s\S]{0,200}?submitMarker\(sessionId,\s*line,\s*canvasId,\s*tell\)\s*\n\s*if \(answer\) void answer\.then\(\(\) => tell\(true\)\)/)
   })
 
   it('a session with no run takes nothing', async () => {

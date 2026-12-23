@@ -282,8 +282,25 @@ describe('a canvas note main holds for a turn says so in its tab', () => {
     useSessionStore.setState({ sessions: [{ id: SID, label: 'a', provider, sessionType: 'local', createdAt: 1 } as never] } as never)
     usePasteHintStore.setState({ hints: {}, notices: {}, held: {}, queued: {} })
     setupCodexMarkerNoticeListener()
-    await act(async () => { waits.forEach((cb) => { cb(7); cb('no-such-session'); cb(SID) }) })
+    await act(async () => { waits.forEach((cb) => { cb({ sessionId: 7 }); cb({ sessionId: 'no-such-session' }); cb({ sessionId: SID, over: false }) }) })
     expect(Object.keys(usePasteHintStore.getState().notices)).toEqual([SID])
     expect(usePasteHintStore.getState().notices[SID]).toMatchObject({ text: words, tone: 'info', untilSeen: true })
+  })
+
+  it('[host] the notice goes once the note is typed, or is dropped', async () => {
+    const waits: Array<(w: unknown) => void> = []
+    ;(window as any).electronAPI.canvas.onAgentMarkerWaiting = (cb: (w: unknown) => void) => { waits.push(cb); return () => {} }
+    useSessionStore.setState({ sessions: [{ id: SID, label: 'a', provider: 'codex', sessionType: 'local', createdAt: 1 } as never] } as never)
+    usePasteHintStore.setState({ hints: {}, notices: {}, held: {}, queued: {} })
+    setupCodexMarkerNoticeListener()
+    const tell = (over: boolean) => act(async () => { waits.forEach((cb) => cb({ sessionId: SID, over })) })
+    await tell(false)
+    expect(usePasteHintStore.getState().notices[SID]).toBeDefined()
+    await tell(true)
+    expect(usePasteHintStore.getState().notices[SID]).toBeUndefined()
+    await tell(false)
+    expect(usePasteHintStore.getState().notices[SID]).toBeDefined()
+    await push({ sessionId: SID, canvasId: 'c', line: 'a line', reason: 'session-gone' })
+    expect(usePasteHintStore.getState().notices[SID]).toBeUndefined()
   })
 })

@@ -380,12 +380,16 @@ describe('queueClaudeMarkerLine', () => {
       return true
     })
     const told: string[] = []
-    T.queueClaudeMarkerLine('s1', 'one', () => true, undefined, undefined, undefined, () => told.push('s1'))
+    T.queueClaudeMarkerLine('s1', 'one', () => true, undefined, undefined, undefined, (over?: boolean) => told.push(over ? 'over' : 's1'))
     await vi.advanceTimersByTimeAsync(5_000)
     expect(told).toEqual([])
     turn = true
     await vi.advanceTimersByTimeAsync(20_000)
     expect(told).toEqual(['s1'])
+    // Typed at the ready prompt: the word is taken back.
+    T.setClaudeMarkerSender((ask) => { queueMicrotask(() => T.resolveClaudeMarkerAnswer({ requestId: ask.requestId, ok: true })); return true })
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(told).toEqual(['s1', 'over'])
   })
 
   it('a marker whose run ended, or whose session was forgotten, is never typed', async () => {
