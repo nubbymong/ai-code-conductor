@@ -16,10 +16,13 @@ the copy was old, and older ones already do: nothing a user can act on.
   release gate warns the person cutting when a list copy is over 90 days old.
 - **One narrow reader** (src/main/public-text-read.ts) for the model file and
   the model page: one host, a size limit, a time limit, no credentials.
-- **The copy** was taken today (16 models). Sonnet 4.5 is listed as retired on
-  30 November 2026 and is still in the picker: it is marked articleExempt, so
-  no install is told about it. Whether it leaves the picker is open. Opus 4.5 is
-  listed as deprecated.
+- **The copy** was taken today (16 models). Opus 4.5 is listed as deprecated.
+- **Sonnet 4.5 leaves the pickers.** The page lists it as retired on 30
+  November 2026, and requests to a retired model fail on Anthropic's own
+  platforms. Its entry stays, `pickable: false`: a saved choice of it stays
+  saved, reads by its label and starts as before, and old sessions and the
+  usage pages keep its name and price. The check and the release gate ask
+  "no longer listed" only of models that are offered.
 
 Left: the list published on the model-data branch is unchanged (a new one needs
 the maintainer's yes). This build's bundled revision is newer, so it keeps its

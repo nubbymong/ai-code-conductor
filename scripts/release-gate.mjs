@@ -31,8 +31,9 @@
 //      A registry id covers a listed id when it is equal, or when the listed
 //      id is that id plus a `-YYYYMMDD` date suffix (the app resolves dated ids
 //      to the undated entry by prefix; the CLI accepts both). Missing = FAIL,
-//      printed as a diff. A registry Claude model the list no longer names
-//      is a WARNING (flagged, not fatal): the owner decides whether it retired.
+//      printed as a diff. A pickable registry Claude model the list no longer
+//      names is a WARNING (flagged, not fatal): the owner decides whether it
+//      leaves the picker.
 //      A list copy (this one, or check 3's) older than MODEL_LIST_STALE_DAYS
 //      days, or with no date, is a WARNING too (#844): read the source again.
 //   3. CODEX MODELS  (P3.8, row 39) The list the supported
@@ -263,16 +264,17 @@ export function evaluateModels({ registry, expected }) {
     if (hit) { covered.push({ id: exp.id, by: hit.id }); usedRegistryIds.add(hit.id) }
     else missing.push({ id: exp.id, label: exp.label })
   }
-  // Claude models we carry that the list no longer names — flagged, not fatal.
+  // Claude models we offer that the list no longer names — flagged, not fatal.
   // Excluded: non-Claude entries (the codex family, not the list's business),
-  // `articleExempt` entries (carried deliberately), and overlay entries carrying
+  // entries no picker offers (`pickable: false`), `articleExempt` entries
+  // (carried deliberately), and overlay entries carrying
   // `provenance` (Sentinel/user additions, necessarily absent from a snapshot
   // frozen before them). Mirrors evaluateModelCoverage in
   // src/shared/model-registry.ts — tests/unit/model-coverage-parity.test.ts
   // holds the two to identical verdicts (#385).
   const extra = registryModels
     .filter((m) => typeof m.id === 'string' && m.id.startsWith('claude-')
-      && !usedRegistryIds.has(m.id) && m.articleExempt !== true && !m.provenance)
+      && !usedRegistryIds.has(m.id) && m.pickable !== false && m.articleExempt !== true && !m.provenance)
     .map((m) => ({ id: m.id, label: m.label }))
   return {
     ok: missing.length === 0,

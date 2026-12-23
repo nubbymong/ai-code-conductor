@@ -43,7 +43,7 @@
       "efforts": ["low", "medium", "high", "max"],
       "fallbackPricing": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 3.75 } },
     { "id": "claude-sonnet-4-5", "patterns": ["sonnet-4-5"], "family": "sonnet", "label": "Sonnet 4.5",
-      "articleExempt": true,
+      "pickable": false,
       "efforts": [],
       "fallbackPricing": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 3.75 } },
     { "id": "claude-haiku-5-5", "patterns": ["haiku"], "aliases": ["haiku"], "family": "haiku", "label": "Haiku 5.5",

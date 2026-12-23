@@ -59,7 +59,7 @@ describe('the bundled file', () => {
   // set "revision" in the file to today's date (YYYYMMDD, higher than the
   // one pinned), then pin the new revision and the digest the failure prints.
   it('its revision is raised with every edit (the content is pinned beside the revision)', () => {
-    const PINNED = { revision: 20261223, digest: '1e4c7d6e345d10b13d5b75ef61cfc8dc666c7ed2b0be7b1bc70d2d415e2f605b' }
+    const PINNED = { revision: 20261223, digest: '4ac5f4bbeb4d0acfdef9d8a02129c355a5f1f6ee8ce53a7e466c2642a9650cf7' }
     const { revision, ...content } = bundledJson as Loose
     const digest = createHash('sha256').update(JSON.stringify(content)).digest('hex')
     expect({ revision, digest }, 'resources/model-registry.json changed: raise its "revision" to today\'s date, then pin the new revision and digest here').toEqual(PINNED)

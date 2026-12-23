@@ -97,9 +97,11 @@ no bypass. Two checks, both must pass:
    [The model list is copied from one page](#the-model-list-is-copied-from-one-page)).
    A dated id (`claude-opus-4-5-20251101`) is covered by the undated registry
    entry (`claude-opus-4-5`). A missing model **fails** with a diff; a registry
-   Claude model the copy no longer names is a **warning** (flagged for the owner,
-   not fatal) unless the entry is marked `"articleExempt": true`, which is how a
-   model we carry on purpose (a `-fast` variant, say) stays quiet. A copy of
+   Claude model a picker offers that the copy no longer names is a **warning**
+   (flagged for the owner, not fatal) unless the entry is marked
+   `"articleExempt": true`, which is how a model we offer on purpose (a `-fast`
+   variant, say) stays quiet. An entry marked `"pickable": false` is offered
+   nowhere and is not warned about. A copy of
    either model list (check 2's or check 3's) more than 90 days old, or with no
    date, is a **warning** too: read the source again before cutting.
 
@@ -166,9 +168,11 @@ Before cutting, read it again and refresh the copy if it has moved:
    `dropdown` holds only the family *alias* rows ("Opus" = the newest Opus).
    When the page retires a model the app still offers, the maintainer decides
    whether it leaves the picker: on Anthropic's own platforms a request to a
-   retired model fails. Only a model kept by that decision is marked
-   `"articleExempt": true`, with the reason recorded in that change's
-   `CONTEXT.d` fragment.
+   retired model fails. One that leaves keeps its entry, marked
+   `"pickable": false`, so its name and price still read in old sessions and in
+   the usage pages, and a saved choice of it still starts as it did. Only a
+   model kept in the picker by that decision is marked `"articleExempt": true`,
+   with the reason recorded in that change's `CONTEXT.d` fragment.
 4. Run `node scripts/release-gate.mjs` until the model check passes, and
    `tests/unit/sentinel-models.test.ts`, which holds the copy to the saved page
    in `tests/fixtures/model-article/`: save the table as it is now.

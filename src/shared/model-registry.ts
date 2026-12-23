@@ -1124,8 +1124,10 @@ export function evaluateModelCoverage(
     if (hit) { covered.push({ id: exp.id, by: hit.id }); usedRegistryIds.add(hit.id) }
     else missing.push({ id: exp.id, label: exp.label })
   }
-  // Claude models we carry that the list no longer names. Excluded:
+  // Claude models we offer that the list no longer names. Excluded:
   //  - non-Claude entries (the codex catch-all) — not the list's business
+  //  - entries no picker offers (`pickable: false`, a retired model kept for
+  //    its name and price), as in the Codex half
   //  - `articleExempt` entries — carried deliberately
   //  - OVERLAY entries (they carry `provenance`) — a model Sentinel or the user
   //    just added is necessarily absent from a snapshot frozen before it, and
@@ -1133,7 +1135,7 @@ export function evaluateModelCoverage(
   //    the whole point of letting an overlay add one (review Q4).
   const extra = registryModels
     .filter((m) => typeof m.id === 'string' && m.id.startsWith('claude-')
-      && !usedRegistryIds.has(m.id) && m.articleExempt !== true && !isOverlaySourced(m))
+      && !usedRegistryIds.has(m.id) && m.pickable !== false && m.articleExempt !== true && !isOverlaySourced(m))
     .map((m) => ({ id: m.id, label: m.label }))
   return {
     ok: missing.length === 0,
