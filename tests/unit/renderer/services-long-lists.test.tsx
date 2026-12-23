@@ -21,6 +21,7 @@ import type { RemoteMachineView } from '../../../src/shared/remote-machines'
 import { machineName, SERVICES_MACHINES_EVERY_READS } from '../../../src/renderer/components/services/servicesModel'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import { useSettingsStore } from '../../../src/renderer/stores/settingsStore'
+import { SERVICES_CSS } from '../../../src/renderer/components/services/servicesCss'
 import { clearSpawned, markSpawned } from '../../../src/renderer/ptyTracker'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -179,6 +180,14 @@ describe('twelve machines and forty sessions on one', () => {
     // The neighbours hold their own.
     expect(sessionsOf(card(c, did(2)))).toHaveLength(1)
     expect(card(c, BIG).closest('[data-long]')).not.toBeNull()
+  })
+
+  // jsdom lays nothing out: the rules are read from the sheet. Floats keep the order of the cards in the page.
+  it('with a long list on a card the next cards take the space under a shorter one, by the sheet alone', () => {
+    const long = '.svc-panel:not(.sen-panel)[data-view="advanced"]:not([data-solo]) .svc-cards[data-long]'
+    expect(SERVICES_CSS).toContain(`${long} { display: flow-root; margin: 0 -6px -6px 0; }`)
+    expect(SERVICES_CSS).toContain(`${long} > .svc-card { float: left; width: calc((100% - 18px) / 3); margin: 0 6px 6px 0; }`)
+    expect(SERVICES_CSS).toContain(`${long} > .svc-card[data-local] { width: calc((100% - 18px) / 3 * 2 + 6px); }`)
   })
 
   it('a long name is one line that says itself at a hover, on a session and on a machine', async () => {
