@@ -354,6 +354,9 @@ describe('a narrowed terminal and its line storage', () => {
     widenAndNarrow(term)
     expect(mark()).toBeNull()
     vi.advanceTimersByTime(1000)
+    // Not while the walk goes on: the memory check reads its figure at this mark.
+    expect(steps.one()).toBe(true)
+    expect(mark()).toBeNull()
     steps.all()
     expect(mark()).toBe('settled')
     term.resize(NARROW, ROWS + 1)
