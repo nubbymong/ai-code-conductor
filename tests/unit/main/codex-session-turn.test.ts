@@ -277,6 +277,23 @@ describe('a note held in a reply the screen does not show (macOS)', () => {
     expect(codex.submitted).toEqual([{ text: 'after the turn', inTurn: false }])
   }, 30_000)
 
+  it('a question met while something waits for the keys: the user\'s answer is not held against the note', async () => {
+    const codex = fakeCodex({ unseen: true })
+    const { note } = await noteHeld(codex)
+    codex.setAsked(true)
+    // Asked for before the note reads the question, so the note meets both at once.
+    const first = press(SID, 'carry on')
+    await pause(600)
+    theirKeys.n++ // their answer to the question
+    codex.setAsked(false)
+    expect(await soon(first)).toMatchObject({ outcome: 'not-sent' })
+    await pause(1_000)
+    expect(await soon(submit('into the turn'))).toEqual({ delivered: true })
+    codex.endTurn()
+    expect(await note).toEqual({ delivered: true })
+    expect(codex.submitted.map((s) => s.text)).toEqual(['into the turn', 'after the turn'])
+  }, 60_000)
+
   it('a pasted picture gets the prompt at once, and the note goes once the user has sent it', async () => {
     const codex = fakeCodex({ unseen: true })
     const { note } = await noteHeld(codex)
