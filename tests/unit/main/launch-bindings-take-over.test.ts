@@ -978,21 +978,22 @@ describe('the card\'s status over an update', () => {
     setKeptLaunchCheck(null)
     sent.length = 0
   }
-  /** The new run: the restored tab starts and takes the kept session over. */
-  const takeOver = async (): Promise<void> => {
+  /** The new run: the restored tab starts and takes the kept session over. Its file is read after this returns. */
+  const takeOver = (): void => {
     keepFor(CLAUDE_SID)
     waiting = true
     spawnPty(win, CLAUDE_SID, { cwd: os.tmpdir() } as never)
     waiting = false
     expect(h.takenOver).not.toBeNull()
-    await tick(60)
   }
+  /** The take-over has sent the card its status. */
+  const shownOnce = (): Promise<unknown> => vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 5000 })
 
   it('is there at the take-over, with no click and no new status, each window with the time it was read', async () => {
     const from = Date.now()
     await oldRun(status())
-    await takeOver()
-    expect(sent).toHaveLength(1)
+    takeOver()
+    await shownOnce()
     // Read once: nothing of this update is there for a later take-over to show again.
     expect(fs.existsSync(fileOf(CLAUDE_SID))).toBe(false)
     expect(sent[0]).toMatchObject({ sessionId: CLAUDE_SID, model: 'Opus', contextUsedPercent: 42, rateLimitCurrent: 30, rateLimitCurrentResets: later })
@@ -1003,8 +1004,8 @@ describe('the card\'s status over an update', () => {
   it('a newer status the CLI wrote while the app was away is the one shown', async () => {
     await oldRun(status())
     fs.writeFileSync(fileOf(CLAUDE_SID), JSON.stringify(status({ contextUsedPercent: 61, timestamp: Date.now() })))
-    await takeOver()
-    expect(sent).toHaveLength(1)
+    takeOver()
+    await shownOnce()
     expect(sent[0]).toMatchObject({ contextUsedPercent: 61 })
   })
 
@@ -1017,8 +1018,8 @@ describe('the card\'s status over an update', () => {
       sessionName: 'an earlier name',
       transcriptPath: path.join(os.tmpdir(), 'x.jsonl'),
     }))
-    await takeOver()
-    expect(sent).toHaveLength(1)
+    takeOver()
+    await shownOnce()
     expect(sent[0]).toMatchObject({ rateLimitWeekly: 12, contextUsedPercent: 42 })
     expect(sent[0]).not.toHaveProperty('rateLimitCurrent')
     expect(sent[0]).not.toHaveProperty('rateLimitCurrentResets')
@@ -1027,16 +1028,28 @@ describe('the card\'s status over an update', () => {
     expect(sent[0]).not.toHaveProperty('transcriptPath')
   })
 
+  it('a newer status that reaches the tab before the file is read is the only one shown', async () => {
+    await oldRun(status())
+    takeOver()
+    deliverStatus(status({ contextUsedPercent: 77 }) as never, () => win as never)
+    // The file has been read by now, so an older one would have followed.
+    await vi.waitFor(() => expect(fs.existsSync(fileOf(CLAUDE_SID))).toBe(false), { timeout: 5000 })
+    await tick(60)
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({ contextUsedPercent: 77 })
+  })
+
   it('is kept through a second update when nothing new was said after the first', async () => {
     await oldRun(status())
-    await takeOver()
+    takeOver()
+    await shownOnce()
     setKeptLaunchCheck((id) => id === CLAUDE_SID)
     killPty(CLAUDE_SID, { reason: 'quit' })
     for (const cb of [...kept!.exit]) cb({ exitCode: 0 })
     setKeptLaunchCheck(null)
     sent.length = 0
-    await takeOver()
-    expect(sent).toHaveLength(1)
+    takeOver()
+    await shownOnce()
     expect(sent[0]).toMatchObject({ contextUsedPercent: 42 })
   })
 
@@ -1047,7 +1060,9 @@ describe('the card\'s status over an update', () => {
     for (const p of h.ptys) for (const cb of [...p.exit]) cb({ exitCode: 0 })
     expect(fs.existsSync(fileOf(CLAUDE_SID))).toBe(false)
     sent.length = 0
-    await takeOver()
+    takeOver()
+    // Nothing is to come, so there is nothing to wait for but a while.
+    await tick(60)
     expect(sent).toHaveLength(0)
   })
 })

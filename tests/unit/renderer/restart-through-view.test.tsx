@@ -153,6 +153,7 @@ const { useAccountGateStore } = await import('../../../src/renderer/stores/accou
 const { useCommandBarStore } = await import('../../../src/renderer/stores/commandBarStore')
 const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
 const { useTerminalSizeWaitStore, useStartNowStore, tabStartsNow } = await import('../../../src/renderer/components/terminal/coveredPane')
+const { restartSessionNow } = await import('../../../src/renderer/hooks/useRestartSession')
 const { sessionViewKey } = await import('../../../src/renderer/utils/tabViewKeys')
 const { clearSpawned } = await import('../../../src/renderer/ptyTracker')
 const app = await import('../../../src/renderer/lib/restore-run-app')
@@ -276,5 +277,29 @@ describe('a tab that waits for its machine\'s helper update is not back until it
     await settle()
     act(() => { prints('s-1') })
     expect(app.readTab('s-1')).toBe('ready')
+  })
+})
+
+describe('a restart the app makes', () => {
+  const restart = (): void => { act(() => { restartSessionNow(useSessionStore.getState().getSession('s-1')!, undefined, { keepPartner: true }) }) }
+
+  it('starts a tab that is not shown: its new view is laid out, spawns once more, and the start mark goes', async () => {
+    await restored(false)
+    expect(spawn, 'a hidden tab waits').toHaveBeenCalledTimes(0)
+    act(() => { useStartNowStore.getState().start(['s-1']) })
+    await settle()
+    expect(spawn).toHaveBeenCalledTimes(1)
+    restart()
+    await settle()
+    expect(spawn).toHaveBeenCalledTimes(2)
+    expect(useStartNowStore.getState().ids).toEqual({})
+  })
+
+  it('leaves no start mark on a tab that is shown: its new view never waits for a size, and takes the mark off at its fit', async () => {
+    await restored(true)
+    restart()
+    await settle()
+    expect(spawn).toHaveBeenCalledTimes(2)
+    expect(useStartNowStore.getState().ids).toEqual({})
   })
 })
