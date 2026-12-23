@@ -29,12 +29,13 @@ What changed:
 - ADR-045: how a terminal feels is part of what a harness answers for, held by
   `tests/unit/architecture/terminal-feel.test.ts`.
 
-Open: the app cannot tell which part of Codex's screen is under the pointer.
-Codex's other scrolling panes move their own amount for a report (read at
-rust-v0.179.0: the composer when its text is taller than its box, its warnings
-view and a side panel move three rows, a side list one entry), and they are
-now given as many reports as the conversation, so a notch there goes about
-three times as far as before.
+Known cost: the app cannot tell which part of Codex's screen is under the
+pointer. Codex's other scrolling areas move their own amount for a report (read
+at rust-v0.179.0: the composer when its text is taller than its box, its
+warnings view and a side panel move three rows, a side list one entry), and
+they are now given as many reports as the conversation, so a notch there goes
+about three times as far as before. There is no small way to tell them apart,
+and the conversation is what #874 is about.
 
 Not read: how far Claude Code's own fullscreen (classic copy and paste off)
 moves for one report. Its documentation gives no number (the speed follows its
