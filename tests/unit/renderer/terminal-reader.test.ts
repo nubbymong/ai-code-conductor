@@ -9,7 +9,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Terminal } from '@xterm/headless'
-import { createEarlierReader, insideAfter, NEAR_TOP_LINES, ANSWER_WAIT_MS, type EarlierHost, type ReaderTerminal } from '../../../src/renderer/components/terminal/terminalReader'
+import { createEarlierReader, insideAfter, NEAR_TOP_LINES, ANSWER_WAIT_MS, WAITING_CHARS, WRITE_SLICE_CHARS, type EarlierHost, type ReaderTerminal } from '../../../src/renderer/components/terminal/terminalReader'
 import { createConsoleRepaintAligner } from '../../../src/renderer/components/terminal/consoleRepaint'
 import { beginCopy, copyGap, copyOf, copyOutput, copySize, releaseCopy } from '../../../src/main/session-copy'
 import { EARLIER_NOT_HELD } from '../../../src/shared/earlier-output'
@@ -57,6 +57,18 @@ function tab(o: Options = {}) {
   const made: Array<{ term: Terminal; disposed: boolean; dataRead: boolean; ops: string[] }> = []
   const state = {
     requests: 0,
+    /** Each question's `all`. */
+    asked: [] as boolean[],
+    /** Frames the reader waited for. */
+    frames: 0,
+    onScreen: true,
+    /** Run on each terminal made for the reader. */
+    onMake: null as null | ((term: Terminal) => void),
+    /** The longest text one write to a reader carried. */
+    longest: 0,
+    /** Each box laid over the live terminal: whether it holds the whole copy, the rows on view when it was first seen
+     *  (null while never seen), and whether it is gone. */
+    boxes: [] as Array<{ whole: boolean; seen: string[] | null; removed: boolean }>,
     held: false,
     loading: [] as boolean[],
     failed: 0,
@@ -71,8 +83,8 @@ function tab(o: Options = {}) {
     log: [] as string[],
     clipboard: [] as string[],
   }
-  const deliver = (): void => {
-    const c = copyOf(id)!
+  const deliver = (all = state.asked[state.asked.length - 1] ?? false): void => {
+    const c = copyOf(id, all)!
     for (const p of c.parts) reader.message({ kind: 'part', ...p })
     reader.message({ kind: 'end', word: c.word, alternate: c.alternate })
   }
@@ -90,14 +102,28 @@ function tab(o: Options = {}) {
       const write = term.write.bind(term)
       const resize = term.resize.bind(term)
       const dispose = term.dispose.bind(term)
-      term.write = (data: string | Uint8Array, done?: () => void) => { if (data !== '') state.log.push('write'); write(data, done) }
+      term.write = (data: string | Uint8Array, done?: () => void) => {
+        if (data !== '') { state.log.push('write'); state.longest = Math.max(state.longest, data.length) }
+        write(data, done)
+      }
       term.resize = (c: number, r: number) => { state.log.push('size'); resize(c, r) }
       term.dispose = () => { entry.disposed = true; dispose() }
       Object.assign(term, { select: (col: number, row: number, length: number) => { state.selected = [col, row, length] } })
+      state.onMake?.(term)
       return term as unknown as ReaderTerminal
     },
-    open: (t) => { state.open = t as unknown as Terminal; return () => { state.open = null } },
-    request: () => { state.requests++; if (!state.held) setTimeout(deliver, 0) },
+    open: (t, whole) => {
+      const term = t as unknown as Terminal
+      const box = { whole, seen: null as string[] | null, removed: false }
+      state.boxes.push(box)
+      return {
+        show: () => { box.seen = viewRows(term); state.open = term },
+        remove: () => { box.removed = true; if (state.open === term) state.open = null },
+      }
+    },
+    frame: async () => { state.frames++; await tick() },
+    onScreen: () => state.onScreen,
+    request: (all) => { state.requests++; state.asked.push(all); if (!state.held) setTimeout(() => deliver(all), 0) },
     filter: (d) => d,
     aligns: !!o.aligns,
     row: () => o.conversation !== false,
@@ -624,4 +650,229 @@ describe('what the old text may not do in the reader', () => {
     expect(insideAfter('esc', 'B')).toBe('text')
     expect(insideAfter('csi', '\x18')).toBe('text')
   })
+})
+
+/** A working row drawn again `n` times where it stands, three rows above the cursor, as an assistant at work draws it. */
+const working = (n: number): string => Array.from({ length: n }, (_, i) => `\x1b[3A\r\x1b[38;2;215;119;87m\u273b\x1b[39m Working (${i % 100}s)\x1b[K\r\n\n\n`).join('')
+
+/** The reader on view once it is no longer `old`. */
+async function next(t: ReturnType<typeof tab>, old: Terminal): Promise<Terminal> {
+  await until(() => t.reader.shown() !== null && (t.reader.shown() as unknown) !== old)
+  const shown = t.reader.shown() as unknown as Terminal
+  await parsed(shown)
+  return shown
+}
+
+/** More than 2 MiB and less than 10,000 lines, a line a row. */
+function printLong(t: ReturnType<typeof tab>, from = 1, to = 9000): void {
+  for (let at = from; at < to; at += 100) t.print(numbered(at, at + 99, 400))
+}
+
+describe('the newest part of the copy first, the whole of it from the reader\'s top', () => {
+  it('at the top the whole copy is drawn in the reader\'s place, the line looked at where it was', async () => {
+    const t = tab({ cols: 420 })
+    printLong(t)
+    const part = await t.open()
+    expect(t.state.asked).toEqual([false])
+    expect(t.state.boxes[0].whole).toBe(false)
+    expect(lines(part).length).toBeLessThan(lines(t.standard).length)
+    t.state.held = true
+    part.scrollToLine(0)
+    await until(() => t.state.asked.length === 2)
+    // More is coming: no row yet, and the newest part stays on view.
+    expect(t.reader.atRow()).toBe(false)
+    expect(t.reader.shown()).toBe(part as never)
+    const before = viewRows(part)
+    t.state.held = false
+    t.deliver(true)
+    const whole = await next(t, part)
+    expect(t.state.asked).toEqual([false, true])
+    expect(viewRows(whole)).toEqual(before)
+    expect(t.state.boxes[1]).toMatchObject({ whole: true, seen: before, removed: false })
+    expect(t.state.boxes[0].removed).toBe(true)
+    expect(t.made[0].disposed).toBe(true)
+    expect(lines(whole)).toEqual(lines(t.standard))
+    // Its own top asks for nothing more.
+    whole.scrollToLine(0)
+    await tick()
+    expect(t.state.asked).toHaveLength(2)
+    t.release()
+  }, 60_000)
+
+  it('what comes while the whole copy is drawn is in it, none lost and none twice', async () => {
+    const t = tab({ cols: 420 })
+    printLong(t)
+    const part = await t.open()
+    let n = 0
+    t.state.onYield = () => { if (n < 30) t.print(`while drawing ${++n}\r\n`) }
+    part.scrollToLine(0)
+    const whole = await next(t, part)
+    t.state.onYield = null
+    t.print('after it\r\n')
+    await tick()
+    await parsed(whole)
+    await parsed(t.standard)
+    expect(n).toBeGreaterThan(3)
+    expect(lines(whole)).toEqual(lines(t.standard))
+    t.release()
+  }, 60_000)
+
+  it('the whole copy not read in time: the newest part stays on view and its top offers the conversation', async () => {
+    const t = tab({ cols: 420 })
+    printLong(t)
+    const part = await t.open()
+    t.state.held = true
+    vi.useFakeTimers()
+    part.scrollToLine(0)
+    await vi.advanceTimersByTimeAsync(ANSWER_WAIT_MS)
+    vi.useRealTimers()
+    expect(t.state.failed).toBe(1)
+    expect(t.reader.shown()).toBe(part as never)
+    expect(t.reader.atRow()).toBe(true)
+    t.release()
+  }, 60_000)
+
+  it('left while the whole copy is drawn: the newest part is kept, and it is asked for again when the tab is back', async () => {
+    const t = tab({ cols: 420 })
+    printLong(t)
+    const part = await t.open()
+    t.state.onScreen = false
+    part.scrollToLine(0)
+    await until(() => t.made.length === 2 && t.made[1].disposed)
+    expect(t.reader.shown()).toBe(part as never)
+    t.state.onScreen = true
+    t.reader.shownAgain()
+    await next(t, part)
+    expect(t.state.asked).toEqual([false, true, true])
+    t.release()
+  }, 60_000)
+
+  it('a working row drawn again and again fills the newest part: the whole copy is read at once', async () => {
+    const t = tab({ cols: 100 })
+    t.print(numbered(1, 3000))
+    t.print('working\r\n\r\n\r\n')
+    const redraws = working(1000)
+    for (let i = 0; i < 40; i++) t.print(redraws)
+    t.print(numbered(3001, 3100))
+    const shown = await t.open()
+    expect(t.state.asked).toEqual([false, true])
+    expect(t.state.boxes).toHaveLength(1)
+    expect(lines(shown)).toEqual(lines(t.standard))
+    t.release()
+  }, 60_000)
+
+  it('the whole copy holds nothing older either and has dropped text: the live terminal\'s top says so, and only there', async () => {
+    const t = tab({ cols: 100 })
+    t.print(numbered(1, 1500))
+    t.print('working\r\n\r\n\r\n')
+    const redraws = working(2000)
+    for (let i = 0; i < 90; i++) t.print(redraws)
+    t.print(numbered(1501, 1520))
+    expect(copyOf(t.id)!.word).toBe('dropped')
+    expect(t.reader.atLiveTop()).toBe(false)
+    await t.scrollUp(0)
+    await until(() => t.reader.atLiveTop())
+    expect(t.state.asked).toEqual([false, true])
+    expect(t.reader.shown()).toBeNull()
+    expect(t.state.boxes).toEqual([])
+    const told = t.state.changed
+    t.live.scrollToBottom()
+    expect(t.reader.atLiveTop()).toBe(false)
+    expect(t.state.changed).toBeGreaterThan(told)
+    t.live.scrollToLine(0)
+    expect(t.reader.atLiveTop()).toBe(true)
+    t.reader.close()
+    expect(t.reader.atLiveTop()).toBe(false)
+    t.release()
+  }, 120_000)
+})
+
+describe('while a mouse button is held in the pane', () => {
+  const held = (t: ReturnType<typeof tab>): (() => void) => {
+    let release!: () => void
+    t.state.released = new Promise<void>((done) => { release = done })
+    return release
+  }
+
+  it('what comes is drawn into the reader as it comes, and the reader opens when the button is let go', async () => {
+    const t = tab()
+    t.print(numbered(1, 2000))
+    const release = held(t)
+    await t.scrollUp(0)
+    await until(() => t.made.length === 1 && lines(t.made[0].term).includes(' line 2000'))
+    for (let at = 2001; at < 2600; at += 100) { t.print(numbered(at, at + 99)); await tick() }
+    await until(() => lines(t.made[0].term).includes(' line 2600'))
+    expect(t.reader.shown()).toBeNull()
+    release()
+    await until(() => t.reader.shown() !== null)
+    const shown = t.reader.shown() as unknown as Terminal
+    await parsed(shown)
+    await parsed(t.standard)
+    expect(lines(shown)).toEqual(lines(t.standard))
+    t.release()
+  })
+
+  it('more waiting than it takes: the reader is given up, and can be asked for again', async () => {
+    const t = tab()
+    t.print(numbered(1, 2000))
+    held(t)
+    await t.scrollUp(0)
+    await until(() => t.made.length === 1 && lines(t.made[0].term).includes(' line 2000'))
+    const mib = 'x'.repeat(1024 * 1024)
+    for (let i = 0; i <= WAITING_CHARS / mib.length; i++) t.reader.output(mib)
+    await until(() => t.made[0].disposed)
+    expect([t.reader.shown(), t.state.failed, t.state.loading.at(-1) ?? false]).toEqual([null, 0, false])
+    t.state.released = Promise.resolve()
+    await t.open()
+    expect(t.state.requests).toBe(2)
+    t.release()
+  })
+})
+
+describe('where and when it is laid over the live terminal', () => {
+  it('not seen until its view is on the live terminal\'s rows: before a frame, a scroll ends at its first line', async () => {
+    const t = tab()
+    t.print(numbered(1, 3000))
+    // As xterm on screen until a frame after open(): the view has no scroll size, and a scroll goes to the first line.
+    t.state.onMake = (term) => { const to = term.scrollToLine.bind(term); term.scrollToLine = (line: number) => to(t.state.frames < 2 ? 0 : line) }
+    await t.scrollUp(40)
+    const before = viewRows(t.live)
+    await until(() => t.state.open !== null)
+    expect(t.state.boxes[0].seen).toEqual(before)
+    t.release()
+  })
+
+  it('a fill that ends with the tab off screen opens nothing, and leaves another tab\'s reader on view', async () => {
+    const front = tab()
+    const back = tab()
+    front.print(numbered(1, 3000))
+    back.print(numbered(1, 3000))
+    await front.open()
+    back.state.onScreen = false
+    await back.scrollUp(0)
+    await until(() => back.made.length === 1 && back.made[0].disposed)
+    expect([back.reader.shown(), back.state.boxes.length]).toEqual([null, 0])
+    expect(front.reader.shown()).not.toBeNull()
+    back.state.onScreen = true
+    await back.open()
+    expect(front.reader.shown()).toBeNull()
+    front.release()
+    back.release()
+  })
+
+  it('a chunk of a megabyte is written to the reader in pieces', async () => {
+    const t = tab()
+    t.print(numbered(1, 1500))
+    t.print(numbered(1501, 6500, 200))
+    const shown = await t.open()
+    expect(t.state.longest).toBeLessThanOrEqual(2 * WRITE_SLICE_CHARS)
+    t.print(numbered(6501, 7700, 200))
+    await tick()
+    await until(() => lines(shown).some((l) => l.startsWith(' line 7700 ')))
+    await parsed(shown)
+    await parsed(t.standard)
+    expect(t.state.longest).toBeLessThanOrEqual(2 * WRITE_SLICE_CHARS)
+    expect(lines(shown)).toEqual(lines(t.standard))
+    t.release()
+  }, 60_000)
 })
