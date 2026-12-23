@@ -47,9 +47,10 @@
  * none opens for a tab that is not on screen.
  *
  * The earlier lines are asked for by Shift+Page Up in the terminal, one press at
- * a time until main has been asked, and once by the wheel: the keys stop short
- * of the line at which main is asked and notches of the mouse wheel go on, as
- * one moves a few rows only.
+ * a time until main has been asked, and once by the wheel, after the program has
+ * printed its last line: the keys stop short of the line at which main is asked
+ * and notches of the mouse wheel go on, one at a time, and the notch that brings
+ * the view to that line asks.
  *
  * Widths: the window is set to each size and the page is also laid out at it
  * (a runner's screen can be smaller than the size asked), as other specs do.
@@ -546,22 +547,48 @@ async function openEarlier(): Promise<void> {
   }, { message: 'the earlier lines are on view', timeout: 60_000, intervals: [50] }).toBe(1)
 }
 
-/** The same, asked by the wheel: Shift+Page Up to a screen or so short of the line at which main is asked, then
- *  notches of the mouse wheel over the terminal until it has been. From the bottom of a full terminal. */
-async function openEarlierByWheel(): Promise<void> {
+/** The same, asked by the wheel: Shift+Page Up to a screen or so short of the line at which main is asked, then notches of the mouse wheel over
+ *  the terminal, ONE at a time, until one brings the view's top row to that line: that notch is the one that asks, and no other is sent. The wheel
+ *  is heard before xterm has moved the view, and the view is read in a 0 ms timer after it (terminal/personScroll.ts), so an xterm that moved it
+ *  later than that would ask only at the next notch. From the bottom of a full terminal whose program (stream.js: `count` lines, its mark, then
+ *  `more` lines) has printed its last line, so the view moves by the keys and the notches alone and the view's top row says which of the kept rows
+ *  it is: at the bottom it is row TERMINAL_SCROLLBACK_LINES, counted from 0, and each line and the mark is one row. */
+async function openEarlierByWheel(count: number, more: number): Promise<void> {
   const { page } = ctx!
   await pane().locator('.xterm-helper-textarea').first().focus()
+  const lastLine = `line ${String(count + more).padStart(6, '0')}`
+  await expect.poll(async () => (await rows(false)).includes(lastLine), { message: 'premise: the program has printed its last line', timeout: 90_000 }).toBe(true)
+  await shiftPage('PageDown')
+  /** The view's top row in what the program printed: a line's number, and one more past the mark, which follows line `count`. */
+  const printedRow = async (): Promise<number> => {
+    const text = (await rows(false))[0] ?? ''
+    if (text.startsWith('MEMDONE:')) return count + 1
+    const line = Number(/^line (\d{6})/.exec(text)?.[1] ?? NaN)
+    return line > count ? line + 1 : line
+  }
+  const atBottom = await printedRow()
+  /** The view's top row among the rows the terminal keeps. */
+  const viewTop = async (): Promise<number> => TERMINAL_SCROLLBACK_LINES - (atBottom - await printedRow())
   const before = (await asks()).length
-  // A page is a screen less one row. The 30 rows to spare are for lines printed meanwhile, which bring the view nearer
-  // the top.
+  // A page is a screen less one row.
   const pageRows = (await rows(false)).length - 1
-  for (let i = Math.floor((TERMINAL_SCROLLBACK_LINES - NEAR_TOP_LINES - 30) / pageRows); i > 0; i--) await shiftPage('PageUp')
-  expect((await asks()).length, 'premise: the keys stopped short of the line at which main is asked').toBe(before)
+  const presses = Math.floor((TERMINAL_SCROLLBACK_LINES - NEAR_TOP_LINES - 30) / pageRows)
+  for (let i = 0; i < presses; i++) await shiftPage('PageUp')
+  let at = await viewTop()
+  expect(at, 'premise: a page key moves the view a screen less one row, a line a row').toBe(TERMINAL_SCROLLBACK_LINES - presses * pageRows)
+  expect(at, 'premise: the keys stopped short of the line at which main is asked').toBeGreaterThan(NEAR_TOP_LINES)
+  expect((await asks()).length, 'premise: the keys asked for nothing').toBe(before)
   await pane().locator('.xterm-screen').first().hover()
-  await expect.poll(async () => {
-    if (await earlierLines().count() === 0 && (await asks()).length === before) await page.mouse.wheel(0, -120)
-    return earlierLines().count()
-  }, { message: 'the wheel asked, and the earlier lines are on view', timeout: 60_000, intervals: [100] }).toBe(1)
+  for (let notch = 1; at > NEAR_TOP_LINES; notch++) {
+    expect(notch, `the wheel brings the view to row ${NEAR_TOP_LINES}`).toBeLessThanOrEqual(80)
+    await page.mouse.wheel(0, -120)
+    await expect.poll(viewTop, { message: `notch ${notch} moves the view up`, intervals: [20] }).toBeLessThan(at)
+    await frames()
+    at = await viewTop()
+    if (at > NEAR_TOP_LINES) expect((await asks()).length, `notch ${notch} left the view at row ${at}, so nothing is asked`).toBe(before)
+  }
+  await expect.poll(async () => (await asks()).length, { message: `the notch that brought the view to row ${at} asked for the earlier lines, with no further notch`, timeout: 30_000 }).toBeGreaterThan(before)
+  await expect.poll(() => earlierLines().count(), { message: 'the earlier lines are on view', timeout: 60_000 }).toBe(1)
 }
 
 /** The rows of the earlier lines on view, or of the terminal under them. */
@@ -643,7 +670,7 @@ test('scrolling to the top draws the earlier lines, every one once and in order,
   record('the memory of the earlier lines', { open: mb(withEarlier - before), afterwards: mb(after - before) })
   expect(after - before, 'let go of, their lines are given back').toBeLessThan((withEarlier - before) / 2)
 
-  await openEarlierByWheel()
+  await openEarlierByWheel(READ_LINES, READ_MORE)
   await expectSamePlace('the second time, by the wheel')
   expectWhole(await readThrough(), READ_LINES, 'the second time')
   record('earlier lines read', { first: first.seen.length })
