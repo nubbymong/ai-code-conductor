@@ -293,6 +293,22 @@ describe('one read for each card, as the page opens', () => {
     expect(drawn()).toEqual(before)
   })
 
+  it('a Check that ends while the page is shut reads nothing', async () => {
+    const api = mockApi()
+    let done!: (v: { ok: boolean }) => void
+    ;(globalThis as any).window.electronAPI.machines.remote.check = vi.fn(() => new Promise<{ ok: boolean }>((r) => { done = r }))
+    const c = await render()
+    await advanced(c)
+    await land(api, LAB)
+    await click(c.querySelector('[data-helper="dev-lab-0001"] .svc-dots'))
+    await click(document.querySelector('[role="menuitem"]'))
+    await rerender(false)
+    const asked = api.machineReads.length
+    await act(async () => { done({ ok: true }) })
+    await settle()
+    expect(api.machineReads.length).toBe(asked)
+  })
+
   it('Check now reads that card again, and only that card; its figures stand until the new answer', async () => {
     const api = mockApi()
     const c = await render()
