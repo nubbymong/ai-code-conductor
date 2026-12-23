@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-23T07:54:02.293Z",
-  "head": "d6bf1c49520d42213047e4ce6cbf21f36ecb4601",
-  "tree": "ca008415f491af67ebfb9bffb3bef18063320f24",
+  "generatedAt": "2026-12-23T08:54:20.191Z",
+  "head": "0002213b2b267acac4229d7ae03d5d54bbeba1ce",
+  "tree": "fa473f86487f3c29b0e907978c51d51887a68ccb",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1388,
-  "pathDigest": "13ddaab9a1ed18234b0162c4de51bb8140dcd1d451724f25efde0e031ed950bf",
+  "matchedPathCount": 1389,
+  "pathDigest": "77d3681a9afc03d4dc7eb869d58cc491caeb1ac11923df0a8e2886118b893a08",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -10310,6 +10310,13 @@
         "P13"
       ],
       "lineCount": 1
+    },
+    {
+      "path": "tests/unit/renderer/terminal-size-order.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
     },
     {
       "path": "tests/unit/renderer/terminalview-account-launch.test.tsx",

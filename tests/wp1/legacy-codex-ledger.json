@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "13ddaab9a1ed18234b0162c4de51bb8140dcd1d451724f25efde0e031ed950bf",
-  "manifestHead": "d6bf1c49520d42213047e4ce6cbf21f36ecb4601",
+  "manifestPathDigest": "77d3681a9afc03d4dc7eb869d58cc491caeb1ac11923df0a8e2886118b893a08",
+  "manifestHead": "0002213b2b267acac4229d7ae03d5d54bbeba1ce",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -15264,6 +15264,16 @@
       "disposition": "added",
       "evidence": "test created by 2.1.3-beta.17 section C10, after the WP1 baseline; section C11 join fix: one guard test names the erase Codex sends when it redraws (ESC[1;1H ESC[J) as the bytes it writes to the app's xterm in jsdom; a terminal selection kept across a change of the columns, no Codex code path (WP1.67); tests/unit/renderer/terminal-line-selection.test.ts",
       "note": "matched since 2.1.3-beta.17 section C11 (was not matched); P13: one test title"
+    },
+    {
+      "path": "tests/unit/renderer/terminal-size-order.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.43: test: a terminal takes a size only after the output made for the old one is parsed, on a real xterm, with a redraw recorded from Claude Code and one from Codex on a hidden tab (WP1.2); tests/unit/renderer/terminal-size-order.test.ts",
+      "note": "matched since its recorded Codex redraw case; no Codex code path"
     },
     {
       "path": "tests/unit/renderer/terminalview-account-launch.test.tsx",
