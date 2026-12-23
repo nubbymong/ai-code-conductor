@@ -98,6 +98,8 @@ export interface TerminalSizes {
   refit(id: string): void
   /** A held terminal's replay: drawn at its holder's size, then at the rule's. */
   drawAt(id: string, at: { cols: number; rows: number }, write: (parsed: () => void) => void): void
+  /** Whether `id`'s terminal is writing its replay at the holder's size still (drawAt), so main has not been told its own size (2.1.3-beta.43). */
+  replaying(id: string): boolean
   /** Tell main a size: the one place of the window that does. The rows-only nudges use it with the terminal's own columns. */
   send(id: string, cols: number, rows: number): void
   /** The size main was last told for `id`. */
@@ -539,6 +541,7 @@ export function createTerminalSize(opts: { idle?: (step: () => void) => () => vo
       if (e.m.settle) e.m.settle(go, true)
       else go()
     },
+    replaying: (id) => entries.get(id)?.replay === true,
     send,
     sent: (id) => lastSent.get(id),
     columnsFor: ruleCols,

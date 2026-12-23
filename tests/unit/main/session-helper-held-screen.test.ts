@@ -160,8 +160,8 @@ describe('end to end: a take-over after a gap, its console and its shell modelle
 
   /**
    * A holder at 103 by 27 whose ring no longer holds its first 5000 bytes and
-   * ends with that console's lines 6000 to 10000 and its prompt; a tab whose
-   * first size is 93 by 27 (the DOM renderer's cell) takes it over.
+   * ends with that console's lines 6000 to 10000 and its prompt; a tab at that
+   * size takes it over (a tab starts at its pane's own width, 2.1.3-beta.43).
    */
   function takeOver(redraw?: RedrawWay) {
     const store = fs.mkdtempSync(path.join(tmpdir(), 'aicc-held-screen-'))
@@ -213,7 +213,7 @@ describe('end to end: a take-over after a gap, its console and its shell modelle
     const p = new HelperPty({
       sid: h.sid,
       label: app,
-      spec: { argv: ['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'], cwd: 'C:\\Users\\user', env: { Path: 'C:\\Windows' }, cols: 93, rows: 27 },
+      spec: { argv: ['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'], cwd: 'C:\\Users\\user', env: { Path: 'C:\\Windows' }, cols: 103, rows: 27 },
       adopt: h.record(),
       driver,
       ...(redraw ? { redraw } : {}),
@@ -224,13 +224,12 @@ describe('end to end: a take-over after a gap, its console and its shell modelle
     return { h, p, seen, sizes, unexpected, done }
   }
 
-  /** The take-over to its end: the tab reaches 103 by 27, the redraw goes and is answered, then a command is typed; what the tab was shown. */
+  /** The take-over to its end: the redraw goes and is answered, then a command is typed; what the tab was shown. */
   async function restoreAndType(redraw: RedrawWay | undefined, resizes: number): Promise<{ text: string; sizes: Array<{ cols: unknown; rows: unknown }>; unexpected: string[] }> {
     const t = takeOver(redraw)
     try {
       await settle(() => t.p.isAttached, 'the attach')
       for (let i = 0; i < 100; i++) await new Promise<void>((res) => setImmediate(res))
-      t.p.resize(103, 27)
       await settle(() => t.sizes.length >= 1 && t.seen.length >= 2, 'the piece and the first repaint')
       await vi.advanceTimersByTimeAsync(1000)
       await settle(() => t.sizes.length >= resizes, 'the redraw')

@@ -131,6 +131,7 @@ vi.mock('../../../src/renderer/stores/sshCloseStore', () => ({ forgetSessionBrow
 vi.mock('../../../src/renderer/ptyTracker', () => ({
   hasSpawned: (id: string) => H.spawned.has(id),
   markSpawned: (id: string) => { H.spawned.add(id); const t = ++H.counter.last; H.tokens.set(id, t); return t },
+  markTakenOver: () => {},
   isCurrentSpawn: (id: string, t: number | undefined) => H.spawned.has(id) && t !== undefined && H.tokens.get(id) === t,
   clearSpawned: (id: string) => { H.spawned.delete(id); H.tokens.delete(id) },
   killSessionPty: () => {},

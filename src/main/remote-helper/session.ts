@@ -2326,10 +2326,6 @@ export class RemoteDriver implements HelperPtyDriver {
   /** Why that holder serves this tab with none of `picture`, `clipboard` and `wayland` (a holder kept from before
    *  the update), in the paste hint's words; undefined otherwise. By capability alone, never by system. */
   pictureWhy: string | undefined
-  /** 2.1.3-beta.21: a take-over of a kept session reads no holder size first
-   *  (HelperPtyDriver): the tab's connection acks `screen` only for its
-   *  paste's placeholder read, and its replay is shown as before. */
-  readonly sizeFromHolder = false
   /** The start prepare() made, for HelperPty's hold to take (once). */
   private prepared: { record: HolderRecord } | { error: Error } | undefined
   /** This tab's holder runs until it is ended, its own or one it attached to. */
@@ -3638,7 +3634,10 @@ export class RemoteDriver implements HelperPtyDriver {
         // screenRead); the title beside it, as HelperPty's read takes it.
         // 2.1.3-beta.25 phase 3 fix round 1: and for a provider whose run
         // screen types by reading it (RemoteLaunch.readsScreen).
-        ...(tabs && this.readsScreen() ? { screen: true, title: true } : {}),
+        // 2.1.3-beta.43 (#877): a take-over reads the screen for the holder's
+        // size, as one on this computer does (HelperPty runAdopt); the screen
+        // alone, so no other read is served for it.
+        ...(tabs && this.readsScreen() ? { screen: true, title: true } : tabs && this.adopted ? { screen: true } : {}),
         // 2.1.3-beta.26: the tab's own connection answers the
         // sudo asks of its post-connect command while its answer is still to give.
         ...(tabs && this.sudoLeft ? { sudo: true } : {}),

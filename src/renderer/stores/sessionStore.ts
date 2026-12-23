@@ -90,6 +90,8 @@ export interface Session {
   partnerElevated?: boolean     // Run partner terminal as admin (requires gsudo)
   sshConfig?: SSHConfig
   contextPercent?: number
+  /** 2.1.3-beta.43 (#877): restored from a set saved for an app update in which this tab's card showed a status (SavedSession.hadStatus). */
+  hadStatus?: boolean
   needsAttention?: boolean
   /** #861: what the mark is up for is a question nobody has answered yet, not a
    *  finished turn waiting for its next prompt: looking at the tab leaves it. */

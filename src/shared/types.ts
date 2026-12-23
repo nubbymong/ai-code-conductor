@@ -300,6 +300,9 @@ export interface SavedSession {
   launchedCodexPreset?: CodexPermissionsPreset
   /** #847: and the version of the CLI that run was started with, so a kept session is typed to as it was started. */
   launchedCliVersion?: string
+  /** 2.1.3-beta.43 (#877): set in the set saved for an app update (markSavedForUpdate) for a tab whose card showed a status: the start after the
+   *  update waits for it again before the tab counts as back. */
+  hadStatus?: boolean
   /** #852: yes where the app gave this tab full access, or its conversation
    *  may have had it, where the harness's resumed conversations can keep it
    *  (the renderer provider's conversationRights). */

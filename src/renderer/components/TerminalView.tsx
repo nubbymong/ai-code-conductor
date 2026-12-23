@@ -31,7 +31,7 @@ import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useAccountGateStore, GATE_CANCELLED } from '../stores/accountGateStore'
 import { GATE_NOT_NOW, NOT_NOW_LINE } from '../utils/accountGateAnswers'
 import { forgetSessionBrowserProfile } from '../stores/sshCloseStore'
-import { hasSpawned, markSpawned, clearSpawned, killSessionPty, isCurrentSpawn } from '../ptyTracker'
+import { hasSpawned, markSpawned, markTakenOver, clearSpawned, killSessionPty, isCurrentSpawn } from '../ptyTracker'
 import { spentCommand } from '../utils/commandTerminal'
 import { markKeptByHelper, noteHelperHold } from '../utils/keptByHelper'
 import { noteStartCarried } from '../stores/hostAccountsStore'
@@ -857,7 +857,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     const integrityGeneration = generateId()
     let bytesReceived = 0
     // 2.1.3-beta.15, plan section C8 (planned for beta.14): a restored terminal
-    // whose tab did not reach its holder's size is told that size and the
+    // whose tab is at another size than its holder is told that size and the
     // length of its next chunk, its replay (replayAt). That chunk is written
     // with the terminal at the holder's size, and the terminal takes the rule's
     // size once xterm has parsed it (terminalSize.drawAt: no other size goes to
@@ -1800,6 +1800,13 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 // #852: a session that was kept launched nothing, so the tab keeps
                 // the preset, and the version, it had for that run.
                 if (provider === 'codex' && !shellOnly && !keptAtStart) updateSession(sessionId, { launchedCodexPreset: nothingStarted ? undefined : launchedPreset, ...(nothingStarted || !ssh ? { launchedCliVersion: ranVersion } : {}) })
+                // #877: a kept session launched nothing, so no resume replay is to be settled: it is not nudged to draw again.
+                if (keptAtStart) {
+                  resumeNudgesLeft = 0
+                  if (resumeNudgeTimer) { clearTimeout(resumeNudgeTimer); resumeNudgeTimer = null }
+                }
+                // #877: a session that runs on (kept here over an update, or kept on its machine) has its card as it was to come.
+                if (!nothingStarted && (keptAtStart || reattaches)) markTakenOver(sessionId)
                 settleOwnStart(nothingStarted ? 'nothing-started' : 'started', endText)
               }, (err: unknown) => {
                 // BUG-2: spawn was fire-and-forget, so a main-process throw (e.g.
@@ -2206,8 +2213,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // The notice names this chunk only: the next one, of its length.
         const at = replayAt
         replayAt = null
-        if (at && at.length === data.length) writeAtHolderSize(filtered, at)
-        else hiddenOutput?.push(filtered)
+        if (at && at.length === data.length) {
+          // #877: a screen written at its holder's size is a session taken over: nothing was launched, so no resume replay is to be settled.
+          resumeNudgesLeft = 0
+          writeAtHolderSize(filtered, at)
+        } else hiddenOutput?.push(filtered)
 
         // Post-resume settle nudge: every chunk re-arms the timer; it fires only
         // once a burst has gone quiet for 600ms, and only while shots remain.

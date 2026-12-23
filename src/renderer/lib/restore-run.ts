@@ -9,10 +9,11 @@
  *            then the rest in tab order, three under way at a time, the front tab counted. No start is handed a size: each tab's view takes the
  *            rule's. When the tab in front is not one of the run's own (a tab already back, as in the second run after a crash) nothing waits
  *            for it: the run's tabs start at once.
- *   LIMITS   10 s a session, 30 s for the cover. A session that does not come back is KEPT with a word and left as it was: nothing the run started
- *            is cancelled (the deps have no way to stop a start), it goes on and comes back by itself.
+ *   LIMITS   10 s a session; for the cover a round of 10 s for every three sessions of the run, never under 30 s (coverMsFor). A session that does
+ *            not come back is KEPT with a word and left as it was: nothing the run started is cancelled (the deps have no way to stop a start), it
+ *            goes on and comes back by itself. Back means drawn at its own size with its status (lib/restore-run-app.ts, 2.1.3-beta.43, #877).
  *   UPDATES  while a machine's helper is being updated for a tab, the tab's own 10 s do not count and it holds none of the three places; it has its
- *            10 s from the update's end. It is no answer of the machine, which may not be reached yet. The cover's 30 s run as they are.
+ *            10 s from the update's end. It is no answer of the machine, which may not be reached yet. The cover's time runs on as it is.
  *   MACHINES a machine is asked once: its first tab begins alone; while it has not answered its other tabs wait, except while that tab's helper
  *            is updated (one update serves them all, so they are begun then); when it does not answer
  *            (10 s, or it says it was not reached) that tab and every other tab of it are kept at once, none of the others begun. A tab whose
@@ -36,13 +37,15 @@
 export type Reading =
   /** Not started, or started and not yet back. */
   | 'pending'
-  /** The spawn answered and the tab's link is live (a CLI's first output too); or it cannot start by rule (Not started), which is settled too. */
+  /** Back: the spawn answered, the tab's link is live, its screen is drawn at its own size and its card has the status it had; or it cannot start
+   *  by rule (Not started), which is settled too. */
   | 'ready'
   /** The tab was closed meanwhile. */
   | 'gone'
   /** The machine of the tab was not reached. */
   | 'unreached'
-  /** Not back, but the machine of the tab has answered (its CLI runs there). */
+  /** Not back, but the machine of the tab has answered: its CLI runs there, or its helper update passed and its new start has not come back (any
+   *  tab, a terminal-only one included). */
   | 'answered'
   /** The tab's start waits while its machine's helper is updated: its own time does not count. No word of the machine: the update may not reach it. */
   | 'updating'
@@ -82,6 +85,12 @@ export const RESTORE_LIMITS = Object.freeze({
   /** A timer that fires this much later than it was set for is a computer that slept. */
   wakeGapMs: 2_000,
 })
+
+/** How long the cover stays at most, for a run of `count` sessions: the rounds there are, three under way at a time, times one session's own time,
+ *  and never under coverMs (2.1.3-beta.43, #877: a start that takes longer after an update is fine as long as every session is right at its end). */
+export function coverMsFor(count: number): number {
+  return Math.max(RESTORE_LIMITS.coverMs, Math.ceil(count / RESTORE_LIMITS.concurrency) * RESTORE_LIMITS.tabMs)
+}
 
 /** What the cover says of a session that did not come back, by what ended its wait. */
 export const KEPT_WORDS = Object.freeze({
@@ -252,12 +261,15 @@ class Active {
   private lastDelay = 0
   private unwatch: (() => void) | null = null
   private working = false
+  /** This run's cover time, from the count it began with. */
+  private readonly coverMs: number
 
   constructor(private readonly deps: RunDeps, input: RunInput, private readonly hooks: Hooks) {
     const seen = new Set<string>()
     const ids = input.ids.filter((id) => (seen.has(id) ? false : (seen.add(id), true)))
     this.front = input.front
     this.recs = ids.map((id) => ({ id, state: 'waiting' as ChipState, word: null, startedAt: null, machine: deps.machineOf(id), answered: false, updating: false }))
+    this.coverMs = coverMsFor(this.recs.length)
   }
 
   start(): void {
@@ -366,7 +378,7 @@ class Active {
         this.keep(r, unanswered(r) ? KEPT_WORDS.noAnswer : KEPT_WORDS.notReady, unanswered(r) ? 'silence' : 'late')
       }
     }
-    if (n - this.t0 >= RESTORE_LIMITS.coverMs) {
+    if (n - this.t0 >= this.coverMs) {
       // At the cover's end No answer is said only of a machine that was asked and has answered nothing. Every word is read before any tab is kept:
       // keeping the tab that was asking takes its machine's mark away.
       const askedAndSilent = (r: Rec): boolean => {
@@ -434,7 +446,7 @@ class Active {
     const at = (ms: number): void => { d = Math.min(d, ms - n) }
     if (!this.drawn) at(this.t0 + RESTORE_LIMITS.drawAfterMs)
     if (!this.recs.some((r) => r.state === 'ready')) at(this.t0 + RESTORE_LIMITS.lateAfterMs)
-    at(this.t0 + RESTORE_LIMITS.coverMs)
+    at(this.t0 + this.coverMs)
     for (const r of this.recs) if (r.state === 'starting' && r.startedAt !== null) at(r.startedAt + RESTORE_LIMITS.tabMs)
     d = Math.max(1, d)
     this.lastDelay = d

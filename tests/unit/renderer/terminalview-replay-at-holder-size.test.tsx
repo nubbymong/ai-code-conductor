@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * 2.1.3-beta.15, plan section C8 (planned for beta.14): a restored terminal
- * whose tab did not reach its holder's size is told, on its own channel, the
+ * whose tab is at another size than its holder's is told, on its own channel, the
  * holder's size and the length of its next chunk, its replay. The view writes
  * that chunk with its terminal at the holder's size, and once xterm has parsed
  * it, fits the terminal to the tab and gives main the tab's size, even when it
@@ -115,6 +115,7 @@ vi.mock('../../../src/renderer/stores/sshCloseStore', () => ({ forgetSessionBrow
 vi.mock('../../../src/renderer/ptyTracker', () => ({
   hasSpawned: (id: string) => H.spawned.has(id),
   markSpawned: (id: string) => { H.spawned.add(id); const t = ++H.counter.last; H.tokens.set(id, t); return t },
+  markTakenOver: () => {},
   isCurrentSpawn: (id: string, t: number | undefined) => H.spawned.has(id) && t !== undefined && H.tokens.get(id) === t,
   clearSpawned: (id: string) => { H.spawned.delete(id); H.tokens.delete(id) },
   killSessionPty: () => {},

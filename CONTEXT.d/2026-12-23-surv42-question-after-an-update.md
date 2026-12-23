@@ -19,6 +19,8 @@
   is unchanged.
   Left: a slash-command list or the shortcuts list standing in Codex's footer's
   place under such words still raises.
+  Left: a kept session answered at Codex's sandbox menu keeps its mark through a
+  long set-up, until the next key.
 - Such a screen is read as a waiting question's is, never for as long as nobody
   is there: a reading that says neither counts, ten and it is left alone; a
   question it has shown is read again on a key or a hook event. Once a hook has

@@ -38,7 +38,7 @@ import { bindSshToSavedConfig, argSecretAllowed, findSavedConfig } from '../spaw
 import { logWarn } from '../debug-logger'
 import { IPC, ptyReplayAtHolderSizeChannel } from '../../shared/ipc-channels'
 import { setHeldLinkNotice, setHeldTerminalLostNotice, setLinkRetryNotice, setReplayAtHolderSizeNotice, type HandReconnect } from '../session-helper/helper-pty'
-import { keptForItsTab, keptTabClosed, keptTabShown, keptTabsComingBack, keptTabsRestored } from '../sessions/kept-launches'
+import { heldTerminalForItsTab, keptForItsTab, keptTabClosed, keptTabShown, keptTabsComingBack, keptTabsRestored } from '../sessions/kept-launches'
 import { getPtyIntegrityMonitor } from '../services/pty-integrity-monitor'
 import type { PtyIntegrityReport } from '../../shared/service-health'
 import type { SshRuntime, SshEndRemoteResult, SubmitTextResult, PromptButtonResult } from '../../shared/types'
@@ -849,7 +849,9 @@ export function withExtraArgsLeftOut<R>(result: R, note: string | undefined): R 
  * boolean in the object, for the window to record no version for the run, so
  * the status strip's Model and Effort answer the picker until the next start
  * that launches one (Restart). Only an answer that started something carries
- * it.
+ * it. From 2.1.3-beta.43 (#877) a Terminal only tab whose plain terminal the
+ * helper holds is answered so too: the window waits for that terminal's own
+ * screen before it counts the tab back.
  */
 export function withKeptAtStart<R>(result: R, kept: boolean): R | { started: true; keptAtStart: true } {
   if (!kept) return result
@@ -879,7 +881,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   startSshProgramLookup()
 
   // 2.1.3-beta.15, plan section C8 (planned for beta.14): a restored terminal
-  // whose tab did not reach its holder's size is told that size and its
+  // whose tab is at another size than its holder is told that size and its
   // replay's length just before the replay, on the window its output goes to
   // (the one its spawn was given), so the tab writes the replay at that size
   // and is fitted after it.
@@ -1811,8 +1813,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // without them, and its tab says so (`withoutAppTools`).
       if (startWritesSpawnFolders && startWithoutTokenFiles(sessionId)) claim.withoutAppTools = true
       // 2.1.3-beta.38 (lane PICKM38): read just before the spawn, where the
-      // take-over of a session the helper kept for this tab is decided.
-      if (keptForItsTab(sessionId)) claim.keptAtStart = true
+      // take-over of a session the helper kept for this tab is decided; from
+      // 2.1.3-beta.43 (#877), of a plain terminal it holds too.
+      if (keptForItsTab(sessionId) || (options?.plainTerminal === true && heldTerminalForItsTab(sessionId))) claim.keptAtStart = true
       claim.spawnCalled = true
       if (preparation) preparation.spawn(resolvedOptions)
       else spawnPty(win, sessionId, resolvedOptions)

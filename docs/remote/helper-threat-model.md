@@ -1095,8 +1095,9 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   alive after its session.
 - **The holder's screen and its two reads (capability `screen`, from
   2.1.3-beta.12; from 2.1.3-beta.13 a plain terminal's connections ack it,
-  and a take-over asks `screen.read` once, for the holder's size; from
-  2.1.3-beta.14 a held Codex session's connections ack it and `title`, and
+  and a take-over asks `screen.read` once, for the holder's size, from
+  2.1.3-beta.43 on another machine too (two numbers, each held to 1 to
+  1000); from 2.1.3-beta.14 a held Codex session's connections ack it and `title`, and
   its composer rule reads it to decide when main types into Codex).** The
   holder parses its
   session's output into a screen (`helper/src/screen.rs`, the `vt100` crate,

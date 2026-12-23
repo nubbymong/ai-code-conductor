@@ -12,7 +12,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The output channel of each tab: who listens, and a way to say something on it.
 const dataListeners = new Map<string, Set<(data: string) => void>>()
-const emit = (id: string): void => { for (const cb of [...(dataListeners.get(id) ?? [])]) cb('x') }
+const emit = (id: string, data = 'x'): void => { for (const cb of [...(dataListeners.get(id) ?? [])]) cb(data) }
+// Main's word that the next output of a tab is its replay at its holder's size (the old screen): who listens, and the two together as main sends them.
+// On the same channel main says once that the old screen is over: all of it sent, and the tab's size gone out.
+const replayListeners = new Map<string, Set<(notice: unknown) => void>>()
+const sayReplay = (id: string, said: unknown): void => { for (const cb of [...(replayListeners.get(id) ?? [])]) cb(said) }
+const oldScreen = (id: string, text = 'the old screen'): void => {
+  sayReplay(id, { cols: 103, rows: 27, length: text.length })
+  emit(id, text)
+}
+const oldScreenOver = (id: string): void => sayReplay(id, { over: true })
 // The flow state main pushes for a tab of another machine: who listens, and a way to push one.
 const flowListeners = new Map<string, Set<(msg: { state: string; running?: true }) => void>>()
 const push = (id: string, msg: { state: string; running?: true }): void => { for (const cb of [...(flowListeners.get(id) ?? [])]) cb(msg) }
@@ -24,6 +33,12 @@ const helperSays = (sessionId: string, state: string): void => { for (const cb o
     onData: vi.fn((id: string, cb: (data: string) => void) => {
       const set = dataListeners.get(id) ?? new Set<(data: string) => void>()
       dataListeners.set(id, set)
+      set.add(cb)
+      return () => { set.delete(cb) }
+    }),
+    onReplayAtHolderSize: vi.fn((id: string, cb: (notice: unknown) => void) => {
+      const set = replayListeners.get(id) ?? new Set<(notice: unknown) => void>()
+      replayListeners.set(id, set)
       set.add(cb)
       return () => { set.delete(cb) }
     }),
@@ -41,7 +56,7 @@ const helperSays = (sessionId: string, state: string): void => { for (const cb o
 
 const app = await import('../../../src/renderer/lib/restore-run-app')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
-const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
+const { useTabLinkStore, noteStartIssued, noteStartAnswered } = await import('../../../src/renderer/stores/tabLinkStore')
 const { useAccountGateStore } = await import('../../../src/renderer/stores/accountGateStore')
 const { useLaunchAckStore } = await import('../../../src/renderer/stores/launchAckStore')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
@@ -54,7 +69,7 @@ const { useExcalidrawStore } = await import('../../../src/renderer/stores/excali
 const { useStartNowStore } = await import('../../../src/renderer/components/terminal/coveredPane')
 const { terminalSize } = await import('../../../src/renderer/components/terminal/terminalSize')
 const { useGitHubStore } = await import('../../../src/renderer/stores/githubStore')
-const { markSpawned, clearSpawned } = await import('../../../src/renderer/ptyTracker')
+const { markSpawned, clearSpawned, markTakenOver } = await import('../../../src/renderer/ptyTracker')
 
 const tab = (id: string, over: Record<string, unknown> = {}) => ({
   id, label: id, workingDirectory: 'C:/work', color: '#89B4FA', status: 'idle', createdAt: 1, sessionType: 'local', provider: 'claude', ...over,
@@ -444,5 +459,201 @@ describe('a tab whose machine\'s helper is being updated', () => {
       app.restoreRunner.release()
       vi.useRealTimers()
     }
+  })
+})
+
+// 2.1.3-beta.43 (#877): after an update, a tab is back when its session has drawn at the tab's own size and its card has the status it had.
+describe('a tab is back when its own screen is drawn and its card has its status (2.1.3-beta.43, #877)', () => {
+  const spawn = (...ids: string[]) => { app.hearFirstOutput(ids); for (const id of ids) markSpawned(id) }
+  const percent = (id: string, contextPercent: number) => useSessionStore.getState().updateSession(id, { contextPercent })
+
+  it('the screen the app before left, written at its old width, is not the tab\'s own: the tab is back at the output after main says it is over', () => {
+    spawn('a')
+    oldScreen('a')
+    expect(app.readTab('a')).toBe('pending')
+    oldScreenOver('a')
+    expect(app.readTab('a'), 'the word itself draws nothing').toBe('pending')
+    emit('a', 'redrawn')
+    expect(app.readTab('a')).toBe('ready')
+  })
+
+  it('the rest of an old screen that comes before main\'s word is not the redraw, however long after the first of it', () => {
+    vi.useFakeTimers()
+    try {
+      spawn('a')
+      oldScreen('a')
+      vi.advanceTimersByTime(10_000)
+      emit('a', 'the rest of the old screen')
+      expect(app.readTab('a')).toBe('pending')
+      oldScreenOver('a')
+      emit('a', 'redrawn')
+      expect(app.readTab('a')).toBe('ready')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a tab whose program ended before main\'s word is settled, as any tab whose program ended', () => {
+    spawn('a')
+    oldScreen('a')
+    useSessionStore.getState().updateSession('a', { ptyExited: true } as never)
+    expect(app.readTab('a')).toBe('ready')
+  })
+
+  it('a terminal-only tab sent an old screen waits for its redraw too; one sent none is back once its start answers', () => {
+    spawn('c')
+    expect(app.readTab('c')).toBe('ready')
+    oldScreen('c')
+    expect(app.readTab('c')).toBe('pending')
+    oldScreenOver('c')
+    emit('c', 'redrawn')
+    expect(app.readTab('c')).toBe('ready')
+  })
+
+  it('a held plain terminal, the run over it: main\'s answer comes before its old screen, and the run ends at its redraw, not at the answer', async () => {
+    vi.useFakeTimers()
+    try {
+      app.hearFirstOutput(['c'])
+      let end: unknown
+      const ended = app.restoreRunner.run({ ids: ['c'], front: 'c' }).then((e) => { end = e })
+      // As its view does it: the start is marked, and noted as awaited in the same turn, before the call goes out.
+      const token = markSpawned('c')
+      noteStartIssued('c', token)
+      await vi.advanceTimersByTimeAsync(100)
+      expect(end, 'the start has not answered').toBeUndefined()
+      // Main's answer: it took a held terminal over.
+      markTakenOver('c')
+      noteStartAnswered('c', token, true)
+      await vi.advanceTimersByTimeAsync(300)
+      expect(end, 'the start has answered and nothing has come yet').toBeUndefined()
+      oldScreen('c')
+      await vi.advanceTimersByTimeAsync(1_700)
+      expect(end, 'the old screen is not the tab\'s own').toBeUndefined()
+      oldScreenOver('c')
+      emit('c', 'redrawn')
+      await vi.advanceTimersByTimeAsync(500)
+      await ended
+      expect(end).toMatchObject({ total: 1, ready: 1, kept: 0 })
+    } finally {
+      // Forgets the awaited start, should an expectation have thrown before its answer.
+      useTabLinkStore.getState().set('c', null)
+      app.restoreRunner.release()
+      vi.useRealTimers()
+    }
+  })
+
+  it('a tab of another machine that has sent its old screen has answered: not drawn yet, it is not said to be silent', () => {
+    setTabs(tab('a', { sessionType: 'ssh', remoteVia: 'helper', sshConfig: { host: 'edge-box', port: 22, username: 'me' } }))
+    spawn('a')
+    oldScreen('a')
+    expect(app.readTab('a')).toBe('answered')
+    oldScreenOver('a')
+    emit('a', 'redrawn')
+    expect(app.readTab('a')).toBe('ready')
+  })
+
+  it('what comes while the old screen is still being written is not the redraw: the size has not gone to the session yet', () => {
+    measureRule()
+    spawn('a')
+    view('a', false)
+    let written: (() => void) | undefined
+    terminalSize.drawAt('a', { cols: 103, rows: 27 }, (parsed) => { written = parsed })
+    oldScreen('a')
+    emit('a', 'output before the new size')
+    expect(app.readTab('a')).toBe('pending')
+    written!()
+    expect(app.readTab('a')).toBe('pending')
+    oldScreenOver('a')
+    emit('a', 'redrawn')
+    expect(app.readTab('a')).toBe('ready')
+  })
+
+  // The write of a very large old screen can outlast main's wait for the tab's size: main goes on with the size it has, says so, and the
+  // program draws while the tab is still writing. It may draw nothing more. The screen is large, so it reaches the window after main sent it.
+  it.each([0, 100, 200, 400])('an old screen that reaches the window %i ms after main sent it, main going on while it is still written: what is drawn then counts once the write ends', async (late) => {
+    vi.useFakeTimers()
+    try {
+      measureRule()
+      app.hearFirstOutput(['a'])
+      let end: unknown
+      const ended = app.restoreRunner.run({ ids: ['a'], front: 'a' }).then((e) => { end = e })
+      markSpawned('a')
+      view('a', false)
+      // Main sends the old screen now.
+      await vi.advanceTimersByTimeAsync(late)
+      let written: (() => void) | undefined
+      terminalSize.drawAt('a', { cols: 103, rows: 27 }, (parsed) => { written = parsed })
+      oldScreen('a')
+      // Main gives up waiting for the tab's size 3 s after it sent the screen, and the program draws 60 ms later.
+      await vi.advanceTimersByTimeAsync(3_000 - late)
+      oldScreenOver('a')
+      await vi.advanceTimersByTimeAsync(60)
+      emit('a', 'drawn at the new size')
+      await vi.advanceTimersByTimeAsync(300)
+      expect(end, 'still being written').toBeUndefined()
+      written!()
+      await vi.advanceTimersByTimeAsync(600)
+      expect(end).toMatchObject({ total: 1, ready: 1, kept: 0 })
+      await ended
+    } finally {
+      app.restoreRunner.release()
+      vi.useRealTimers()
+    }
+  })
+
+  it('a session kept over an update whose card had a status is not back until its card has it again', () => {
+    setTabs(tab('a', { hadStatus: true }))
+    spawn('a')
+    markTakenOver('a')
+    emit('a')
+    expect(app.readTab('a')).toBe('pending')
+    percent('a', 12)
+    expect(app.readTab('a')).toBe('ready')
+  })
+
+  it('a Codex tab is held to the same two: its own screen, and the status it had', () => {
+    setTabs(tab('a', { provider: 'codex', hadStatus: true }))
+    spawn('a')
+    markTakenOver('a')
+    oldScreen('a')
+    expect(app.readTab('a')).toBe('pending')
+    oldScreenOver('a')
+    emit('a', 'redrawn')
+    expect(app.readTab('a')).toBe('pending')
+    percent('a', 30)
+    expect(app.readTab('a')).toBe('ready')
+  })
+
+  it('on another machine it reads answered meanwhile, never silent', () => {
+    setTabs(tab('a', { hadStatus: true, sessionType: 'ssh', sshConfig: { host: 'h', port: 22, username: 'u', remotePath: '~' } }))
+    spawn('a')
+    markTakenOver('a')
+    emit('a')
+    expect(app.readTab('a')).toBe('answered')
+    percent('a', 12)
+    expect(app.readTab('a')).toBe('ready')
+  })
+
+  it('no status is waited for where none can come: a tab that had none, a run that started anew, a terminal only', () => {
+    setTabs(tab('a'), tab('b', { hadStatus: true }), tab('c', { hadStatus: true, shellOnly: true }))
+    spawn('a', 'b', 'c')
+    markTakenOver('a')
+    markTakenOver('c')
+    emit('a')
+    emit('b')
+    // The terminal taken over is waited for its screen (2.1.3-beta.43, #877), and for no status.
+    emit('c')
+    expect(app.readTab('a')).toBe('ready')
+    expect(app.readTab('b')).toBe('ready')
+    expect(app.readTab('c')).toBe('ready')
+  })
+
+  it('a new start of the tab forgets that the run before it was taken over', () => {
+    setTabs(tab('a', { hadStatus: true }))
+    spawn('a')
+    markTakenOver('a')
+    markSpawned('a')
+    emit('a')
+    expect(app.readTab('a')).toBe('ready')
   })
 })

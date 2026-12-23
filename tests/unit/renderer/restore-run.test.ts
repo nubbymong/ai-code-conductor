@@ -5,7 +5,8 @@
  *
  *   - the tab that was in front first and alone, until the one rule of terminal widths has its first measure (#848, terminal/terminalSize.ts); then
  *     the rest in tab order, three under way at a time in the run, none handed a size: each takes the rule's
- *   - 10 s for a session, 30 s for the cover; a session that does not come in time is kept with a word and is never cancelled
+ *   - 10 s for a session; for the cover a round of 10 s for every three of them, never under 30 s; a session that does not come in time is kept with
+ *     a word and is never cancelled
  *   - a machine that is silent is asked once: its first tab settles it, and its other tabs are kept at once
  *   - a session whose first click would ask the user something is kept, and its start is not begun
  *   - not drawn for the first 300 ms; Still restoring after 5 s with nothing back; a wake gives the time that passed asleep back once
@@ -15,6 +16,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
   createRestoreRunner,
   coverHoldMs,
+  coverMsFor,
   RESTORE_LIMITS,
   type Reading,
   type RestoreRunner,
@@ -77,6 +79,15 @@ function env(): Env {
 }
 
 const ids = (n: number, prefix = 't'): string[] => Array.from({ length: n }, (_, i) => `${prefix}${i + 1}`)
+
+/** Time passes with the tab in front under its machine's helper update, which counts against no session's own time, and the rest are begun only
+ *  after it (the rule has its measure then): so some are still waiting when the cover's time ends. */
+function heldByFront(e: Env, ms: number, reading: Reading = 'ready'): void {
+  e.say('t1', 'updating')
+  vi.advanceTimersByTime(ms)
+  e.readings.set('t1', reading)
+  e.measure()
+}
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -170,7 +181,7 @@ describe('the order: the front tab first and alone, then the rest in tab order, 
   })
 })
 
-describe('the limits: 10 s a session, 30 s for the cover; a session that is late is kept, never cancelled', () => {
+describe('the limits: 10 s a session, a round for every three of them for the cover; a session that is late is kept, never cancelled', () => {
   it('a session that has not come back in 10 s is kept as No answer, and its place goes to the next', () => {
     const e = env()
     void e.runner.run({ ids: ids(4), front: 't1' })
@@ -199,29 +210,43 @@ describe('the limits: 10 s a session, 30 s for the cover; a session that is late
     expect(e.runner.view()?.chips.find((c) => c.id === 't4')?.state).toBe('kept')
   })
 
-  it('the cover is never up longer than 30 s: whatever is not back is kept then, one that waits for a place included, and the run ends', async () => {
+  // #877: the cover's own time follows the count, so that a long start of many slow sessions still has every one of them back.
+  it('the cover\'s time is a round of 10 s for every three sessions, and never under 30 s', () => {
+    expect([1, 3, 9, 10, 12, 24].map((n) => coverMsFor(n))).toEqual([30_000, 30_000, 30_000, 40_000, 40_000, 80_000])
+  })
+
+  it('twelve sessions that each take 9.5 s all come back: none is kept by the cover while the rounds still run', async () => {
     const e = env()
     const ended = vi.fn()
     void e.runner.run({ ids: ids(12), front: 't1' }).then(ended)
     e.measure()
     vi.advanceTimersByTime(500)
     e.say('t1', 'ready')
-    // Each start comes back just inside its own 10 s, three at a time: twelve sessions would need 36 s.
-    for (let wave = 0; wave < 3; wave++) {
-      vi.advanceTimersByTime(9_000)
-      for (const chip of e.runner.view()?.chips ?? []) if (chip.state === 'starting') e.say(chip.id, 'ready')
+    const said = new Set<string>()
+    for (let t = 0; t < 45_000; t += 100) {
+      vi.advanceTimersByTime(100)
+      for (const s of e.starts) if (!said.has(s.id) && Date.now() - s.at >= 9_500) { said.add(s.id); e.say(s.id, 'ready') }
     }
-    expect(ended).not.toHaveBeenCalled()
-    vi.advanceTimersByTime(RESTORE_LIMITS.coverMs - 27_500 - 1)
+    await Promise.resolve()
+    expect(ended).toHaveBeenCalledTimes(1)
+    expect(ended.mock.calls[0][0]).toEqual({ total: 12, ready: 12, kept: 0, keptIds: [] })
+  })
+
+  it('the cover is never up longer than that: whatever is not back is kept then, and the run ends', async () => {
+    const e = env()
+    const ended = vi.fn()
+    void e.runner.run({ ids: ids(12), front: 't1' }).then(ended)
+    e.measure()
+    e.say('t1', 'ready')
+    // Every other session's machine is being updated: none of their own time counts, so only the cover's ends them.
+    for (const id of ids(12).slice(1)) e.say(id, 'updating')
+    vi.advanceTimersByTime(coverMsFor(12) - 1)
     expect(ended).not.toHaveBeenCalled()
     vi.advanceTimersByTime(1)
     await Promise.resolve()
     expect(ended).toHaveBeenCalledTimes(1)
     const end = ended.mock.calls[0][0] as RunEnd
-    expect(end.total).toBe(12)
-    expect(end.ready + end.kept).toBe(12)
-    expect(end.kept, 'the ones begun at 27.5 s were still not back at 30 s').toBe(2)
-    expect(end.keptIds).toEqual(['t11', 't12'])
+    expect(end).toMatchObject({ total: 12, ready: 1, kept: 11 })
     expect(e.runner.view()?.running).toBe(false)
   })
 
@@ -290,14 +315,12 @@ describe('a machine that does not answer is asked once, and its other tabs are k
 
   it.each(['ready', 'answered'] as const)('at the cover\'s end a tab never begun says what its machine did: the first tab read %s, so Not ready, never No answer', (first) => {
     const e = env()
-    for (const id of ids(12)) e.machines[id] = 'm1'
-    void e.runner.run({ ids: ids(12), front: 't1' })
-    e.measure()
-    vi.advanceTimersByTime(1_000)
-    e.say('t1', first)
-    vi.advanceTimersByTime(RESTORE_LIMITS.coverMs - 1_000 - 1)
+    for (const id of ids(9)) e.machines[id] = 'm1'
+    void e.runner.run({ ids: ids(9), front: 't1' })
+    heldByFront(e, 15_000, first)
+    vi.advanceTimersByTime(coverMsFor(9) - 15_000 - 1)
     const waiting = (e.runner.view()?.chips ?? []).filter((c) => c.state === 'waiting').map((c) => c.id)
-    expect(waiting, 'the others stayed silent, so some were never begun').toEqual(expect.arrayContaining(['t11', 't12']))
+    expect(waiting, 'the others stayed silent, so some were never begun').toEqual(expect.arrayContaining(['t8', 't9']))
     vi.advanceTimersByTime(1)
     const chips = e.runner.view()?.chips ?? []
     for (const id of waiting) expect(chips.find((c) => c.id === id), id).toMatchObject({ state: 'kept', word: 'Not ready' })
@@ -305,46 +328,40 @@ describe('a machine that does not answer is asked once, and its other tabs are k
 
   it('a tab never begun on a machine that has answered nothing still says No answer at the cover\'s end', () => {
     const e = env()
-    e.machines.t10 = 'm2'; e.machines.t11 = 'm2'
-    void e.runner.run({ ids: ids(11), front: 't1' })
-    e.measure()
-    vi.advanceTimersByTime(500)
-    e.say('t1', 'ready')
-    // Tabs of this computer that stay silent hold the places, so the machine\'s first tab is begun at 20.5 s and is still being asked at 30 s.
-    vi.advanceTimersByTime(RESTORE_LIMITS.coverMs - 500 - 1)
-    expect(e.runner.view()?.chips.find((c) => c.id === 't10')?.state).toBe('starting')
-    expect(e.runner.view()?.chips.find((c) => c.id === 't11')?.state).toBe('waiting')
+    e.machines.t5 = 'm2'; e.machines.t9 = 'm2'
+    void e.runner.run({ ids: ids(9), front: 't1' })
+    // Tabs of this computer that stay silent hold the places, so the machine\'s first tab is begun at 25 s and is still being asked at 30 s.
+    heldByFront(e, 15_000)
+    vi.advanceTimersByTime(coverMsFor(9) - 15_000 - 1)
+    expect(e.runner.view()?.chips.find((c) => c.id === 't5')?.state).toBe('starting')
+    expect(e.runner.view()?.chips.find((c) => c.id === 't9')?.state).toBe('waiting')
     vi.advanceTimersByTime(1)
-    expect(e.runner.view()?.chips.find((c) => c.id === 't11')).toMatchObject({ state: 'kept', word: 'No answer' })
+    expect(e.runner.view()?.chips.find((c) => c.id === 't9')).toMatchObject({ state: 'kept', word: 'No answer' })
   })
 
   it('at the cover\'s end a tab begun shortly before it, on a machine that has answered, says Not ready, never No answer', () => {
     const e = env()
-    e.machines.t2 = 'm1'; e.machines.t10 = 'm1'
-    void e.runner.run({ ids: ids(11), front: 't1' })
-    e.measure()
-    vi.advanceTimersByTime(500)
-    e.say('t1', 'ready')
-    // t2 is the machine's first ask, and it answers; t10 gets its place at 20.5 s and has 9.5 s when the cover ends.
+    e.machines.t2 = 'm1'; e.machines.t5 = 'm1'
+    void e.runner.run({ ids: ids(9), front: 't1' })
+    heldByFront(e, 15_000)
+    // t2 is the machine's first ask, and it answers; t5 gets its place at 25 s and has 5 s when the cover ends.
     e.say('t2', 'answered')
-    vi.advanceTimersByTime(RESTORE_LIMITS.coverMs - 500 - 1)
-    expect(e.runner.view()?.chips.find((c) => c.id === 't10')?.state).toBe('starting')
+    vi.advanceTimersByTime(coverMsFor(9) - 15_000 - 1)
+    expect(e.runner.view()?.chips.find((c) => c.id === 't5')?.state).toBe('starting')
     vi.advanceTimersByTime(1)
-    expect(e.runner.view()?.chips.find((c) => c.id === 't10')).toMatchObject({ state: 'kept', word: 'Not ready' })
+    expect(e.runner.view()?.chips.find((c) => c.id === 't5')).toMatchObject({ state: 'kept', word: 'Not ready' })
   })
 
   it('at the cover\'s end a waiting tab whose machine was never asked says Not ready, never No answer', () => {
     const e = env()
-    e.machines.t11 = 'm3'
-    void e.runner.run({ ids: ids(11), front: 't1' })
-    e.measure()
-    vi.advanceTimersByTime(500)
-    e.say('t1', 'ready')
-    // Tabs of this computer that stay silent hold the places for the whole 30 s, so the machine of t11 is never asked.
-    vi.advanceTimersByTime(RESTORE_LIMITS.coverMs - 500 - 1)
-    expect(e.runner.view()?.chips.find((c) => c.id === 't11')?.state).toBe('waiting')
+    e.machines.t9 = 'm3'
+    void e.runner.run({ ids: ids(9), front: 't1' })
+    // Tabs of this computer that stay silent hold the places for the whole 30 s, so the machine of t9 is never asked.
+    heldByFront(e, 15_000)
+    vi.advanceTimersByTime(coverMsFor(9) - 15_000 - 1)
+    expect(e.runner.view()?.chips.find((c) => c.id === 't9')?.state).toBe('waiting')
     vi.advanceTimersByTime(1)
-    expect(e.runner.view()?.chips.find((c) => c.id === 't11')).toMatchObject({ state: 'kept', word: 'Not ready' })
+    expect(e.runner.view()?.chips.find((c) => c.id === 't9')).toMatchObject({ state: 'kept', word: 'Not ready' })
   })
 
   it('the front tab on a machine is that machine\'s first ask', () => {

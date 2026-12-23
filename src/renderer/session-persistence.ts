@@ -370,7 +370,9 @@ export async function loadSavedStateAtStartup(deps: {
  * without the mark (buildSessionState), so a later write drops it.
  */
 export function markSavedForUpdate(state: SessionState, version: string): SessionState {
-  return { ...state, savedForUpdate: { fromVersion: version } }
+  // #877: the tabs whose card shows a status now are marked: after the update their cards have it again before they count as back (lib/restore-run-app.ts).
+  const shown = new Set(useSessionStore.getState().sessions.filter((s) => s.contextPercent != null).map((s) => s.id))
+  return { ...state, sessions: state.sessions.map((s) => (shown.has(s.id) ? { ...s, hadStatus: true } : s)), savedForUpdate: { fromVersion: version } }
 }
 
 /**
@@ -793,6 +795,8 @@ export async function restoreSavedSessions(
         resumeUuid: saved.resumeUuid,
         resumeCwd: saved.resumeCwd,
         codexOptions: saved.codexOptions,
+        // #877: the status this tab's card showed when the app let go of it for an update.
+        ...(saved.hadStatus === true ? { hadStatus: true } : {}),
         ...(saved.launchedCodexPreset && CODEX_PERMISSION_PRESETS.includes(saved.launchedCodexPreset) ? { launchedCodexPreset: saved.launchedCodexPreset } : {}),
         // #847: a version's own shape only; a start anew says its own over it.
         ...(typeof saved.launchedCliVersion === 'string' && /^\d{1,6}\.\d{1,6}\.\d{1,6}[0-9A-Za-z.+-]{0,32}$/.test(saved.launchedCliVersion) ? { launchedCliVersion: saved.launchedCliVersion } : {}),

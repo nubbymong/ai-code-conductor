@@ -62,13 +62,15 @@ const H = vi.hoisted(() => {
   const tokens = new Map<string, number>()
   const counter = { last: 0 }
   const cleared: string[] = []
+  /** The sessions whose start the view says took over a running one (markTakenOver). */
+  const takenOver: string[] = []
   /** persistSessionProviderAccount calls: [sessionId, providerAccountId]. */
   const persisted: unknown[][] = []
   /** persistLastUsedAccount calls: [sessionId, profileId, options?]. */
   const lastUsed: unknown[][] = []
   /** Whether the launch asks for the list of conversations. */
   const usePicker = { on: false }
-  return { MockTerminal, sessionState, updates, spawned, tokens, counter, cleared, persisted, lastUsed, usePicker }
+  return { MockTerminal, sessionState, updates, spawned, tokens, counter, cleared, takenOver, persisted, lastUsed, usePicker }
 })
 
 vi.mock('@xterm/xterm/css/xterm.css', () => ({ default: {} }))
@@ -117,6 +119,7 @@ vi.mock('../../../src/renderer/stores/sshCloseStore', () => ({ forgetSessionBrow
 vi.mock('../../../src/renderer/ptyTracker', () => ({
   hasSpawned: (id: string) => H.spawned.has(id),
   markSpawned: (id: string) => { H.spawned.add(id); const t = ++H.counter.last; H.tokens.set(id, t); return t },
+  markTakenOver: (id: string) => { H.takenOver.push(id) },
   isCurrentSpawn: (id: string, t: number | undefined) => H.spawned.has(id) && t !== undefined && H.tokens.get(id) === t,
   clearSpawned: (id: string) => { H.spawned.delete(id); H.tokens.delete(id); H.cleared.push(id) },
   killSessionPty: () => {},
@@ -283,6 +286,7 @@ beforeEach(() => {
   H.tokens.clear()
   forgetSpawnEnd('s-1')
   H.cleared.length = 0
+  H.takenOver.length = 0
   H.persisted.length = 0
   H.lastUsed.length = 0
   forgetSwitchOrigin('s-1')
@@ -409,6 +413,20 @@ describe("a Codex session's account reaches pty:spawn", () => {
     await act(async () => { settles[1].resolve({ started: true, launched: { codexPreset: 'standard' }, keptAtStart: true }) })
     await settle()
     expect(versions()).toEqual([])
+  })
+
+  // #877: the tab's card is to have its status again before the restore cover counts it back, so the view says which starts took over a
+  // session that runs on; a start that launched one says nothing.
+  it('says a start took over a running session, and says nothing of one it launched', async () => {
+    mount(codexSession())
+    await settle()
+    await act(async () => { settles[0].resolve({ started: true, launched: { codexPreset: 'standard' } }) })
+    await settle()
+    expect(H.takenOver).toEqual([])
+    await restartTo(codexSession(), 'b')
+    await act(async () => { settles[1].resolve({ started: true, keptAtStart: true }) })
+    await settle()
+    expect(H.takenOver).toEqual(['s-1'])
   })
 
   // #852 (beta.42): a start that took over a kept session launched nothing, so
