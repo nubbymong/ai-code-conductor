@@ -1916,8 +1916,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // its saved arguments were left out.
       const result = await spawnSession(sessionId, claim, options)
       if (result && typeof result === 'object' && 'refused' in result && result.refused) noteStartRefused(inLog, result.refused.code)
-      // #849: a start on another account than the tab's last one is a mark, with a line of its own.
-      noteTabStarted(sessionId)
+      // #849: a start on another account than the tab's last one is a mark, with a line of its own. Only one that
+      // was made: a refused or superseded start leaves the tab's last one as it was.
+      if ((result as { started?: boolean } | undefined)?.started !== false) noteTabStarted(sessionId)
       return withKeptAtStart(withWithoutAppTools(withExtraArgsLeftOut(result, claim.spawnCalled ? claim.extraArgsLeftOut : undefined), claim.spawnCalled === true && claim.withoutAppTools === true), claim.spawnCalled === true && claim.keptAtStart === true)
     } catch (err) {
       noteStartFailed(inLog, claim.why ?? (claim.spawnCalled ? 'the start failed' : 'a step before the start failed'), err)
