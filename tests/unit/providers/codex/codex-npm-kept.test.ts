@@ -279,7 +279,9 @@ describe('every way Codex is installed on Windows, every kind of start: the laun
         spawnDirect: () => { throw new Error('the usual start is not what this asks') },
         newTabId: () => 'newtab0123456789abcdef01', conptySource: () => null,
         log: (m) => logs.push(m), takeOver: { codex: true },
-        tools: { codex: { serve: () => true, serving: () => true, relayLaunch: (id, launch, relay) => codexHeldToolLaunch(id, launch, relay, 'win32') } },
+        // The helper's paths are this file's own (RELAY): the manager's are under
+        // the temp folder, a Windows path only on Windows.
+        tools: { codex: { serve: () => true, serving: () => true, relayLaunch: (id, launch, relay) => codexHeldToolLaunch(id, launch, { ...RELAY, sid: relay.sid }, 'win32') } },
       })
       await manager.start({ atStartup: true, plain: false, agents: true })
       await until(() => manager.serviceState().state === 'ready', 'the helper to be ready')
