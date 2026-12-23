@@ -115,6 +115,9 @@ const CLAUDE_PROMPT_NOT_UP: Record<ClaudeNotReadyWhy, string> = {
   'text-at-prompt': IN_THE_WAY_WORDS.textAtPrompt,
 }
 
+/** The answer of a session that is gone, or of a failed bridge. */
+const GONE: PromptButtonResult = { outcome: 'not-sent', reason: 'session-gone' }
+
 /** 2.1.3-beta.42 (#853): a session that takes a text into a running turn
  *  says what was in the way of one not sent, by its why word, in place of
  *  "session busy". `name`: its assistant. */
@@ -497,44 +500,33 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   }, [partnerRemote, partnerSessionId, partnerConnection])
 
   /**
-   * #333: a prompt button's prompt for the agent in `ptyId`, typed by main's
-   * prompt path, and its answer in this tab's toast (2.1.3-
-   * beta.32 lane L19). A refusal keeps lane L18's words and waits (tone
-   * needs): it stays until the prompt is sent, it is dismissed or the tab
-   * restarts, and offers Send again where an answer on the screen can change
-   * it. A send without characters the session could not take says so; a
-   * send or a typed answer resolves a refusal still up. `again`: the press of
-   * Send again on that refusal, whose send says so ("Prompt sent", review NIT
-   * of fix round 1: the toast simply fell, as if nothing had happened).
+   * #333: a prompt's answer in the toast of the tab it went to (`tab`), for a
+   * single press and a broadcast alike (2.1.3-beta.32 lane L19). A refusal
+   * keeps lane L18's words and waits (tone needs): it stays until the prompt is
+   * sent, it is dismissed or the tab restarts, and offers Send again where an
+   * answer on the screen can change it. A send without characters the session
+   * could not take says so; a send or a typed answer resolves a refusal still
+   * up. `again`: the press of Send again, whose send says so ("Prompt sent").
    */
-  const submitPromptButton = (ptyId: string, text: string, again = false) => {
-    const tab = sessionId
+  const promptToast = (tab: string, text: string, sendAgain: () => void) => {
+    const target = tab === sessionId ? session ?? undefined : useSessionStore.getState().sessions.find((s) => s.id === tab)
     // The tab's run at the press (TabToast tabRunStamp): a Restart of the
     // tab resolves the refusal, whose session is then a new one.
-    const run = tabRunStamp(session ?? undefined)
-    const name = waitingName(session ? [session] : [], session ? [session.id] : [])
+    const run = tabRunStamp(target)
+    const name = waitingName(target ? [target] : [], [tab])
     // #853: the text waits for the turn to end; the tab says so until it went.
     let waited = false
     const waiting = () => {
       waited = true
       usePasteHintStore.getState().notify(tab, { text: waitingFor(name), tone: 'info', ms: null, origin: 'prompt', run, copy: text })
     }
-    const say = (result: PromptButtonResult) => {
+    const say = (result: PromptButtonResult, again: boolean) => {
       // A repeat of a text still in hand: its first press answers for both.
       if (result && typeof result === 'object' && result.outcome === 'dropped') return
       const store = usePasteHintStore.getState()
       const note = promptButtonNote(result, name)
       if (note && result && typeof result === 'object' && result.outcome === 'not-sent') {
-        const offer = result.typed === true || NOT_SENT_AGAIN.has(result.reason) ? {} : {
-          action: {
-            label: TOAST_WORDS.sendAgain,
-            run: () => {
-              dropTmuxCopyModeBelief(ptyId)
-              submitPromptButton(ptyId, text, true)
-              window.dispatchEvent(new CustomEvent('ccc:focus-terminal', { detail: { sessionId: ptyId } }))
-            },
-          },
-        }
+        const offer = result.typed === true || NOT_SENT_AGAIN.has(result.reason) ? {} : { action: { label: TOAST_WORDS.sendAgain, run: sendAgain } }
         store.notify(tab, { text: note, tone: 'needs', ms: null, origin: 'prompt', run, copy: text, ...offer })
         return
       }
@@ -542,9 +534,36 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
       else if (again || waited) store.notify(tab, { text: TOAST_WORDS.promptSent, tone: 'ok', ms: TOAST_MS.sent, origin: 'prompt' })
       else store.resolve(tab, 'prompt')
     }
-    void window.electronAPI.pty.submitPrompt({ sessionId: ptyId, text }, waiting)
-      .then(say, () => say({ outcome: 'not-sent', reason: 'session-gone' }))
+    return { waiting, say }
   }
+
+  /** A prompt button's prompt for the agent in `ptyId`, typed by main's prompt path. */
+  const submitPromptButton = (ptyId: string, text: string, again = false) => {
+    const own = promptToast(sessionId, text, () => {
+      dropTmuxCopyModeBelief(ptyId)
+      submitPromptButton(ptyId, text, true)
+      window.dispatchEvent(new CustomEvent('ccc:focus-terminal', { detail: { sessionId: ptyId } }))
+    })
+    void window.electronAPI.pty.submitPrompt({ sessionId: ptyId, text }, own.waiting)
+      .then((r) => own.say(r, again), () => own.say(GONE, again))
+  }
+
+  /** #880: main's prompt path for one broadcast: each session but the pressed
+   *  tab says its own answer in its own tab, as a single press does, with Send
+   *  again for that session alone. The pressed tab says the count. */
+  const submitForMany = (text: string, keepCopy: boolean, cast: Broadcast, again: boolean) =>
+    (args: { sessionId: string; text: string }, onWaiting?: () => void): Promise<PromptButtonResult> => {
+      const id = args.sessionId
+      if (id === sessionId) return window.electronAPI.pty.submitPrompt(args, onWaiting)
+      const own = promptToast(id, text, () => {
+        sendBroadcastAgain([id], text, keepCopy, cast, true)
+        window.dispatchEvent(new CustomEvent('ccc:focus-terminal', { detail: { sessionId: id } }))
+      })
+      return window.electronAPI.pty.submitPrompt(args, () => { own.waiting(); onWaiting?.() }).then(
+        (r) => { own.say(r, again); return r },
+        (err) => { own.say(GONE, again); throw err },
+      )
+    }
 
   /**
    * #399: a send to many sessions' answer in this tab's toast
@@ -577,7 +596,9 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
       cast.told = telling
     }
     if (older) store.resolve(sessionId, origin)
-    const notify = (notice: Omit<TabNoticeInput, 'text' | 'hint' | 'origin'>) => store.notify(sessionId, { text: note.text, hint, origin, behind: older, ...notice })
+    // A miss is seen: a note with a time starts it only once the tab shows it.
+    const seen = missedCount(tally) > 0 ? { untilSeen: true } : {}
+    const notify = (notice: Omit<TabNoticeInput, 'text' | 'hint' | 'origin'>) => store.notify(sessionId, { text: note.text, hint, origin, behind: older, ...seen, ...notice })
     if (resend.length > 0) {
       notify({
         tone: note.tone, ms: null, copy: text, dismissAfterCopy: keepCopy,
@@ -600,16 +621,17 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   /** Send again: the text to the sessions it can help, their answers written
    *  into the broadcast's record. One that has ended since gets nothing and is
    *  counted as ended. */
-  const sendBroadcastAgain = (ids: readonly string[], text: string, keepCopy: boolean, cast: Broadcast) => {
-    latestBroadcast.set(sessionId, cast)
+  const sendBroadcastAgain = (ids: readonly string[], text: string, keepCopy: boolean, cast: Broadcast, fromOwnTab = false) => {
+    // Pressed in a missed session's tab: the pressed tab's notes keep their order.
+    if (!fromOwnTab) latestBroadcast.set(sessionId, cast)
     cast.told = '' // the answer to a press is news, whatever it says: the toast it was pressed on may be gone by then
     const live = new Set(liveBroadcastPick(useSessionStore.getState().sessions, ids))
-    const gone: PromptButtonResult = { outcome: 'not-sent', reason: 'session-gone' }
+    const submit = submitForMany(text, keepCopy, cast, true)
     const say = (tally: BroadcastTally) => sayBroadcast(tally, text, keepCopy, cast)
     void broadcastPrompt(
       text,
       ids,
-      (args, onWaiting) => (live.has(args.sessionId) ? window.electronAPI.pty.submitPrompt(args, onWaiting) : Promise.resolve(gone)),
+      (args, onWaiting) => (live.has(args.sessionId) ? submit(args, onWaiting) : Promise.resolve(GONE)),
       (id) => { if (live.has(id)) dropTmuxCopyModeBelief(id) },
       say,
       cast.answers,
@@ -911,7 +933,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     const cast = newBroadcast()
     latestBroadcast.set(sessionId, cast)
     const say = (tally: BroadcastTally) => sayBroadcast(tally, text, keepCopy, cast)
-    void broadcastPrompt(text, targets, (args, onWaiting) => window.electronAPI.pty.submitPrompt(args, onWaiting), dropTmuxCopyModeBelief, say, cast.answers)
+    void broadcastPrompt(text, targets, submitForMany(text, keepCopy, cast, false), dropTmuxCopyModeBelief, say, cast.answers)
       .then(say)
   }
 
