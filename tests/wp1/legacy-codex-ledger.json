@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "89c691492655518b2c0d845a2fe00dee469cd2a303a21dc05ac67c7c3aca76d0",
-  "manifestHead": "bec8ccd7d5238e4fed280c235ec8737111b89927",
+  "manifestPathDigest": "f0b7c726ab440bcc1230971a39825530d99f76c5be27ff52c23e465c28e62a11",
+  "manifestHead": "d35e7e93d41b2ef50c401a8c52bddeed635dadff",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -8379,6 +8379,18 @@
       "note": "P01: a local stand-in for the model service, on 127.0.0.1"
     },
     {
+      "path": "tests/live/codex-sign-in-file.live.mjs",
+      "predicates": [
+        "P01",
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 reading (tests/live/codex-sign-in-file.live.mjs): the real Codex CLI, the pinned and the minimum version, signs in with a made-up key over a sign-in file left in each of several states on a hosted Windows machine, in the codex-conformance job; a test of the CLI, no app Codex code path but the owner-only folder rule it bundles (WP1.68)",
+      "note": "never part of the unit suite: it is run by node from ci.yml"
+    },
+    {
       "path": "tests/live/remote-helper-device.live.ts",
       "predicates": [
         "P04",
@@ -8983,6 +8995,16 @@
       "disposition": "added",
       "evidence": "new WP2 P3 usage track MP9 (394b09c7 code-quality review) test (tests/unit/main/account-registry-load-settled.test.ts): the account registry load counts as run once it has, a load that threw included, and the runtime hands the accounts service that answer (WP1.2)",
       "note": "created by WP2 usage track MP13 round 1"
+    },
+    {
+      "path": "tests/unit/main/accounts-failed-sign-in.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43: an account whose sign-in failed is marked so in the accounts view (Sign out is then offered); it drives the shared accounts service on the real Codex package against a fake CLI (tests/unit/main/accounts-failed-sign-in.test.ts). No legacy Codex surface (WP1.68)",
+      "note": ""
     },
     {
       "path": "tests/unit/main/app-session-durability.test.ts",
