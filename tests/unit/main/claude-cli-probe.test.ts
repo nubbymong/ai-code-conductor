@@ -132,6 +132,7 @@ describe('probeClaudeCli on Windows: the probe finds Claude Code only in PATH\'s
     await settle()
     expect(calls(), 'no process (no `where`) is started').toHaveLength(0)
     const result = await p
+    expect(rc.calls, 'no login shell is asked on Windows').toEqual([])
     expect(result.installed).toBe(true)
     expect(result.path).toBe('C:\\Users\\me\\AppData\\Roaming\\npm\\claude.cmd')
     // claude.exe in any folder first, then claude.cmd, then claude.bat

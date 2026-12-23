@@ -157,6 +157,12 @@ describe('the CLI check on macOS and Linux (IPC.CLI_CHECK)', () => {
     }
   })
 
+  it('Windows asks no login shell', async () => {
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
+    await cliCheck()
+    expect(h.asked).toEqual([])
+  })
+
   it('a login shell outside the sh family names claude in its PATH: true, and the sh-family shell is not asked', async () => {
     h.ownPathShell = true
     h.ownPath = { path: '/home/u/.local/bin:/usr/bin', claude: '/home/u/.local/bin/claude' }

@@ -47,6 +47,7 @@ describe('Windows: npm.cmd and node.exe in the folders PATH names in full', () =
     expect(await nodeToolsFoundWith({ platform: 'win32', env, isFile: both.isFile })).toBe(true)
     expect(await nodeToolsFoundWith({ platform: 'win32', env, isFile: files(w('C:/Program Files/nodejs/npm.cmd')).isFile })).toBe(false)
     expect(await nodeToolsFoundWith({ platform: 'win32', env, isFile: files(w('C:/Program Files/nodejs/node.exe')).isFile })).toBe(false)
+    expect(sh.asked, 'no login shell is asked on Windows').toEqual([])
   })
 
   it('npm.exe alone is not enough: the line the tab types runs npm.cmd', async () => {

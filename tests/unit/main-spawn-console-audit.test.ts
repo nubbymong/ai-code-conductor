@@ -89,9 +89,15 @@ function auditLabel(file: string): string {
  * question (login-shell.ts execInOwnSession), reached through the Linux
  * clipboard tool check, which returns false off Linux before it asks anything
  * (tests/unit/main/paste-linux-clipboard-tool.test.ts pins "never missing on
- * Windows or macOS, and nothing asked"), and through the PATH question to fish,
+ * Windows or macOS, and nothing asked"), through the PATH question to fish,
  * which only a login shell outside the sh family is put (loginShellWithOwnPath:
- * null on Windows). So it never runs on Windows, where `detached` is
+ * null on Windows), and through login-shell.ts findInLoginShell, whose callers
+ * each answer Windows before they ask: the Claude Code probe
+ * (claude-cli-probe.test.ts), the CLI check (cli-check-login-shell.test.ts),
+ * the Codex lookup and the resume list's node (spawn.test.ts,
+ * codex-binary-path-order.test.ts), codexOperationBaseEnv
+ * (process-env-path.test.ts) and nodeToolsFoundWith (node-tools-probe.test.ts).
+ * So it never runs on Windows, where `detached` is
  * DETACHED_PROCESS and the #379 hazard lives. On POSIX `detached` is setsid:
  * the login shell gets a session and a process group of its own, so the
  * question's deadline can SIGKILL the whole group (killGroup,
