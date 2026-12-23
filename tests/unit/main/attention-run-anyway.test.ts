@@ -287,7 +287,40 @@ describe('what ends it', () => {
   })
 })
 
+/** A session this app did not start: no event of it was heard, and its screen is read as it is taken over. */
+function kept(screen: Row[]) {
+  const s = session()
+  openSession(SID)
+  startAttentionSource(s.opts)
+  s.shows(screen)
+  watchKeptScreen(SID)
+  return s
+}
+
 describe('beside another question', () => {
+  it('in a session this app did not start, a box behind another question is back once that one is answered', async () => {
+    const s = kept(S.BOX)
+    await drawn()
+    expect(s.marked()).toBe(true)
+    s.send(ev('PreToolUse', { agent: 'agent-b', tool: 'Bash', call: 'c5' }), ev('PermissionRequest', { agent: 'agent-b', tool: 'Bash' }))
+    s.shows(screens.TOOL_QUESTION)
+    await drawn()
+    expect(kinds()).toEqual(['approval'])
+    s.shows(S.BOX)
+    s.key('1')
+    await drawn()
+    expect(kinds()).toEqual(['screen'])
+    expect(s.marked()).toBe(true)
+    // It is forgotten as a refusal heard is: by the user's prompt.
+    s.send(ev('UserPromptSubmit', { prompt: 'go on' }))
+    expect(s.marked()).toBe(false)
+    await later()
+    const n = s.reads()
+    s.send(ev('Stop'))
+    await drawn()
+    expect(s.reads()).toBe(n)
+  })
+
   it('a box changes nothing while another question is open, and is raised once that one is answered', async () => {
     const s = session()
     s.send(...refused())
@@ -363,15 +396,6 @@ describe('the box does not hold the prompt', () => {
 })
 
 describe('a session this app did not start (after an update, or attached to on another machine)', () => {
-  function kept(screen: Row[]) {
-    const s = session()
-    openSession(SID)
-    startAttentionSource(s.opts)
-    s.shows(screen)
-    watchKeptScreen(SID)
-    return s
-  }
-
   it('reads Needs you for a box it was left with, with no event of the refusal', async () => {
     const s = kept(S.BOX)
     await drawn()
