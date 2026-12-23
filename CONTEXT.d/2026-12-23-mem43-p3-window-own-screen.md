@@ -48,5 +48,14 @@ asks it; a window put where nobody can reach it (off every display, or on one
 that is gone); a record line that grows without bound or carries something
 private.
 
+Measured with twelve plain terminals, 1920x1080 to 1280x720 and back (run
+51216333280, a runner with no GPU): the window came home; no stall of 500 ms or
+more in the main process (idle in its profile); three long tasks in the page, 55,
+97 and 97 ms, the terminal's reflow (`resize`, `copyCellsFrom`); nothing in the
+WebGL recovery. It also showed that moving the window the system had already
+fitted to the smaller screen made Windows put it back at 1920x1088 before the
+window was returned home, one size more: a screen with no room for the window's
+place now leaves a fitted window alone.
+
 Left for pull request 4: the width rule that asks `window:settled`, terminal
 sizes, shown sizes, the restore run.

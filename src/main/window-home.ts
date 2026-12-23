@@ -196,6 +196,12 @@ function inside(rect: Rect, area: Rect): Rect {
   }
 }
 
+/** The top middle of the window, where it is taken hold of, is in `area`. */
+function reachable(rect: Rect, area: Rect): boolean {
+  const x = rect.x + rect.width / 2
+  return x >= area.x && x < area.x + area.width && rect.y >= area.y - CLOSE_PX && rect.y < area.y + area.height
+}
+
 /** Where home's bounds are on its screen as it is now. */
 function placeOn(home: Home, display: HomeDisplay): Rect {
   const moved = {
@@ -346,8 +352,14 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
   function atHome(h: Home, display: HomeDisplay): boolean {
     if (win.isMaximized() !== h.maximized || win.isFullScreen() !== h.fullScreen) return false
     const now = win.getBounds()
-    if (h.maximized || h.fullScreen) return displayOf(now, screen.getAllDisplays())?.id === display.id
-    return near(now, placeOn(h, display))
+    const onIt = displayOf(now, screen.getAllDisplays())?.id === display.id
+    if (h.maximized || h.fullScreen) return onIt
+    if (near(now, placeOn(h, display))) return true
+    // A screen with no room for the place the user gave (a lower resolution):
+    // what the system fitted there stands, and home waits for the room.
+    const room = h.bounds.width <= display.workArea.width && h.bounds.height <= display.workArea.height
+    const fitted = now.width <= display.bounds.width + CLOSE_PX && now.height <= display.bounds.height + CLOSE_PX
+    return !room && onIt && fitted && reachable(now, display.workArea)
   }
 
   function put(h: Home, display: HomeDisplay): void {
