@@ -89,7 +89,7 @@ export const DEFAULT_WATCHDOG_SETTINGS: WatchdogSettings = {
 // CSS zoom on that group's outer wrapper, compounding on global so it stays
 // relative (e.g. Status bars set below 1.0 stay smaller than the rest as the
 // whole UI scales up). Terminal font is NOT governed here (see TerminalSettings).
-export type UiFontFamily = 'system' | 'inter' | 'serif' | 'mono'
+export type UiFontFamily = 'system' | 'inter' | 'mono'
 export type TypographyRegionKey = 'status' | 'sidebar' | 'header' | 'panels'
 
 export interface RegionTypography {

@@ -65,7 +65,7 @@
    The hero scrolls instead. */
 .ob-root .mark { width: 70px; height: 70px; flex-shrink: 0; margin-bottom: 6px; filter: drop-shadow(0 4px 16px var(--ob-soft)); }
 .ob-root .mark line { stroke: var(--ob); stroke-width: 3.2; stroke-linecap: round; }
-.ob-root .word { font-family: var(--serif); font-weight: 600; font-size: 58px; line-height: 1; letter-spacing: -.01em; margin: 0; }
+.ob-root .word { font-weight: 700; font-size: 58px; line-height: 1; letter-spacing: -.02em; margin: 0; }
 .ob-root .sub { margin: 9px 0 0; font-size: 14px; letter-spacing: .42em; text-transform: uppercase; color: var(--text-secondary); font-weight: 500; padding-left: .42em; }
 .ob-root .lede { font-size: 16.5px; line-height: 1.6; color: var(--text-secondary); max-width: 60ch; margin: 22px auto 11px; }
 .ob-root .lede b { color: var(--text-primary); font-weight: 650; }
@@ -133,7 +133,7 @@
    percentage is of the space actually left. max-width holds it for the pages
    that set their own width inline, too. */
 .ob-root .p2-inner { width: min(680px, 100%); max-width: 100%; margin-top: auto; margin-bottom: auto; }
-.ob-root .h2 { font-family: var(--serif); font-size: 34px; font-weight: 600; letter-spacing: -.01em; margin: 0 0 8px; text-align: center; }
+.ob-root .h2 { font-size: 34px; font-weight: 700; letter-spacing: -.02em; margin: 0 0 8px; text-align: center; }
 .ob-root .p2-sub { font-size: 14.5px; line-height: 1.55; color: var(--text-secondary); text-align: center; margin: 0 auto 22px; max-width: 60ch; }
 .ob-root .checkrow { display: flex; align-items: center; gap: 12px; padding: 13px 15px; border: 1px solid var(--border-subtle); border-radius: 11px; background: var(--surface-raised); margin-bottom: 10px; }
 .ob-root .badge { width: 24px; height: 24px; border-radius: 50%; flex: none; display: grid; place-items: center; font-weight: 800; font-size: 13px; }

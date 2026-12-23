@@ -5,11 +5,11 @@ describe('familyCss', () => {
   it('maps every key to a distinct stack', () => {
     expect(familyCss('inter')).toContain('Inter')
     expect(familyCss('mono')).toContain('JetBrains Mono')
-    expect(familyCss('serif')).toContain('Georgia')
     expect(familyCss('system')).toContain('system-ui')
   })
-  it('falls back to inter for an unknown key', () => {
+  it('falls back to inter for an unknown key, a saved Serif choice included (#887)', () => {
     expect(familyCss('bogus' as never)).toContain('Inter')
+    expect(familyCss('serif' as never)).toBe(familyCss('inter'))
   })
 })
 

@@ -1342,7 +1342,6 @@ export function CheckForUpdatesField({ onUpdateRequested, updateBusy }: { onUpda
 const UI_FAMILIES: { key: UiFontFamily; label: string }[] = [
   { key: 'system', label: 'System' },
   { key: 'inter', label: 'Inter' },
-  { key: 'serif', label: 'Serif' },
   { key: 'mono', label: 'Mono' },
 ]
 
