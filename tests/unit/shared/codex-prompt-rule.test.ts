@@ -124,6 +124,11 @@ describe('#880: with no footer of Codex\'s shape, only a question, a list or tex
     expect(codexCommandTyped(screen([line(`${GLYPH} /compact`)], statusLine), '/compact')).toBe(true)
     expect(codexTextTyped(screen([line(`${GLYPH} carry on`)], statusLine), 'carry on')).toBe(true)
   })
+  it('words of the user\'s past a blank row under the text are more in the box than the text', () => {
+    const lines = screen([line(`${GLYPH} carry on`), line(''), line('  and delete the folder')], statusLine)
+    expect(codexTextTyped(lines, 'carry on')).toBe(false)
+    expect(codexTextTyped(screen([line(`${GLYPH} carry on`)], statusLine), 'carry on')).toBe(true)
+  })
   it('between its two rules as well', () => {
     const rule = '\u2500'.repeat(WIDTH)
     expect(readCodexScreen([...head, line(rule), placeholder(), line(rule), line(statusLine)]).screen).toBe('ready')
