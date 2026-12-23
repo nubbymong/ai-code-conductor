@@ -14,6 +14,7 @@ describe('rows the reader does not know do not stop typing', () => {
     ['a row one column in', box(POINTER, ' 1 MCP server failed', '  ? for shortcuts')],
     ['a word not met before, one column in', box(POINTER, '  ? for shortcuts', ' Zorbling the frobnicator')],
     ['more rows under the box than any footer', S.TALL_TAIL],
+    ['a status line of the user\'s with arrows, drawn in as the footer is', box(POINTER, ' Zorbling', '  \ue0b0 main \ue0b0 12% \ue0b4')],
     ['the agent\'s name in the bottom border', S.AGENT_NAME_IN_BOTTOM_BORDER],
   ]
   for (const [what, rows] of taken) {
@@ -45,6 +46,9 @@ describe('the reasons not to type stay', () => {
     ['a PowerShell prompt with a command', box(POINTER, 'PS C:\\work> git push')],
     ['a bash prompt with a command', box(POINTER, 'alex@host:~/demo$ rm -rf build')],
     ['a powerline prompt', box(POINTER, '\ue0b6 demo \ue0b0 git push')],
+    // As the agnoster theme draws it: one column in.
+    ['a powerline prompt one column in', box(POINTER, ' alex@host \ue0b0 ~/demo \ue0b0')],
+    ['a powerline prompt one column in, with a command', box(POINTER, ' alex@host \ue0b0 ~/demo \ue0b0 rm -rf bui')],
     ['a lambda prompt', box(POINTER, '\u03bb git status')],
     ['any words in the first column', box(POINTER, '  ? for shortcuts', 'Zorbling the frobnicator')],
     ['a y/n question under an old box', box(POINTER, 'Overwrite the file [y/N]')],
