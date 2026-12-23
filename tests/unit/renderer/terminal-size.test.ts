@@ -552,6 +552,22 @@ describe('a tab left while its size waits for the parse', () => {
     expect(sentFor('t2')).toEqual([['t2', cols(1300), 24]])
   })
 
+  it('left, with the measure of another scale by the time its size is taken: it stays owed and takes it once a measure fits', async () => {
+    const [one, two] = await twoTabs()
+    one.holding = true
+    layout({ width: 1300 })
+    await changed()
+    showTab(two)
+    Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 1.25 })
+    release(one)
+    expect(one.term.cols).toBe(238)
+    Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 1 })
+    await changed()
+    await vi.advanceTimersByTimeAsync(1000)
+    runAllIdle()
+    expect(one.term.cols).toBe(cols(1300))
+  })
+
   it('a replay drawn while nothing on screen was measured at the scale of now leaves the tab owed its width', async () => {
     const [one, two] = await twoTabs()
     // Another pane in front of the first tab, then the window on a display of another scale, narrower.
