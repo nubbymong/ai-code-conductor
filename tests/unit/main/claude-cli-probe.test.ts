@@ -574,6 +574,20 @@ describe('a login shell whose profile prints (POSIX)', () => {
     expect(claudeFoundByLastProbe()).toBeNull()
   })
 
+  // The launcher's shell of a fish user is not their own: what it gives never
+  // replaces what fish gave.
+  it('a fish user\'s kept PATH stays fish\'s when the launcher\'s own shell answers with another', async () => {
+    process.env.SHELL = '/usr/bin/fish'
+    // fish is asked as an interactive login shell: its PATH holds no claude.
+    rc.answer = '__CCC_LOGIN_PATH_BEGIN__/ccc-none/fish/bin__CCC_LOGIN_PATH_END__'
+    const p = probeClaudeCli()
+    await vi.waitFor(() => expect(calls()).toHaveLength(1))
+    expect(calls()[0].bin).toBe('/bin/zsh')
+    answer(0, marked('/a/claude', '/ccc-none/launcher/bin'))
+    expect(await p).toMatchObject({ installed: true, path: '/a/claude' })
+    expect(await kept()).toBe('/ccc-none/fish/bin')
+  })
+
   it('a plain not found stays one, whatever the profile printed, and the PATH it gave is kept', async () => {
     const p = probeClaudeCli()
     miss(`welcome\n${marked('', '/opt/tools:rel:/usr/bin')}`)
