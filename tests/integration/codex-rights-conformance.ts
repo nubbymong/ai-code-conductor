@@ -390,7 +390,7 @@ export function describeCodexRights(suite: RightsSuite): void {
       }
       /** /permissions, then the row that `pick` matches, confirmed. */
       async function permissions(pick: RegExp): Promise<void> {
-        expect(await ready()).toBe(true)
+        expect(await ready(), `${howItStands(child)}: no ready composer for /permissions: ${JSON.stringify(await rows())}`).toBe(true)
         await type('/permissions')
         const menu = await until(async () => { const m = menuRows(await rows()); return m.rows.some((r) => pick.test(r)) && m }, 15_000)
         expect(menu, `no /permissions menu with that row: ${JSON.stringify(await rows())}`).not.toBeNull()
@@ -473,8 +473,8 @@ export function describeCodexRights(suite: RightsSuite): void {
       w.config([], { trust: null })
       w.projectMarker()
       await session(w, { preset: 'default', refuseTrust: true }, async (tui) => {
-        expect(await tui.ready(), 'the composer came before any decision').toBe(false)
-        expect(tui.trustShown(), suite.proveRed ? 'a deliberately wrong expectation' : `no trust screen: ${JSON.stringify(await tui.rows())}`).toBe(!suite.proveRed)
+        expect(await tui.ready(), `${tui.stands()}: the composer came before any decision`).toBe(false)
+        expect(tui.trustShown(), suite.proveRed ? 'a deliberately wrong expectation' : `${tui.stands()}: no trust screen: ${JSON.stringify(await tui.rows())}`).toBe(!suite.proveRed)
         await tui.refuseFolder()
         await tui.until(() => tui.exit() !== null, 15_000)
         record({ case: 'default, a project with no decision, answered No', exit: tui.exit(), records: contexts(w).size })
@@ -487,8 +487,8 @@ export function describeCodexRights(suite: RightsSuite): void {
       const asks = !codexVersionAtLeast(VERSION, ASKS_ONLY_FOR_A_PROJECT_FROM)
       await session(w, { preset: 'default', refuseTrust: true }, async (tui) => {
         const came = await tui.ready()
-        expect(came, `${asks ? 'the composer came before any decision' : 'no composer'}: ${JSON.stringify(await tui.rows())}`).toBe(!asks)
-        expect(tui.trustShown(), 'a trust screen').toBe(asks)
+        expect(came, `${tui.stands()}: ${asks ? 'the composer came before any decision' : 'no composer'}: ${JSON.stringify(await tui.rows())}`).toBe(!asks)
+        expect(tui.trustShown(), `${tui.stands()}: a trust screen`).toBe(asks)
         const after = came ? (await tui.turn()).rights : null
         record({ case: 'default, no project marker and no decision', asked: tui.trustShown(), rights: after })
         expect(after, suite.proveRed ? 'a deliberately wrong expectation' : 'the rights of its turn').toEqual(suite.proveRed ? 'a deliberately wrong expectation' : asks ? null : { sandbox: 'workspace-write', approval: GRANULAR, reviewer: 'user' })

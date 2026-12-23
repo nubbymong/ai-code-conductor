@@ -1186,6 +1186,8 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   const settled = () => new Promise<boolean>((r) => { if (!term) { r(false); return } term.write('', () => r(true)) })
   const screen = (): ScreenLine[] => (term ? readXtermScreen(term) : [])
   const rowsShown = (): string[] => screen().map((l) => l.text).filter((t) => t.trim() !== '').slice(-12)
+  /** A case's message when the start gave no composer: how its terminal stands comes first (#870). */
+  const notReady = (): string => `${howItStands(child)}: Codex did not reach its ready composer`
   const write = (data: string) => { child?.write(data) }
   const footerModels = codexFooterModels(['gpt-5.5', 'GPT-5.5'], { unlisted: true })
   const turnOf = (run: string) => events.find((e) => e.ev === 'request' && e.kind === 'turn' && e.run === run) ?? null
@@ -1333,7 +1335,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
 
   /** One raw reading: `data` as one write, the composer read after it, then Enter if no turn began. */
   async function rawReading(name: string, run: string, data: string, want: string): Promise<void> {
-    expect(started, 'Codex reached its ready composer').toBe(true)
+    expect(started, notReady()).toBe(true)
     await clean()
     write(data)
     await sleep(2_000)
@@ -1382,7 +1384,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   // shown is recorded and must name nothing of the app's. Prove-red: a count
   // is expected on every version, and Escape takes the place of the last k.
   it('a tab\'s launch line on screen: the warning count, what F2 says of it, and the same count at 50 columns (#845)', async () => {
-    expect(started, 'Codex reached its ready composer').toBe(true)
+    expect(started, notReady()).toBe(true)
     await clean()
     const counted = codexVersionAtLeast(VERSION, '0.179.0') || PROVE_RED
     const passed = passedNames(f6Args)
@@ -1478,14 +1480,14 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     expect(startedOn).toContain('project_doc_max_bytes = 65536')
     expect(startedOn).toContain(CODEX_SETTINGS_MARK)
     expect(startedOn).not.toContain('toggle_raw_output')
-    expect(started, 'Codex reached its ready composer').toBe(true)
+    expect(started, notReady()).toBe(true)
   })
 
   it.each([
     ['a two-line text under 64 characters', 'ann-door-short-1', (run: string) => `p11 probe ${run}${LF}second line`],
     ['a two-line text over 256 characters', 'ann-door-long-1', (run: string) => `p11 probe ${run} ${'the first line of a longer announcement '.repeat(4).trim()}${LF}${'and its second line, kept as its own line '.repeat(3).trim()}`],
   ])('the app\'s prompt door sends %s as one prompt, both lines kept', async (_name, run, make) => {
-    expect(started, 'Codex reached its ready composer').toBe(true)
+    expect(started, notReady()).toBe(true)
     await clean()
     const text = make(run)
     if (run === 'ann-door-short-1') expect(text.length).toBeLessThan(64)
@@ -1499,7 +1501,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   }, F6_CASE_MS)
 
   it('the app\'s prompt door sends a one-line text (a plain write: a canvas note, an Ask Conductor question, a Watchdog retry) as one prompt, delivered with its turn', async () => {
-    expect(started, 'Codex reached its ready composer').toBe(true)
+    expect(started, notReady()).toBe(true)
     await clean()
     const run = 'ann-door-plain-1'
     const text = `p11 probe ${run} a one-line note, sent as one plain write`
@@ -1513,7 +1515,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   }, F6_CASE_MS)
 
   it('the app\'s prompt door sends a two-line text over 1,000 code points (Codex\'s paste placeholder) as one prompt', async () => {
-    expect(started, 'Codex reached its ready composer').toBe(true)
+    expect(started, notReady()).toBe(true)
     await clean()
     const run = 'ann-door-folded-1'
     const head = `p11 probe ${run} ${'a long first line '.repeat(10).trim()}`
@@ -1529,7 +1531,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   }, F6_CASE_MS)
 
   it('the app\'s prompt door sends a two-line text holding an emoji as one prompt: with it where the composer keeps it, without it on Windows before 0.175.0, counted (plan D24)', async () => {
-    expect(started, 'Codex reached its ready composer').toBe(true)
+    expect(started, notReady()).toBe(true)
     await clean()
     const run = 'ann-door-emoji-1'
     const text = `p11 probe ${run} party ${PARTY} done${LF}second line`
@@ -1549,7 +1551,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   }, F6_CASE_MS)
 
   it('reading (e): the take-back\'s keys (Ctrl+U, then Backspace and Ctrl+U a line at a time) clear a three-line paste', async () => {
-    expect(started, 'Codex reached its ready composer').toBe(true)
+    expect(started, notReady()).toBe(true)
     await clean()
     const run = 'ann-takeback-1'
     const text = `p11 probe ${run} one${LF}two${LF}three`
@@ -1580,7 +1582,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
    *  composer. Recorded, not asserted: the measured side of the door's Enter
    *  wait (composer-submit.ts, SUBMIT_ENTER_AFTER_SHOWN_MS). */
   async function enterAtOnce(name: string, run: string, data: string, text: string): Promise<void> {
-    expect(started, 'Codex reached its ready composer').toBe(true)
+    expect(started, notReady()).toBe(true)
     await clean()
     const wroteAt = Date.now()
     write(data)
@@ -1630,7 +1632,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   const changedRow = (want: { model: string; level: string }): RegExp =>
     new RegExp(`Model changed to ${want.model.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} ${want.level}\\b`, 'i')
   async function modelLine(name: string, line: string | null, want: { model: string; level: string }, models = footerModels): Promise<void> {
-    expect(started, 'Codex reached its ready composer').toBe(true)
+    expect(started, notReady()).toBe(true)
     expect(line, 'the builder builds the line').not.toBeNull()
     await clean()
     const said = changedRow(PROVE_RED ? { model: want.model, level: 'ccc-no-such-level' } : want)
@@ -2681,6 +2683,8 @@ describe.skipIf(!LIVE || process.platform !== 'win32')(`the Windows sandbox on t
     let sandbox: string | null = null
     let ready = false
     let lines: ScreenLine[] = []
+    /** How the terminal stood when this start was over, read before it is stopped (#870). */
+    let stands = ''
     const answered = new Map<string, number>()
     try {
       const end = Date.now() + SBX_READY_MS
@@ -2707,17 +2711,18 @@ describe.skipIf(!LIVE || process.platform !== 'win32')(`the Windows sandbox on t
         }
       }
     } finally {
+      stands = howItStands(child)
       try { child.kill() } catch { /* ended */ }
       await sleep(500)
       try { term.dispose() } catch { /* gone */ }
       try { fs.rmSync(base, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ }
     }
     const rows = lines.map((l) => l.text).filter((t) => t.trim() !== '').slice(-14)
-    const reading = { label, args: args.filter((a) => a !== '-c'), sandbox, ready, exit, answered: Object.fromEntries(answered) }
+    const reading = { label, stands, args: args.filter((a) => a !== '-c'), sandbox, ready, exit, answered: Object.fromEntries(answered) }
     readings.push({ ...reading, rows })
     note(`sandbox TUI ${JSON.stringify(reading)}`)
     if (!ready) note(`sandbox TUI ${label} screen: ${JSON.stringify(rows)}`)
-    return { sandbox, ready, rows, exit }
+    return { sandbox, ready, rows: [stands, ...rows], exit }
   }
 
   it('without the entry (the launch before this fix): reported; a sandbox screen it shows is read as one of its three', async () => {
@@ -2789,6 +2794,8 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
   const settled = () => new Promise<boolean>((r) => { if (!term) { r(false); return } term.write('', () => r(true)) })
   const screen = (): ScreenLine[] => (term ? readXtermScreen(term) : [])
   const rowsShown = (): string[] => screen().map((l) => l.text).filter((t) => t.trim() !== '').slice(-14)
+  /** A case's message when the start gave no composer: how its terminal stands comes first (#870). */
+  const notReady = (): string => `${howItStands(child)}: Codex did not reach its ready composer`
   const write = (data: string) => { questionScreenKey('tools', data); child?.write(data) }
   const record = (r: Record<string, unknown>) => { readings.push(r); note(`tools ${JSON.stringify(r)}`) }
   const records = (): Array<Record<string, unknown>> => (fs.existsSync(recordFile)
@@ -2977,7 +2984,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
   }, 30_000)
 
   it('a question Codex asks: its PreToolUse names request_user_input, the app raises Needs you, and the answer\'s PostToolUse clears it', async () => {
-    expect(started, 'Codex reached its ready composer').toBe(true)
+    expect(started, notReady()).toBe(true)
     await say('ask-question-1')
     const call = await callOf('ask-question-1')
     record({ case: 'question: the call', call, rows: call ? undefined : rowsShown() })
@@ -3004,7 +3011,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
   }, TOOL_CASE_MS)
 
   it('a reply that quotes Codex\'s background line counts no background terminal', async () => {
-    expect(started, 'Codex reached its ready composer').toBe(true)
+    expect(started, notReady()).toBe(true)
     await say('quote-footer-1')
     await until(() => screen().some((l) => l.text.includes('/stop to close')), 30_000)
     expect(await ready(30_000), JSON.stringify(rowsShown())).toBe(true)
@@ -3017,7 +3024,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
     ['one command left running', 'bg-run-1', 1],
     ['a second command left running', 'bg-run-2', 2],
   ] as const)('%s: counted in the status row while the turn runs, and on Codex\'s own line after it', async (_name, run, want) => {
-    expect(started, 'Codex reached its ready composer').toBe(true)
+    expect(started, notReady()).toBe(true)
     await say(run)
     const call = await callOf(run)
     expect(call?.step, eventsOf(run)).toBe('call')
@@ -3032,7 +3039,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
   }, TOOL_CASE_MS)
 
   it('a narrow pane gives the number it still shows, or none', async () => {
-    expect(started, 'Codex reached its ready composer').toBe(true)
+    expect(started, notReady()).toBe(true)
     const got: Array<[number, number]> = []
     for (const cols of [40, 20, F6_COLS]) {
       child?.resize(cols, F6_ROWS)
@@ -3070,7 +3077,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
     }, F6_READY_MS + 60_000)
 
     it('of the main agent: Needs you from its PermissionRequest, and gone once it is answered', async () => {
-      expect(started, 'Codex reached its ready composer').toBe(true)
+      expect(started, notReady()).toBe(true)
       const from = records().length
       const after = since(from)
       await say('approve-cmd-1')
@@ -3089,7 +3096,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
     }, TOOL_CASE_MS)
 
     it('Esc at it (declined): what Codex says of it, and the mark gone with no further prompt', async () => {
-      expect(started, 'Codex reached its ready composer').toBe(true)
+      expect(started, notReady()).toBe(true)
       const from = records().length
       const after = since(from)
       await say('deny-cmd-1')
@@ -3114,7 +3121,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
     }, TOOL_CASE_MS)
 
     it('of an agent it spawned: Needs you stays through the main agent\'s turn end, and goes once answered', async () => {
-      expect(started, 'Codex reached its ready composer').toBe(true)
+      expect(started, notReady()).toBe(true)
       const from = records().length
       const after = since(from)
       await say('spawn-sub-1')
@@ -3149,7 +3156,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
     }
 
     it.each([['the main agent', 'approve-slow-1', 1], ['an agent it spawned', 'spawn-slow-1', 2]] as const)('an approved command of %s runs on: the mark goes while it still runs', async (_who, run, n) => {
-      expect(started, 'Codex reached its ready composer').toBe(true)
+      expect(started, notReady()).toBe(true)
       expect(await ready(60_000), JSON.stringify(rowsShown())).toBe(true)
       const from = records().length
       const after = since(from)
@@ -3172,7 +3179,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
     }, TOOL_CASE_MS)
 
     it('two spawned agents ask, one after the other: the mark stands in between and at the second', async () => {
-      expect(started, 'Codex reached its ready composer').toBe(true)
+      expect(started, notReady()).toBe(true)
       expect(await ready(60_000), JSON.stringify(rowsShown())).toBe(true)
       const from = records().length
       await say('spawn-two-1')
@@ -3216,7 +3223,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
       }, F6_READY_MS + 60_000)
 
       it('no question is shown, and the mark goes once a letter is typed and deleted', async () => {
-        expect(started, 'Codex reached its ready composer').toBe(true)
+        expect(started, notReady()).toBe(true)
         const from = records().length
         const after = since(from)
         await say('refused-cmd-1')
