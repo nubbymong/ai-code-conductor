@@ -3156,6 +3156,9 @@ describe('the 2.1.3-beta.12 known issues', () => {
     expect(para(warningCount)).toBeUndefined()
     // Narrowed to macOS in 2.1.3-beta.13: the title spinner is the busy sign on Windows and Linux.
     expect(para('On macOS, text the app types into a Codex session while Codex writes a reply')).toContain('Workaround: send it again once the reply ends.')
+    // 2.1.3-beta.43: a canvas note is held at the prompt until the reply ends and sent then, so it is no longer among them.
+    expect(para('On macOS, text the app types into a Codex session while Codex writes a reply')).toContain("(Compact, Plan mode's /plan or a Watchdog retry)")
+    expect(para('On macOS, text the app types into a Codex session while Codex writes a reply')).toContain('From 2.1.3-beta.43 a canvas note is left at the prompt and sent once the reply ends.')
     expect(para('Text the app types into a Codex session while Codex writes a reply')).toBeUndefined()
   })
 
