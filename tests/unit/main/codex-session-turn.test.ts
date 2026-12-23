@@ -242,6 +242,20 @@ describe('a note held in a reply the screen does not show (macOS)', () => {
     expect(codex.submitted.map((s) => s.text)).toEqual(['after the turn'])
   }, 30_000)
 
+  it('a "/" line that a message comes in behind is answered while the reply still runs', async () => {
+    const codex = fakeCodex({ unseen: true })
+    const { note } = await noteHeld(codex)
+    const line = press(SID, '/review x')
+    await pause(1_500)
+    const message = submit('into the turn')
+    // The reply is not ended: a line that waits for no turn never stands behind the note.
+    expect(await Promise.race([line, pause(20_000).then(() => 'held back' as const)])).toMatchObject({ outcome: 'not-sent' })
+    expect(await soon(message)).toEqual({ delivered: true })
+    codex.endTurn()
+    expect(await note).toEqual({ delivered: true })
+    expect(codex.submitted.map((s) => s.text)).toEqual(['into the turn', 'after the turn'])
+  }, 60_000)
+
   it('after a key of the user\'s the note stays, and a message is told its text is at the prompt', async () => {
     const codex = fakeCodex({ unseen: true })
     const { note } = await noteHeld(codex)
