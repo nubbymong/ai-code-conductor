@@ -85,7 +85,7 @@ on:
         required: false
         default: false
       snap_e2e:
-        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check, the window''s motion check, the tab toast layout check, the sidebar refresh shots, the Services usage shots, the Sentinel shots, the Logs shots, the title bar statuses shots, the command button shots, the config editor shots, the Cloud Agents page check, the sidebar group drag check, the hang record check, the crash keepers check, the session restore check, the first launch after an update check, the upgrade Codex question check, the stamped-ahead release notes check and the Codex right press check in the same built app; the readings are uploaded'
+        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check, the window''s motion check, the tab toast layout check, the sidebar refresh shots, the Services usage shots, the Sentinel shots, the Logs shots, the title bar statuses shots, the command button shots, the config editor shots, the Cloud Agents page check, the sidebar group drag check, the hang record check, the crash keepers check, the session restore check, the first launch after an update check, the upgrade Codex question check, the stamped-ahead release notes check and the Codex right press check in the same built app, and, in a job of its own (back-after-update), the check that every tab is back after an update; the readings are uploaded'
         type: boolean
         required: false
         default: false
@@ -2978,6 +2978,112 @@ jobs:
           path: |
             ${{ runner.temp }}/snap-e2e
             test-results
+          if-no-files-found: warn
+          retention-days: 30
+
+  # 2.1.3-beta.43, #877: after an update every tab is as it would be after a
+  # click. The built app on the Windows runner: three Claude Code tabs held by
+  # the session helper on the fake CLI, each with a status, one then left alone
+  # for a minute; the app updates through its own Update button (the release
+  # check refused, a Windows program that does nothing as the installer) and
+  # starts again in a narrower window. With no click: no tab is kept behind the
+  # cover, no CLI is started again, each session is told its tab's width, each
+  # card shows its status, and showing the tabs afterwards sends no size. The
+  # steps to update and start again are tests/e2e/helpers/as-an-update.ts, for
+  # later update checks. Windows only: macOS and Linux end their held sessions
+  # at an update. A screen wider than the runner's own, so the two window
+  # widths differ. Retries off; a retried or flaky test fails the job.
+  #
+  # It runs ONLY on a dispatch that names `snap_e2e`, as a job of its own so
+  # that it needs none of that job's hours: never on a pull request or a push,
+  # not one of the checks a PR waits for, not in release.yml and not read by
+  # scripts/release-gate.mjs. No secret, read-only permissions, the actions
+  # pinned by commit. tests/unit/scripts/back-after-update-job.test.ts.
+  back-after-update:
+    if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
+    name: Back after update (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025]
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install the pinned Rust toolchain
+        shell: bash
+        working-directory: helper
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc --version
+          cargo --version
+
+      - name: Build the helper and the fake CLI (release)
+        shell: bash
+        working-directory: helper
+        run: cargo build --locked --release --bin aicc-helper --bin aicc-fake-cli
+
+      # Wider than the wider of the two windows: the runner's own is 1024x768.
+      - name: Set the screen to 1920 x 1080
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Add-Type -AssemblyName System.Windows.Forms
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          Write-Output "screen: $($bounds.Width) x $($bounds.Height)"
+          if ($bounds.Width -ne 1920 -or $bounds.Height -ne 1080) { throw "the screen is $($bounds.Width) x $($bounds.Height), not 1920 x 1080" }
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Install Electron binary
+        run: node node_modules/electron/install.js
+
+      - name: Build the app
+        run: npm run build
+
+      # The unpackaged app reads its session helper beside out/main.
+      - name: Put the session helper beside the built app
+        shell: bash
+        run: |
+          mkdir -p out/main/helper/target/release
+          cp helper/target/release/aicc-helper.exe out/main/helper/target/release/aicc-helper.exe
+
+      - name: Run the back after update check
+        shell: bash
+        env:
+          BACK_E2E_OUT: ${{ runner.temp }}/back-after-update
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/back-after-update/playwright-report.json
+          BACK_RESULTS: ${{ runner.temp }}/back-after-update-results
+        run: npx playwright test tests/e2e/back-after-update.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$BACK_RESULTS"
+
+      - name: Fail a run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/back-after-update/playwright-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      - name: Upload the readings and the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: back-after-update-${{ matrix.os }}
+          path: ${{ runner.temp }}/back-after-update
           if-no-files-found: warn
           retention-days: 30
 
