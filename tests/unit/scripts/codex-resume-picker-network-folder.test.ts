@@ -42,9 +42,10 @@ describe('a network folder on the npm launcher route is refused with the reason'
     expect(lib.launchRefusal(EXE, 'win32')).toMatch(/cmd\.exe/)
   })
 
-  it('the sentence is the one the app\'s own launch uses', () => {
+  it('the app\'s own launch takes the sentence and the line from this library, and holds no copy of its own', () => {
     const spawn = readFileSync(join(__dirname, '../../../src/main/providers/codex/spawn.ts'), 'utf8')
-    expect(spawn).toContain(`'${SENTENCE}'`)
+    expect(spawn).toContain("require('../../../../scripts/lib/codex-resume-picker-lib.js')")
+    for (const copy of ['Cannot start Codex in a network folder', '/d /v:off', '[\\\\/]{2}']) expect(spawn, copy).not.toContain(copy)
   })
 })
 

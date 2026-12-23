@@ -494,6 +494,37 @@ describe('CodexProvider', () => {
   })
 
   describe('codexCmdExeTarget (the cmd.exe route)', () => {
+    // #876: one rule builds the line for the app's launch and for the resume
+    // list (scripts/lib/codex-resume-picker-lib.js), so they cannot answer
+    // differently.
+    it('the app and the resume list build the same line from the same input, or both refuse it', () => {
+      const list = require('../../../../scripts/lib/codex-resume-picker-lib.js') as {
+        launchTarget(cmd: string, args: string[], platform: string, env: Record<string, string>, cwd: string): { file: string; args: string[] } | null
+      }
+      const cases: Array<[string, string[], Record<string, string>]> = [
+        ['C:\\a\\codex.cmd', ['-m', 'gpt-5.5'], winEnv],
+        ['C:\\Program Files (x86)\\nodejs\\codex.cmd', [], { SYSTEMROOT: 'C:\\WINDOWS' }],
+        ['C:\\a\\codex.cmd', [], { COMSPEC: 'C:\\WINDOWS\\system32\\cmd.exe' }],
+        ['C:\\a\\codex.cmd', [], { SystemRoot: 'C:\\Windows\\' }],
+        ['C:\\a\\codex.cmd', [], { SystemRoot: 'C:/Windows' }],
+        ['C:\\a\\codex.cmd', ['-m', 'a b'], winEnv],
+        ['C:\\a&b\\codex.cmd', [], winEnv],
+        ['codex.cmd', [], winEnv],
+        ['C:\\a\\codex.cmd', [], { SystemRoot: 'Windows' }],
+      ]
+      for (const [shim, args, env] of cases) {
+        let app: string
+        try {
+          const t = codexCmdExeTarget(shim, args, env)
+          app = `${t.cmd} ${t.commandLine}`
+        } catch {
+          app = 'refused'
+        }
+        const t = list.launchTarget(shim, args, 'win32', env, 'C:\\work')
+        expect(app, JSON.stringify([shim, args, env])).toBe(t ? `${t.file} ${t.args.join(' ')}` : 'refused')
+      }
+    })
+
     it('builds the /s line cli-runner builds for discovery, with the parent\'s own spelling of SystemRoot or ComSpec', () => {
       const line = '/d /v:off /s /c ""C:\\a\\codex.cmd" -m gpt-5.5"'
       expect(codexCmdExeTarget('C:\\a\\codex.cmd', ['-m', 'gpt-5.5'], winEnv)).toEqual({ cmd: 'C:\\Windows\\System32\\cmd.exe', commandLine: line })
