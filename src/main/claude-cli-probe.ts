@@ -72,54 +72,29 @@ function firstLine(out: string | Buffer): string | null {
   return line || null
 }
 
-/** One probe candidate's answer: its first output line when it exited zero,
- *  else null; `out`, what it printed when it ran to its end (else empty);
- *  `miss` true only for a plain "not found" (it ran to its end and exited
- *  non-zero, the `command -v`/`which` miss), false when there is no answer to
- *  go by. */
-interface ProbeStep { line: string | null; out: string; miss: boolean }
-
-/** An execFile error that is a plain miss: the process ended on its own with
- *  a non-zero exit code. Not one ended by the timeout or a signal (`killed`,
- *  `signal`), nor one that could not start (its code is a name such as
- *  ENOENT). */
-function isPlainMiss(err: unknown): boolean {
-  const e = err as { code?: unknown; killed?: unknown; signal?: unknown } | null
-  return !!e && typeof e.code === 'number' && e.code !== 0 && !e.killed && !e.signal
-}
-
 /**
- * Run one probe candidate and resolve what it printed and whether that is a
- * find, a plain miss or no answer (ProbeStep).
+ * `which`, the fallback after the login shell: resolve its first output line
+ * when it exits zero, else null (a miss, a missing binary, a timeout kill or a
+ * synchronous spawn throw). Never rejects. stderr is captured by execFile
+ * rather than inherited, so a miss cannot leak into whatever terminal launched
+ * the app.
  *
- * Never rejects: a non-zero exit (the `where`/`command -v` miss), a missing
- * binary, a timeout kill and a synchronous spawn throw are all the same answer
- * to the question "did it find claude" — "no". Only the first is a plain
- * "not found"; the rest give no answer to go by. stderr is captured by
- * execFile rather than inherited, so a probe miss cannot leak "INFO: Could not
- * find files..." into whatever terminal launched the app (the job the old
- * `stdio` option did).
- *
- * It always SETTLES, by its timeout plus PROBE_STEP_GRACE_MS at the latest.
+ * It always SETTLES, by its timeout plus PROBE_STEP_GRACE_MS at the latest:
  * execFile's timeout only sends SIGTERM, and execFile answers only once the
- * process has exited and its output is closed: a login shell that ignores
- * SIGTERM, or a process it started that holds the output open, would
- * otherwise keep the probe (and so `inFlight`) unsettled for the life of the
- * app, and every later headless run with no Claude Code known would wait out
- * its full bound for it. Settled that way it gives no answer to go by, so a
- * good kept path stays (keepFoundPath), and the process is ended with
- * SIGKILL (abandonProbeStep).
+ * process has exited and its output is closed, which would otherwise keep the
+ * probe (and so `inFlight`) unsettled for the life of the app. Settled that
+ * way it answers null, and the process is ended with SIGKILL
+ * (abandonProbeStep).
  */
-function probeOnce(bin: string, args: string[]): Promise<ProbeStep> {
+function probeOnce(bin: string, args: string[]): Promise<string | null> {
   return new Promise((resolve) => {
     let settled = false
     let timer: ReturnType<typeof setTimeout> | undefined
-    const none: ProbeStep = { line: null, out: '', miss: false }
-    const settle = (step: ProbeStep): void => {
+    const settle = (line: string | null): void => {
       if (settled) return
       settled = true
       if (timer) clearTimeout(timer)
-      resolve(step)
+      resolve(line)
     }
     let child: ChildProcess | undefined
     try {
@@ -127,20 +102,15 @@ function probeOnce(bin: string, args: string[]): Promise<ProbeStep> {
         bin,
         args,
         { encoding: 'utf-8', timeout: probeStepTimeoutMs, windowsHide: true },
-        (err, stdout) => {
-          const out = String(stdout ?? '')
-          if (!err) return settle({ line: firstLine(out), out, miss: false })
-          // A plain miss ran to its end, so what it printed still counts.
-          settle(isPlainMiss(err) ? { line: null, out, miss: true } : none)
-        },
+        (err, stdout) => settle(err ? null : firstLine(stdout ?? '')),
       )
     } catch {
-      settle(none)
+      settle(null)
       return
     }
     if (settled) return
     timer = setTimeout(() => {
-      settle(none)
+      settle(null)
       abandonProbeStep(child)
     }, probeStepTimeoutMs + PROBE_STEP_GRACE_MS)
     timer.unref?.()
@@ -649,7 +619,7 @@ async function runProbe(): Promise<ClaudeCliProbe> {
   })
   // Found: it named a program between the markers (the interactive shell's
   // answer is taken only for a file).
-  const line = asked.interactive ? asked.files[0] : asked.said ? firstLine(asked.said.found) : null
+  let line = asked.interactive ? asked.files[0] : asked.said ? firstLine(asked.said.found) : null
   if (line) {
     const how = asked.interactive ? '-lic' : '-lc'
     logInfo(`[setup] Claude CLI found: ${line} (${shell} ${how} "command -v claude")`)
@@ -659,10 +629,10 @@ async function runProbe(): Promise<ClaudeCliProbe> {
   // `which` below never changes that for a headless run (loginShellAnswers).
   const loginShell: LoginShellAnswer = asked.status === 'miss' ? 'miss' : 'none'
 
-  const viaWhich = await probeOnce('which', ['claude'])
-  if (viaWhich.line) {
-    logInfo(`[setup] Claude CLI found: ${viaWhich.line} (which claude)`)
-    return withLoginShellAnswer({ installed: true, path: viaWhich.line, probe: 'which claude' }, loginShell)
+  line = await probeOnce('which', ['claude'])
+  if (line) {
+    logInfo(`[setup] Claude CLI found: ${line} (which claude)`)
+    return withLoginShellAnswer({ installed: true, path: line, probe: 'which claude' }, loginShell)
   }
 
   logInfo('[setup] Claude CLI NOT found (login shell and `which` both missed)')
