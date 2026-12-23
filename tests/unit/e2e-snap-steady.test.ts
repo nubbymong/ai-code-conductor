@@ -880,6 +880,16 @@ describe('the two specs use them (read as text: they run only in the dispatched 
     expect(code(hang).match(/\bawait click\(/g)).toHaveLength(3)
   })
 
+  it('the config editor helper: New config is opened through clickOrRead, each click with its effect, so a window that takes no input does not decide the spec', () => {
+    const helper = read('../e2e/helpers/config-editor.ts')
+    const open = code(helper.slice(helper.indexOf('export async function openNewConfigEditor('), helper.indexOf('export async function pickEditorHarness(')))
+    expect(open.length).toBeGreaterThan(0)
+    expect(helper).toContain("import { clickOrRead } from './launch-stall'")
+    // Cancel of an editor left open, the Saved tab, New, Config.
+    expect(open).not.toMatch(/\.click\(/)
+    expect(open.match(/await clickOrRead\(/g)).toHaveLength(4)
+  })
+
   it('hang-record: its comment says what the quit numbers are and where each bound is judged', () => {
     for (const text of ['180 control quits', 'median 205 ms', '11 above 1 s, 3 above 5 s', '49590286151', '471, 6617 and 6081 ms', '58 runs', 'under 5000 ms', 'under 15000 ms', '49585253244', '49544405308']) {
       expect(hang.slice(0, hang.indexOf("import fs from 'node:fs'")).replace(/\s*\n \* ?/g, ' '), text).toContain(text)

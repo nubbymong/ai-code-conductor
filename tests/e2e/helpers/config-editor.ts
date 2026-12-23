@@ -8,6 +8,7 @@
  * `[data-ux-id="machine-<did>"]`, and Save `config-editor-submit`.
  */
 import { expect, type Locator, type Page } from '@playwright/test'
+import { clickOrRead } from './launch-stall'
 
 export type EditorHarness = 'claude' | 'codex' | 'terminal'
 export type EditorGroup = 'permissions' | 'secrets' | 'startup' | 'session' | 'organise'
@@ -18,20 +19,21 @@ export const editorOf = (page: Page): Locator => page.locator('[data-testid="con
 /** The editor's Save (Create on a new config). */
 export const editorSave = (page: Page): Locator => page.locator('[data-testid="config-editor-submit"]')
 
-/** Open New config from the sidebar's Saved tab; the editor says so when it did not. An editor left open by an earlier test is cancelled first. */
+/** Open New config from the sidebar's Saved tab; the editor says so when it did not. An editor left open by an earlier test is cancelled first.
+ *  Each click goes through clickOrRead: a Windows runner can leave a mouse input unacknowledged (launch-stall.ts), and these are a spec's
+ *  first clicks. Such a click is read once and made through the DOM; its effect is asserted either way. */
 export async function openNewConfigEditor(page: Page, timeout = 10_000): Promise<Locator> {
   const cancel = page.locator('[data-testid="config-editor-cancel"]')
   if (await cancel.isVisible().catch(() => false)) {
-    await cancel.click()
-    await expect(editorOf(page)).toHaveCount(0)
+    await clickOrRead(cancel, 'config editor: Cancel', () => expect(editorOf(page)).toHaveCount(0))
   }
   const savedTab = page.locator('[data-testid="panel-tab-saved"]')
   await expect(savedTab, 'the sidebar\'s Saved tab (panel-tab-saved) is not there: the sidebar did not render').toBeVisible({ timeout })
-  await savedTab.click()
-  await page.locator('[data-testid="new-button"]').click()
-  await page.locator('[data-testid="new-menu-config"]').click()
+  await clickOrRead(savedTab, 'config editor: the Saved tab', () => expect(savedTab).toHaveAttribute('aria-selected', 'true', { timeout }))
+  const newConfig = page.locator('[data-testid="new-menu-config"]')
+  await clickOrRead(page.locator('[data-testid="new-button"]'), 'config editor: New', () => expect(newConfig).toBeVisible({ timeout }))
   const editor = editorOf(page)
-  await expect(editor, 'New config did not open').toBeVisible({ timeout })
+  await clickOrRead(newConfig, 'config editor: New, Config', () => expect(editor, 'New config did not open').toBeVisible({ timeout }))
   await expect(page.locator('[data-testid="config-editor-title"]')).toHaveText('New config')
   return editor
 }
