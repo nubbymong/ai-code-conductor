@@ -1,10 +1,6 @@
 import { create } from 'zustand'
 import type { CanvasMarkerUndelivered, SubmitNotDeliveredReason } from '../../shared/types'
-import { useSessionStore } from './sessionStore'
-import { usePasteHintStore } from './pasteHintStore'
-import { TOAST_MS, waitingFor } from '../lib/tab-toast-words'
-import { waitingName } from '../lib/commandBroadcast'
-import { tabRunStamp } from '../components/TabToast'
+import { sayNoteWaits } from '../lib/noteWaits'
 
 /**
  * Filed Agent Canvas reviews and verdicts a session did not get (WP2 PR 4,
@@ -72,13 +68,6 @@ export const useCodexMarkerNoticeStore = create<MarkerNoticeState>((set) => ({
     return { byCanvasId: next }
   }),
 }))
-
-/** #880: a note held until the session's turn ends says so in its tab at once. */
-export function sayNoteWaits(sessionId: string): void {
-  const session = useSessionStore.getState().sessions.find((s) => s.id === sessionId)
-  if (!session) return
-  usePasteHintStore.getState().notify(sessionId, { text: waitingFor(waitingName([session], [sessionId])), tone: 'info', ms: TOAST_MS.paste, origin: 'note', run: tabRunStamp(session), untilSeen: true })
-}
 
 let listening = false
 

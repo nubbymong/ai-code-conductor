@@ -31,7 +31,7 @@ import {
 import { PAGE_REPORTED_MARK, PAGE_REPORTED_TITLE } from '../canvas/page-reported'
 import { useCanvasStore } from '../stores/canvasStore'
 import { useExcalidrawStore } from '../stores/excalidrawStore'
-import { sayNoteWaits } from '../stores/codexMarkerNoticeStore'
+import { sayNoteWaits } from '../lib/noteWaits'
 import { imageFileFromClipboard, pastedImageToPng } from '../utils/canvasPasteImage'
 import { DismissButton } from './ui/DismissButton'
 
