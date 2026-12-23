@@ -25,11 +25,15 @@
 // tool of the test's own tool server, p11_touch, which has no annotations
 // (helper/probes/p11-tool-server.cjs); `question`, request_user_input with two
 // choices (Codex offers it in Plan mode); `plan`, update_plan, which needs no
-// approval; `goal`, create_goal (a goal of the conversation's). A held response the CLI closes itself is told as `held-closed`.
+// approval; `goal`, create_goal (a goal of the conversation's). A request of a code-mode model lists no
+// create_goal: its goal tools are nested in `functions:exec`, and the call is then a line of JavaScript for
+// exec that calls `goals__create_goal`. A held response the CLI closes itself is told as `held-closed`.
 // With keepUserTexts, a request's event also carries every user item's text,
 // whole (`userTexts`), so a test can count what was sent, the reasoning effort
 // it asked for (`effort`), the tools it lists (`toolNames`) and the calls
-// whose output it carries (`callOutputs`: an answered or refused question).
+// whose output it carries (`callOutputs`: an answered or refused question). A
+// `hold-goal-<n>` run's request event carries the tools it was sent, whole
+// (`toolsSent`), so a test can keep what that Codex offered.
 //
 // A turn is a request that carries tools (for Claude Code, a streamed one)
 // and whose user text names a run with the probe's marker, "p11 probe
@@ -220,7 +224,7 @@ function toolNamesOf(body) {
 /** The calls whose output a request carries (keepUserTexts). */
 function callOutputsOf(body) {
   const input = Array.isArray(body && body.input) ? body.input : [];
-  return input.filter((it) => it && it.type === 'function_call_output' && typeof it.call_id === 'string').map((it) => it.call_id);
+  return input.filter((it) => it && (it.type === 'function_call_output' || it.type === 'custom_tool_call_output') && typeof it.call_id === 'string').map((it) => it.call_id);
 }
 
 /** Each user item's text, whole (keepUserTexts). */
@@ -238,7 +242,20 @@ function listedTools(body) {
   });
 }
 
-/** The function call a held request is released with, or null when it lists no tool for it. */
+/** What exec runs for a goal: the goals tools' create_goal, by its name in code mode. */
+const GOAL_ARGS = { objective: 'p11 keep the notes short' };
+const GOAL_CODE = `const made = await tools.goals__create_goal(${JSON.stringify(GOAL_ARGS)});\ntext(made);`;
+
+/** Code mode's exec, the free-form tool a request lists: its name and namespace, or null. */
+function execTool(body) {
+  for (const t of toolsOf(body)) {
+    const inner = t && t.type === 'namespace' && Array.isArray(t.tools) ? t.tools : [t];
+    if (inner.some((u) => u && u.type === 'custom' && u.name === 'exec')) return { name: 'exec', ...(t.type === 'namespace' ? { namespace: t.name } : {}) };
+  }
+  return null;
+}
+
+/** The call a held request is released with, or null when it lists no tool for it. */
 function scriptedCall(body, kind) {
   const tools = listedTools(body);
   const byName = (name) => tools.find((t) => t.name === name) || null;
@@ -259,7 +276,9 @@ function scriptedCall(body, kind) {
   } else if (kind === 'goal') {
     // Codex's own goal tool: what a model calls when the user asks for a goal.
     tool = byName('create_goal');
-    args = { objective: 'p11 keep the notes short' };
+    args = GOAL_ARGS;
+    const exec = tool ? null : execTool(body);
+    if (exec) return { ...exec, input: GOAL_CODE };
   } else if (kind === 'question') {
     tool = byName('request_user_input');
     args = QUESTION;
@@ -408,7 +427,9 @@ function responsesStream(res, body, id) {
       end([item('completed', said)]);
     },
     call(fc) {
-      const made = { id: `fc_p11_${id}`, type: 'function_call', status: 'completed', call_id: `call_p11_${id}`, name: fc.name, ...(fc.namespace ? { namespace: fc.namespace } : {}), arguments: fc.arguments };
+      // A free-form tool (code mode's exec) is called with its input as text.
+      const free = fc.input !== undefined;
+      const made = { id: `fc_p11_${id}`, type: free ? 'custom_tool_call' : 'function_call', status: 'completed', call_id: `call_p11_${id}`, name: fc.name, ...(fc.namespace ? { namespace: fc.namespace } : {}), ...(free ? { input: fc.input } : { arguments: fc.arguments }) };
       ev('response.output_item.added', { output_index: 0, item: { ...made, status: 'in_progress' } });
       ev('response.output_item.done', { output_index: 0, item: made });
       end([made]);
@@ -443,7 +464,7 @@ function createModelStandIn({ onEvent, keepUserTexts = false }) {
         if (toolUse) called.add(step.run);
         const unscripted = step && (step.step === 'again' || step.step === 'other');
         const script = step ? { ...step, ...(toolUse ? { toolUse } : {}), ...(unscripted ? { shape: messagesShape(body) } : {}) } : null;
-        onEvent({ ...base, api: c.api, kind: c.kind, run: c.run, images: c.images, text: c.text ? c.text.slice(0, 400) : null, ...(script ? { script } : {}), ...(keepUserTexts && c.api === 'responses' ? { userTexts: userTextsOf(body), effort: (body.reasoning && body.reasoning.effort) || null, toolNames: toolNamesOf(body), callOutputs: callOutputsOf(body) } : {}) });
+        onEvent({ ...base, api: c.api, kind: c.kind, run: c.run, images: c.images, text: c.text ? c.text.slice(0, 400) : null, ...(script ? { script } : {}), ...(keepUserTexts && c.api === 'responses' ? { userTexts: userTextsOf(body), effort: (body.reasoning && body.reasoning.effort) || null, toolNames: toolNamesOf(body), callOutputs: callOutputsOf(body), ...(HOLD_EACH_RE.test(c.run || '') ? { toolsSent: toolsOf(body) } : {}) } : {}) });
         const text = !step || unscripted ? (c.kind === 'turn' ? 'p11 ok' : 'ok') : step.step === 'answer' ? REVIEW_DONE_TEXT : REVIEW_NOT_OFFERED_TEXT;
         // Codex 0.179.0 makes a request beside its turn that lists only apply_patch, and it can come first: not the turn.
         const beside = toolNamesOf(body).join() === 'apply_patch';
