@@ -2715,18 +2715,27 @@ function signInFilesOf(dir: string): string[] {
 const inRealFolder = (root: string, rel: string): boolean =>
   path.dirname(rel) === '.' || realFolderId(path.join(root, path.dirname(rel))) !== null
 
+/** The sign-in file an earlier version kept in the identity folder, by its path
+ *  inside `dir` (null: `dir` holds no identity folder). The app keeps none, so an
+ *  old folder's is removed with it and never carried back. */
+function copyNotCarried(dir: string): string | null {
+  if (isProfileHome(dir)) return path.join('identity', '.credentials.json')
+  return folderLabel(dir) === 'identity' ? '.credentials.json' : null
+}
+
 /** The old folder's copy after a swap: every sign-in file in it first (the
  *  folder's own and, for a profile folder, those of the folders inside it) --
  *  one newer than the copy now in place is carried into the place first, so a
- *  sign-in is never lost -- so none is left in it should the rest not go;
- *  then the rest (links removed as links, never followed). */
+ *  sign-in is never lost (copyNotCarried's excepted) -- so none is left in it
+ *  should the rest not go; then the rest (links removed as links, never followed). */
 function clearOldCopy(aside: string, dir: string): void {
+  const notCarried = copyNotCarried(dir)
   for (const rel of signInFilesOf(dir)) {
     if (!inRealFolder(aside, rel)) continue
     const old = path.join(aside, rel)
     let st: fs.Stats
     try { st = fs.lstatSync(old) } catch { continue }
-    if (st.isFile()) {
+    if (st.isFile() && rel !== notCarried) {
       if (!inRealFolder(dir, rel)) throw new Error('the folder for the sign-in in place is not a folder')
       const cur = path.join(dir, rel)
       let now: fs.Stats | null = null
@@ -2744,13 +2753,17 @@ function clearOldCopy(aside: string, dir: string): void {
 
 /** What an earlier remake that a quit interrupted left beside `dir`: between
  *  the two renames the new folder (its copy complete) goes into place, else the
- *  old one goes back; a new folder never swapped in goes. An old copy beside a
- *  folder in place is cleared once that folder passes (clearAside). Throws
- *  when it cannot settle. */
+ *  old one goes back, either without the identity folder's sign-in file, which
+ *  the app no longer keeps; a new folder never swapped in goes. An old copy
+ *  beside a folder in place is cleared once that folder passes (clearAside).
+ *  Throws when it cannot settle. */
 function settleInterruptedRemake(dir: string): void {
   const staged = dir + STAGED_SUFFIX
   const aside = dir + ASIDE_SUFFIX
-  if (realFolderId(aside) !== null && !existsAtAll(dir)) fs.renameSync(realFolderId(staged) !== null ? staged : aside, dir)
+  if (realFolderId(aside) !== null && !existsAtAll(dir)) {
+    fs.renameSync(realFolderId(staged) !== null ? staged : aside, dir)
+    removeProfileIdentityCredentials(profileOfFolder(dir), { quiet: true })
+  }
   if (realFolderId(staged) !== null && realFolderId(dir) !== null) safeTeardown(staged)
 }
 
@@ -4066,9 +4079,9 @@ export function restoreProfileIdentityFromCanonical(id: string): boolean {
 
 /** Remove the sign-in copy an earlier version kept in a profile's identity
  *  folder (`<profile>/identity/.credentials.json`): after a sign-out of the
- *  profile ran (WP2 PR 4), and for every account at start
- *  (removeStoredSignInCopies). The rest of the identity (its `.claude.json`)
- *  stays, so the account's name and email still show. Link-safe, as
+ *  profile ran (WP2 PR 4), for every account at start (removeStoredSignInCopies)
+ *  and when a folder a quit left behind goes back. The rest of the identity
+ *  (its `.claude.json`) stays, so the account's name and email still show. Link-safe, as
  *  restoreProfileIdentityFromCanonical is: the profile folder and the identity
  *  folder are app-created, so a link or junction at either is refused and
  *  nothing is removed; a link AT the file is removed as the link, never its
