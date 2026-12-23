@@ -1249,6 +1249,9 @@ export interface AttentionHookTraits {
    *  question on the screen does not let type: a prompt then answers every
    *  question, a sub-agent's too. */
   readonly promptIsAlwaysTheUsers?: boolean
+  /** Whether a prompt event's text is one the CLI made itself (a task or an
+   *  agent reporting back), not its user's words (#882). */
+  readonly promptIsItsOwn?: (text: string) => boolean
 }
 
 export interface SessionProvider {
@@ -1495,6 +1498,8 @@ export interface ScreenQuestionReading {
   unhooked?: true
   /** The CLI's composer is on the screen. */
   composer?: true
+  /** A question drawn above the composer, which it leaves free, told by no hook (#882). */
+  aboveComposer?: true
 }
 
 /** WP2 PR 4, P4.1: main's own pane of a session's run (bounded, headless, fed

@@ -28,6 +28,7 @@ import type { ClaudeAuthPorts } from './auth-operations'
 import { CLAUDE_ENABLEMENT } from './enablement'
 import { claudeRemoteLaunch } from './remote-launch'
 import { CLAUDE_RUN_SCREEN } from './run-screen'
+import { classifyUserText } from '../../logging/transcript-normalizer'
 import { CLAUDE_CLIPBOARD_PASTE } from './clipboard-paste'
 import { CLAUDE_PRICING } from './pricing'
 import { createClaudeUsageOperations } from './usage'
@@ -108,6 +109,10 @@ export class ClaudeProvider implements SessionProvider {
   /** 2.1.3-beta.18 section 4: how the session input
    *  module's doors type into a Claude Code session (run-screen.ts). */
   readonly runScreen = CLAUDE_RUN_SCREEN
+  /** #882: a task or an agent reporting back comes through the prompt hook too, and is not its user's prompt. */
+  readonly attentionHooks = Object.freeze({
+    promptIsItsOwn: (text: string): boolean => !['message', 'command'].includes(classifyUserText(text)),
+  })
   /** ADR-032 (row 14): Claude Code's own clipboard image paste, per OS, its
    *  key read from the account's keybindings (clipboard-paste.ts). */
   readonly clipboardPaste = CLAUDE_CLIPBOARD_PASTE
