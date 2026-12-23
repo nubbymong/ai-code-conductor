@@ -144,7 +144,7 @@ import { startFreezeWatchdog, stopFreezeWatchdog, quitGuard, takeStackCapture, w
 import { watchWindowResponsiveness, windowStateDuring, readRendererLongTasks, setWindowSpanListener } from './window-watch'
 import { holdMainThreadForTest, reportUserWaitFlag } from './main-thread-timing'
 import { instanceRecordPath } from './session-helper/install'
-import { startFreezeRecord, stopFreezeRecord, freezesToday, noteSystemSleep } from './freeze-record'
+import { startFreezeRecord, stopFreezeRecord, freezesToday, noteSystemSleep, noteDisplayChange, noteDisplayAfterInput } from './freeze-record'
 import { startFreezeWeek, freezeWeekNow, noteFreezeForWeek, noteHourlyProcs } from './freeze-week'
 import { createProcessKeeper, createWindowTimeKeeper, windowStateOf, workerNamesByPid } from './hourly-processes'
 import { readPoolWatch } from './poolwatch-read'
@@ -502,6 +502,7 @@ function createWindow(): void {
     power: powerMonitor,
     clock: { now: () => Date.now(), setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) },
     places: canPlaceWindows(process.platform, process.env, app.commandLine.getSwitchValue('ozone-platform')),
+    record: { changeStarted: () => noteDisplayChange('started'), changeSettled: () => noteDisplayChange('settled'), displayAfterInput: noteDisplayAfterInput },
     log: logInfo,
   })
   // 2.1.3-beta.42 (REACH41 PR 5): the window coming to the front is main's own event, and it looks at the left-running cards when the
