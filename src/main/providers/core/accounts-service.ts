@@ -1461,8 +1461,10 @@ export class AccountsService {
           if ('refused' in ran) refusal = ran.refused
           else {
             result = ran.result
+            // Marked only when the sign-in ran and did not sign the account
+            // in: not after a refusal given before it started, nor a cancel.
             if (result.state === 'signed-in') this.failedSignIns.delete(a.id)
-            else this.failedSignIns.add(a.id)
+            else if (result.ran === true && !run.controller.signal.aborted) this.failedSignIns.add(a.id)
           }
           // Signed in, also after a "failure" (a cancelled login may have
           // finished anyway): recorded from what the login itself observed,
