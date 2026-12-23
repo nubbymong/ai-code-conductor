@@ -295,6 +295,20 @@ describe('[host] the Codex account view', () => {
     closeAccountPane('sess-pop')
   })
 
+  it('a view that has committed no page yet is not sent to its start page again by the cookies that page brings (#817)', async () => {
+    const win = new FakeParentWindow()
+    fakeSession(webPartitionForCodexAccount(ACCT)).cookies.get.mockResolvedValue(TOKEN_COOKIE)
+    openCodexAccountPane(win as never, 'sess-blank', ACCT, BOUNDS)
+    const ses = partitions[webPartitionForCodexAccount(ACCT)]
+    const view = createdViews[0].view
+    view.webContents.currentUrl = ''
+    await flush(); await flush()
+    ses.cookies.listeners[0](null, { name: '__Secure-next-auth.session-token' })
+    await flush(); await flush()
+    expect(view.webContents.loadURL.mock.calls.map((c: unknown[]) => c[0])).toEqual(['https://chatgpt.com/'])
+    closeAccountPane('sess-blank')
+  })
+
   it('recalls a signed-in view parked off chatgpt.com to the start page', async () => {
     const win = new FakeParentWindow()
     openCodexAccountPane(win as never, 'sess-recall', ACCT, BOUNDS)
