@@ -1721,7 +1721,7 @@ const TURN_QUESTIONS = {
 } as const
 type TurnAsk = keyof typeof TURN_QUESTIONS
 type TurnTool = { type?: string; name?: string; description?: string; tools?: TurnTool[] }
-type TurnEvent = F6Event & { userTexts?: string[]; model?: string | null; effort?: string | null; toolNames?: string[]; callOutputs?: string[]; toolsSent?: TurnTool[] }
+type TurnEvent = F6Event & { userTexts?: string[]; model?: string | null; effort?: string | null; toolNames?: string[]; callOutputs?: string[]; toolsSent?: TurnTool[]; callOutputTexts?: string[] }
 type TurnStandIn = F6StandIn & { release(run: string, call?: TurnAsk | 'plan' | 'goal'): boolean; held(run: string): boolean }
 const turnStandIn = createModelStandIn as unknown as (o: { onEvent: (e: TurnEvent) => void; keepUserTexts: boolean }) => TurnStandIn
 /** How long after the question reached Codex the app's keys are held in (g). The
@@ -2383,7 +2383,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     if (!going) record({ case: `${name}: no goal turn`, task, called, ...sawLast(tui) })
     expect({ task, called, going }, `${name}: the task's turn, the create_goal call, the goal's turn`).toEqual({ task: true, called: true, going: true })
     const marked = await until(() => footHas(tui, /Pursuing goal/), 30_000)
-    record({ case: `${name}: a goal set`, marked, rows: lastRows(tui) })
+    record({ case: `${name}: a goal set`, marked, ...(marked ? {} : { said: turnRequests(run).flatMap((e) => e.callOutputTexts ?? []).slice(-2) }), rows: lastRows(tui) })
     expect(marked, `${name}: the goal's mark under the footer`).toBe(true)
   }
 
@@ -2400,6 +2400,9 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
       expect(await tui.ready(60_000), 'the turn ends').toBe(true)
     }
     try {
+      // A goal is set in a conversation under way, as (k)'s is: set as the first turn, no goal mark showed (run 51261599998).
+      await says(tui, '(j) before', 'p11 probe say-goal-1 go')
+      expect(await tui.ready(60_000), 'the first turn ends').toBe(true)
       await setGoal(tui, '(j) at work', run, footer)
       await saysInTurn(tui, '(j) at work', `carry on please,${LF}keep it to 2 lines`)
       await pickLevel(tui, '(j) at work', 'high', footer)

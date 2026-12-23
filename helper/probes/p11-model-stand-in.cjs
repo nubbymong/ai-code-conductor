@@ -227,6 +227,12 @@ function callOutputsOf(body) {
   return input.filter((it) => it && (it.type === 'function_call_output' || it.type === 'custom_tool_call_output') && typeof it.call_id === 'string').map((it) => it.call_id);
 }
 
+/** What each call's output said, shortened: a goal run keeps it, to say why a goal was not set. */
+function callOutputTextsOf(body) {
+  const input = Array.isArray(body && body.input) ? body.input : [];
+  return input.filter((it) => it && (it.type === 'function_call_output' || it.type === 'custom_tool_call_output')).map((it) => JSON.stringify(it.output === undefined ? null : it.output).slice(0, 600));
+}
+
 /** Each user item's text, whole (keepUserTexts). */
 function userTextsOf(body) {
   const input = Array.isArray(body && body.input) ? body.input : [];
@@ -466,7 +472,7 @@ function createModelStandIn({ onEvent, keepUserTexts = false }) {
         if (toolUse) called.add(step.run);
         const unscripted = step && (step.step === 'again' || step.step === 'other');
         const script = step ? { ...step, ...(toolUse ? { toolUse } : {}), ...(unscripted ? { shape: messagesShape(body) } : {}) } : null;
-        onEvent({ ...base, api: c.api, kind: c.kind, run: c.run, images: c.images, text: c.text ? c.text.slice(0, 400) : null, ...(script ? { script } : {}), ...(keepUserTexts && c.api === 'responses' ? { userTexts: userTextsOf(body), effort: (body.reasoning && body.reasoning.effort) || null, toolNames: toolNamesOf(body), callOutputs: callOutputsOf(body), ...(HOLD_EACH_RE.test(c.run || '') ? { toolsSent: toolsOf(body) } : {}) } : {}) });
+        onEvent({ ...base, api: c.api, kind: c.kind, run: c.run, images: c.images, text: c.text ? c.text.slice(0, 400) : null, ...(script ? { script } : {}), ...(keepUserTexts && c.api === 'responses' ? { userTexts: userTextsOf(body), effort: (body.reasoning && body.reasoning.effort) || null, toolNames: toolNamesOf(body), callOutputs: callOutputsOf(body), ...(HOLD_EACH_RE.test(c.run || '') ? { toolsSent: toolsOf(body), callOutputTexts: callOutputTextsOf(body) } : {}) } : {}) });
         const text = !step || unscripted ? (c.kind === 'turn' ? 'p11 ok' : 'ok') : step.step === 'answer' ? REVIEW_DONE_TEXT : REVIEW_NOT_OFFERED_TEXT;
         // Codex 0.179.0 makes a request beside its turn that lists only apply_patch, and it can come first: not the turn.
         const beside = toolNamesOf(body).join() === 'apply_patch';
