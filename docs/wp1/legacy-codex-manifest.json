@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-22T23:47:26.973Z",
-  "head": "c59d9b38928d7e96693a0e64a053defb77de56d6",
-  "tree": "77b50481612123f4da27a691a9cdc7f6d00948c8",
-  "scannedWorkingTree": false,
+  "generatedAt": "2026-12-23T02:13:22.343Z",
+  "head": "97c2ca7e9a5fc9ff77dae88e4014af5469ca1dd7",
+  "tree": "059e3d8897955dad8742899f5a93894f582579d9",
+  "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6241,
-  "excludedFileCount": 1151,
-  "scannedFileCount": 5090,
+  "trackedFileCount": 6247,
+  "excludedFileCount": 1152,
+  "scannedFileCount": 5095,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1378,
-  "pathDigest": "31a22fdf13379946cc47b5df6e32a325054f1e151fa0d85566589822f9f939ba",
+  "matchedPathCount": 1383,
+  "pathDigest": "9d58ccc63923d22c9639761a8c3ae56132a8f57cba7749c0ac60aa78570b4b6e",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -149,7 +149,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 263
+      "lineCount": 272
     },
     {
       "path": ".github/workflows/upstream-cli-watch.yml",
@@ -1417,7 +1417,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 40
+      "lineCount": 41
     },
     {
       "path": "scripts/lib/codex-resume-picker-lib.js",
@@ -1425,7 +1425,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 40
+      "lineCount": 46
     },
     {
       "path": "scripts/readme-shots/README.md",
@@ -2252,6 +2252,15 @@
       "lineCount": 11
     },
     {
+      "path": "src/main/providers/codex/codex-start.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P14"
+      ],
+      "lineCount": 17
+    },
+    {
       "path": "src/main/providers/codex/composer-submit.ts",
       "predicates": [
         "P01",
@@ -2292,7 +2301,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 30
+      "lineCount": 23
     },
     {
       "path": "src/main/providers/codex/hooks.ts",
@@ -2503,7 +2512,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 69
+      "lineCount": 74
     },
     {
       "path": "src/main/providers/codex/run-screen-doors.ts",
@@ -2546,7 +2555,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 262
+      "lineCount": 272
     },
     {
       "path": "src/main/providers/codex/telemetry.ts",
@@ -4156,7 +4165,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 323
+      "lineCount": 327
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -5368,6 +5377,18 @@
         "P13"
       ],
       "lineCount": 18
+    },
+    {
+      "path": "tests/integration/codex-npm-kept.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P05",
+        "P07",
+        "P08",
+        "P13"
+      ],
+      "lineCount": 36
     },
     {
       "path": "tests/integration/codex-own-home.mjs",
@@ -6837,7 +6858,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 1
+      "lineCount": 2
     },
     {
       "path": "tests/unit/main/memory-account-ipc.test.ts",
@@ -7850,6 +7871,16 @@
       "lineCount": 49
     },
     {
+      "path": "tests/unit/providers/codex/codex-npm-kept.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P07",
+        "P13"
+      ],
+      "lineCount": 54
+    },
+    {
       "path": "tests/unit/providers/codex/conversation-carry-folders.test.ts",
       "predicates": [
         "P01",
@@ -7899,7 +7930,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 67
+      "lineCount": 51
     },
     {
       "path": "tests/unit/providers/codex/hook-wrapper-start-folder.test.ts",
@@ -8213,7 +8244,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 317
+      "lineCount": 316
     },
     {
       "path": "tests/unit/providers/codex/spawn-extra-args.test.ts",
@@ -8365,6 +8396,15 @@
         "P13"
       ],
       "lineCount": 12
+    },
+    {
+      "path": "tests/unit/providers/codex/telemetry-started-by.test.ts",
+      "predicates": [
+        "P01",
+        "P07",
+        "P13"
+      ],
+      "lineCount": 5
     },
     {
       "path": "tests/unit/providers/codex/telemetry-symlink-real.test.ts",
@@ -10514,7 +10554,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 5
+      "lineCount": 12
     },
     {
       "path": "tests/unit/scripts/codex-resume-picker-real-path.test.ts",
@@ -10523,6 +10563,14 @@
         "P13"
       ],
       "lineCount": 3
+    },
+    {
+      "path": "tests/unit/scripts/codex-resume-picker-started-by.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "lineCount": 8
     },
     {
       "path": "tests/unit/scripts/codex-resume-picker-worktrees.test.ts",
@@ -10715,7 +10763,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 821,
+      "lineCount": 824,
       "truncated": true
     },
     {
