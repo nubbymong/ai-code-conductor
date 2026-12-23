@@ -165,15 +165,18 @@ export const SERVICES_CSS = `
 
 /* The machines: one card each. In Advanced this computer's takes two of the three columns and two rows; the next two
    stand beside it (one alone takes both rows), and any after them follow below, three to a row. With a long list on a
-   card its neighbours keep their own height. */
+   card every card keeps its own height and the next ones take the space under a shorter one: floats, so the order in
+   the page (and for the keyboard and a screen reader) is the grid's. */
 .svc-panel .svc-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .svc-panel:not(.sen-panel)[data-view="advanced"] .svc-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .svc-panel:not(.sen-panel)[data-view="advanced"] .svc-card[data-local] { grid-column: span 2; grid-row: span 2; }
 .svc-panel:not(.sen-panel)[data-view="advanced"] .svc-card:nth-child(2):last-child { grid-row: span 2; }
 .svc-panel:not(.sen-panel)[data-view="advanced"][data-solo] .svc-cards { grid-template-columns: minmax(0, 1fr); }
 .svc-panel:not(.sen-panel)[data-view="advanced"][data-solo] .svc-card[data-local] { grid-column: auto; grid-row: auto; }
-.svc-panel:not(.sen-panel)[data-view="advanced"] .svc-cards[data-long] { grid-template-rows: auto 1fr; }
-.svc-panel:not(.sen-panel)[data-view="advanced"] .svc-cards[data-long] > .svc-card { align-self: start; }
+.svc-panel:not(.sen-panel)[data-view="advanced"]:not([data-solo]) .svc-cards[data-long] { display: flow-root; margin: 0 -6px -6px 0; }
+.svc-panel:not(.sen-panel)[data-view="advanced"]:not([data-solo]) .svc-cards[data-long] > .svc-card { float: left; width: calc((100% - 18px) / 3); margin: 0 6px 6px 0; }
+.svc-panel:not(.sen-panel)[data-view="advanced"]:not([data-solo]) .svc-cards[data-long] > .svc-card:nth-child(2) { float: right; }
+.svc-panel:not(.sen-panel)[data-view="advanced"]:not([data-solo]) .svc-cards[data-long] > .svc-card[data-local] { width: calc((100% - 18px) / 3 * 2 + 6px); }
 /* Each card: its machine's mark set into the surface, its head, then what runs there. */
 .svc-panel .svc-card {
   display: flex; flex-direction: column; min-width: 0; padding: 9px 7px 9px 10px; border-radius: 9px; border: 1px solid var(--card-line); background-color: var(--card-surface);
