@@ -274,6 +274,25 @@ describe('one read for each card, as the page opens', () => {
     expect(cells(q(c, 'svc-helper-lab-box-usage-helper-total'))).toEqual(['0.3%', '76 MB'])
   })
 
+  it('closing keeps what was drawn until the panel is unmounted: nothing blanks as it fades', async () => {
+    const api = mockApi()
+    const c = await render()
+    await advanced(c)
+    await land(api, 'this-computer', { sessions: [{ session: LOCAL_SID, cpu: 20, mem: 268 * MB }, { session: OTHER_SID, cpu: 10, mem: 12 * MB }] })
+    await land(api, LAB)
+    const drawn = () => [
+      text(c.querySelector('[data-helper="this-computer"] [data-stats]')),
+      ...cells(q(c, 'svc-helper-this-computer-usage-app-total')),
+      text(q(c, 'svc-helper-this-computer-usage-time')),
+      ...cells(q(c, 'svc-helper-lab-box-usage-helper-total')),
+      q(c, 'svc-helper-this-computer-usage')!.hasAttribute('data-reading'),
+    ]
+    const before = drawn()
+    expect(before).toContain('1.8%')
+    await rerender(false)
+    expect(drawn()).toEqual(before)
+  })
+
   it('Check now reads that card again, and only that card; its figures stand until the new answer', async () => {
     const api = mockApi()
     const c = await render()
