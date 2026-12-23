@@ -34,7 +34,6 @@ import { tmpdir } from 'os'
 import path from 'path'
 import { HolderConnection } from '../../../src/main/session-helper/connection'
 import { HelperPty, type HelperPtyDriver, type RedrawWay } from '../../../src/main/session-helper/helper-pty'
-import { TERMINAL_SCROLLBACK_LINES } from '../../../src/shared/terminal-scrollback'
 import { heldSessionId, type HolderRecord } from '../../../src/main/session-helper/protocol'
 import { FakeHolder } from './session-helper-fake-holder'
 
@@ -60,9 +59,9 @@ const consoleLines = (from: number, to: number) => Array.from({ length: to - fro
 const atLastRow = (rows: number) => '\n'.repeat(rows - 1)
 
 interface Row { text: string; wrapped: boolean }
-/** Every row of the normal screen's buffer after `stream`, in a terminal 103 by 27 that keeps what a tab keeps. */
+/** Every row of the normal screen's buffer after `stream`, in a terminal 103 by 27 with scrollback enough for all of it. */
 async function rowsAfter(stream: string): Promise<Row[]> {
-  const term = new Terminal({ cols: 103, rows: 27, scrollback: TERMINAL_SCROLLBACK_LINES, allowProposedApi: true })
+  const term = new Terminal({ cols: 103, rows: 27, scrollback: 100_000, allowProposedApi: true })
   try {
     await new Promise<void>((res) => term.write(stream, res))
     const b = term.buffer.normal
@@ -247,18 +246,18 @@ describe('end to end: a take-over after a gap, its console and its shell modelle
     }
   }
 
-  const kept = Array.from({ length: 10000 - 6678 + 1 }, (_, i) => ({ text: `long ${6678 + i} ${'y'.repeat(250)}`, rows: 3 }))
+  /** The lines after the first screen: where the console's cursor was at the first byte is not known (#848: nothing is
+   *  cut here, and the cursor is not moved), so that screen can have a row out of its place. */
+  const kept = Array.from({ length: 10000 - 6030 + 1 }, (_, i) => ({ text: `long ${6030 + i} ${'y'.repeat(250)}`, rows: 3 }))
 
-  it("with the redraw at the same size (the console built into Windows): one resize, at 103x27; the notice is the first row and line 6678 the second, every kept line whole on its 3 rows with none missing, and the typed command on the prompt's row", onFakeClock(async () => {
+  it("with the redraw at the same size (the console built into Windows): one resize, at 103x27; the notice is the first row, every line after the first screen whole on its 3 rows with none missing, and the typed command on the prompt's row", onFakeClock(async () => {
     const r = await restoreAndType('same-size', 1)
     expect(r.unexpected).toEqual([])
     expect(r.sizes).toEqual([{ cols: 103, rows: 27 }])
     vi.useRealTimers()
     const rows = await rowsAfter(r.text)
     expect(rows[0].text).toBe(NOTICE)
-    expect(rows[1].text).toBe(`long 6678 ${'y'.repeat(93)}`)
-    expect(linesOf(rows)).toEqual([
-      { text: NOTICE, rows: 1 },
+    expect(linesOf(rows).slice(-(kept.length + 3))).toEqual([
       ...kept,
       { text: `${PROMPT} "w " + (1*7)`, rows: 1 },
       { text: 'w 7', rows: 1 },

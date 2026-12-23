@@ -30,12 +30,10 @@
  * offset older than that is answered from the oldest byte it still holds
  * (`truncated`). The replay is then held until it is all in, over a dropped
  * connection too, and shown in one piece: first a line of the app's own
- * saying earlier output is not shown, then only the last of the replay that
- * the tab's scrollback keeps (TERMINAL_SCROLLBACK_LINES less a screen and that
- * line's own rows, replay-tail.ts), so that line stays within reach: 2 MiB of
- * plain text is some 28,000 lines, and a tab keeps 10,000. What the left-out
- * part changed in the terminal (the alternate screen left, the input modes) is
- * carried across the cut. Once the replay is shown, a program still running is
+ * saying earlier output is no longer held, then all of the replay (#848: the
+ * window keeps the newest 1,000 lines of it, and main's copy of what the
+ * window was sent keeps it all, session-copy.ts, so nothing is cut here).
+ * Once the replay is shown, a program still running is
  * asked to redraw (probe P19): on the console built into Windows by one resize
  * at the tab's own size, which makes that console draw its whole screen again
  * with nothing moved (2.1.3-beta.13, plan section A4); elsewhere, where a
@@ -63,19 +61,7 @@
  * as before. A whole replay is shown as it is, with no notice. A holder
  * without the screen reads and a read that fails are shown as before, with no
  * wait for the size. A program that is over waits as one still running
- * does, and its exit follows its replay (2.1.3-beta.13, plan section A4). A
- * replay after a gap shown with the tab at its holder's size, or written at
- * that size after the cap, and nothing shown before it, has its rows counted
- * with the cursor's row followed (2.1.3-beta.13, plan section A2): a
- * console's wrapped line counts the 3 rows the tab gives it, not 5, so the
- * tab is shown about as much of it as it keeps. What is shown then starts on
- * the tab's last row, where the count has the console's cursor, with the
- * notice on the row above it, and the empty rows above the notice are
- * dropped from the scrollback once they have left the screen (plan section
- * A4): the notice is the tab's first row, the first kept line its second. A
- * replay written at the holder's size into a narrower tab is kept to what
- * still leaves the notice in the tab's scrollback once the fit has rewrapped
- * it (showHeld).
+ * does, and its exit follows its replay (2.1.3-beta.13, plan section A4).
  *
  * A take-over's replay was shown already, by the app that ran before, up to
  * where that app stopped, and its tab answered the terminal queries in it
@@ -95,8 +81,6 @@ import { HolderError, type HolderConnection } from './connection'
 import type { PictureKey } from './picture-press'
 import { LAUNCH_LIMITS, type HolderRecord, type LaunchSpec, type PictureReader, type ScreenRows } from './protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
-import { TERMINAL_SCROLLBACK_LINES } from '../../shared/terminal-scrollback'
-import { replayTail, rowsOf } from './replay-tail'
 import { ReplayQueryFilter } from './replay-queries'
 import { PTY_IO_FAILED_GRACE_MS, PTY_IO_FAILED_TEXT, guardPtyIo } from '../pty-input-guard'
 import type { ReplayAtHolderSize } from '../../shared/replay-at-holder-size'
@@ -368,6 +352,16 @@ export function setReplayAtHolderSizeNotice(notice: ReplayAtHolderSizeNotice | u
   replayAtHolderSizeNotice = notice
 }
 
+/** #848: how main's copy of what the window was sent is told that a take-over's replay came after a gap, just before
+ *  its text, so that the earlier lines say some of the output is missing (session-copy.ts). */
+export type ReplayGapNotice = (sessionId: string) => void
+let replayGapNotice: ReplayGapNotice | undefined
+
+/** Set once by the PTY handlers, as setReplayAtHolderSizeNotice. */
+export function setReplayGapNotice(notice: ReplayGapNotice | undefined): void {
+  replayGapNotice = notice
+}
+
 /**
  * 2.1.3-beta.24: how a tab is told that its terminal's
  * holder could not be attached again, just before the terminal's exit
@@ -605,11 +599,6 @@ export class HelperPty implements IPty {
   private held: Hold | undefined
   /** A take-over whose tab is not at its holder's size yet (startSizeWait). */
   private sizeWait: SizeWait | undefined
-  /** The size wait saw the tab reach its holder's size, and the tab's size
-   *  has not changed since: a replay shown before anything else is then
-   *  counted with the cursor's row followed (showHeld). A wait its cap ended,
-   *  or none, leaves it false. */
-  private atHolderSize = false
   /** The size wait's cap passed with the tab at another size and its replay
    *  still held, and a tab can be told: that replay is
    *  shown at this size, its holder's, and no size goes to the holder before
@@ -786,7 +775,6 @@ export class HelperPty implements IPty {
     const c = Math.max(1, Math.min(LAUNCH_LIMITS.termCells, Math.floor(cols)))
     const r = Math.max(1, Math.min(LAUNCH_LIMITS.termCells, Math.floor(rows)))
     if (!Number.isFinite(c) || !Number.isFinite(r)) return
-    if (c !== this.size.cols || r !== this.size.rows) this.atHolderSize = false
     this.size = { cols: c, rows: r }
     this.sizeAt = this.now()
     // A take-over waiting for its holder's size: a size on the way there is
@@ -1077,7 +1065,6 @@ export class HelperPty implements IPty {
     this.stopSizeWait()
     const { cols, rows } = this.size
     const born = this.bornSize
-    this.atHolderSize = reached
     if (!reached && this.held && replayAtHolderSizeNotice) this.replayAt = { cols: w.cols, rows: w.rows }
     this.driver.log(reached
       ? `[session-helper] ${this.sid} (tab ${this.label}): the tab is at its holder's size ${cols}x${rows}, ${Math.max(0, this.sizeAt - this.bornAt)} ms after it started at ${born.cols}x${born.rows}`
@@ -1424,32 +1411,13 @@ export class HelperPty implements IPty {
   }
 
   /**
-   * The end of a hold (fromTheMiddle), whichever way it ends, in one piece:
-   * the cancel character (it ends a sequence the old stream left half read),
-   * the alternate screen left whenever the left-out part switched it (so the
-   * notice is on the normal screen), the attribute reset (it drops a colour
-   * the old stream left set; after the leave, which can restore the colours
-   * saved when a program entered that screen), the notice on a line of its
-   * own (after output already shown, from the start of the next one), the
-   * input modes the left-out part set
-   * or reset, then the last of the held text that the tab keeps:
-   * TERMINAL_SCROLLBACK_LINES less a screen's rows and the notice's own, at
-   * least a screen, so the notice stays in the scrollback through the redraw
-   * and a screen more of output (replay-tail.ts says how rows are counted and
-   * where the cut can land). Held text that is the start of live output (a
-   * frame that carries the replay's end and more) is part of the piece. A tab
-   * the size wait saw reach its holder's size, still at it and shown nothing
-   * yet, has the held text's rows counted with the cursor's row followed
-   * (2.1.3-beta.13, plan section A2), and so has one shown nothing yet whose
-   * terminal takes the holder's size for this piece after the size wait's cap
-   * (replayAt: counted at that size, the budget then kept
-   * to what a narrower tab keeps after its fit); what is shown then starts
-   * on the tab's last row, with the notice on the row above it, and the
-   * scrollback is cleared where the empty rows above the notice have just
-   * left the screen (plan section A4; replay-tail.ts, `clear`). A tab too
-   * short for the notice and a row under it gets the notice from the start of
-   * a row, what is shown moved to the last row, and the rows less one off the
-   * budget.
+   * The end of a hold (fromTheMiddle), whichever way it ends, in one piece: the cancel character (it ends a
+   * sequence the old stream left half read), the attribute reset (it drops a colour the old stream left set), the
+   * line saying earlier output is no longer held, on a line of its own (after output already shown, from the start of
+   * the next one), then all the held text, as it came (#848: the window keeps the newest 1,000 lines of it, and main's
+   * copy keeps it all, so nothing is cut and the cursor is not moved). A take-over that has shown nothing yet tells the
+   * copy of the gap first (replayGapNotice); an attach again does not, as the copy already holds what came before.
+   * Held text that is the start of live output (a frame that carries the replay's end and more) is part of the piece.
    */
   private showHeld(): void {
     const held = this.held
@@ -1472,45 +1440,10 @@ export class HelperPty implements IPty {
       }
       return
     }
-    const tab = this.size
-    const { cols, rows } = at ?? tab
-    // At the size its holder's output was made for, and shown nothing yet: the
-    // cursor's row is followed, so a console's wrapped line counts the rows
-    // the tab gives it. The count has the console's cursor on the last row
-    // wherever it can cut, so what is shown starts there: a console's jump to
-    // the row above then lands where it did in the console, not on the
-    // notice's row or an empty one.
-    const exact = (at !== undefined || this.atHolderSize) && !this.shownAny
-    const noticeRows = rowsOf(EARLIER_OUTPUT_NOT_SHOWN, cols)
-    // The notice on the row above that start, so no row lies between them.
-    // The `gap` empty rows above the notice leave the screen first, and once
-    // they have (`clear`) the scrollback holds only them: a clear there drops
-    // them and leaves the notice the tab's first row. Only when nothing was
-    // shown, so the scrollback holds nothing else.
-    const above = exact && noticeRows < rows
-    const gap = rows - 1 - noticeRows
-    // A tab too short for that: the notice from a row's start, then what is
-    // shown on the last row, with the rows less one off the budget for the
-    // empty rows between them.
-    let budget = Math.max(rows, TERMINAL_SCROLLBACK_LINES - rows - noticeRows - (exact && !above ? rows - 1 : 0))
-    // Written at the holder's size, then fitted to the tab's: the notice must
-    // still be in the tab's scrollback after that fit, through a screen of
-    // redraw and a screen more. A narrower tab rewraps each row into up to
-    // `grow` rows (a wide character that does not fit a row's end leaves that
-    // column empty), so it keeps fewer of the replay's rows.
-    if (at) {
-      const grow = tab.cols < cols ? Math.ceil(cols / Math.max(1, tab.cols - 1)) : 1
-      budget = Math.min(budget, Math.max(rows, Math.floor((TERMINAL_SCROLLBACK_LINES - tab.rows - rowsOf(EARLIER_OUTPUT_NOT_SHOWN, tab.cols)) / grow)))
+    if (!this.shownAny) {
+      try { replayGapNotice?.(this.label) } catch { /* the line says it in the text all the same */ }
     }
-    const { from, left, part, before, after, clear } = replayTail(text, cols, budget, exact ? rows : undefined, above ? gap : undefined)
-    if (from > 0) this.driver.log(`[session-helper] ${this.sid}: the oldest ${left} lines of its replay${part ? ', and the start of the line after them,' : ''} are not shown either, so the line saying so stays within the ${TERMINAL_SCROLLBACK_LINES} lines the tab keeps (rows counted at ${cols}x${rows}${exact ? ", the cursor's row followed" : ''})`)
-    const shown = from > 0 ? text.slice(from) : text
-    if (above) {
-      const body = clear === undefined ? shown : `${shown.slice(0, clear - from)}\x1b[3J${shown.slice(clear - from)}`
-      this.showReplay(`${CANCEL}${before}${ATTRIBUTE_RESET}\x1b[${rows - noticeRows};1H${EARLIER_OUTPUT_NOT_SHOWN}\r\n${after}${body}`, at)
-      return
-    }
-    this.showReplay(`${CANCEL}${before}${ATTRIBUTE_RESET}${this.shownAny ? '\r\n' : ''}${EARLIER_OUTPUT_NOT_SHOWN}\r\n${exact ? `\x1b[${rows};1H` : ''}${after}${shown}`, at)
+    this.showReplay(`${CANCEL}${ATTRIBUTE_RESET}${this.shownAny ? '\r\n' : ''}${EARLIER_OUTPUT_NOT_SHOWN}\r\n${text}`, at)
   }
 
   /**

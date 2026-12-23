@@ -27,7 +27,6 @@ import { HolderConnection, HolderError } from '../../../src/main/session-helper/
 import { FIT_WAIT_MAX_MS, HOLD_MAX_MS, HelperPty, SIZE_WAIT_MAX_MS, setReplayAtHolderSizeNotice, type HelperPtyDriver, type RedrawWay } from '../../../src/main/session-helper/helper-pty'
 import { LAUNCH_LIMITS, heldSessionId } from '../../../src/main/session-helper/protocol'
 import { REPLAY_SIZE_MAX, readReplayAtHolderSize, type ReplayAtHolderSize } from '../../../src/shared/replay-at-holder-size'
-import { TERMINAL_SCROLLBACK_LINES } from '../../../src/shared/terminal-scrollback'
 import { FakeHolder } from './session-helper-fake-holder'
 
 vi.mock('node-pty', () => ({ spawn: () => { throw new Error('node-pty is not used in this file') } }))
@@ -186,18 +185,7 @@ const heldFrom = (lost: number, ring: string, cols: number, rows: number) => (h:
 }
 /** `k` numbered lines, from `line <from>`, each ending CRLF. */
 const numbered = (k: number, from = 1) => Array.from({ length: k }, (_, i) => `line ${from + i}\r\n`).join('')
-const noticeRows = (cols: number) => Math.ceil(NOTICE.length / cols)
-/** What a hold shows at the holder's size, nothing shown before: the notice on the row above the last of a terminal
- *  `rows` high, then `tail`, the scrollback cleared `clear` characters into it when given (2.1.3-beta.13 A4). */
-const pieceAbove = (tail: string, rows: number, cols: number, clear?: number) =>
-  `${CANCEL}${ATTRIBUTE_RESET}\x1b[${rows - noticeRows(cols)};1H${NOTICE}\r\n${clear === undefined ? tail : `${tail.slice(0, clear)}\x1b[3J${tail.slice(clear)}`}`
-/** `kept` one-row lines up to `total` after the notice above the last row, the scrollback cleared once the empty rows above the notice left the screen. */
-const numberedAbove = (total: number, kept: number, rows: number, cols: number) => {
-  const gap = rows - 1 - noticeRows(cols)
-  const first = total - kept + 1
-  return pieceAbove(numbered(kept, first), rows, cols, numbered(gap, first).length)
-}
-/** What a hold shows at the tab's size, as before: the notice, then `tail`. */
+/** What a hold shows after a gap, at either size: the line saying so, then all that is held, as it came (#848). */
 const piece = (tail: string) => `${CANCEL}${ATTRIBUTE_RESET}${NOTICE}\r\n${tail}`
 
 /** One line as a Windows console writes it in a terminal `cols` by `rows`: each row after the first starts with a jump
@@ -217,7 +205,8 @@ const longLine = (k: number) => `long ${k} ${'y'.repeat(250)}`
  * renderer does: its rows, scrollback first, and its lines, each wrapped row joined to the row before.
  */
 async function shownAfterFit(stream: string, holder: { cols: number; rows: number }, tab: { cols: number; rows: number }, more = '') {
-  const term = new Terminal({ cols: holder.cols, rows: holder.rows, scrollback: TERMINAL_SCROLLBACK_LINES, allowProposedApi: true })
+  // Scrollback enough for all of it: what the tab's own 1,000 lines drop is the window's doing, not the replay's.
+  const term = new Terminal({ cols: holder.cols, rows: holder.rows, scrollback: 100_000, allowProposedApi: true })
   try {
     await new Promise<void>((res) => term.write(stream, res))
     term.resize(tab.cols, tab.rows)
@@ -242,7 +231,7 @@ async function shownAfterFit(stream: string, holder: { cols: number; rows: numbe
 const capLine = (r: Rig, holder: string, tab: string) => `[session-helper] ${r.h.sid} (tab ${r.h.label}): the tab did not reach its holder's size ${holder} within ${SIZE_WAIT_MAX_MS} ms (it is ${tab}, and started at ${tab}), so its replay is written at the holder's size, then the tab is fitted to its own`
 
 describe("the size wait's cap passed: the replay is written at the holder's size and the tab fitted after it (2.1.3-beta.15, plan section C8, planned for beta.14)", () => {
-  it("a tab at 93x27, its holder at 103x27, the start of its output gone: at the cap the tab is told 103x27 and the replay's length just before the replay, which is counted at 103x27 with the cursor's row followed and the notice above the last row; no size goes to the holder until the tab gives its own; then the redraw at the tab's size", onFakeClock(async () => {
+  it("a tab at 93x27, its holder at 103x27, the start of its output gone: at the cap the tab is told 103x27 and the replay's length just before the replay, which is the line saying so and all that is held; no size goes to the holder until the tab gives its own; then the redraw at the tab's size", onFakeClock(async () => {
     const total = 12_000
     const r = rig({ cols: 93, rows: 27, before: heldFrom(5000, numbered(total), 103, 27) })
     await settle(() => r.p.isAttached, 'the attach')
@@ -251,12 +240,9 @@ describe("the size wait's cap passed: the replay is written at the holder's size
     expect(r.events).toEqual([])
     await vi.advanceTimersByTimeAsync(1)
     await settle(() => r.seen().length > 0, 'the replay')
-    // 10,000 less a screen (27 rows) and the notice's row is 9,972 rows; fitted to 93 columns, a row of 103 may take 2,
-    // so half of that: 4,986 rows, the cursor's own and 4,985 lines.
-    const kept = 4985
-    expect(r.events).toEqual([{ told: { cols: 103, rows: 27, length: r.seen()[0].length } }, { shown: numberedAbove(total, kept, 27, 103) }])
+    expect(r.events).toEqual([{ told: { cols: 103, rows: 27, length: r.seen()[0].length } }, { shown: piece(numbered(total)) }])
     expect(r.logs).toContain(capLine(r, '103x27', '93x27'))
-    expect(r.logs).toContain(`[session-helper] ${r.h.sid}: the oldest ${total - kept} lines of its replay are not shown either, so the line saying so stays within the ${TERMINAL_SCROLLBACK_LINES} lines the tab keeps (rows counted at 103x27, the cursor's row followed)`)
+    expect(r.logs.filter((l) => l.includes('not shown either'))).toEqual([])
     // The tab writes it and fits itself meanwhile: nothing goes to the holder, however long that takes within the cap,
     // and output after the replay asks for no redraw either.
     await vi.advanceTimersByTimeAsync(FIT_WAIT_MAX_MS - 1)
@@ -279,7 +265,7 @@ describe("the size wait's cap passed: the replay is written at the holder's size
     expect(r.exits).toEqual([])
     vi.useRealTimers()
     const { rows } = await shownAfterFit(r.seen()[0], { cols: 103, rows: 27 }, { cols: 93, rows: 27 })
-    expect(rows.slice(0, 3)).toEqual([NOTICE, `line ${total - kept + 1}`, `line ${total - kept + 2}`])
+    expect(rows.slice(0, 3)).toEqual([NOTICE, 'line 1', 'line 2'])
     expect(rows.filter((row) => row !== '').at(-1)).toBe(`line ${total}`)
   }))
 
@@ -389,7 +375,7 @@ describe("the size wait's cap passed: the replay is written at the holder's size
     await vi.advanceTimersByTimeAsync(SIZE_WAIT_MAX_MS)
     await settle(() => r.exits.length === 1, 'the exit')
     expect(r.told()).toEqual([{ cols: 103, rows: 27, length: r.seen()[0].length }])
-    expect(r.seen()).toEqual([numberedAbove(total, 4985, 27, 103)])
+    expect(r.seen()).toEqual([piece(numbered(total))])
     expect(r.exits).toEqual([7])
     await vi.advanceTimersByTimeAsync(FIT_WAIT_MAX_MS + 1000)
     r.p.resize(93, 27)
@@ -423,66 +409,30 @@ describe("the size wait's cap passed: the replay is written at the holder's size
   }))
 })
 
-describe('what the tab shows after the fit: every kept line whole, the notice its first row', () => {
+describe('what is written at the holder\'s size is all that is held (#848)', () => {
   /** About 2 MiB of a console's long lines, lines `from` to `to`, then its prompt. */
   const PROMPT = 'PS C:\\Users\\user\\work>\x1b[1C'
   const replayAt = (cols: number, rows: number, from: number, to: number) => `${Array.from({ length: to - from + 1 }, (_, i) => consoleLine(longLine(from + i), cols, rows)).join('')}${PROMPT}`
 
-  /** The take-over through the cap, the tab's size given after the replay; answers what it was shown. */
-  async function restore(holder: { cols: number; rows: number }, tab: { cols: number; rows: number }, ring: string): Promise<Rig> {
-    const r = rig({ cols: tab.cols, rows: tab.rows, before: heldFrom(5000, ring, holder.cols, holder.rows) })
+  it("written at 103x27 into a narrower tab: every byte after the line, nothing cut, the tab told the whole length", onFakeClock(async () => {
+    const ring = replayAt(103, 27, 2667, 9999)
+    expect(Buffer.byteLength(ring)).toBeGreaterThan(2 * 1024 * 1024)
+    const r = rig({ cols: 93, rows: 27, before: heldFrom(5000, ring, 103, 27) })
     await settle(() => r.p.isAttached, 'the attach')
     // All of the replay in before the cap.
     await turns(500)
     await vi.advanceTimersByTimeAsync(SIZE_WAIT_MAX_MS)
     await settle(() => r.seen().length > 0, 'the replay')
-    expect(r.told()).toEqual([{ ...holder, length: r.seen()[0].length }])
-    expect(r.seen()).toHaveLength(1)
-    return r
-  }
-  /** The kept lines after the notice: consecutive console lines up to the last, each whole, then the prompt. */
-  function expectWholeLines(lines: string[], last: number): number {
-    expect(lines[0]).toBe(NOTICE)
-    const body = lines.slice(1).filter((l) => l !== '')
-    expect(body.at(-1)).toBe('PS C:\\Users\\user\\work>')
-    const kept = body.slice(0, -1)
-    const first = last - kept.length + 1
-    expect(kept).toEqual(Array.from({ length: kept.length }, (_, i) => longLine(first + i)))
-    return kept.length
-  }
-
-  it("written at 103x27, the tab at 93x27 (the VM's 1024x768 tab a little narrower): every kept line whole, the notice the first row, and still the first after a screen of redraw and a screen more", onFakeClock(async () => {
-    const ring = replayAt(103, 27, 2667, 9999)
-    expect(Buffer.byteLength(ring)).toBeGreaterThan(2 * 1024 * 1024)
-    const r = await restore({ cols: 103, rows: 27 }, { cols: 93, rows: 27 }, ring)
+    expect(r.seen()).toEqual([piece(ring)])
+    expect(r.told()).toEqual([{ cols: 103, rows: 27, length: piece(ring).length }])
     vi.useRealTimers()
     const { lines } = await shownAfterFit(r.text(), { cols: 103, rows: 27 }, { cols: 93, rows: 27 })
-    // 4,986 rows at 103 (half of 9,972: a row of 103 may take 2 of 93): the prompt's and 1,661 lines of 3.
-    expect(expectWholeLines(lines, 9999)).toBe(1661)
-    expect((await shownAfterFit(r.text(), { cols: 103, rows: 27 }, { cols: 93, rows: 27 }, 'more\r\n'.repeat(54))).rows[0]).toBe(NOTICE)
-  }))
-
-  it('written at 127x30 (a 1280x800 window), the tab at 103x27 (1024x768), lines of 120 that take 1 row there and 2 here: the notice still the first row after the fit, every kept line whole', onFakeClock(async () => {
-    const line = (k: number) => `long ${k} ${'y'.repeat(120 - `long ${k} `.length)}`
-    const ring = Array.from({ length: 17_000 }, (_, i) => `${line(i + 1)}\r\n`).join('')
-    const r = await restore({ cols: 127, rows: 30 }, { cols: 103, rows: 27 }, ring)
-    vi.useRealTimers()
-    const { rows, lines } = await shownAfterFit(r.text(), { cols: 127, rows: 30 }, { cols: 103, rows: 27 })
-    expect(rows[0]).toBe(NOTICE)
-    const kept = lines.slice(1).filter((l) => l !== '')
-    expect(kept.at(-1)).toBe(line(17_000))
-    expect(kept).toEqual(Array.from({ length: kept.length }, (_, i) => line(17_000 - kept.length + 1 + i)))
-    // Each takes 2 rows of 103: the tab's 10,000 less its screen and the notice's row, halved.
-    expect(kept.length).toBe(4985)
-    expect((await shownAfterFit(r.text(), { cols: 127, rows: 30 }, { cols: 103, rows: 27 }, 'more\r\n'.repeat(54))).rows[0]).toBe(NOTICE)
-  }))
-
-  it('written at 103x27, the tab at 127x30 (wider and taller): every kept line whole, the notice the first row', onFakeClock(async () => {
-    const r = await restore({ cols: 103, rows: 27 }, { cols: 127, rows: 30 }, replayAt(103, 27, 2667, 9999))
-    vi.useRealTimers()
-    const { lines } = await shownAfterFit(r.text(), { cols: 103, rows: 27 }, { cols: 127, rows: 30 })
-    // 10,000 less the tab's 30 rows and the notice's row is 9,969 rows at 103: the prompt's and 3,322 lines of 3.
-    expect(expectWholeLines(lines, 9999)).toBe(3322)
+    const body = lines.slice(1).filter((l) => l !== '')
+    expect(lines[0]).toBe(NOTICE)
+    // The console's jumps name rows, and where its cursor was at the first byte is not known: the first screen
+    // after the line can have a row out of its place, so what is compared is what follows it.
+    expect(body.at(-1)).toBe('PS C:\\Users\\user\\work>')
+    expect(body.slice(-7001, -1)).toEqual(Array.from({ length: 7000 }, (_, i) => longLine(3000 + i)))
   }))
 })
 
@@ -495,7 +445,7 @@ describe('the other paths, with a tab that can be told: as before, nothing told'
     r.p.resize(103, 27)
     await settle(() => r.sent.length > 0, 'the redraw')
     expect(r.told()).toEqual([])
-    expect(r.seen()).toEqual([numberedAbove(total, TERMINAL_SCROLLBACK_LINES - 27 - 1 - 1, 27, 103)])
+    expect(r.seen()).toEqual([piece(numbered(total))])
     expect(sizes(r)).toEqual([{ cols: 103, rows: 26 }])
   }))
 

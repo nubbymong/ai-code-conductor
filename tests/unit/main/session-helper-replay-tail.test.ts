@@ -46,7 +46,7 @@ import { Terminal } from '@xterm/headless'
 import fs from 'fs'
 import path from 'path'
 import { columns, replayTail, rowsOf } from '../../../src/main/session-helper/replay-tail'
-import { TERMINAL_SCROLLBACK_LINES } from '../../../src/shared/terminal-scrollback'
+import { READ_BACK_LINES as TERMINAL_SCROLLBACK_LINES } from '../../../src/shared/terminal-scrollback'
 
 /** The rows the tab's terminal takes for `text`, written to a new one: its normal screen's lines down to the cursor. */
 async function rowsTaken(text: string, cols: number): Promise<number> {
@@ -822,18 +822,5 @@ describe("the cursor's row followed, with the tab's rows given (2.1.3-beta.13, p
         expect(cleared).toBeGreaterThan(60)
       })
     }
-  })
-})
-
-describe('one scrollback, for the tab and the trim', () => {
-  const src = (...parts: string[]) => fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', ...parts), 'utf8')
-
-  it(`a tab keeps ${TERMINAL_SCROLLBACK_LINES} lines, the tab reads the constant, and the session helper trims to the same one`, () => {
-    // AGENTS.md: more costs about 1 GB of memory per terminal.
-    expect(TERMINAL_SCROLLBACK_LINES).toBe(10_000)
-    const view = src('renderer', 'components', 'TerminalView.tsx')
-    expect(view).toContain('scrollback: TERMINAL_SCROLLBACK_LINES')
-    expect(view).not.toMatch(/scrollback:\s*\d/)
-    expect(src('main', 'session-helper', 'helper-pty.ts')).toContain("import { TERMINAL_SCROLLBACK_LINES } from '../../shared/terminal-scrollback'")
   })
 })

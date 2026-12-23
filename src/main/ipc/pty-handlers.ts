@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { spawnPty, writePty, resizePty, killPty, holdsCodexLaunchLease, codexLaunchLeaseTaken, beginSpawnPreparation, isSessionLiveOrStarting, SSHOptions, getKeptCodexConversation, getKeptCodexConversationSource, codexRunEnded, codexConversationHeldElsewhere, endAgentRunsInFolder } from '../pty-manager'
 import type { CodexLaunch } from '../pty-manager'
 import { closeTab } from '../sessions/close-tab'
-import { beginCopy, copyHolderSize, copySize } from '../session-copy'
+import { beginCopy, copyGap, copyHolderSize, copySize } from '../session-copy'
 import { partOf } from '../sessions/session-directory'
 import { noteUserKeys } from '../sessions/run-input'
 import type { LaunchedRunPart } from '../providers/types'
@@ -36,7 +36,7 @@ import { collectCommandSecrets } from '../command-secrets'
 import { bindSshToSavedConfig, argSecretAllowed, findSavedConfig } from '../spawn-credential-binding'
 import { logWarn } from '../debug-logger'
 import { IPC, ptyReplayAtHolderSizeChannel } from '../../shared/ipc-channels'
-import { setHeldLinkNotice, setHeldTerminalLostNotice, setLinkRetryNotice, setReplayAtHolderSizeNotice, type HandReconnect } from '../session-helper/helper-pty'
+import { setHeldLinkNotice, setHeldTerminalLostNotice, setLinkRetryNotice, setReplayAtHolderSizeNotice, setReplayGapNotice, type HandReconnect } from '../session-helper/helper-pty'
 import { keptForItsTab, keptTabClosed, keptTabShown, keptTabsComingBack, keptTabsRestored } from '../sessions/kept-launches'
 import { getPtyIntegrityMonitor } from '../services/pty-integrity-monitor'
 import type { PtyIntegrityReport } from '../../shared/service-health'
@@ -869,6 +869,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   // runs that answer while it is under SSH_PROGRAM_KEEP_MS old, and walks
   // PATH in place as before otherwise (ssh-program.ts).
   startSshProgramLookup()
+
+  // #848: a take-over's replay that came after a gap is said to the copy too.
+  setReplayGapNotice((sessionId) => copyGap(sessionId))
 
   // 2.1.3-beta.15, plan section C8 (planned for beta.14): a restored terminal
   // whose tab did not reach its holder's size is told that size and its
