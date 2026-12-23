@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // #875: Settings, General, Terminal. Under each switch that does not reach every
-// assistant, one line says which it reaches and what the others do instead, from
-// each assistant's package; the page names none itself. The stored keys, the
+// assistant in use, one line says which it reaches and what the others do instead,
+// from each assistant's package; the page names none itself. The stored keys, the
 // order of the switches and their defaults are unchanged.
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -53,11 +53,15 @@ const LINES: Record<string, string> = {
 
 let container: HTMLDivElement
 let root: Root
+/** The settings as a user with these assistants on has them. */
+const inUse = (claudeEnabled: boolean, codexEnabled: boolean) =>
+  useSettingsStore.getState().hydrate({ ...DEFAULT_SETTINGS, claudeEnabled, codexEnabled })
+
 beforeEach(() => {
   save.mockClear()
   _resetRendererProviderRegistryForTest()
   composeRendererProviders()
-  useSettingsStore.getState().hydrate({ ...DEFAULT_SETTINGS })
+  inUse(true, true)
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -118,6 +122,30 @@ describe('Settings, Terminal: which assistants a switch reaches', () => {
     _resetRendererProviderRegistryForTest()
     registerRendererProvider(claudeDescriptor)
     expect(lines(await terminalCard())).toEqual([])
+  })
+})
+
+describe('Settings, Terminal: only an assistant in use that is not reached brings the line', () => {
+  it('Claude Code only: all four reach it, so nothing is said', async () => {
+    inUse(true, false)
+    expect(lines(await terminalCard())).toEqual([])
+  })
+
+  it('Codex only: each switch that does not reach it still says so', async () => {
+    inUse(false, true)
+    expect(lines(await terminalCard()).map((l) => l.textContent)).toEqual(SWITCHES.map((s) => LINES[s]))
+  })
+
+  it('both: each of the four says which it reaches', async () => {
+    expect(lines(await terminalCard()).map((l) => l.textContent)).toEqual(SWITCHES.map((s) => LINES[s]))
+  })
+
+  it('the lines come and go with the choice, the page left open', async () => {
+    inUse(true, false)
+    const card = await terminalCard()
+    expect(lines(card)).toHaveLength(0)
+    await act(async () => { inUse(true, true) })
+    expect(lines(card)).toHaveLength(SWITCHES.length)
   })
 })
 
