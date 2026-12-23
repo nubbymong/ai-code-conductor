@@ -6,7 +6,7 @@
 // or a provider-specific IPC identifier.
 import type { ProviderId, CapabilityKey, CapabilityPlatform, ProviderCapabilities, ProviderInstallation, ScopedCapabilityKey } from '../../../shared/providers'
 import { resolveCapability } from '../../../shared/providers'
-import type { HostSignInWords } from '../../../shared/host-accounts'
+import { joinNames, type HostSignInWords } from '../../../shared/host-accounts'
 import type { ModelControl } from '../../../shared/providers/model-control'
 import type { ModeControl } from '../../../shared/providers/mode-control'
 import type { ModelRegistry } from '../../../shared/model-registry'
@@ -99,8 +99,7 @@ export function terminalSettingReach(assistants: readonly { readonly name: strin
     else others.push(`${name} ${answer.instead}.`)
   }
   if (others.length === 0) return ''
-  const last = reached.pop()
-  const only = last === undefined ? [] : [`${reached.length ? `${reached.join(', ')} and ` : ''}${last} only.`]
+  const only = reached.length ? [`${joinNames(reached)} only.`] : []
   return [...only, ...others].join(' ')
 }
 
