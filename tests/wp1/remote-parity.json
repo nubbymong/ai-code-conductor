@@ -797,6 +797,14 @@
    "scans": ["B:codex:env:TMPDIR"]
   },
   {
+   "id": "N12",
+   "what": "The warning Codex shows for an effort or an approver given at the start",
+   "state": "different",
+   "issues": [889],
+   "closes": "later",
+   "why": "Since 2.1.3-beta.43 (#879) a new Codex conversation on this computer can start with no -c for its effort or approver where config.toml already says the same, so Codex shows no warning for it (src/main/providers/codex/start-files.ts). On a machine over SSH the start sends both as before (codexRemoteArgs), so a tab there still shows it from 0.179.0. What closes it: the machine's helper reads the machine's config.toml at the start."
+  },
+  {
    "id": "S1",
    "what": "Model name, context figures, auto-compact level, and Claude cost, duration and lines",
    "state": "same",
@@ -1097,7 +1105,8 @@
     "N8",
     "N9",
     "N10",
-    "N11"
+    "N11",
+    "N12"
    ],
    "why": "A start is built by one function here and by another there, so the settings, permissions, variables and flags each gives, and every name scan B finds, fall under this kind; it is the same only when the two builders give the same."
   },
