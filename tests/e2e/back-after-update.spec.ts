@@ -9,9 +9,10 @@
  * 2. the app updates (helpers/as-an-update.ts: the Update button, Keep running, the sessions let go of, an installer that does nothing);
  * 3. it starts again with a window 1280 wide, and nothing is clicked.
  *
- * When the cover goes, no tab is kept with a word, no CLI was started again, each session was told the narrower width, and each card shows
- * its status. Then each tab is shown: its terminal holds a screen drawn at that width, no size goes to any session and nothing is drawn
- * again (the stand-in draws only at its start, at a key and at a new size).
+ * When the cover goes, no tab is kept with a word, no CLI was started again, each session was told the narrower width, and only once, each
+ * card shows its status, and the front tab's screen is drawn at that width. The hidden tabs' screens can be read only once they are shown:
+ * each tab is then shown, and its terminal holds a screen drawn at that width, no size goes to any session and nothing is drawn again (the
+ * stand-in draws only at its start, at a key and at a new size).
  *
  * Windows only: macOS and Linux end their held sessions at an update, so no tab takes one over there. No pull request or push runs it.
  */
@@ -61,6 +62,11 @@ function toldSize(log: string, tab: string): { pid: number; cols: number; rows: 
 }
 const starts = (log: string) => cliLines(log).filter((l) => l.t === 'start').length
 const resizes = (log: string) => cliLines(log).filter((l) => l.t === 'resize').length
+/** How many sizes each tab's stand-in has been told since it started. */
+const resizesOf = (log: string, pids: Record<string, { pid: number } | null>) => {
+  const lines = cliLines(log)
+  return Object.fromEntries(TABS.map((id) => [id, lines.filter((l) => l.t === 'resize' && l.pid === pids[id]?.pid).length]))
+}
 
 const holderPids = (dataDir: string): number[] => {
   const dir = path.join(dataDir, 'helper', 'store')
@@ -188,6 +194,8 @@ test('after an update and a start at another width, every tab is back with its s
   keepLog(dataDir, 'first-run')
   expect(fs.existsSync(asked), 'the release check asked, and was refused').toBe(true)
   record('saved for the update by', savedByAnOlderVersion(config))
+  // What each stand-in had been told before the app starts again.
+  const resizedBefore = resizesOf(cliLog, wide)
 
   // 3. It starts again, narrower. Nothing is clicked until the cover has gone and everything has been read.
   windowState(dataDir, NARROW)
@@ -200,7 +208,11 @@ test('after an update and a start at another width, every tab is back with its s
   await shown.waitForFunction(() => (window as unknown as { __cover: { gone: boolean } }).__cover.gone, null, { timeout: 90_000 })
 
   const kept = await shown.evaluate(() => (window as unknown as { __cover: { kept: string[] } }).__cover.kept)
-  const atGone = { cards: await cards(shown), sizes: Object.fromEntries(TABS.map((id) => [id, toldSize(cliLog, id)])), starts: starts(cliLog), kept }
+  const resizedNow = resizesOf(cliLog, wide)
+  const sinceStart = Object.fromEntries(TABS.map((id) => [id, resizedNow[id] - resizedBefore[id]]))
+  // The front tab's screen, as it stands: nothing has been clicked.
+  const frontLines = await ruleWidths(shown, TABS[0])
+  const atGone = { cards: await cards(shown), sizes: Object.fromEntries(TABS.map((id) => [id, toldSize(cliLog, id)])), starts: starts(cliLog), sinceStart, frontLines, kept }
   record('when the cover went', atGone)
   expect(atGone.kept, 'no tab is kept with a word').toEqual([])
   expect(atGone.starts, 'each tab took its session over: no CLI started again').toBe(TABS.length)
@@ -209,15 +221,19 @@ test('after an update and a start at another width, every tab is back with its s
   expect(front!.cols, 'the window is narrower now').toBeLessThan(wide[TABS[0]]!.cols)
   for (const id of TABS) {
     expect.soft(atGone.sizes[id], `${id} was told its tab's size`).toEqual({ pid: wide[id]!.pid, cols: front!.cols, rows: front!.rows })
+    expect.soft(atGone.sinceStart[id], `${id}'s session was told a size once since the app started again`).toBe(1)
     expect.soft(atGone.cards[id], `${id}'s card shows its status`).toBe(`${PERCENT[id]}%`)
   }
+  expect.soft(new Set(atGone.frontLines), 'the front tab is drawn at its width, before any click').toEqual(new Set([front!.cols - 1]))
   await expect(shown.getByRole('dialog', { name: /Resume previous sessions/i })).toHaveCount(0)
   expect(test.info().errors, 'every tab as it would be after a click').toHaveLength(0)
 
   // 4. Each tab is shown: its screen is there at its width, and showing it tells no session anything.
   await shown.waitForTimeout(3_000)
-  const before = { told: (await sizesTold(next)).length, drawn: resizes(cliLog) }
-  record('sizes told before any tab is shown', await sizesTold(next))
+  const toldSoFar = await sizesTold(next)
+  const before = { told: toldSoFar.length, drawn: resizes(cliLog) }
+  record('sizes told before any tab is shown', toldSoFar)
+  expect(Object.fromEntries(TABS.map((id) => [id, toldSoFar.filter((s) => s.id === id).length])), 'main was told one size for each tab').toEqual(Object.fromEntries(TABS.map((id) => [id, 1])))
   for (const id of [...TABS].reverse()) {
     await shown.locator(`[data-session-id="${id}"]`).click({ timeout: 10_000 })
     await expect.poll(() => ruleWidths(shown, id), { timeout: 15_000, message: `${id} holds a screen drawn at its width` }).not.toEqual([])
