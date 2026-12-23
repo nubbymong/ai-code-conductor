@@ -310,7 +310,9 @@ export function describeCodexRights(suite: RightsSuite): void {
       const child: IPty = spawnPty(file, argv, { name: 'xterm-256color', cols: COLS, rows: ROWS, cwd: over.cwd ?? d.work, env, ...suite.ptyOptions().options })
       term.onTitleChange((t) => { title = t })
       term.onData((data) => { child.write(data) })
-      child.onData((data) => { term.write(data) })
+      // The last bytes it wrote, for a failure's message: a Codex that ends before its composer can leave the screen empty.
+      let wrote = ''
+      child.onData((data) => { wrote = (wrote + data).slice(-600); term.write(data) })
       child.onExit(({ exitCode }) => { exit = exitCode })
 
       const lines = async (): Promise<ScreenLine[]> => { await new Promise<void>((r) => term.write('', r)); return readXtermScreen(term) }
@@ -368,7 +370,7 @@ export function describeCodexRights(suite: RightsSuite): void {
       }
       /** One turn: what its turn_context says, and the conversation it is in. */
       async function turn(): Promise<{ rights: Rights; id: string | null }> {
-        expect(await ready(), `no ready composer (exit ${exit}): ${JSON.stringify(await rows())}`).toBe(true)
+        expect(await ready(), `no ready composer (exit ${exit}): ${JSON.stringify(await rows())}; the last it wrote: ${JSON.stringify(wrote)}`).toBe(true)
         const before = new Set(contexts(w).keys())
         const run = `t-${++turns}`
         await type(`rights turn ${run}`)
