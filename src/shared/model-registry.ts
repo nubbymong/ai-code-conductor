@@ -21,7 +21,8 @@ export interface ModelEntry {
   efforts?: string[]
   fallbackPricing?: ModelPricingSpec
   /** false = never offer this entry as a pinned model-picker row (#385). For
-   *  catch-all entries whose `id` is not a launchable model id (`codex-family`).
+   *  catch-all entries whose `id` is not a launchable model id (`codex-family`),
+   *  or a retired model kept for its name and price (#844).
    *  Absent means pickable, so a Sentinel/user overlay entry shows up in both
    *  pickers with no code change. */
   pickable?: boolean
@@ -786,7 +787,7 @@ export function resolvePickedModelId(
  * alias), with any family that has no alias row appended in `models` order.
  * Within a family, pins keep `models` order (newest first by convention).
  * Entries with `pickable === false` are skipped: their `id` is a matcher, not a
- * launchable model.
+ * launchable model, or a retired model kept for its name and price.
  *
  * `provider` (P3.8, row 39): only the rows of that provider's families
  * (familyProvider). Claude Code's is the default, so every caller that
