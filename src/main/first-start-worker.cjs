@@ -10,8 +10,11 @@
 //
 // One request, from the main process only (first-start-warmup.ts builds it;
 // nothing from a renderer reaches it): start `file` with `args` (main sends
-// the fixed `--version`), with exactly the environment given and nothing
-// inherited, in `cwd`, no shell, stdin ignored, stdout read up to `maxOutput`
+// the fixed `--version`), with the environment given (on Windows the start
+// call adds, from this process's, the few system variables it requires when
+// that environment lacks them: SystemRoot, TEMP, the user's folders and PATH
+// among them, so main always names a PATH, empty when the caller has none),
+// in `cwd`, no shell, stdin ignored, stdout read up to `maxOutput`
 // characters and the rest dropped, stderr ignored. At `timeoutMs` the process
 // is ended, and the worker answers once it has exited or `killGraceMs` later.
 // It answers exactly once: { exitCode, timedOut, spawnError?, startMs?,
