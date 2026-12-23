@@ -143,7 +143,7 @@ export class PtyIntegrityMonitor {
     r.lastAppliedCols = cols
     r.lastAppliedRows = rows
     this.pushEvent('resize', sessionId, `applied ${cols}x${rows}`)
-    this.checkDesync(r)
+    // No desync is judged here (#848): the renderer's last report is older than the size just applied. Its next report is compared with it.
     this.scheduleEmit()
   }
 
