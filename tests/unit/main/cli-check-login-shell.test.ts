@@ -23,7 +23,7 @@ const h = vi.hoisted(() => ({
   /** What the interactive question prints (nothing: no answer to go by). */
   interactive: '',
   /** What the plain question does in the sh-family login shell. */
-  which: 'found' as 'found' | 'exit1' | 'timeout' | 'missing-shell',
+  which: 'found' as 'found' | 'exit1' | 'exit1-named' | 'unmarked' | 'timeout' | 'missing-shell',
   /** What a login shell outside the sh family answered, when the case has one: null is no answer (it timed out or did not start); a path of null is an answer with no PATH in it. */
   ownPath: null as { path: string | null; claude: string | null } | null,
   ownPathShell: false,
@@ -52,6 +52,9 @@ vi.mock('child_process', async (importOriginal) => {
       queueMicrotask(() => {
         if (h.which === 'found') cb(null, marked('/usr/local/bin/claude', '/usr/local/bin'))
         else if (h.which === 'exit1') cb(failed({ code: 1, killed: false, signal: null }), marked('', '/usr/bin'))
+        else if (h.which === 'exit1-named') cb(failed({ code: 1, killed: false, signal: null }), marked('/ccc-none/bin/claude', '/usr/bin'))
+        // Status 0 and no marked answer: a profile that hands over to another shell.
+        else if (h.which === 'unmarked') cb(null, 'only what a profile printed\n')
         else if (h.which === 'timeout') cb(failed({ code: null, killed: true, signal: 'SIGKILL' }), '')
         else cb(failed({ code: 'ENOENT', killed: false, signal: null }), '')
       })
@@ -237,5 +240,19 @@ describe('the CLI check on macOS and Linux (IPC.CLI_CHECK)', () => {
   it('the shell did not start: null, could not tell', async () => {
     h.which = 'missing-shell'
     expect(await cliCheck()).toBe(null)
+  })
+
+  // One rule with the probe behind the setup page: found means the marked
+  // answer names something, whatever the exit status says.
+  it('status 0 with no marked answer is no answer: the interactive question follows, and with none there either: null', async () => {
+    h.which = 'unmarked'
+    expect(await cliCheck()).toBe(null)
+    expect(h.asked).toEqual(['plain', 'interactive'])
+  })
+
+  it('a program named between the markers is found, whatever the exit status, and no second question', async () => {
+    h.which = 'exit1-named'
+    expect(await cliCheck()).toBe(true)
+    expect(h.asked).toEqual(['plain'])
   })
 })
