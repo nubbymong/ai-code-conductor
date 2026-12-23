@@ -15301,6 +15301,16 @@
       "note": "matched since 2.1.3-beta.17 section C11 (was not matched); P13: one test title"
     },
     {
+      "path": "tests/unit/renderer/terminal-size-order.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.43: test: a terminal takes a size only after the output made for the old one is parsed, on a real xterm, with a redraw recorded from Claude Code and one from Codex on a hidden tab (WP1.2); tests/unit/renderer/terminal-size-order.test.ts",
+      "note": "matched since its recorded Codex redraw case; no Codex code path"
+    },
+    {
       "path": "tests/unit/renderer/terminalview-account-launch.test.tsx",
       "predicates": [
         "P04",

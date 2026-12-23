@@ -41,8 +41,6 @@ export interface GeometryResyncDeps {
   /** True while some other geometry jiggle is in flight (the post-resume
    *  nudge); firing under it would fight over the restore. */
   isBusy?: () => boolean
-  /** Bookkeeping hook: the restore's geometry became the last one sent. */
-  onRestore?: (cols: number, rows: number) => void
   setTimer?: (cb: () => void, ms: number) => unknown
   clearTimer?: (handle: unknown) => void
 }
@@ -75,10 +73,7 @@ export function createGeometryResync(deps: GeometryResyncDeps): GeometryResync {
       shrunkFrom = null
       if (disposed) return
       const g = deps.getGeometry()
-      if (g.cols > 0 && g.rows > 0) {
-        deps.resizePty(g.cols, g.rows)
-        deps.onRestore?.(g.cols, g.rows)
-      }
+      if (g.cols > 0 && g.rows > 0) deps.resizePty(g.cols, g.rows)
       deps.refresh()
       deps.settleStrong()
     }, RESYNC_RESTORE_DELAY_MS)

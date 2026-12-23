@@ -15,6 +15,7 @@ import AgentCanvasPane from './components/AgentCanvasPane'
 import LogsPane from './components/LogsPane'
 import { PaneFade } from './components/PaneFade'
 import { terminalPaneStyle, useTerminalSizeWaitStore, useStartNowStore, tabStartsNow, TAB_STARTS_NOW_STYLE } from './components/terminal/coveredPane'
+import { terminalSize } from './components/terminal/terminalSize'
 import { useWebviewStore } from './stores/webviewStore'
 import { usePaneOcclusionStore, useOccludesNativePanes, TabOnScreen } from './stores/paneOcclusionStore'
 import { useExcalidrawStore } from './stores/excalidrawStore'
@@ -1245,7 +1246,9 @@ export default function App() {
             />
           )
         })()}
-        <div className="relative flex-1 flex flex-row" style={{ minHeight: 0 }}>
+        {/* The one width every tab's terminal columns come from (#848): this row, less the panel each tab has
+            (terminal/terminalSize.ts). */}
+        <div ref={terminalSize.watchRow} className="relative flex-1 flex flex-row" style={{ minHeight: 0 }}>
           <div className="flex-1 flex flex-col" style={{ minWidth: 0, minHeight: 0, ...(anyStartsNow ? { position: 'relative' as const } : {}) }}>
             {sessions.map((session) => {
               // Partner terminal is permanent for every config type (2 Aug):

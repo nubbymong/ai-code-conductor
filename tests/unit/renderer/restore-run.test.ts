@@ -3,7 +3,8 @@
  * one cover. A plain object with its clock, its readings and its starter given to it, so every case here runs on a fake clock with a fake starter and
  * no React: nothing waits for real.
  *
- *   - the tab that was in front first and alone, until it has its size; then the rest in tab order, three under way at a time in the run
+ *   - the tab that was in front first and alone, until the one rule of terminal widths has its first measure (#848, terminal/terminalSize.ts); then
+ *     the rest in tab order, three under way at a time in the run, none handed a size: each takes the rule's
  *   - 10 s for a session, 30 s for the cover; a session that does not come in time is kept with a word and is never cancelled
  *   - a machine that is silent is asked once: its first tab settles it, and its other tabs are kept at once
  *   - a session whose first click would ask the user something is kept, and its start is not begun
@@ -24,14 +25,13 @@ import {
 interface Env {
   runner: RestoreRunner
   readings: Map<string, Reading>
-  starts: Array<{ id: string; size: { cols: number; rows: number } | undefined; at: number }>
-  /** The size the tab drew at (its view fitted it on screen), told to the run as a store change is. */
-  setFront: (size: { cols: number; rows: number } | undefined, id?: string) => void
+  starts: Array<{ id: string; at: number }>
+  /** The rule has its first measure (a terminal on screen was fitted), told to the run as a store change is. */
+  measure: () => void
   /** Make a reading and tell the run, as a store change does. */
   say: (id: string, r: Reading) => void
   machines: Record<string, string>
   asks: Record<string, string>
-  shapes: { same: boolean }
   inFlight: () => number
   maxInFlight: () => number
 }
@@ -42,8 +42,7 @@ function env(): Env {
   const watchers = new Set<() => void>()
   const machines: Record<string, string> = {}
   const asks: Record<string, string> = {}
-  const shapes = { same: true }
-  const sizes = new Map<string, { cols: number; rows: number }>()
+  let measured = false
   let max = 0
   let runner: RestoreRunner | null = null
   /** Tabs under way now, the front tab (which starts by itself) included: what the run itself says. */
@@ -54,12 +53,11 @@ function env(): Env {
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
     read: (id) => readings.get(id) ?? 'pending',
-    start: (id, size) => {
-      starts.push({ id, size, at: Date.now() })
-      // The run marks the tab as starting after this call returns: sample it on the next microtask-free turn of the caller (say / setFront).
+    start: (id) => {
+      starts.push({ id, at: Date.now() })
+      // The run marks the tab as starting after this call returns: sample it on the next microtask-free turn of the caller (say / measure).
     },
-    frontSize: (id) => sizes.get(id),
-    sameShape: () => shapes.same,
+    sized: () => measured,
     machineOf: (id) => machines[id] ?? null,
     wouldAsk: (id) => asks[id] ?? null,
     watch: (_ids, fn) => { watchers.add(fn); return () => { watchers.delete(fn) } },
@@ -69,17 +67,15 @@ function env(): Env {
     runner,
     readings,
     starts,
-    setFront: (size, id = 't1') => { if (size) sizes.set(id, size); else sizes.delete(id); for (const w of [...watchers]) w(); sample() },
+    measure: () => { measured = true; for (const w of [...watchers]) w(); sample() },
     say: (id, r) => { readings.set(id, r); for (const w of [...watchers]) w(); sample() },
     machines,
     asks,
-    shapes,
     inFlight,
     maxInFlight: () => max,
   }
 }
 
-const SIZE = { cols: 103, rows: 27 }
 const ids = (n: number, prefix = 't'): string[] => Array.from({ length: n }, (_, i) => `${prefix}${i + 1}`)
 
 beforeEach(() => {
@@ -97,32 +93,29 @@ describe('the limits are the design\'s', () => {
 })
 
 describe('the order: the front tab first and alone, then the rest in tab order, three at a time', () => {
-  it('starts nothing but the front tab (which starts by itself) until it has its size; then two more, so that three are under way', () => {
+  it('starts nothing but the front tab (which starts by itself) until the rule has its first measure; then two more, so that three are under way', () => {
     const e = env()
     void e.runner.run({ ids: ids(6), front: 't3' })
     expect(e.starts).toEqual([])
     vi.advanceTimersByTime(2_000)
-    expect(e.starts, 'two seconds with no size: still nothing but the front tab').toEqual([])
-    e.setFront(SIZE, 't3')
+    expect(e.starts, 'two seconds with no measure: still nothing but the front tab').toEqual([])
+    e.measure()
     expect(e.starts.map((s) => s.id)).toEqual(['t1', 't2'])
   })
 
-  it('gives each start the size the front tab drew at, for a tab of the same shape; a tab of another shape fits its own pane', () => {
+  it('starts the second and third as soon as the rule has its first measure, not when the front tab is back, nor after its 10 s', () => {
     const e = env()
-    void e.runner.run({ ids: ids(3), front: 't1' })
-    e.setFront(SIZE)
-    expect(e.starts).toEqual([{ id: 't2', size: SIZE, at: Date.now() }, { id: 't3', size: SIZE, at: Date.now() }])
-    const f = env()
-    f.shapes.same = false
-    void f.runner.run({ ids: ids(3), front: 't1' })
-    f.setFront(SIZE)
-    expect(f.starts.map((s) => s.size)).toEqual([undefined, undefined])
+    void e.runner.run({ ids: ids(6), front: 't1' })
+    vi.advanceTimersByTime(1_500)
+    e.measure()
+    expect(e.starts).toEqual([{ id: 't2', at: Date.now() }, { id: 't3', at: Date.now() }])
+    expect(e.runner.view()?.chips.find((c) => c.id === 't1')?.state, 'the front tab is not back yet').toBe('starting')
   })
 
   it('never more than three under way: a start follows each session that comes back, in tab order', () => {
     const e = env()
     void e.runner.run({ ids: ids(8), front: 't1' })
-    e.setFront(SIZE)
+    e.measure()
     expect(e.starts.map((s) => s.id)).toEqual(['t2', 't3'])
     e.say('t1', 'ready')
     expect(e.starts.map((s) => s.id)).toEqual(['t2', 't3', 't4'])
@@ -134,7 +127,7 @@ describe('the order: the front tab first and alone, then the rest in tab order, 
     expect(e.maxInFlight(), 'with the front tab, which starts by itself, three at most, and three at some time').toBe(3)
   })
 
-  it('a front tab that settles before it has a size lets the rest go (the run is never held for good by one tab)', () => {
+  it('a front tab that settles before the rule has its measure lets the rest go (the run is never held for good by one tab)', () => {
     const e = env()
     void e.runner.run({ ids: ids(4), front: 't2' })
     expect(e.starts).toEqual([])
@@ -142,11 +135,10 @@ describe('the order: the front tab first and alone, then the rest in tab order, 
     expect(e.starts.map((s) => s.id)).toEqual(['t1', 't3', 't4'])
   })
 
-  it('a tab in front that is not one of the run\'s own (a tab already back, as in the second run after a crash): nothing waits for it, the run\'s tabs start at once, three at a time, at its size', () => {
+  it('a tab in front that is not one of the run\'s own (a tab already back, as in the second run after a crash): nothing waits for it, not even the measure: the run\'s tabs start at once, three at a time', () => {
     const e = env()
-    e.setFront(SIZE, 'live1')
     void e.runner.run({ ids: ids(5, 'b'), front: 'live1' })
-    expect(e.starts.map((s) => [s.id, s.size])).toEqual([['b1', SIZE], ['b2', SIZE], ['b3', SIZE]])
+    expect(e.starts.map((s) => s.id)).toEqual(['b1', 'b2', 'b3'])
     e.say('b1', 'ready')
     expect(e.starts.map((s) => s.id)).toEqual(['b1', 'b2', 'b3', 'b4'])
   })
@@ -165,7 +157,7 @@ describe('the order: the front tab first and alone, then the rest in tab order, 
     const e = env()
     e.readings.set('t2', 'ready')
     void e.runner.run({ ids: ids(5), front: 't1' })
-    e.setFront(SIZE)
+    e.measure()
     expect(e.starts.map((s) => s.id)).toEqual(['t3', 't4'])
     expect(e.runner.view()?.back).toBe(1)
   })
@@ -182,7 +174,7 @@ describe('the limits: 10 s a session, 30 s for the cover; a session that is late
   it('a session that has not come back in 10 s is kept as No answer, and its place goes to the next', () => {
     const e = env()
     void e.runner.run({ ids: ids(4), front: 't1' })
-    e.setFront(SIZE)
+    e.measure()
     e.say('t1', 'ready')
     vi.advanceTimersByTime(RESTORE_LIMITS.tabMs - 1)
     expect(e.runner.view()?.chips.find((c) => c.id === 't2')?.state).toBe('starting')
@@ -196,7 +188,7 @@ describe('the limits: 10 s a session, 30 s for the cover; a session that is late
   it('the run counts a start from when that tab began, not from when the run did: a tab begun at 8 s is kept at 18 s', () => {
     const e = env()
     void e.runner.run({ ids: ids(4), front: 't1' })
-    e.setFront(SIZE)
+    e.measure()
     vi.advanceTimersByTime(8_000)
     e.say('t2', 'ready')
     // t4 is begun in the place t2 leaves, at 8 s.
@@ -211,7 +203,7 @@ describe('the limits: 10 s a session, 30 s for the cover; a session that is late
     const e = env()
     const ended = vi.fn()
     void e.runner.run({ ids: ids(12), front: 't1' }).then(ended)
-    e.setFront(SIZE)
+    e.measure()
     vi.advanceTimersByTime(500)
     e.say('t1', 'ready')
     // Each start comes back just inside its own 10 s, three at a time: twelve sessions would need 36 s.
@@ -236,7 +228,7 @@ describe('the limits: 10 s a session, 30 s for the cover; a session that is late
   it('what it let go of is not cancelled and not counted again: a kept session that comes back by itself leaves the counts as they were', () => {
     const e = env()
     void e.runner.run({ ids: ids(3), front: 't1' })
-    e.setFront(SIZE)
+    e.measure()
     vi.advanceTimersByTime(RESTORE_LIMITS.tabMs)
     const before = e.runner.view()!
     expect(before.chips.filter((c) => c.state === 'kept').length).toBeGreaterThan(0)
@@ -250,7 +242,7 @@ describe('a machine that does not answer is asked once, and its other tabs are k
     const e = env()
     e.machines.t2 = 'm1'; e.machines.t3 = 'm1'; e.machines.t4 = 'm1'
     void e.runner.run({ ids: ids(5), front: 't1' })
-    e.setFront(SIZE)
+    e.measure()
     expect(e.starts.map((s) => s.id), 't2 asks the machine; t3 and t4 wait; t5 is a tab of this computer').toEqual(['t2', 't5'])
     e.say('t2', 'ready')
     expect(e.starts.map((s) => s.id), 'its answer lets its other tabs go, three under way still the most').toEqual(['t2', 't5', 't3'])
@@ -262,7 +254,7 @@ describe('a machine that does not answer is asked once, and its other tabs are k
     const e = env()
     e.machines.t2 = 'm1'; e.machines.t3 = 'm1'; e.machines.t4 = 'm1'
     void e.runner.run({ ids: ids(5), front: 't1' })
-    e.setFront(SIZE)
+    e.measure()
     e.say('t1', 'ready')
     e.say('t5', 'ready')
     vi.advanceTimersByTime(RESTORE_LIMITS.tabMs)
@@ -276,7 +268,7 @@ describe('a machine that does not answer is asked once, and its other tabs are k
     const e = env()
     e.machines.t2 = 'm1'; e.machines.t3 = 'm1'
     void e.runner.run({ ids: ids(3), front: 't1' })
-    e.setFront(SIZE)
+    e.measure()
     e.say('t2', 'unreached')
     expect(e.runner.view()?.chips.filter((c) => c.state === 'kept').map((c) => c.id)).toEqual(['t2', 't3'])
     expect(e.starts.map((s) => s.id)).toEqual(['t2'])
@@ -286,7 +278,7 @@ describe('a machine that does not answer is asked once, and its other tabs are k
     const e = env()
     e.machines.t2 = 'm1'; e.machines.t3 = 'm1'; e.machines.t4 = 'm1'; e.machines.t5 = 'm1'
     void e.runner.run({ ids: ids(5), front: 't1' })
-    e.setFront(SIZE)
+    e.measure()
     e.say('t1', 'ready')
     expect(e.starts.map((s) => s.id), 't2 asks the machine').toEqual(['t2'])
     e.say('t2', 'answered')
@@ -300,7 +292,7 @@ describe('a machine that does not answer is asked once, and its other tabs are k
     const e = env()
     for (const id of ids(12)) e.machines[id] = 'm1'
     void e.runner.run({ ids: ids(12), front: 't1' })
-    e.setFront(SIZE)
+    e.measure()
     vi.advanceTimersByTime(1_000)
     e.say('t1', first)
     vi.advanceTimersByTime(RESTORE_LIMITS.coverMs - 1_000 - 1)
@@ -315,7 +307,7 @@ describe('a machine that does not answer is asked once, and its other tabs are k
     const e = env()
     e.machines.t10 = 'm2'; e.machines.t11 = 'm2'
     void e.runner.run({ ids: ids(11), front: 't1' })
-    e.setFront(SIZE)
+    e.measure()
     vi.advanceTimersByTime(500)
     e.say('t1', 'ready')
     // Tabs of this computer that stay silent hold the places, so the machine\'s first tab is begun at 20.5 s and is still being asked at 30 s.
@@ -330,7 +322,7 @@ describe('a machine that does not answer is asked once, and its other tabs are k
     const e = env()
     e.machines.t2 = 'm1'; e.machines.t10 = 'm1'
     void e.runner.run({ ids: ids(11), front: 't1' })
-    e.setFront(SIZE)
+    e.measure()
     vi.advanceTimersByTime(500)
     e.say('t1', 'ready')
     // t2 is the machine's first ask, and it answers; t10 gets its place at 20.5 s and has 9.5 s when the cover ends.
@@ -345,7 +337,7 @@ describe('a machine that does not answer is asked once, and its other tabs are k
     const e = env()
     e.machines.t11 = 'm3'
     void e.runner.run({ ids: ids(11), front: 't1' })
-    e.setFront(SIZE)
+    e.measure()
     vi.advanceTimersByTime(500)
     e.say('t1', 'ready')
     // Tabs of this computer that stay silent hold the places for the whole 30 s, so the machine of t11 is never asked.
@@ -359,7 +351,7 @@ describe('a machine that does not answer is asked once, and its other tabs are k
     const e = env()
     e.machines.t1 = 'm1'; e.machines.t2 = 'm1'; e.machines.t3 = 'm2'
     void e.runner.run({ ids: ids(3), front: 't1' })
-    e.setFront(SIZE)
+    e.measure()
     expect(e.starts.map((s) => s.id)).toEqual(['t3'])
     vi.advanceTimersByTime(RESTORE_LIMITS.tabMs)
     expect(e.runner.view()?.chips.find((c) => c.id === 't2')).toMatchObject({ state: 'kept', word: 'No answer' })
@@ -372,7 +364,7 @@ describe('a session whose first click would ask the user is kept, and its start 
     e.asks.t2 = 'Choose account'
     e.asks.t3 = 'Confirm sign-in'
     void e.runner.run({ ids: ids(4), front: 't1' })
-    e.setFront(SIZE)
+    e.measure()
     expect(e.starts.map((s) => s.id)).toEqual(['t4'])
     const chips = e.runner.view()?.chips ?? []
     expect(chips.find((c) => c.id === 't2')).toMatchObject({ state: 'kept', word: 'Choose account' })
@@ -390,7 +382,7 @@ describe('a session whose first click would ask the user is kept, and its start 
   it('a dialog a started tab opened is read as an ask: the run lets go and cancels nothing', () => {
     const e = env()
     void e.runner.run({ ids: ids(3), front: 't1' })
-    e.setFront(SIZE)
+    e.measure()
     e.say('t2', { asks: 'Password sign-in' })
     expect(e.runner.view()?.chips.find((c) => c.id === 't2')).toMatchObject({ state: 'kept', word: 'Password sign-in' })
   })
@@ -410,7 +402,7 @@ describe('what the cover says: drawn after 300 ms, late after 5 s with nothing b
   it('a run that ends inside 300 ms is never drawn', () => {
     const e = env()
     void e.runner.run({ ids: ids(2), front: 't1' })
-    e.setFront(SIZE)
+    e.measure()
     e.say('t1', 'ready')
     e.say('t2', 'ready')
     vi.advanceTimersByTime(1_000)
@@ -453,7 +445,7 @@ describe('sleep: the time that passed asleep is given back once', () => {
   it('a wake does not make every session late: a clock that jumped an hour moves the limits by an hour, once', () => {
     const e = env()
     void e.runner.run({ ids: ids(3), front: 't1' })
-    e.setFront(SIZE)
+    e.measure()
     vi.advanceTimersByTime(2_000)
     // The computer sleeps: the clock moves, no timer fires.
     vi.setSystemTime(Date.now() + 3_600_000)
@@ -467,7 +459,7 @@ describe('sleep: the time that passed asleep is given back once', () => {
   it('a wake heard first through a store change, before any timer fires, is given back too, and once: the timer that follows adds nothing', () => {
     const e = env()
     void e.runner.run({ ids: ids(3), front: 't1' })
-    e.setFront(SIZE)
+    e.measure()
     vi.advanceTimersByTime(2_000)
     vi.setSystemTime(Date.now() + 3_600_000)
     // The first thing heard after the wake is a tab that came back, not the run's own timer.
@@ -484,7 +476,7 @@ describe('sleep: the time that passed asleep is given back once', () => {
   it('a second sleep gives back its own time, again once', () => {
     const e = env()
     void e.runner.run({ ids: ids(2), front: 't1' })
-    e.setFront(SIZE)
+    e.measure()
     for (let i = 0; i < 3; i++) {
       vi.setSystemTime(Date.now() + 600_000)
       vi.advanceTimersByTime(300)
@@ -498,7 +490,7 @@ describe('one run at a time, each ending once and leaving no timer', () => {
     const e = env()
     const ended = vi.fn()
     void e.runner.run({ ids: ids(3), front: 't1' }).then(ended)
-    e.setFront(SIZE)
+    e.measure()
     e.say('t1', 'ready'); e.say('t2', 'ready'); e.say('t3', { asks: 'Key passphrase' })
     await Promise.resolve()
     expect(ended).toHaveBeenCalledTimes(1)
@@ -521,11 +513,11 @@ describe('one run at a time, each ending once and leaving no timer', () => {
   it('after a crash: the kept ones, then a second run after Resume with the same order and limits', async () => {
     const e = env()
     const first = e.runner.run({ ids: ['a1', 'a2'], front: 'a1' })
-    e.setFront(SIZE, 'a1')
+    e.measure()
     e.say('a1', 'ready'); e.say('a2', 'ready')
     await first
     const second = e.runner.run({ ids: ['b1', 'b2', 'b3', 'b4'], front: 'b2' })
-    e.setFront(SIZE, 'b2')
+    e.measure()
     expect(e.starts.map((s) => s.id).slice(1), 'the same order: the front tab alone first, then tab order').toEqual(['b1', 'b3'])
     vi.advanceTimersByTime(RESTORE_LIMITS.tabMs)
     expect(e.runner.view()?.chips.filter((c) => c.state === 'kept').length).toBeGreaterThan(0)
@@ -537,9 +529,8 @@ describe('one run at a time, each ending once and leaving no timer', () => {
     const e = env()
     const first = e.runner.run({ ids: ids(5, 'a'), front: 'a1' })
     const second = e.runner.run({ ids: ids(5, 'b'), front: 'b1' })
-    e.setFront(SIZE, 'a1')
-    e.setFront(SIZE, 'b1')
-    expect(e.starts.map((s) => s.id), 'the first run starts its own; the second, whose front tab has its size already, waits').toEqual(['a2', 'a3'])
+    e.measure()
+    expect(e.starts.map((s) => s.id), 'the first run starts its own; the second waits').toEqual(['a2', 'a3'])
     expect(e.runner.view()?.total).toBe(5)
     for (const id of ids(5, 'a')) e.say(id, 'ready')
     await first
@@ -557,7 +548,7 @@ describe('while a machine\'s helper is being updated, the tab\'s own time does n
   it('it is not kept however long the update takes, and has its 10 s from the update\'s end', () => {
     const e = env()
     void e.runner.run({ ids: ids(2), front: 't1' })
-    e.setFront(SIZE)
+    e.measure()
     e.say('t2', 'updating')
     vi.advanceTimersByTime(20_000)
     expect(e.runner.view()?.chips.find((c) => c.id === 't2')).toMatchObject({ state: 'starting' })
@@ -571,7 +562,7 @@ describe('while a machine\'s helper is being updated, the tab\'s own time does n
   it('it holds none of the three places: the tabs behind it are begun', () => {
     const e = env()
     void e.runner.run({ ids: ids(5), front: 't1' })
-    e.setFront(SIZE)
+    e.measure()
     expect(e.starts.map((s) => s.id)).toEqual(['t2', 't3'])
     e.say('t2', 'updating')
     expect(e.starts.map((s) => s.id)).toEqual(['t2', 't3', 't4'])
@@ -584,7 +575,7 @@ describe('while a machine\'s helper is being updated, the tab\'s own time does n
     e.machines.t2 = 'box'
     e.machines.t3 = 'box'
     void e.runner.run({ ids: ids(3), front: 't1' })
-    e.setFront(SIZE)
+    e.measure()
     expect(e.starts.map((s) => s.id)).toEqual(['t2'])
     e.say('t2', 'updating')
     expect(e.starts.map((s) => s.id)).toEqual(['t2', 't3'])
@@ -595,7 +586,7 @@ describe('while a machine\'s helper is being updated, the tab\'s own time does n
     e.machines.t2 = 'box'
     e.machines.t3 = 'box'
     void e.runner.run({ ids: ids(3), front: 't1' })
-    e.setFront(SIZE)
+    e.measure()
     e.say('t2', 'updating')
     e.say('t3', 'updating')
     e.say('t2', 'unreached')
@@ -608,7 +599,7 @@ describe('while a machine\'s helper is being updated, the tab\'s own time does n
     e.machines.t2 = 'box'
     e.machines.t3 = 'box'
     const ended = e.runner.run({ ids: ids(3), front: 't1' })
-    e.setFront(SIZE)
+    e.measure()
     e.say('t1', 'ready')
     e.say('t2', 'updating')
     e.say('t3', 'updating')
@@ -620,7 +611,7 @@ describe('while a machine\'s helper is being updated, the tab\'s own time does n
   it('the cover still ends at 30 s: an update longer than that leaves a tab of this computer kept as Not ready', async () => {
     const e = env()
     const ended = e.runner.run({ ids: ids(2), front: 't1' })
-    e.setFront(SIZE)
+    e.measure()
     e.say('t1', 'ready')
     e.say('t2', 'updating')
     vi.advanceTimersByTime(30_000)

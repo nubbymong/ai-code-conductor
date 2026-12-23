@@ -145,11 +145,15 @@ describe('TerminalView writes to and sizes its terminal as this file replays it'
     const src = readFileSync(resolve(__dirname, '../../../src/renderer/components/TerminalView.tsx'), 'utf8').split(/\r?\n/)
     const sends = src
       .map((l, i) => ({ l: l.trim(), told: src[i - 1]?.includes('consoleRepaint?.noteResize()') === true }))
-      .filter((s) => s.l.includes('window.electronAPI.pty.resize('))
-    expect(sends).toHaveLength(6)
+      .filter((s) => s.l.includes('terminalSize.send('))
+    expect(sends).toHaveLength(4)
     expect(sends.filter((s) => !s.told).map((s) => s.l)).toEqual([
-      'try { window.electronAPI.pty.resize(sessionId, lastSentCols, lastSentRows) } catch { /* main gone */ }',
+      'try { terminalSize.send(sessionId, term.cols, term.rows) } catch { /* main gone */ }',
     ])
+    // Every other size goes through the rule of terminal sizes, which calls the view's `before` just before it sends one.
+    expect(src.join('\n')).toMatch(/before: \(\) => \{[\s\S]{0,800}?consoleRepaint\?\.noteResize\(\)\n {8}\},/)
+    const rule = readFileSync(resolve(__dirname, '../../../src/renderer/components/terminal/terminalSize.ts'), 'utf8').replace(/\r\n/g, '\n')
+    expect(rule).toContain('e.m.before?.()\n    send(id, term.cols, term.rows)')
     expect(src.join('\n')).toContain('if (consoleRepaint) consoleRepaint.write(`${line}\\r\\n`)')
   })
 })

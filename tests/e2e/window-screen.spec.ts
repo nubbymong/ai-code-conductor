@@ -14,7 +14,8 @@
  * The second part fills twelve plain terminals and changes the real resolution
  * twice (Windows only), with a CPU profile of the main process and of the page
  * and the freeze record's line of the change, printed and uploaded. It shows
- * what a change costs and that the record has its line. It does not show the
+ * what a change costs, that the record has its line, and that each change gives
+ * each terminal one width at most. It does not show the
  * putting back: when a resolution comes back, Windows puts the window back
  * itself.
  *
@@ -280,6 +281,22 @@ async function startMainProfile(): Promise<void> {
 const stopMainProfile = (): Promise<Profile> =>
   ctx!.app.evaluate(() => (globalThis as unknown as { __mainProfile: () => Promise<unknown> }).__mainProfile()) as Promise<Profile>
 
+/** Every size main is given from here on, the session's id and its columns, in order. */
+async function recordSizes(): Promise<void> {
+  await ctx!.app.evaluate(({ ipcMain }) => {
+    const all: Array<{ id: string; cols: number }> = []
+    ;(globalThis as unknown as { __screenSizes?: typeof all }).__screenSizes = all
+    ipcMain.on('pty:resize', (_e, id: string, cols: number) => { all.push({ id, cols }) })
+  })
+}
+
+const givenSizes = (): Promise<Array<{ id: string; cols: number }>> =>
+  ctx!.app.evaluate(() => [...((globalThis as unknown as { __screenSizes?: Array<{ id: string; cols: number }> }).__screenSizes ?? [])])
+
+/** The widths each terminal was given, in order, a repeat left out. */
+const widthsByTerminal = (all: Array<{ id: string; cols: number }>): Record<string, number[]> =>
+  Object.fromEntries(SESSION_IDS.map((id) => [id, all.filter((s) => s.id === id).map((s) => s.cols).filter((cols, i, list) => i === 0 || cols !== list[i - 1])]))
+
 /** The lines of the freeze record. */
 function freezeLines(): Array<Record<string, unknown>> {
   const file = path.join(ctx!.dataDir, 'debug', 'freezes.jsonl')
@@ -333,16 +350,21 @@ test.describe('twelve full terminals', () => {
     await cdp.send('Profiler.start')
     await startMainProfile()
 
+    await recordSizes()
     await startReading()
     setResolution(NARROW)
     await pause(8_000)
     expect(await primarySize(), 'premise: the screen did change').toEqual(NARROW)
     const narrow = await (await ctx!.app.browserWindow(page)).evaluate((w) => w.getBounds())
+    const atNarrow = await givenSizes()
     setResolution(WIDE)
     // Settled, put back, and the record's 10 s after it.
     await pause(20_000)
     expect(await primarySize(), 'premise: the screen did change back').toEqual(WIDE)
     say('twelve-terminals-events', await readLines())
+    const atWide = (await givenSizes()).slice(atNarrow.length)
+    const widths = { narrower: widthsByTerminal(atNarrow), wider: widthsByTerminal(atWide) }
+    say('twelve-terminals-widths', widths)
 
     const main = await stopMainProfile()
     const { profile } = (await cdp.send('Profiler.stop')) as unknown as { profile: Profile }
@@ -359,5 +381,10 @@ test.describe('twelve full terminals', () => {
       expect(Math.abs(ended[key] - left[key]), `the window is where it was left: ${key}`).toBeLessThanOrEqual(2)
     }
     expect(freezeLines().some((l) => l.kind === 'display'), 'the change wrote its line in the freeze record').toBe(true)
+    for (const [name, byTerminal] of Object.entries(widths)) {
+      for (const [id, given] of Object.entries(byTerminal)) {
+        expect(given.length, `${id}: at most one width for the screen ${name} (${given.join(', ')})`).toBeLessThanOrEqual(1)
+      }
+    }
   })
 })

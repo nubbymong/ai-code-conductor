@@ -295,6 +295,17 @@ describe('a tab hidden before its first fit starts its terminal at its own size'
     expect(spawnedSizes()).toEqual([[120, 30]])
   })
 
+  it('just before its program is started the rule is asked for its size, and it starts at that (#848)', async () => {
+    const { terminalSize } = await import('../../../src/renderer/components/terminal/terminalSize')
+    const asked = vi.spyOn(terminalSize, 'beforeStart').mockImplementation(() => { H.MockTerminal.last.cols = 77 })
+    mount()
+    await setUp()
+    await act(async () => { frame() })
+    expect(asked.mock.calls).toEqual([['s-1']])
+    expect(spawnedSizes()).toEqual([[77, 27]])
+    asked.mockRestore()
+  })
+
   it('a pane on screen spawns on its first fit frame, at once', async () => {
     mount()
     await setUp()
@@ -535,6 +546,24 @@ describe('a Restart while another pane is in front of the terminal starts at onc
     const covered = await loadCoveredPane().catch(() => null)
     const real = Element.prototype.getBoundingClientRect
     Element.prototype.getBoundingClientRect = laidOut
+    // The app's row (App.tsx) and a screen as wide as the terminal's columns, so the rule of terminal widths has its measure (#848). The fit
+    // here takes no scroll bar, the rule xterm's 14 px one: the pane's content is 824 + 14 px.
+    const { terminalSize } = await import('../../../src/renderer/components/terminal/terminalSize')
+    const appRow = document.createElement('div')
+    document.body.appendChild(appRow)
+    terminalSize.watchRow(appRow)
+    const laid = (name: string): string => (name === 'width' ? '838px' : name === 'height' ? '540px' : '0px')
+    const computed = vi.spyOn(window, 'getComputedStyle').mockImplementation(() => ({ getPropertyValue: laid }) as unknown as CSSStyleDeclaration)
+    const open = H.MockTerminal.prototype.open
+    H.MockTerminal.prototype.open = function (this: any, el: HTMLElement) {
+      open.call(this, el)
+      const screen = document.createElement('div')
+      screen.className = 'xterm-screen'
+      // The fit here sets cols itself, so the width is read, not set.
+      const term = this
+      Object.defineProperty(screen.style, 'width', { get: () => `${term.cols * 8}px` })
+      el.appendChild(screen)
+    }
     try {
       H.sessionState.sessions = [shellRecord('s-shown')]
       // On screen first, with its WebGL renderer: started at 103x27.
@@ -558,6 +587,10 @@ describe('a Restart while another pane is in front of the terminal starts at onc
       expect(pane.style.display).toBe('none')
     } finally {
       Element.prototype.getBoundingClientRect = real
+      H.MockTerminal.prototype.open = open
+      computed.mockRestore()
+      terminalSize.dispose()
+      appRow.remove()
     }
   })
 
