@@ -71,6 +71,12 @@ each machine you added. On Windows a registry key keeps the app's settings.
 - the list of your Claude and Codex accounts: the names, colours and groups
   you give them, which of them you linked as one person, and which account is
   the default and which the reviewer
+- one folder for each Claude account, in which Claude Code keeps that account's
+  sign-in. Beside it the app keeps a copy of the account's Claude Code identity
+  file (its email, name and Claude Code's own state), written without its token
+  fields, to show the account and to put it back after a sign-in to another
+  account inside one of its sessions. The app keeps no copy of the sign-in file
+  there; one that an earlier version kept is removed when the app starts
 - one sign-in folder for each Codex account you add (see "Codex accounts and
   sign-ins" below)
 - a small note for each Codex conversation you move to another Codex account
