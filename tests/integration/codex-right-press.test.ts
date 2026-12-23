@@ -371,6 +371,10 @@ describe.skipIf(!LIVE)(`the real Codex ${VERSION}: a right press on its own sele
       // provider. The first line is long, ordinary words: it is what the thread is titled after.
       const lead = 'sixty numbered lines follow this one long line of ordinary words, which is what the thread takes its title from'
       tui.write([lead, ...Array.from({ length: 60 }, (_, i) => `wheelrow${String(i).padStart(2, '0')}`)].join('\n'))
+      // On Windows Codex takes an Enter right behind fast typed text as a line break, and a slow runner's screen is still
+      // while nothing is drawn yet: the last line is waited for in the composer first, then the still screen.
+      const typed = await until(async () => ((await numbered(tui)).has('59') ? true : null), 20_000)
+      expect(typed, `the typed lines did not show in the composer: ${JSON.stringify((await tui.screen()).map((l) => l.text).filter((t) => t.trim() !== ''))}`).not.toBeNull()
       await settled(tui, 1_500, 20_000)
       tui.write('\r')
       const sent = await until(async () => {
