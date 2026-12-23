@@ -676,3 +676,32 @@ describe('a tab that waited before its program started (an account to choose)', 
     expect([two.term.cols, two.term.rows]).toEqual([cols(1300), 24])
   })
 })
+
+describe('a tab on screen with nothing it reads changed', () => {
+  it('is not fitted again, though the FitAddon now says a column less (the DOM cell moves with the columns)', async () => {
+    const [one] = await twoTabs()
+    one.fit.proposeDimensions = () => ({ cols: 237, rows: 27 })
+    sent.mockClear()
+    one.fits.mockClear()
+    await changed()
+    await changed()
+    expect([one.term.cols, one.fits.mock.calls.length]).toEqual([238, 0])
+    expect(sent).not.toHaveBeenCalled()
+    // Its pane taller, it is.
+    layout({ height: 560 })
+    await changed()
+    expect(one.fits.mock.calls.length).toBe(1)
+  })
+})
+
+describe('the size main was last told', () => {
+  it('is dropped at the close of its tab, and kept for a view that goes while its tab stays', async () => {
+    session('t1')
+    session('t2')
+    const [one, two] = await twoTabs()
+    useSessionStore.setState((s) => ({ sessions: s.sessions.filter((x) => x.id !== 't2') }))
+    two.remove()
+    one.remove()
+    expect([sizes.sent('t2'), sizes.sent('t1')]).toEqual([undefined, { cols: 238, rows: 27 }])
+  })
+})
