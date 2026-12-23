@@ -186,7 +186,7 @@ describe('removeSnapshotSignIns', () => {
     const own = path.join(homeDir, '.claude')
     try { fs.symlinkSync(own, path.join(initial, '.claude'), process.platform === 'win32' ? 'junction' : 'dir') }
     catch { return } // unprivileged link unavailable; skip
-    expect(await removeSnapshotSignIns(resourcesDir)).toEqual({ removed: 0, left: 0 })
+    expect(await removeSnapshotSignIns(resourcesDir)).toEqual({ removed: 0, rewritten: 0, left: 0 })
     expect(fs.existsSync(path.join(own, '.credentials.json'))).toBe(true)
   })
 })

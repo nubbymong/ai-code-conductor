@@ -514,8 +514,76 @@ describe('the one-time snapshot of this computer\'s settings holds no sign-in', 
     vi.spyOn(fs.promises, 'lstat').mockImplementation((async (p: fs.PathLike) => String(p) === linked
       ? { isDirectory: () => false, isFile: () => false, isSymbolicLink: () => true } as fs.Stats
       : real(p)) as typeof fs.promises.lstat)
-    expect(await removeSnapshotSignIns(resources())).toEqual({ removed: 0, left: 0 })
+    expect(await removeSnapshotSignIns(resources())).toEqual({ removed: 0, rewritten: 0, left: 0 })
     expect(fs.existsSync(signInOf('initial'))).toBe(true)
+  })
+
+  const identityOf = (name = 'initial'): string => path.join(snapshotDir(name), '.claude.json')
+  /** A snapshot whose identity file an earlier version took as Claude Code had it, token fields and all. */
+  function olderIdentityIn(name: string): string {
+    earlierSnapshot(name)
+    const text = JSON.stringify({ oauthAccount: { emailAddress: 'me@example.test' }, primaryApiKey: 'tok-old-key', projects: {} }, null, 2)
+    fs.writeFileSync(identityOf(name), text)
+    return text
+  }
+  const rewrite = (over: Partial<typeof here> = {}): ReturnType<typeof removeSnapshotSignIns> => removeSnapshotSignIns(resources(), { ...here, ...over })
+
+  it('the start writes an earlier snapshot\'s identity file again without its token fields, and nothing else of the snapshot changes', async () => {
+    olderIdentityIn('initial')
+    olderIdentityIn('initial.tmp')
+    const before = filesUnder(base)
+    expect(await rewrite()).toEqual({ removed: 2, rewritten: 2, left: 0 })
+    const after = filesUnder(base)
+    expect([...after.keys()].filter((k) => !before.has(k))).toEqual([])
+    expect([...after].filter(([k, v]) => v !== before.get(k)).map(([k]) => k).sort())
+      .toEqual(['initial', 'initial.tmp'].map((name) => `resources/claude-config-backups/${name}/.claude.json`).sort())
+    for (const name of ['initial', 'initial.tmp']) {
+      expect(JSON.parse(fs.readFileSync(identityOf(name), 'utf8'))).toEqual({ oauthAccount: { emailAddress: 'me@example.test' }, projects: {} })
+    }
+    // The next start finds nothing to do, and proves no folder for it.
+    const prove = vi.fn(async () => true)
+    expect(await rewrite({ prove })).toEqual({ removed: 0, rewritten: 0, left: 0 })
+    expect(prove).not.toHaveBeenCalled()
+  })
+
+  it('the calling thread writes nothing of the snapshot: its folder is proven first, then the text is handed to the save', async () => {
+    const planted = olderIdentityIn('initial')
+    const order: string[] = []
+    const saves: SaveRequest[] = []
+    await removeSnapshotSignIns(resources(), {
+      prove: async (dir: string) => { order.push(`prove ${dir}`); return true },
+      save: (r) => { order.push('save'); saves.push(r); return true },
+    })
+    expect(order).toEqual([`prove ${snapshotDir()}`, 'save'])
+    expect(fs.readFileSync(identityOf(), 'utf8')).toBe(planted)
+    expect(saves[0]).toMatchObject({ file: identityOf(), keep: false })
+    expect(saves[0].text).not.toContain('tok-')
+  })
+
+  it('a snapshot folder that cannot be shown owner-only is left for the next start, and counted', async () => {
+    const planted = olderIdentityIn('initial')
+    expect(await rewrite({ prove: async () => false })).toEqual({ removed: 1, rewritten: 0, left: 1 })
+    expect(fs.readFileSync(identityOf(), 'utf8')).toBe(planted)
+  })
+
+  it.each(['claude-config-backups', 'initial', '.claude.json'])('never through a link: with %s reading as one, the snapshot\'s identity file is not written', async (which) => {
+    const planted = olderIdentityIn('initial')
+    const linked = which === 'claude-config-backups' ? path.join(resources(), which) : which === 'initial' ? snapshotDir() : identityOf()
+    const real = fs.promises.lstat.bind(fs.promises)
+    // Simulated by what lstat reports, as above.
+    vi.spyOn(fs.promises, 'lstat').mockImplementation((async (p: fs.PathLike) => String(p) === linked
+      ? { isDirectory: () => false, isFile: () => false, isSymbolicLink: () => true } as fs.Stats
+      : real(p)) as typeof fs.promises.lstat)
+    const prove = vi.fn(async () => true)
+    // With the link at the identity file alone, the sign-in file beside it still goes.
+    expect(await rewrite({ prove })).toEqual({ removed: which === '.claude.json' ? 1 : 0, rewritten: 0, left: 0 })
+    expect(prove).not.toHaveBeenCalled()
+    expect(fs.readFileSync(identityOf(), 'utf8')).toBe(planted)
+  })
+
+  it('the start counts the snapshot\'s rewrite with the rest', async () => {
+    olderIdentityIn('initial')
+    expect(await profiles.removeStoredSignInCopies({ alsoRemove: () => removeSnapshotSignIns(resources(), here) })).toEqual({ removed: 1, rewritten: 1, left: 0 })
   })
 })
 

@@ -150,6 +150,7 @@ import {
 import type { SaveRequest } from '../../src/main/offthread-save'
 import { runFileJob } from '../helpers/in-process-file-threads'
 import * as identity from '../../src/main/claude-account-identity'
+import { removeSnapshotSignIns } from '../../src/main/claude-backup'
 
 const TEN_MINUTES = 10 * 60 * 1000
 const savedDomain = process.env.USERDOMAIN
@@ -601,6 +602,23 @@ describe('the real backup after a rotation', () => {
       for (const file of files) expect(jsonAt(file)).toEqual({ oauthAccount: { emailAddress: 'a@example.test' }, mark: 'older' })
       expect(h.calls.filter((c) => c.kind === 'sync'), 'no icacls on the main thread').toEqual([])
       expect([...saves].sort()).toEqual([...files].sort())
+    })
+
+    // Mutations to prove this can fail: the snapshot's own proof answers true and proves nothing; its own save
+    // writes nothing.
+    it('the identity file of an earlier snapshot is written again the same way: by the file thread, with no program start on the main thread', async () => {
+      const resources = path.join(base, 'resources')
+      const file = path.join(resources, 'claude-config-backups', 'initial', '.claude.json')
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, JSON.stringify({ oauthAccount: { emailAddress: 'a@example.test' }, primaryApiKey: 'made-up-key' }))
+      _resetAclStateForTest()
+      h.calls.length = 0
+
+      await expect(removeSnapshotSignIns(resources)).resolves.toEqual({ removed: 0, rewritten: 1, left: 0 })
+
+      expect(jsonAt(file)).toEqual({ oauthAccount: { emailAddress: 'a@example.test' } })
+      expect(h.calls.filter((c) => c.kind === 'sync'), 'no icacls on the main thread').toEqual([])
+      expect(saves).toEqual([file])
     })
 
     // Mutation to prove this can fail: write what the first read gave.
