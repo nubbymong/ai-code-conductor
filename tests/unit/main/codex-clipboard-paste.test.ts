@@ -68,6 +68,9 @@ interface SimOptions {
   queueHint?: boolean
   /** A trust prompt comes up this long after the key. */
   promptAfterKeyMs?: number
+  /** #868: every read after the key shows a screen Codex has half drawn (its
+   *  last sent message, no footer). */
+  halfAfterKey?: boolean
   /** How long typed text (not the key) takes to draw; default drawMs. */
   textDrawMs?: number
   /** A trust prompt comes up this long after typed text (not the key). */
@@ -108,6 +111,7 @@ function sim(opts: SimOptions = {}) {
   const readScreen = (): Line[] => {
     draw()
     const head = [plain('  Tip: New Build faster with Codex.')]
+    if (opts.halfAfterKey && writes.length > 0) return [...head, plain(''), plain(`${P} carry on please`), plain('')]
     if (t >= promptFrom) return [...head, plain('  Do you trust the contents of this directory?'), plain(`${P} 1. Yes, continue`), plain('  Press enter to continue')]
     const busy = (opts.busyUntil ?? 0) > t
     const shown = (opts.typedUntil ?? 0) > t ? 'half a thought' : text.replace(/\s+$/, '')
@@ -284,6 +288,14 @@ describe('a press in the terminal (the user is writing)', () => {
     const s = sim({ promptAfterKeyMs: 50, typed: 'look ' })
     expect(await pasteClipboardIntoCodexComposer(ESC_V, null, s.deps, OPTS)).toEqual({ outcome: 'prompt-on-screen' })
     expect(datas(s.writes)).toEqual([ESC_V])
+  })
+})
+
+describe('#868: a screen Codex has half drawn when the wait for the picture ends', () => {
+  it.each([['with a sentence', SENTENCE, 'sentence-not-sent'], ['a press in the terminal', null, 'placeholder']] as const)('%s: it is no prompt to tell by, so the picture is not said to be missing', async (_name, sentence, outcome) => {
+    const s = sim({ halfAfterKey: true })
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, sentence, s.deps, { readyWaitMs: 5_000, placeholderWaitMs: 1_000 })).toEqual({ outcome })
+    expect(s.writes.map((w) => w.data)).toEqual([ESC_V])
   })
 })
 

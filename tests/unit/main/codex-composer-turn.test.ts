@@ -60,8 +60,9 @@ interface Options {
   stallsAfterAKey?: boolean
   /** #868: the reads numbered `from` to `to` after write `write` (from 1) show
    *  a screen Codex has half drawn: no box and no footer, and last a row of the
-   *  history with the prompt glyph (a windows-2025 run of the real CLI). */
-  half?: { write: number; from: number; to: number }
+   *  history with the prompt glyph (a windows-2025 run of the real CLI).
+   *  `rows`: that screen, where it is not HALF. */
+  half?: { write: number; from: number; to: number; rows?: ScreenLine[] }
   /** #864: how long Codex takes to draw a write past 1,000 characters. */
   longDrawMs?: number
   /** How long Codex takes to act on the app's Backspace sent on its own. */
@@ -100,7 +101,7 @@ function codex(o: Options = {}) {
     settle()
     if (o.half && writes.length === o.half.write + 1) {
       halfReads++
-      if (halfReads >= o.half.from && halfReads <= o.half.to) return HALF
+      if (halfReads >= o.half.from && halfReads <= o.half.to) return o.half.rows ?? HALF
     }
     const head = [plain('  p11 reply')]
     if (question) {
@@ -525,6 +526,35 @@ describe('#868: a screen Codex has only half drawn says nothing about what the b
     expect(await take(s)).toEqual({ delivered: true })
     expect(s.writes).toEqual(['/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`, SEND])
     expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
+  })
+
+  // Two half screens seen on macOS: the banner box, the tip and the last message sent, its blank rows round it.
+  const bar = String.fromCharCode(0x2502)
+  const rule = (left: number, right: number): string => `${String.fromCharCode(left)}${String.fromCharCode(0x2500).repeat(44)}${String.fromCharCode(right)}`
+  const seen = (version: string, tip: string): ScreenLine[] => [
+    rule(0x256d, 0x256e),
+    `${bar} >_ OpenAI Codex (v${version})                   ${bar}`,
+    `${bar}                                            ${bar}`,
+    `${bar} model:     gpt-5.5   /model to change      ${bar}`,
+    `${bar} directory: /tmp/work                       ${bar}`,
+    rule(0x2570, 0x256f),
+    '', `  Tip: ${tip}`, '', `${P} p11 probe hold-command-text-1 go`, '',
+  ].map(plain)
+
+  it('the screen 0.155.1 showed between the "/" and its read: the text goes, and no "/" is left', async () => {
+    const rows = seen('0.155.1', "New Build faster with the Desktop app. Run 'codex app' or visit https://chatgpt.com/codex")
+    const s = codex({ half: { write: 0, from: 1, to: 2, rows } })
+    expect(await take(s)).toEqual({ delivered: true })
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
+    expect(s.composer).toBe('')
+  })
+
+  it('the screen 0.153.4 showed between the text and its Enter: the Enter goes, and no text is left', async () => {
+    const rows = seen('0.153.4', 'Use /status to see the current model, approvals, and token usage.')
+    const s = codex({ half: { write: 1, from: 1, to: 2, rows } })
+    expect(await take(s)).toEqual({ delivered: true })
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
+    expect(s.composer).toBe('')
   })
 
   it('for good after the text: no Enter, nothing is erased unread, and it is not said the user typed', async () => {
