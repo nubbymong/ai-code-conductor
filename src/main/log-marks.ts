@@ -1,7 +1,16 @@
 // 2.1.3-beta.43 (#849): what happened since the last reading of the minute line
 // (log-minute.ts): a count for each kind, so a step in the figures can be read
 // beside what was done. A closed list of kinds; a detail is a number or a word
-// of a closed list, never a text of anybody's.
+// of a closed list, never a text of anybody's. Each kind is marked where it is
+// known (the doors below); compaction, an account switch, a sign-in or
+// sign-out, a change of displays and the lock also write a line of their own.
+//
+// Imports nothing of Electron: index.ts hands in the events and the lists.
+
+import type { HookEvent } from '../shared/hook-types'
+import { APP_PAGES } from '../shared/log-marks'
+import { logInfo } from './debug-logger'
+import { startedOnOtherAccount } from './log-facts'
 
 /** The kinds. A kind with a `count` is written with how often; the others by what they say, once. */
 export type MarkKind =
@@ -61,8 +70,133 @@ export function windowStateNow(): WindowState {
   return windowState ?? 'hidden'
 }
 
+// ── The doors ───────────────────────────────────────────────────────────────
+
+/** Compaction: SessionStart that says its source is a compaction, from any assistant, here or on another machine.
+ *  Returns the unsubscribe. */
+export function watchHookMarks(subscribe: (consumer: (e: HookEvent) => void) => () => void): () => void {
+  return subscribe((e) => {
+    if (e.event !== 'SessionStart' || (e.payload as { source?: unknown } | undefined)?.source !== 'compact') return
+    mark('compaction')
+    logInfo(`[hooks] ${e.sessionId}: the conversation was compacted`)
+  })
+}
+
+/** pty:spawn started the tab: an account switch is a start on another account than its last one (log-facts.ts). */
+export function noteTabStarted(tab: unknown): void {
+  if (typeof tab !== 'string' || !startedOnOtherAccount(tab)) return
+  mark('account switch')
+  logInfo(`[accounts] ${tab}: a start on another account`)
+}
+
+/** Who is signed in, as the accounts service last said; null until it had a list. */
+let signedIn: Set<string> | null = null
+
+/** The accounts as they are now: a sign-in and a sign-out each once. A state that says neither (a check under way)
+ *  changes nothing. */
+export function noteSignedIn(accounts: ReadonlyArray<{ id: string; lastKnownAuthState: string }>): void {
+  if (signedIn === null) {
+    // The first list that was read is where the comparison starts.
+    if (accounts.length > 0) signedIn = new Set(accounts.filter((a) => a.lastKnownAuthState === 'signed-in').map((a) => a.id))
+    return
+  }
+  const here = new Set<string>()
+  const now = signedIn
+  const signedOut = (id: string): void => {
+    now.delete(id)
+    mark('sign-out')
+    logInfo(`[accounts] ${id}: signed out`)
+  }
+  for (const a of accounts) {
+    here.add(a.id)
+    if (a.lastKnownAuthState === 'signed-in' && !now.has(a.id)) {
+      now.add(a.id)
+      mark('sign-in')
+      logInfo(`[accounts] ${a.id}: signed in`)
+    } else if ((a.lastKnownAuthState === 'signed-out' || a.lastKnownAuthState === 'expired') && now.has(a.id)) signedOut(a.id)
+  }
+  for (const id of [...now]) if (!here.has(id)) signedOut(id)
+}
+
+/** Hear every change of the accounts (the accounts service's own listeners). */
+export function watchSignIns(service: { subscribe(listener: () => void): unknown; snapshot(): { accounts: ReadonlyArray<{ id: string; lastKnownAuthState: string }> } }): void {
+  const compare = (): void => { try { noteSignedIn(service.snapshot().accounts) } catch { /* never stops the accounts */ } }
+  service.subscribe(compare)
+  compare()
+}
+
+/** A screen as far as a mark says it: its size and its scale. */
+export interface MarkDisplay { size: { width: number; height: number }; scaleFactor: number }
+/** Displays are marked once this long went by with no display event. */
+const DISPLAY_QUIET_MS = 1_500
+let readDisplays: (() => readonly MarkDisplay[]) | null = null
+/** The displays of the last mark: their sizes, sorted. */
+let seenDisplays: string[] | null = null
+let displayTimer: ReturnType<typeof setTimeout> | null = null
+
+function displaySizes(): string[] | null {
+  try {
+    return readDisplays ? readDisplays().map((d) => `${d.size.width}x${d.size.height}@${d.scaleFactor}`).sort() : null
+  } catch { return null }
+}
+
+export function watchDisplays(read: () => readonly MarkDisplay[]): void {
+  readDisplays = read
+  seenDisplays = displaySizes()
+}
+
+/** A display came, went or changed (window-home.ts hands each event on): looked at after a quiet. */
+export function noteDisplayEvent(): void {
+  if (displayTimer) clearTimeout(displayTimer)
+  displayTimer = setTimeout(() => {
+    displayTimer = null
+    const now = displaySizes()
+    if (!now) return
+    const was = seenDisplays
+    seenDisplays = now
+    if (!was || was.join() === now.join()) return
+    const what = was.length !== now.length ? `${was.length} to ${now.length}` : `${now.length}, other sizes`
+    mark('display', what)
+    logInfo(`[window] display ${what}`)
+  }, DISPLAY_QUIET_MS)
+  displayTimer.unref?.()
+}
+
+/** The computer locked and unlocked (Windows and macOS tell; Linux does not). */
+export function watchLock(power: { on(event: 'lock-screen' | 'unlock-screen', listener: () => void): unknown }): void {
+  power.on('lock-screen', () => { mark('locked'); logInfo('[main] the computer was locked') })
+  power.on('unlock-screen', () => { mark('unlocked'); logInfo('[main] the computer was unlocked') })
+}
+
+// ── What only the window knows (log:mark) ───────────────────────────────────
+
+const PAGES: ReadonlySet<string> = new Set(APP_PAGES)
+const PASTE_KB_MAX = 1_000_000
+/** The most marks a second the window is heard. */
+const WINDOW_PER_SECOND = 20
+let secondFrom = 0
+let inSecond = 0
+
+/** A mark the app's own window sent (ipc/debug-handlers.ts checks the sender): a kind of the closed list with a
+ *  number or a page's id, at most 20 a second. Anything else is dropped without a word. */
+export function noteWindowMark(kind: unknown, detail: unknown): void {
+  const at = Date.now()
+  if (at - secondFrom >= 1_000 || at < secondFrom) { secondFrom = at; inSecond = 0 }
+  if (++inSecond > WINDOW_PER_SECOND) return
+  if (kind === 'paste' && typeof detail === 'number' && Number.isInteger(detail) && detail >= 0 && detail <= PASTE_KB_MAX) mark('paste', detail)
+  else if (kind === 'canvas' && detail === 1) mark('canvas')
+  else if (kind === 'page' && typeof detail === 'string' && PAGES.has(detail)) mark('page', detail)
+}
+
 /** Test seam. */
 export function _resetLogMarksForTest(): void {
   marks.clear()
   windowState = null
+  signedIn = null
+  readDisplays = null
+  seenDisplays = null
+  if (displayTimer) clearTimeout(displayTimer)
+  displayTimer = null
+  secondFrom = 0
+  inSecond = 0
 }

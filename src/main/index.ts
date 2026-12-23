@@ -146,12 +146,14 @@ import { instanceRecordPath } from './session-helper/install'
 import { startFreezeRecord, stopFreezeRecord, freezesToday, noteSystemSleep, noteDisplayChange, noteDisplayAfterInput } from './freeze-record'
 import { startFreezeWeek, freezeWeekNow, noteFreezeForWeek, noteHourlyProcs } from './freeze-week'
 import { minuteCounts, startLogMinute, workerNamesByPid } from './log-minute'
-import { noteWindowState, windowStateOf } from './log-marks'
+import { noteDisplayEvent, noteWindowState, watchDisplays, watchHookMarks, watchLock, watchSignIns, windowStateOf } from './log-marks'
+import { workAtWork } from './background-context'
 import { runningIds } from './sessions/session-directory'
 import { readPoolWatch } from './poolwatch-read'
 import { HooksGateway } from './hooks/hooks-gateway'
 import { setGateway, getGateway, onGateway } from './hooks'
 import { startSessionSignals, onHookEvent, transcriptPath } from './session-signals'
+import { hooksHeard } from './session-signals/hooks'
 import { ServiceSupervisor } from './services/service-supervisor'
 import { forkHooksChild } from './services/fork-hooks-child'
 import { start as startLoopStallMonitor, stop as stopLoopStallMonitor } from './services/loop-stall-monitor'
@@ -508,6 +510,7 @@ function createWindow(): void {
     willResizeIsUsers: process.platform !== 'darwin',
     record: { changeStarted: () => noteDisplayChange('started'), changeSettled: () => noteDisplayChange('settled'), displayAfterInput: noteDisplayAfterInput },
     log: logInfo,
+    onDisplayEvent: noteDisplayEvent,
   })
   // 2.1.3-beta.42 (REACH41 PR 5): the window coming to the front is main's own event, and it looks at the left-running cards when the
   // rule says so (cards-note.ts); the window sends nothing for it.
@@ -741,6 +744,9 @@ if (!gotTheLock) {
         legacyRecordInUse: (id, legacyId) => id === 'claude' && sessionsOnProfile(legacyId).length > 0,
       })
       getAccountsService()?.subscribe(logNamesChanged)
+      // #849: a sign-in and a sign-out are marks of the app log's minute line.
+      const signIns = getAccountsService()
+      if (signIns) watchSignIns(signIns)
       // A resources directory chosen after start (first-run setup) moves the
       // registry with it before anything reads or reconciles it.
       onResourcesDirectoryChanged((dir) => { void followResourcesDirectory(dir) })
@@ -1506,10 +1512,14 @@ if (!gotTheLock) {
         ownPrivateKb: async () => (await process.getProcessMemoryInfo()).private,
         heapBytes: () => process.memoryUsage().heapUsed,
         workers: () => workerNamesByPid(serviceRegistry.snapshot().services),
-        counts: () => minuteCounts(runningIds(), () => false, () => ({ agents: 0, workflows: 0 })),
+        counts: () => minuteCounts(runningIds(), hooksHeard, workAtWork),
         hour: noteHourlyProcs,
         startedAt: Date.now() - Math.round(process.uptime() * 1000),
       })
+      // What happened between two readings, each counted where it is known (log-marks.ts).
+      watchHookMarks(onHookEvent)
+      watchDisplays(() => screen.getAllDisplays())
+      watchLock(powerMonitor)
     } catch (err) { logWarn('[minute] the reading did not start:', err) }
     // 2.1.3-beta.34 (freeze tracking), 2.1.3-beta.37 (crash recovery phase 1):
     // every build, never in a test (CCC_E2E_WATCHDOG=1 runs it in an e2e

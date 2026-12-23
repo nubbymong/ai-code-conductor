@@ -7,6 +7,7 @@ import { useCanvasReviewStore } from '../stores/canvasReviewStore'
 import { useCanvasTotalsStore } from '../stores/canvasTotalsStore'
 import { useCanvasQueue, useCanvasResumables } from '../lib/canvasQueue'
 import { trackUsage } from '../stores/tipsStore'
+import { logCanvasOpened } from '../utils/logMarks'
 import CanvasQueuePopover from './CanvasQueuePopover'
 
 interface Props {
@@ -103,7 +104,7 @@ export default function AgentCanvasButton({ sessionId }: Props) {
           // Recorded on OPEN only: closing the pane is not discovering it, and a
           // toggle that recorded both would make the count meaningless. This is
           // what retires the canvas tip and unlocks the plan-mode one.
-          if (!isOpen) trackUsage('canvas.opened')
+          if (!isOpen) { trackUsage('canvas.opened'); logCanvasOpened() }
           // One session surface at a time: opening the canvas closes the
           // browser/logs; clicking it while open returns to the terminal.
           toggleAltPane(sessionId, 'canvas')

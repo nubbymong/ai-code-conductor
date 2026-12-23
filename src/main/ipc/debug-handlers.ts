@@ -1,13 +1,15 @@
 import { ipcMain, shell } from 'electron'
 import type { BrowserWindow } from 'electron'
 import { getLogDir, logInfo } from '../debug-logger'
+import { noteWindowMark } from '../log-marks'
 import { IPC } from '../../shared/ipc-channels'
 import { appWindowSender } from './trusted-sender'
 import { listAccountLogFolders, openAccountLogFolder, realAccountFileFs } from '../account-folders'
 import type { AccountFoldersSource, LogFolderDeps } from '../account-folders'
 
 /** Settings, App log, "Open logs folder": the folder app.log is in. Answers only the app's own window,
- *  its main frame, and takes no argument: main names the folder. */
+ *  its main frame, and takes no argument: main names the folder. And log:mark (#849): what only the window
+ *  knows for the minute line, from the same window alone; log-marks.ts checks the rest. */
 export function registerDebugHandlers(getWindow: () => BrowserWindow | null): void {
   const trusted = appWindowSender(getWindow)
   ipcMain.handle(IPC.DEBUG_OPEN_FOLDER, async (e) => {
@@ -16,6 +18,7 @@ export function registerDebugHandlers(getWindow: () => BrowserWindow | null): vo
     shell.openPath(dir)
     return dir
   })
+  ipcMain.on(IPC.LOG_MARK, (e, kind: unknown, detail: unknown) => { if (trusted(e)) noteWindowMark(kind, detail) })
 }
 
 /**

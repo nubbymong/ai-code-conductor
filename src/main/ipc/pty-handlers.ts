@@ -31,6 +31,7 @@ import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
 import { forgetCanvasMarkers } from '../canvas/canvas-marker-delivery'
 import { logInfo } from '../debug-logger'
 import { forStart } from '../log-scope'
+import { noteTabStarted } from '../log-marks'
 import type { StartAsked } from '../log-facts'
 import { loadCredential } from '../credential-store'
 import { readConfig } from '../config-manager'
@@ -1898,6 +1899,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // S34: only a spawn pty-manager took says
       // its saved arguments were left out.
       const result = await spawnSession(sessionId, claim, options)
+      // #849: a start on another account than the tab's last one is a mark, with a line of its own.
+      noteTabStarted(sessionId)
       return withKeptAtStart(withWithoutAppTools(withExtraArgsLeftOut(result, claim.spawnCalled ? claim.extraArgsLeftOut : undefined), claim.spawnCalled === true && claim.withoutAppTools === true), claim.spawnCalled === true && claim.keptAtStart === true)
     } finally {
       // P3.13 (round 3): a ticket still pending now belongs to a spawn that

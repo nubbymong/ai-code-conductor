@@ -92,6 +92,8 @@ export interface WindowHomeDeps {
   willResizeIsUsers: boolean
   record?: HomeRecord
   log?: (line: string) => void
+  /** Each display event as the system sends it, before anything is made of it (the app log's marks, log-marks.ts). */
+  onDisplayEvent?: () => void
 }
 
 export interface WindowHome {
@@ -491,6 +493,7 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
   // ── What the system says ──────────────────────────────────────────────────
 
   function onDisplay(_event: unknown, _display: unknown, changed?: string[]): void {
+    try { deps.onDisplayEvent?.() } catch { /* never stops the window's own screen */ }
     // A taskbar or a dock that moves changes the work area alone: no screen went or came.
     if (changed && changed.length > 0 && changed.every((c) => c === 'workArea')) return
     begin(true)

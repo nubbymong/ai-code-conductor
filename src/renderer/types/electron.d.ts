@@ -499,6 +499,10 @@ export interface ElectronAPI {
     get: (sessionId: string) => Promise<{ email: string; colourKey: string } | null>
     onUpdate: (callback: (data: { sessionId: string; email: string; colourKey: string }) => void) => () => void
   }
+  /** #849: what only the window knows for the app log's minute line; one way, nothing answered. */
+  log: {
+    mark: (kind: import('../../shared/log-marks').WindowMarkKind, detail: number | string) => void
+  }
   debug: {
     openFolder: () => Promise<string>
     /** WP2 PR 4 (P4.4): each provider account's log folders, by kind; never paths. */

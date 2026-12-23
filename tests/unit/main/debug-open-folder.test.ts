@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 const handlers = new Map<string, (e: unknown, ...args: unknown[]) => Promise<unknown>>()
 const openPath = vi.fn(async (_path: string) => '')
 vi.mock('electron', () => ({
-  ipcMain: { handle: vi.fn((channel: string, fn: (e: unknown, ...a: unknown[]) => Promise<unknown>) => { handlers.set(channel, fn) }) },
+  ipcMain: { handle: vi.fn((channel: string, fn: (e: unknown, ...a: unknown[]) => Promise<unknown>) => { handlers.set(channel, fn) }), on: vi.fn() },
   shell: { openPath: (path: string) => openPath(path) },
 }))
 vi.mock('../../../src/main/debug-logger', () => ({ getLogDir: () => 'the-logs-folder', logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))

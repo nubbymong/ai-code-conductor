@@ -109,10 +109,13 @@ describe('account switch: a start on another account than the tab\'s last one', 
   const TAB = 'bbbbbbbbbbbbbbbbbbbbbbbb'
   it('counts and says it; the same account again does not', () => {
     openSession(TAB)
-    const start = (id: string) => { setAccount(TAB, { provider: 'claude', id }); noteStart(TAB, {}); noteTabStarted(TAB) }
+    const start = (id: string) => { noteStart(TAB, {}); setAccount(TAB, { provider: 'claude', id }); noteTabStarted(TAB) }
     start('profile-one')
     start('profile-one')
     start('profile-two')
+    // A start whose account is told with it, and written nowhere yet.
+    noteStart(TAB, { account: 'profile-two' })
+    noteTabStarted(TAB)
     expect(takeMarks()).toEqual(['account switch 1'])
     expect(said()).toEqual([`[accounts] ${TAB}: a start on another account`])
   })

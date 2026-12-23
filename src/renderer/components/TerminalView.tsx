@@ -72,6 +72,7 @@ import { createSpawnExitHold, processExitLine, type SpawnExitHold, type SpawnOut
 import { useProviderAccountsStore, providerView, accountDisplayName } from '../stores/providerAccountsStore'
 import { useLaunchAckStore, consumeLaunchAcknowledgement } from '../stores/launchAckStore'
 import { stripCursorSequences } from '../utils/terminalFormatting'
+import { markTextPaste } from '../utils/logMarks'
 import { isControlReportOnly, resolveContextMenuIntent, contextMenuClickRow, mouseDownKeepsSelection, blindPasteNeedsMenu, sanitizeClipboardForPaste, sanitizePasteIntoTerminal, isMouseTracking, isOrdinaryEditable, programPress, pressIsTheApps, hasHighlight, watchProgramCopy, PROGRAM_COPY_WAIT_MS, selectKey, pressGoesToProgram, type ProgramPress, type PressScreen } from '../utils/terminalInput'
 import { tryGetRendererProvider } from '../providers/core'
 import { readProgramCopy, programCopyAllowed, isProgramCopyKey } from '../../shared/program-clipboard'
@@ -2464,7 +2465,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             const t = overTerm() ?? term
             return t ? copySelection(t, copyWrapOf(shellOnly, provider)) : ''
           },
-          paste: (text) => term?.paste(text),
+          paste: (text) => { term?.paste(text); markTextPaste(text) },
           clearSelection: () => (overTerm() ?? term)?.clearSelection(),
         },
         isActive: () => isActiveRef.current,
@@ -2583,6 +2584,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             return
           }
           term.paste(text)
+          markTextPaste(text)
           return
         }
         // action === 'menu'
@@ -2807,6 +2809,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       usePasteHintStore.getState().show(sessionId, 'Nothing to paste — clipboard has no text')
     } else {
       term?.paste(text)
+      markTextPaste(text)
     }
     term?.focus()
   }

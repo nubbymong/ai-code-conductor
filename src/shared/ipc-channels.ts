@@ -131,6 +131,7 @@ export const IPC = {
 
   // Debug
   DEBUG_OPEN_FOLDER: 'debug:openFolder',
+  LOG_MARK: 'log:mark',                                         // renderer -> main: (kind, number or page id), one way (#849)
   // WP2 PR 4 (P4.4, row 56): a provider account's own log folders, beside the
   // app's "Open logs folder". Keyed by account id: main resolves every folder
   // (the account's log folder, and the one its settings name when they name

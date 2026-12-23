@@ -18,6 +18,7 @@ import {
   noteBackgroundToolStart,
   noteBackgroundToolStop,
   noteTurnEnd,
+  noteWorkEvent,
   isBackgroundContext,
 } from './background-context'
 
@@ -65,6 +66,8 @@ function transcriptOf(e: HookEvent): string | undefined {
 }
 
 function track(e: HookEvent): void {
+  // #849: the agents and workflows at work, for the app log's minute line.
+  noteWorkEvent(e)
   // Background-context lifecycle (see background-context.ts): anchor the main
   // transcript at SessionStart, bracket subagent/workflow-agent execution with
   // SubagentStart/Stop. These carry no effort we want to push.

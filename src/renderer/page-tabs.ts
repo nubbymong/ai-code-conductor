@@ -1,4 +1,5 @@
 import type { ViewType } from './types/views'
+import { APP_PAGES } from '../shared/log-marks'
 
 /**
  * The page tab and its pins (2.1.3-beta.40, One page tab).
@@ -39,7 +40,7 @@ export const NO_PAGE_TABS: PageTabs = { page: null, pinned: [] }
  * top of the page they are looking at. Closed against ViewType by
  * page-tabs-model.test.ts (a view added there with no place here fails).
  */
-export const PAGE_ORDER: readonly PageView[] = ['cloud-agents', 'logs', 'settings', 'insights', 'tokenomics', 'machines', 'vision', 'memory', 'accounts', 'help']
+export const PAGE_ORDER: readonly PageView[] = APP_PAGES
 
 export type PageTabsAction =
   /**
