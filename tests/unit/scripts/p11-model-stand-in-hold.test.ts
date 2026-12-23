@@ -224,8 +224,9 @@ describe('a request that carries its tools in its input', () => {
     expect(request.toolNames).toEqual(['exec_command', 'request_user_input', 'update_plan', 'mcp__p11tool:p11_touch', 'create_goal'])
     expect(stand.release('hold-lite-1', 'goal')).toBe(true)
     await turn.finished
-    const call = /"name":"create_goal","arguments":"(.*?)"}/.exec(turn.text())
-    expect(call).not.toBeNull()
-    expect(JSON.parse(JSON.parse(`"${call![1]}"`))).toEqual({ objective: 'p11 keep the notes short' })
+    const done = turn.text().split('\n').filter((l) => l.startsWith('data: ')).map((l) => JSON.parse(l.slice(6)) as { type: string; item?: { type: string; name?: string; arguments?: string } })
+      .find((d) => d.type === 'response.output_item.done' && d.item?.type === 'function_call')
+    expect(done?.item?.name).toBe('create_goal')
+    expect(JSON.parse(done!.item!.arguments!)).toEqual({ objective: 'p11 keep the notes short' })
   })
 })

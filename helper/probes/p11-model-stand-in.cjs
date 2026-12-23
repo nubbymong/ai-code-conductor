@@ -25,7 +25,7 @@
 // tool of the test's own tool server, p11_touch, which has no annotations
 // (helper/probes/p11-tool-server.cjs); `question`, request_user_input with two
 // choices (Codex offers it in Plan mode); `plan`, update_plan, which needs no
-// approval. A held response the CLI closes itself is told as `held-closed`.
+// approval; `goal`, create_goal (a goal of the conversation's). A held response the CLI closes itself is told as `held-closed`.
 // With keepUserTexts, a request's event also carries every user item's text,
 // whole (`userTexts`), so a test can count what was sent, the reasoning effort
 // it asked for (`effort`), the tools it lists (`toolNames`) and the calls
@@ -202,9 +202,15 @@ function readResponses(body) {
   return { images, run: named ? named.run : null, text: named ? named.text : null };
 }
 
+/** A request's tools: at the top, and those a Responses request carries in an `additional_tools` input item (gpt-6 models). */
+function toolsOf(body) {
+  const input = Array.isArray(body && body.input) ? body.input : [];
+  return [...(Array.isArray(body && body.tools) ? body.tools : []), ...input.flatMap((it) => (it && it.type === 'additional_tools' && Array.isArray(it.tools) ? it.tools : []))];
+}
+
 /** The tools a request lists, by name (a namespace's with it), and one with no name by its type (keepUserTexts). */
 function toolNamesOf(body) {
-  return (Array.isArray(body && body.tools) ? body.tools : []).flatMap((t) => {
+  return toolsOf(body).flatMap((t) => {
     if (!t) return [];
     if (t.type === 'namespace' && Array.isArray(t.tools)) return t.tools.filter((u) => u && typeof u.name === 'string').map((u) => `${t.name}:${u.name}`);
     return [typeof t.name === 'string' ? t.name : String(t.type)];
@@ -225,7 +231,7 @@ function userTextsOf(body) {
 
 /** The tools a Responses request lists: a function by its name, one inside a namespace with that namespace's name. */
 function listedTools(body) {
-  return (Array.isArray(body && body.tools) ? body.tools : []).flatMap((t) => {
+  return toolsOf(body).flatMap((t) => {
     if (!t) return [];
     if (t.type === 'namespace' && Array.isArray(t.tools)) return t.tools.filter((u) => u && typeof u.name === 'string').map((u) => ({ name: u.name, namespace: t.name }));
     return typeof t.name === 'string' ? [{ name: t.name }] : [];
@@ -248,8 +254,12 @@ function scriptedCall(body, kind) {
     tool = tools.find((t) => t.name === TOOL_NAME || t.name.endsWith(`__${TOOL_NAME}`)) || null;
     // Codex keeps a tool server's tools behind its tool search and lists none
     // of them: the call then names the server's namespace, as a search would.
-    const searches = (Array.isArray(body && body.tools) ? body.tools : []).some((t) => t && t.type === 'tool_search');
+    const searches = toolsOf(body).some((t) => t && t.type === 'tool_search');
     if (!tool && searches) tool = { name: TOOL_NAME, namespace: TOOL_NAMESPACE };
+  } else if (kind === 'goal') {
+    // Codex's own goal tool: what a model calls when the user asks for a goal.
+    tool = byName('create_goal');
+    args = { objective: 'p11 keep the notes short' };
   } else if (kind === 'question') {
     tool = byName('request_user_input');
     args = QUESTION;
@@ -266,7 +276,7 @@ function scriptedCall(body, kind) {
   return tool ? { ...tool, arguments: JSON.stringify(args) } : null;
 }
 
-const toolCount = (body) => (Array.isArray(body && body.tools) ? body.tools.length : 0);
+const toolCount = (body) => toolsOf(body).length;
 
 /** The parts of an Anthropic request's latest user turn: every user message
  *  after its last assistant message (Claude Code 2.1.332 sends its own
