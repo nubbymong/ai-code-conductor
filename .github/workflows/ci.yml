@@ -3036,6 +3036,11 @@ jobs:
         working-directory: helper
         run: cargo build --locked --release --bin aicc-helper --bin aicc-fake-cli
 
+      # The same import check as the Helper job's: the program the app runs here
+      # carries its own C runtime and delay-loads the window-manager DLLs.
+      - name: Check the helper carries its own C runtime
+        run: node scripts/check-pe-imports.mjs helper/target/release/aicc-helper.exe
+
       # Wider than the wider of the two windows: the runner's own is 1024x768.
       - name: Set the screen to 1920 x 1080
         shell: pwsh
