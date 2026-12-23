@@ -815,7 +815,9 @@ const HASH = { name: 'expected hash', re: SHA256_RE }
 const SESSION = { name: 'session id', re: SID_RE }
 
 const SPECS = {
-  /** What the host is (section 1, step 1's part of R3's probe): its OS and
+  /** The first contact with a machine, so it closes its input before anything
+   *  else: no program it starts reads or waits on it. What the host is
+   *  (section 1, step 1's part of R3's probe): its OS and
    *  architecture, home, user, login shell, the exec's PATH and LANG, and
    *  where `claude` is: on the exec's PATH, and on the PATH of the user's
    *  login shell started interactive (`-il`), P6's fallback (ADR-030), when
@@ -828,6 +830,7 @@ const SPECS = {
   probe: {
     values: [],
     text: join([
+      'exec </dev/null',
       'N=$1; D=$2; I=$3',
       ...CHECKS,
       'r os "$(uname -s)"',
