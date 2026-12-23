@@ -10,6 +10,12 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 vi.mock('../../../src/main/config-manager', () => ({ readConfig: vi.fn(() => ({})) }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 vi.mock('../../../src/main/hooks/index', () => ({ getGateway: () => null }))
+/** The keys the user has pressed, as the window counts them for a run. */
+const theirKeys = vi.hoisted(() => ({ n: 0 }))
+vi.mock('../../../src/main/sessions/run-input', async (original) => ({
+  ...(await original<typeof import('../../../src/main/sessions/run-input')>()),
+  userKeysOf: () => theirKeys.n,
+}))
 
 const screen = await import('../../../src/main/providers/codex/session-screen')
 const { Terminal } = await import('@xterm/headless')
@@ -27,6 +33,8 @@ const CLEAR = '\x1b[2J\x1b[H'
 const DIM = (s: string): string => `\x1b[2m${s}\x1b[22m`
 const FOOTER = `  gpt-5.5 medium ${DOT} C:\\dev\\demo`
 const DELETE = '\x1b[3~'
+/** The key the clipboard paste presses here: Codex takes the picture into its prompt. */
+const PICTURE = '\x16'
 const SID = 'turn2222turn2222turn2222'
 
 /** A fake Codex in a turn until `end()`: it draws what it holds, takes each
@@ -72,6 +80,7 @@ function fakeCodex(opts: { running?: boolean; remote?: 'windows' | 'posix'; sid?
       }
       else if (data[i] === '\x7f') { composer = composer.slice(0, -1); i++ }
       else if (data[i] === '\x15') { composer = ''; i++ }
+      else if (data[i] === PICTURE) { composer += '[Image #1]'; i++ }
       else composer += data[i++]
     }
   }
@@ -96,11 +105,19 @@ function fakeCodex(opts: { running?: boolean; remote?: 'windows' | 'posix'; sid?
       : {}),
   } as Parameters<typeof screen.openCodexScreen>[1])
   redraw()
-  return { sent, submitted, endTurn: () => { running = false; redraw() } }
+  return {
+    sent, submitted,
+    endTurn: () => { running = false; redraw() },
+    /** A question of Codex's comes up, or is answered. */
+    setAsked: (on: boolean) => { asked = on; redraw() },
+    /** The user's own Enter at the prompt. */
+    userSends: () => { theirKeys.n++; take('\r'); redraw() },
+  }
 }
 
 afterEach(() => {
   screen._resetCodexScreensForTest()
+  theirKeys.n = 0
 })
 
 const drawn = (): Promise<void> => new Promise((r) => setTimeout(r, 40))
@@ -192,6 +209,55 @@ describe('a note held in a reply the screen does not show (macOS)', () => {
     const beforeTheMessage = codex.sent.slice(0, codex.sent.findIndex((w) => w.includes('into the turn'))).join('')
     expect(beforeTheMessage).toContain('the first one')
     expect(beforeTheMessage).not.toContain('the second one')
+  }, 30_000)
+
+  // The note alone waits: whatever else is asked of the run is answered in its usual time, whatever stands on screen.
+  /** A note held at the prompt of a reply the screen does not show, with a long wait of its own. */
+  async function noteHeld(codex: ReturnType<typeof fakeCodex>) {
+    await drawn()
+    const note = submit('after the turn', { whileWorking: 'after', readyWaitMs: 60_000 })
+    await pause(1_200)
+    expect(codex.sent).toEqual(['after the turn'])
+    return { note }
+  }
+
+  it('Compact gets the prompt, and the note follows', async () => {
+    const codex = fakeCodex({ unseen: true })
+    const { note } = await noteHeld(codex)
+    expect(await soon(submit('/compact', { whileWorking: undefined, command: true, explain: true, readyWaitMs: 2_000 }))).toEqual({ delivered: true })
+    codex.endTurn()
+    expect(await note).toEqual({ delivered: true })
+    expect(codex.submitted.map((s) => s.text)).toEqual(['/compact', 'after the turn'])
+  }, 30_000)
+
+  it('a button\'s "/" line that waits for no turn is answered as it is with no note held', async () => {
+    const codex = fakeCodex({ unseen: true })
+    const { note } = await noteHeld(codex)
+    expect(await soon(press(SID, '/review x'))).toEqual({ outcome: 'not-sent', reason: 'not-drawn' })
+    codex.endTurn()
+    expect(await note).toEqual({ delivered: true })
+    expect(codex.submitted.map((s) => s.text)).toEqual(['after the turn'])
+  }, 30_000)
+
+  it('after a key of the user\'s the note stays, and a message is told its text is at the prompt', async () => {
+    const codex = fakeCodex({ unseen: true })
+    const { note } = await noteHeld(codex)
+    theirKeys.n++
+    expect(await soon(press(SID, 'carry on'))).toEqual({ outcome: 'not-sent', reason: 'busy-timeout', why: 'text-at-prompt' })
+    codex.endTurn()
+    expect(await note).toEqual({ delivered: true })
+    expect(codex.submitted).toEqual([{ text: 'after the turn', inTurn: false }])
+  }, 30_000)
+
+  it('with a question up over the note, a message is told of the question', async () => {
+    const codex = fakeCodex({ unseen: true })
+    const { note } = await noteHeld(codex)
+    codex.setAsked(true)
+    expect(await soon(press(SID, 'carry on'))).toEqual({ outcome: 'not-sent', reason: 'prompt-on-screen' })
+    codex.setAsked(false)
+    codex.endTurn()
+    expect(await note).toEqual({ delivered: true })
+    expect(codex.submitted).toEqual([{ text: 'after the turn', inTurn: false }])
   }, 30_000)
 })
 

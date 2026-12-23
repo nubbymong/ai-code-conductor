@@ -1041,13 +1041,13 @@ describe('a text written into a reply the screen does not show (macOS)', () => {
     expect(s.writes).toEqual([HELD, TAKE_BACK_KEY, '/', `${TAKE_BACK_JOIN_KEY}${paste(OTHER)}`, SEND, HELD, ENTER])
   })
 
-  it('stays where the user pressed a key since it was written: nothing of theirs could be cleared', async () => {
+  it('stays where the user pressed a key since it was written (nothing of theirs could be cleared), and the keys still go to the one behind', async () => {
     const s = codex({ unseen: true, turnEndsAt: 10_000 })
-    let asked = 0
-    const behind: Partial<ComposerSubmitDeps> = { ...then(s, [1_000, () => s.userPressesNow(`${String.fromCharCode(27)}[A`)]), intoTurnWaiting: () => s.now >= 3_000, whileWaiting: async (over) => { asked++; await over() } }
+    let given = 0
+    const behind: Partial<ComposerSubmitDeps> = { ...then(s, [1_000, () => s.userPressesNow(`${String.fromCharCode(27)}[A`)]), intoTurnWaiting: () => given === 0 && s.now >= 3_000, whileWaiting: async (over) => { given++; expect(s.composer).toBe(HELD); await over() } }
     expect(await held(s, {}, behind)).toEqual({ delivered: true })
     expect(s.writes).toEqual([HELD, ENTER])
-    expect(asked).toBe(0)
+    expect(given).toBe(1)
   })
 
   it('a first-prompt text is not held for a turn: it must never run after another one', async () => {
