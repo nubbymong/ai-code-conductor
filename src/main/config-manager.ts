@@ -171,15 +171,19 @@ export function ensureConfigDir(): void {
  * start step moves. A CONFIG folder that is not there yet (the first run before
  * setup) is left to its first write. The daily snapshot's own folders (CONFIG's
  * _backups and the day's folder) are made and hardened by snapshotConfig itself,
- * once a day, before any window exists. Never throws.
+ * once a day, before any window exists. Never throws. Answers when the proof
+ * has ended (true when CONFIG was proven), for a caller that has to know; the
+ * start does not wait for it.
  */
-export function proveConfigDirOffThread(): void {
+export function proveConfigDirOffThread(): Promise<boolean> {
   try {
     const dir = getConfigDir()
     // Looked for off the thread too: a stat of a drive that does not answer
     // would hold the start where the proof is meant not to.
-    void statAsync(dir).then(() => hardenCredentialDirOffThread(dir, { readBackAfterWrite: true })).catch(() => false)
-  } catch { /* the first write hardens it itself */ }
+    return statAsync(dir).then(() => hardenCredentialDirOffThread(dir, { readBackAfterWrite: true })).catch(() => false)
+  } catch {
+    return Promise.resolve(false) // the first write hardens it itself
+  }
 }
 
 // ── Daily safety-net backups ──

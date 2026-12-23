@@ -24,10 +24,9 @@ const lines = (entry?.changes ?? []).map((c) => c.description)
 const warnings = entry?.warnings ?? []
 
 describe('the 2.1.3-beta.42 changelog entry for a picture into a tab on another machine', () => {
-  it('is the top entry, above beta.40 (beta.41 went out without this lane, as a small release of its own)', () => {
+  it('is above beta.40 (beta.41 went out without this lane, as a small release of its own)', () => {
     expect(entry).toBeDefined()
-    expect(changelog[0].version).toBe('2.1.3-beta.42')
-    expect(changelog.findIndex((e) => e.version === '2.1.3-beta.40')).toBeGreaterThan(0)
+    expect(changelog.findIndex((e) => e.version === '2.1.3-beta.40')).toBeGreaterThan(changelog.indexOf(entry))
   })
 
   it('warns that a Mac takes pictures now and how far a whole paste there was tried, what an old holder says, and the workaround', () => {

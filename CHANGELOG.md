@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
+## [2.1.3-beta.43] - 2026-12-23
+
+> The window gives back the memory a terminal took while it was wider.
+
+### Fixed
+- A terminal that was widened and then narrowed again kept its lines at the wider width in memory until its tab closed. Now, a moment after its width changes, it keeps them at the width it has, so the window gives that memory back.
+
 ## [2.1.3-beta.42] - 2026-12-23
 
 ### Warnings
@@ -3177,6 +3184,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
+[2.1.3-beta.43]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.43
 [2.1.3-beta.42]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.42
 [2.1.3-beta.41]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.41
 [2.1.3-beta.40]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.40

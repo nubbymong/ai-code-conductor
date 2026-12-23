@@ -78,6 +78,9 @@ const h = vi.hoisted(() => ({
   hold: null as null | ((info: { read: boolean; nth: number }) => Promise<void> | undefined),
   /** The lines logWarn was given. */
   warns: [] as string[],
+  /** How many turns a stat from 'fs/promises' is held before it is made: a real
+   *  one is answered by Node's thread pool, after any number of turns. */
+  statTurns: 0,
 }))
 
 const DOMAIN = 'TESTDOM'
@@ -138,6 +141,15 @@ vi.mock('node:child_process', async (importOriginal) => {
   })
   const stubs = { execFileSync, execFile, spawn: vi.fn(no), spawnSync: vi.fn(no), execSync: vi.fn(no), exec: vi.fn(no), fork: vi.fn(no) }
   return { ...real, ...stubs, default: { ...real, ...stubs } }
+})
+
+vi.mock('fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof import('fs/promises')>()
+  const stat = (async (...args: Parameters<typeof real.stat>) => {
+    for (let i = h.statTurns; i > 0; i--) await new Promise<void>((r) => setImmediate(r))
+    return real.stat(...args)
+  }) as typeof real.stat
+  return { ...real, stat, default: { ...real, stat } }
 })
 
 vi.mock('../../../src/main/debug-logger', async (importOriginal) => {
@@ -218,6 +230,7 @@ beforeEach(() => {
   h.hold = null
   h.warns.length = 0
   h.onCall = null
+  h.statTurns = 0
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-acl-memo-'))
   // The ten minutes are counted on performance.now(); the system clock (Date)
   // is faked beside it so a case can set it apart from the time that passed.
@@ -698,9 +711,12 @@ describe.runIf(process.platform === 'win32')('a write to CONFIG meets a proof ma
     h.folders.set(keyOf(dir), f)
     resetCounts()
 
-    proveConfigDirOffThread()
+    // A busy machine answers the look for the folder late: the case waits for the
+    // proof itself, never for a number of turns.
+    h.statTurns = 200
+    const proof = proveConfigDirOffThread()
     expect(onMainThread(), 'the call itself starts nothing on this thread').toBe(0)
-    await settle()
+    await proof
     expect(onMainThread()).toBe(0)
     expect(h.asyncReads, 'the read, and the read that proves what the write made').toBe(2)
     expect(f.entries, 'a folder that was not owner-only is made so').toEqual(ownerOnly())
@@ -714,8 +730,8 @@ describe.runIf(process.platform === 'win32')('a write to CONFIG meets a proof ma
     learnPair()
     resetCounts()
     fs.rmSync(getConfigDir(), { recursive: true, force: true })
-    proveConfigDirOffThread()
-    await settle()
+    h.statTurns = 200
+    await proveConfigDirOffThread()
     expect(h.calls).toEqual([])
   })
 

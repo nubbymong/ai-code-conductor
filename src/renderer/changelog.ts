@@ -43,6 +43,14 @@ export interface ChangelogEntry {
 // a backtick in a comment opens a phantom string and the parse fails.
 export const changelog: ChangelogEntry[] = [
   {
+    version: '2.1.3-beta.43',
+    date: '2026-12-23',
+    highlights: 'The window gives back the memory a terminal took while it was wider.',
+    changes: [
+      { type: 'fix', description: 'A terminal that was widened and then narrowed again kept its lines at the wider width in memory until its tab closed. Now, a moment after its width changes, it keeps them at the width it has, so the window gives that memory back.' },
+    ],
+  },
+  {
     version: '2.1.3-beta.42',
     date: '2026-12-23',
     highlights: 'Image paste and Snap into a tab on another machine take one path on every system, a Mac you added included: the picture goes to the machine over the tab\'s own connection, the assistant\'s own paste key is pressed once, and the tab says in a few words when it could not.',

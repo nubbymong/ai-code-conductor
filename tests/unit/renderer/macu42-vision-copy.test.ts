@@ -26,8 +26,7 @@ const line = (entry?.changes ?? []).map((c) => c.description).find((d) => d.star
 const OLD_WORDS = 'Vision on runs its browser'
 
 describe('the 2.1.3-beta.42 changelog line for Vision\'s browser', () => {
-  it('is in the top entry, as an improvement, and states what changed and what did not', () => {
-    expect(changelog[0].version).toBe('2.1.3-beta.42')
+  it('is in beta.42\'s entry, as an improvement, and states what changed and what did not', () => {
     expect(line, 'the changelog line is there').toBeDefined()
     const c = (entry.changes).find((x) => x.description === line)!
     expect(c.type).toBe('improvement')
