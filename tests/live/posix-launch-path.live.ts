@@ -9,7 +9,7 @@
 // user is read or changed, and no terminal is used.
 //
 //   CCC_NVM_FISH=<nvm.fish checkout> npx vitest run --config vitest.live.config.ts tests/live/posix-launch-path.live.ts --retry=0
-import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
@@ -34,8 +34,6 @@ const NODE_VERSION = 'v20.11.0'
 const STAND_IN_NODE = 'ccc-stand-in-node'
 const PREFIX = 'ccc-posix-launch-'
 
-// This suite's one folder, removed at its end.
-const scratch = fs.mkdtempSync(path.join(os.tmpdir(), PREFIX))
 let root = ''
 let fish = ''
 const savedEnv = { ...process.env }
@@ -76,16 +74,18 @@ function useEnv(env: Record<string, string | undefined>): void {
 }
 
 beforeAll(() => {
-  if (process.platform === 'win32') return
+  if (process.platform === 'win32') return undefined
   const nvmFish = savedEnv.CCC_NVM_FISH ?? ''
   if (!fs.existsSync(path.join(nvmFish, 'conf.d', 'nvm.fish'))) throw new Error('CCC_NVM_FISH does not name a checkout of nvm.fish')
   fish = which('fish')
+  // This suite's one folder, removed at its end.
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), PREFIX))
   root = fs.realpathSync.native(scratch)
-})
-afterAll(() => {
-  useEnv(Object.fromEntries(SHELL_VARS.map((key) => [key, savedEnv[key]])))
-  // TEST CLEANUP GUARD: only this suite's own folder, by its prefix.
-  if (path.basename(scratch).startsWith(PREFIX)) fs.rmSync(scratch, { recursive: true, force: true })
+  return () => {
+    useEnv(Object.fromEntries(SHELL_VARS.map((key) => [key, savedEnv[key]])))
+    // TEST CLEANUP GUARD: only this suite's own folder, by its prefix.
+    if (path.basename(scratch).startsWith(PREFIX)) fs.rmSync(scratch, { recursive: true, force: true })
+  }
 })
 beforeEach(() => {
   _resetClaudeCliProbeForTest()
