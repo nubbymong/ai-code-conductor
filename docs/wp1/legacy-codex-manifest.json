@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-23T15:10:17.392Z",
-  "head": "10281f2fb328ba60bc17a7aa748846e195067d99",
-  "tree": "3cd373cc6a8de37f76804748399ba830925a70a9",
+  "generatedAt": "2026-12-23T18:16:48.740Z",
+  "head": "66e908c6bd107da6ffe2da0b58d2daffcb0d0634",
+  "tree": "a40f25bfcd2a56521894faba0467dce859cc2ae4",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6312,
-  "excludedFileCount": 1168,
-  "scannedFileCount": 5144,
+  "trackedFileCount": 6314,
+  "excludedFileCount": 1169,
+  "scannedFileCount": 5145,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -2422,7 +2422,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 9
+      "lineCount": 5
     },
     {
       "path": "src/main/providers/codex/rate-limits.ts",
@@ -2555,7 +2555,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 266
+      "lineCount": 270
     },
     {
       "path": "src/main/providers/codex/telemetry.ts",
@@ -7554,7 +7554,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 21
+      "lineCount": 19
     },
     {
       "path": "tests/unit/main/stale-folder-sweep.test.ts",
@@ -8145,7 +8145,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 16
+      "lineCount": 15
     },
     {
       "path": "tests/unit/providers/codex/rate-limits.test.ts",
@@ -8385,7 +8385,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 470,
+      "lineCount": 475,
       "truncated": true
     },
     {
