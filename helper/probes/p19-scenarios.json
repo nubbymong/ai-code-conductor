@@ -188,6 +188,103 @@
           ]
         },
         {
+          "id": "queue-reply",
+          "seed": "codex",
+          "runs": 1,
+          "steps": [
+            {
+              "do": "until",
+              "label": "the ready composer with its footer (the session ready)",
+              "screen": "(?:^|\\n) ?›(?:[ \\n]|$)[\\s\\S]*\\n {1,4}p19-probe [^\\n]*·",
+              "not": "esc to interrupt",
+              "timeoutMs": 60000,
+              "rules": [
+                { "label": "folder trust", "screen": "trust the contents|allow Codex to work in this folder|Do you trust", "keys": "\r" },
+                { "label": "press Enter", "screen": "[Pp]ress [Ee]nter to continue", "keys": "\r" }
+              ]
+            },
+            { "do": "settle", "quietMs": 1500, "minBytes": 0, "timeoutMs": 3000 },
+            { "do": "keys", "keys": "{prompt}", "afterMs": 700 },
+            { "do": "keys", "keys": "\r", "afterMs": 0 },
+            { "do": "reply", "atLeast": 0.1, "timeoutMs": 60000 },
+            { "do": "keys", "keys": "p19 queued draft", "afterMs": 300 },
+            { "do": "until", "label": "the queue hint (a draft typed while the reply streams)", "screen": "to queue", "timeoutMs": 10000, "rules": [] },
+            { "do": "mark", "state": "draft-mid-reply", "recordOnly": true },
+            { "do": "replyDone", "timeoutMs": 90000 },
+            {
+              "do": "until",
+              "label": "the composer after the reply",
+              "screen": "(?:^|\\n) ?›(?:[ \\n]|$)",
+              "not": "esc to interrupt",
+              "timeoutMs": 30000,
+              "rules": []
+            },
+            { "do": "settle", "quietMs": 2000, "minBytes": 0, "timeoutMs": 4000 },
+            { "do": "mark", "state": "draft-after-reply", "recordOnly": true },
+            { "do": "keys", "keys": "\r", "afterMs": 0 },
+            { "do": "settle", "quietMs": 2000, "minBytes": 1, "timeoutMs": 5000 },
+            { "do": "mark", "state": "draft-sent-after-reply", "recordOnly": true }
+          ]
+        },
+        {
+          "id": "queue-enter",
+          "seed": "codex",
+          "runs": 1,
+          "steps": [
+            {
+              "do": "until",
+              "label": "the ready composer with its footer (the session ready)",
+              "screen": "(?:^|\\n) ?›(?:[ \\n]|$)[\\s\\S]*\\n {1,4}p19-probe [^\\n]*·",
+              "not": "esc to interrupt",
+              "timeoutMs": 60000,
+              "rules": [
+                { "label": "folder trust", "screen": "trust the contents|allow Codex to work in this folder|Do you trust", "keys": "\r" },
+                { "label": "press Enter", "screen": "[Pp]ress [Ee]nter to continue", "keys": "\r" }
+              ]
+            },
+            { "do": "settle", "quietMs": 1500, "minBytes": 0, "timeoutMs": 3000 },
+            { "do": "keys", "keys": "{prompt}", "afterMs": 700 },
+            { "do": "keys", "keys": "\r", "afterMs": 0 },
+            { "do": "reply", "atLeast": 0.1, "timeoutMs": 60000 },
+            { "do": "keys", "keys": "p19 queued draft", "afterMs": 300 },
+            { "do": "until", "label": "the queue hint (a draft typed while the reply streams)", "screen": "to queue", "timeoutMs": 10000, "rules": [] },
+            { "do": "keys", "keys": "\r", "afterMs": 1500 },
+            { "do": "mark", "state": "enter-mid-reply", "recordOnly": true },
+            { "do": "replyDone", "timeoutMs": 90000 },
+            { "do": "settle", "quietMs": 2000, "minBytes": 0, "timeoutMs": 5000 },
+            { "do": "mark", "state": "enter-after-reply", "recordOnly": true }
+          ]
+        },
+        {
+          "id": "queue-tab",
+          "seed": "codex",
+          "runs": 1,
+          "steps": [
+            {
+              "do": "until",
+              "label": "the ready composer with its footer (the session ready)",
+              "screen": "(?:^|\\n) ?›(?:[ \\n]|$)[\\s\\S]*\\n {1,4}p19-probe [^\\n]*·",
+              "not": "esc to interrupt",
+              "timeoutMs": 60000,
+              "rules": [
+                { "label": "folder trust", "screen": "trust the contents|allow Codex to work in this folder|Do you trust", "keys": "\r" },
+                { "label": "press Enter", "screen": "[Pp]ress [Ee]nter to continue", "keys": "\r" }
+              ]
+            },
+            { "do": "settle", "quietMs": 1500, "minBytes": 0, "timeoutMs": 3000 },
+            { "do": "keys", "keys": "{prompt}", "afterMs": 700 },
+            { "do": "keys", "keys": "\r", "afterMs": 0 },
+            { "do": "reply", "atLeast": 0.1, "timeoutMs": 60000 },
+            { "do": "keys", "keys": "p19 queued draft", "afterMs": 300 },
+            { "do": "until", "label": "the queue hint (a draft typed while the reply streams)", "screen": "to queue", "timeoutMs": 10000, "rules": [] },
+            { "do": "keys", "keys": "\t", "afterMs": 1500 },
+            { "do": "mark", "state": "tab-mid-reply", "recordOnly": true },
+            { "do": "replyDone", "timeoutMs": 90000 },
+            { "do": "settle", "quietMs": 2000, "minBytes": 0, "timeoutMs": 5000 },
+            { "do": "mark", "state": "tab-after-reply", "recordOnly": true }
+          ]
+        },
+        {
           "id": "rebind",
           "seed": "codex",
           "runs": 1,
