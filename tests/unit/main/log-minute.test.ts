@@ -166,7 +166,7 @@ describe('the line of a minute', () => {
     const real = globalThis.setInterval
     const spy = vi.spyOn(globalThis, 'setInterval').mockImplementation(((fn: () => void, ms: number) => {
       const t = real(fn, ms)
-      return { unref: () => { unref(); return t }, ref: () => t, [Symbol.toPrimitive]: () => t } as unknown as ReturnType<typeof setInterval>
+      return { unref: () => { unref(); return t }, ref: () => t, [Symbol.toPrimitive]: () => Number(t) } as unknown as ReturnType<typeof setInterval>
     }) as typeof setInterval)
     let release: ((kb: number) => void) | null = null
     const reads = vi.fn(() => [proc(1, 'Browser', 0, undefined, 322)])

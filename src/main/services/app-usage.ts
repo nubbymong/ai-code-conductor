@@ -15,7 +15,11 @@
  *
  * The processes are grouped as the overlay draws them: the window (Tab), the
  * GPU process (GPU), and main: the main process (Browser) with every other
- * process the app runs (its services' utility processes and any other).
+ * process the app runs (its services' utility processes and any other); the
+ * grouping is the minute reading's (log-minute.ts, 2.1.3-beta.43).
+ *
+ * When that reading made one under 60 s ago, it is the first point: one more
+ * reading and the figures show at once.
  *
  * Reads asked while one is under way share its answer: the metrics are read
  * twice per answer, however many ask.
@@ -24,6 +28,9 @@
  * `app.getAppMetrics`).
  */
 import { USAGE_READ_GAP_MS, type AppUsage, type UsageFigure } from '../../shared/service-health'
+import { groupOf, type MinuteMetric, type ProcessGroup } from '../log-minute'
+
+export { groupOf }
 
 /** What a read needs of one of Electron's ProcessMetric entries. */
 export interface AppMetric {
@@ -34,14 +41,10 @@ export interface AppMetric {
   memory: { workingSetSize: number }
 }
 
-export type AppUsageGroup = 'main' | 'window' | 'gpu'
+export type AppUsageGroup = ProcessGroup
 
-/** The group a process of `type` is drawn in. */
-export function groupOf(type: string): AppUsageGroup {
-  if (type === 'Tab') return 'window'
-  if (type === 'GPU') return 'gpu'
-  return 'main'
-}
+/** A minute reading older than this is no first point. */
+const RECENT_MS = 60_000
 
 const MAX = Number.MAX_SAFE_INTEGER
 
@@ -54,7 +57,7 @@ function finite(n: unknown): n is number {
  * hundredths of a percent of one core, memory in bytes; null for a group
  * none of whose processes gave it.
  */
-export function groupAppUsage(first: readonly AppMetric[], second: readonly AppMetric[], dtMs: number, at: number): AppUsage {
+export function groupAppUsage(first: readonly MinuteMetric[], second: readonly MinuteMetric[], dtMs: number, at: number): AppUsage {
   const out: Record<AppUsageGroup, { cpu: number | null; mem: number | null }> = {
     main: { cpu: null, mem: null },
     window: { cpu: null, mem: null },
@@ -63,7 +66,7 @@ export function groupAppUsage(first: readonly AppMetric[], second: readonly AppM
   const add = (g: AppUsageGroup, key: keyof UsageFigure, v: number) => {
     out[g][key] = Math.min(MAX, (out[g][key] ?? 0) + v)
   }
-  const before = new Map<number, AppMetric>()
+  const before = new Map<number, MinuteMetric>()
   for (const m of first) before.set(m.pid, m)
   const seen = new Set<number>()
   for (const m of second) {
@@ -94,6 +97,8 @@ export interface AppUsageReaderOptions {
   now?: () => number
   /** A monotonic clock (ms), for the time between the readings. */
   clock?: () => number
+  /** The minute reading's last process list and when (on `clock`), if it made one. */
+  recent?: () => { metrics: readonly MinuteMetric[]; at: number } | null
 }
 
 /** A reader of the app's usage: `read()` answers one read; reads asked while
@@ -103,6 +108,12 @@ export function createAppUsageReader(o: AppUsageReaderOptions): { read: () => Pr
   const clock = o.clock ?? (() => performance.now())
   let inFlight: Promise<AppUsage> | null = null
   const once = async (): Promise<AppUsage> => {
+    const recent = o.recent?.()
+    // At least the gap between two readings of its own, so the CPU share is of a span worth the name.
+    if (recent && clock() - recent.at >= USAGE_READ_GAP_MS && clock() - recent.at < RECENT_MS) {
+      const second = o.metrics()
+      return groupAppUsage(recent.metrics, second, clock() - recent.at, now())
+    }
     const first = o.metrics()
     const t1 = clock()
     await new Promise<void>((resolve) => { setTimeout(resolve, USAGE_READ_GAP_MS) })

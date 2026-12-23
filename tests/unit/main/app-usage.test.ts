@@ -97,4 +97,24 @@ describe('a read', () => {
     expect(metrics).toHaveBeenCalledTimes(4)
     expect(vi.getTimerCount()).toBe(0)
   })
+
+  it('a minute reading under 60 s old is its first point: one reading more, at once; an older or a brand new one is not', async () => {
+    let t = 30_000
+    const recent = { metrics: [m(1, 'Browser', 1, 100)], at: 0 }
+    const metrics = vi.fn(() => [m(1, 'Browser', 4, 100)])
+    const r = createAppUsageReader({ metrics, now: () => 9, clock: () => t, recent: () => recent })
+    const got = await r.read()
+    expect(metrics).toHaveBeenCalledTimes(1)
+    expect(got.main).toEqual({ cpu: 1_000, mem: 102_400 })
+    // 60 s old, or younger than the gap between two readings of its own: two readings, as without it.
+    for (const at of [60_000, USAGE_READ_GAP_MS - 1]) {
+      metrics.mockClear()
+      t = at
+      const p = r.read()
+      await vi.advanceTimersByTimeAsync(USAGE_READ_GAP_MS)
+      await p
+      expect(metrics).toHaveBeenCalledTimes(2)
+    }
+    expect(vi.getTimerCount()).toBe(0)
+  })
 })

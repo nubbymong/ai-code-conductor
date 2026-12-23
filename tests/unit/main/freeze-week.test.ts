@@ -17,6 +17,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'node:fs'
 import * as W from '../../../src/main/freeze-week'
+import { createLogMinute } from '../../../src/main/log-minute'
 import type { FreezeRecord } from '../../../src/main/freeze-record'
 
 const H = 3_600_000
@@ -684,5 +685,36 @@ describe('the reader the app uses, when a file cannot be opened', () => {
     const w = W.freezeWeekNow()!
     expect(w.week.map((r) => r.times)).toEqual([1])
     expect(w.read).toBe(true)
+  })
+})
+
+// 2.1.3-beta.43 (#849): the minute reading hands the week one entry an hour.
+describe('the minute reading feeds the week once an hour', () => {
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers(); W._resetFreezeWeekForTest() })
+
+  it('seven hours of minutes give seven entries and seven pushes, and a row whose Times are hours', async () => {
+    let at = NOW
+    let pushes = 0
+    let used = 0
+    await W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, showFreezes: true, wallNow: () => at, readTail: async () => null, changed: () => { pushes++ } })
+    const fromStart = pushes
+    const entries: unknown[] = []
+    const minute = createLogMinute({
+      // 6 s of CPU a minute is 10 % of a core: hot every hour.
+      metrics: () => [{ pid: 5, type: 'Utility', creationTime: 1, name: 'ccc-tokenomics', cpu: { cumulativeCPUUsage: (used += 6) }, memory: { workingSetSize: 150 * 1024, privateBytes: 120 * 1024 } }],
+      ownPrivateKb: async () => null, heapBytes: () => 0, workers: () => undefined,
+      counts: () => ({ sessions: 0, terminals: 0, agents: null, workflows: null }),
+      now: () => at, clock: () => 0, startedAt: at, log: () => {}, warn: () => {},
+      hour: (h) => { entries.push(h); W.noteHourlyProcs(h) },
+    })
+    minute.start()
+    for (let i = 0; i < 7 * 60; i++) { at += 60_000; await vi.advanceTimersByTimeAsync(60_000) }
+    minute.stop()
+    expect(entries).toHaveLength(7)
+    expect(pushes - fromStart).toBe(7)
+    const week = W.freezeWeekNow()!
+    expect(week.week).toEqual([{ cause: 'Utility ccc-tokenomics CPU', times: 7, ms: 7 * H }])
+    expect(week.raise).toEqual(['Utility ccc-tokenomics CPU'])
   })
 })

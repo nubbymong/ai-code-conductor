@@ -3,6 +3,7 @@ import { IPC } from '../../shared/ipc-channels'
 import { USAGE_MACHINE_KEY_MAX, type AppUsage, type HelperHealthSnapshot, type MachineUsage } from '../../shared/service-health'
 import type { ServiceRegistry } from '../services/service-registry'
 import { HelperHealthCollector } from '../helper-health'
+import { lastMinuteReading } from '../log-minute'
 import { createMachineUsageReader } from '../helper-usage'
 import { createAppUsageReader } from '../services/app-usage'
 import { openHolderLinks } from '../session-helper/connection'
@@ -34,7 +35,7 @@ function helperHealth(): HelperHealthCollector {
 /** 2.1.3-beta.36 (lane SVB): the usage readers. Neither runs until asked,
  *  and neither rides the collector above. */
 function usageReaders(): UsageSource {
-  const appReader = createAppUsageReader({ metrics: () => app.getAppMetrics() })
+  const appReader = createAppUsageReader({ metrics: () => app.getAppMetrics(), recent: lastMinuteReading })
   const machineReader = createMachineUsageReader({ links: openHolderLinks, log: (line) => logWarn(line) })
   return { app: () => appReader.read(), machine: (key) => machineReader.read(key) }
 }
