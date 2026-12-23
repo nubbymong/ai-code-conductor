@@ -3954,7 +3954,11 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     this.stepRunning = false
     // Closed, or ended, while the step ran: nothing of the container is read.
     if (this.early.killed) throw new NothingStartedError('the tab was closed while it started')
-    if (!step.everShown) throw new StepNotRun(end.exitCode)
+    if (!step.everShown) {
+      // Said by the app itself: the step's own start says why, and only on the tab.
+      this.o.log(`[remote-helper] ${this.o.appPtyId}: its post-connect command did not run on the machine; the tab ends with that start's exit status ${end.exitCode}`)
+      throw new StepNotRun(end.exitCode)
+    }
     this.o.log(stepEndLine(this.o.appPtyId, end.exitCode))
     if (end.exitCode !== 0) this.driver.stepFailure = { code: end.exitCode }
     return this.driver.prepare(this.sid, this.o.appPtyId, abandoned)

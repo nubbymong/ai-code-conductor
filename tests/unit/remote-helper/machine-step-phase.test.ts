@@ -167,6 +167,8 @@ describe('a container tab\'s step: the container is opened only when the command
     expect(r.refused).not.toHaveBeenCalled()
     expect(r.shown()).not.toContain('Command failed')
     expect(r.logs.some((l) => l.includes('its post-connect command ended on the machine'))).toBe(false)
+    // And one line of the app's own says how the tab ended: the command did not run, and with what status its start ended.
+    expect(r.logs).toContain(`[remote-helper] ${ID}: its post-connect command did not run on the machine; the tab ends with that start's exit status ${r.exits[0]}`)
     expect(r.step.attached).toBeNull()
   })
 
