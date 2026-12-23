@@ -74,7 +74,7 @@
 // the rest, shown whole, is sent without them and the answer counts them
 // (`leftOut`), as plan D24 has it.
 import {
-  readCodexScreen, codexTextTyped, codexCommandTyped, codexPastedContentShown, codexComposerRows, codexComposerDraft, codexDraftToConfirm, isWideLetter,
+  readCodexScreen, codexTextTyped, codexCommandTyped, codexPastedContentShown, codexComposerRows, codexComposerDraft, isWideLetter,
   codexPromptBoxText, codexPromptKeeps, codexPickerShown, codexTitleBusy, codexTurnRowShown, codexListShown, codexComposerWithoutFooter,
   type CodexConfirmOptions, type CodexFooterModels, type ScreenLine,
 } from '../../../shared/codex-screen'
@@ -489,31 +489,10 @@ const PASTED_PART_RE = /\[PastedContent(\d{1,7})chars\](?:#\d{1,2})?/
 function pastedParts(draft: string, text: string): 'whole' | 'part' | null {
   const parts = draft.split(PASTED_PART_RE)
   if (parts.length === 1) return null
-  const chars = [...text]
-  const space = (i: number): boolean => i < chars.length && /\s/.test(chars[i])
-  let ends = new Set<number>([0])
-  // By turns what is drawn (even) and a placeholder's count (odd).
-  for (let i = 0; i < parts.length && ends.size > 0; i++) {
-    const next = new Set<number>()
-    for (const from of ends) {
-      if (i % 2 === 1) {
-        if (from + Number(parts[i]) <= chars.length) next.add(from + Number(parts[i]))
-        continue
-      }
-      let at = from
-      const read = [...parts[i]].every((c) => {
-        while (space(at)) at++
-        return chars[at++] === c
-      })
-      if (!read) continue
-      next.add(at)
-      // The reading drops white space, so the next part may start anywhere in a run of it.
-      while (space(at)) next.add(++at)
-    }
-    ends = next
-  }
-  if (ends.size === 0) return null
-  return [...ends].some((end) => chars.slice(end).every((c) => /\s/.test(c))) ? 'whole' : 'part'
+  // By turns what is drawn (even) and a placeholder's count (odd), as one pattern from the text's start.
+  const held = '^' + parts.map((p, i) => i % 2 === 1 ? `\\s*[\\s\\S]{${p}}` : [...p].map((c) => `\\s*${c.replace(/[$()*+.?[\\\]^{|}]/, '\\$&')}`).join('')).join('')
+  if (new RegExp(`${held}\\s*$`, 'u').test(text)) return 'whole'
+  return new RegExp(held, 'u').test(text) ? 'part' : null
 }
 
 /** 2.1.3-beta.10 section A2 (PR #746 review): whether a composer holding
@@ -731,7 +710,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
    *  what a composer that keeps them shows. */
   const shownBy = (screen: Shot, turn?: CodexConfirmOptions): ComposerSubmitResult | null => {
     // #885: a long text Codex took in parts is shown whole when its parts are all of it.
-    const inParts = (t: string): boolean => folded && pastedParts(codexDraftToConfirm(screen.lines, models, screen.title, turn) ?? '', t) === 'whole'
+    const inParts = (t: string): boolean => folded && pastedParts(codexComposerDraft(screen.lines, models, screen.title, turn ?? {}) ?? '', t) === 'whole'
     const confirmed = opts.command === true
       ? codexCommandTyped(screen.lines, text, models, screen.title, turn)
       : folded ? codexPastedContentShown(screen.lines, codePoints, models, screen.title, turn) || inParts(body) : codexTextTyped(screen.lines, body, models, screen.title, turn)

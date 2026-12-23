@@ -690,22 +690,16 @@ export function isWideLetter(code: number): boolean {
  *  so every place in it that can stand at that column is given: a wide letter takes two, a combining mark none, and a
  *  symbol or picture one or two, as terminals differ. */
 function textAtColumn(row: string, col: number): string[] {
-  const found: string[] = []
   let least = 0
   let most = 0
-  let at = 0
-  for (const ch of row) {
-    if (least > col) break
-    if (most >= col) found.push(row.slice(at))
-    const code = ch.codePointAt(0) ?? 0
-    const wide = isWideLetter(code)
-    const either = !wide && ((code >= 0x2300 && code <= 0x2bff) || (code >= 0x1f000 && code <= 0x1faff))
+  return [...row].flatMap((ch, i, letters) => {
+    const here = least <= col && col <= most ? [letters.slice(i).join('')] : []
     const none = /[\p{Mn}\p{Me}\u200b-\u200f\ufe00-\ufe0f]/u.test(ch)
+    const wide = isWideLetter(ch.codePointAt(0) ?? 0)
     least += none ? 0 : wide ? 2 : 1
-    most += none ? 0 : wide || either ? 2 : 1
-    at += ch.length
-  }
-  return found
+    most += none ? 0 : wide || /[\u2300-\u2bff\u{1f000}-\u{1faff}]/u.test(ch) ? 2 : 1
+    return here
+  })
 }
 export function codexDialogShown(lines: ScreenLine[] | null | undefined): boolean {
   return (lines ?? []).some((l, k) => {
@@ -1016,22 +1010,14 @@ export function codexTextTyped(lines: ScreenLine[] | null | undefined, text: str
   return read === want
 }
 
-/** #885: what the composer holds where a text may be confirmed there, as
- *  codexPastedContentShown asks: nothing in the way (no blocking prompt, no
- *  turn running by its row or `title` unless `opts` takes one). Null where the
- *  text may not be confirmed. */
-export function codexDraftToConfirm(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null, title?: string | null, opts?: CodexConfirmOptions): string | null {
-  const at = confirming(lines, models, title, opts)
-  return at?.box ? draftOf(at.shown[at.i], at.box.wrapped) : null
-}
-
 /** 2.1.3-beta.10 section A2 (PR #746 review): what the composer holds now,
  *  read as codexTextTyped reads it (the composer row and the rows Codex wraps
  *  it onto, together with every space dropped); '' for nothing or Codex's
  *  placeholder. Null when what it holds cannot be read: a prompt up, or no
- *  composer (composerBox). */
-export function codexComposerDraft(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null): string | null {
-  const at = confirming(lines, models, null, { working: true })
+ *  composer (composerBox). A turn under way does not hide it, unless `opts`
+ *  says otherwise with the window's `title` (#885, where a text is confirmed). */
+export function codexComposerDraft(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null, title: string | null = null, opts: CodexConfirmOptions = { working: true }): string | null {
+  const at = confirming(lines, models, title, opts)
   return at?.box ? draftOf(at.shown[at.i], at.box.wrapped) : null
 }
 
