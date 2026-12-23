@@ -1,7 +1,8 @@
 /**
  * The earlier lines of a terminal (#848). A tab's terminal keeps 1,000 lines; main keeps the newest 8 MiB of the text
- * it sent it (src/main/session-copy.ts). When the user scrolls near the top, this asks for that copy, draws it in a
- * second terminal of READ_BACK_LINES lines, and lays it over the live one at the same place, read only.
+ * it sent it (src/main/session-copy.ts). When the person scrolls near the top (personScroll.ts), this asks for that
+ * copy, draws it in a second terminal of READ_BACK_LINES lines, and lays it over the live one at the same place, read
+ * only.
  *
  * THE NEWEST PART FIRST. The first question is answered with the newest 2 MiB, so the lines come quickly. Reaching the
  * top of that reader while the copy has more draws the whole copy in a second reader, hidden until it can take the
@@ -109,7 +110,8 @@ export interface EarlierHost {
 }
 
 export interface EarlierReader {
-  /** The user scrolled: asks for the earlier lines when the view is near the live terminal's top. */
+  /** The person took the view up (personScroll.ts): asks for the earlier lines near the live terminal's top, or, at the
+   *  first line of a reader of the copy's newest part, for the whole copy. */
   scrolled(): void
   /** What main sent on the tab's earlier-lines channel. */
   message(raw: unknown): void
@@ -126,8 +128,8 @@ export interface EarlierReader {
   /** Whether the row "Earlier in this conversation" stands now: a reader on view with no more to draw, at its first
    *  line. */
   atRow(): boolean
-  /** Whether the live terminal's top says earlier output is not held: the whole copy held nothing older than the live
-   *  terminal does and has dropped text, and the view is at its first line. */
+  /** Whether the live terminal's top says earlier output is not held: the last answer of the whole copy held nothing
+   *  older than the live terminal does and had dropped text, and the view is at its first line. */
   atLiveTop(): boolean
   /** The tab is on screen again. */
   shownAgain(): void
@@ -325,7 +327,7 @@ export function createEarlierReader(host: EarlierHost): EarlierReader {
 
   const atLiveTop = (): boolean => {
     const buf = host.live.buffer
-    return note && !view && !job && buf.active.type !== 'alternate' && buf.normal.viewportY === 0
+    return note && !view && buf.active.type !== 'alternate' && buf.normal.viewportY === 0
   }
   /** The live terminal's top has something else to say than last time. */
   const tellTop = (): void => {
@@ -333,10 +335,6 @@ export function createEarlierReader(host: EarlierHost): EarlierReader {
     if (now === noteSaid) return
     noteSaid = now
     host.changed()
-  }
-  const forgetNote = (): void => {
-    note = false
-    tellTop()
   }
 
   /** The question under way ends with nothing more shown; a reader on view stays. */
@@ -351,12 +349,13 @@ export function createEarlierReader(host: EarlierHost): EarlierReader {
 
   const close = (): void => {
     dropJob()
-    forgetNote()
     const v = view
     view = null
     if (onView === me) onView = null
-    if (!v) return
+    // What the live top says stays; whether it is on view is read again (the program took the screen).
+    if (!v) { tellTop(); return }
     letGo(v.d, v.place)
+    noteSaid = atLiveTop()
     host.changed()
   }
 
@@ -554,6 +553,7 @@ export function createEarlierReader(host: EarlierHost): EarlierReader {
     const v: View = { d, place: j.place, word: end.word, partial: partial && !full, noMore: false, atTop: false, running: Promise.resolve() }
     v.place.show()
     view = v
+    note = false
     job = null
     stopWaiting()
     // The one it takes the place of lies under it, and is let go of a frame later, in a task of its own.
@@ -570,7 +570,8 @@ export function createEarlierReader(host: EarlierHost): EarlierReader {
       const top = buf.viewportY === 0
       if (top === v.atTop) return
       v.atTop = top
-      if (top && v.partial && !job) { v.noMore = false; ask(true) }
+      // Left, its top asks again after a whole copy that did not come.
+      if (!top) v.noMore = false
       host.changed()
     })
     v.atTop = d.term.buffer.active.viewportY === 0
@@ -583,10 +584,13 @@ export function createEarlierReader(host: EarlierHost): EarlierReader {
 
   const me: EarlierReader = {
     scrolled: () => {
-      if (disposed || job || view) return
+      if (disposed || job) return
+      if (view) {
+        if (view.partial && !view.noMore && view.d.term.buffer.active.viewportY === 0) ask(true)
+        return
+      }
       const buf = host.live.buffer.active
       if (buf.type === 'alternate' || buf.viewportY > NEAR_TOP_LINES || nothingAt === received) return
-      forgetNote()
       ask(false)
     },
     message: (raw) => {

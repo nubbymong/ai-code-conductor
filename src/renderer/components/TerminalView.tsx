@@ -8,6 +8,7 @@ import { installTerminalLinks, terminalLooks } from './terminal/terminalLooks'
 import { createEarlierReader, type EarlierReader, type ReaderTerminal } from './terminal/terminalReader'
 import { openReaderPane, topRowOf, type ReaderPane } from './terminal/readerPane'
 import { EARLIER_NOT_HELD } from '../../shared/earlier-output'
+import { watchPersonScroll } from './terminal/personScroll'
 import { WAIT_APPEAR_MS } from './ui/Waiting'
 import { toggleAltPane } from '../stores/altPane'
 import { sessionCapabilities, transcriptsNotRead } from '../lib/session-capabilities'
@@ -1355,7 +1356,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       earlier = reader
       earlierRef.current = reader
       earlierSaidRef.current = sayView
-      unsubEarlier = window.electronAPI.pty.onEarlier?.(sessionId, (message) => reader.message(message)) ?? null
+      const unhear = window.electronAPI.pty.onEarlier?.(sessionId, (message) => reader.message(message))
+      // The earlier lines are asked for by the person alone, on their own terminal or over it (terminal/personScroll.ts).
+      const unwatch = watchPersonScroll(container, () => overTerm() ?? live, () => reader.scrolled())
+      unsubEarlier = () => { unwatch(); unhear?.() }
       container.addEventListener('mousedown', onButtonDown, true)
       window.addEventListener('mouseup', onButtonUp, true)
       window.addEventListener('blur', onButtonUp)
@@ -2102,11 +2106,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         }, 80)
       }
 
-      handleWheel = (e?: WheelEvent) => {
+      handleWheel = () => {
         if (!term) return
-        // #848: the wheel of a program that takes the mouse is the program's.
-        const mouse = term.modes?.mouseTrackingMode
-        if ((e?.deltaY ?? 0) < 0 && (!mouse || mouse === 'none')) earlier?.scrolled()
         // #273: record the scroll and bust any stale glyphs now. Normal buffer
         // only — the alternate screen (TUI apps) owns its own repaints.
         // xterm 6 stops each wheel event it moves the view
@@ -2127,7 +2128,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         try {
           const buf = term.buffer.active
           const atBottom = buf.viewportY >= buf.baseY
-          if (!atBottom) earlier?.scrolled()
           if (isScrolledUpRef.current) {
             if (atBottom) updateScrollState(false)
           } else if (!atBottom) {
