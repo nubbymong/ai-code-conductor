@@ -1,0 +1,165 @@
+// What a login shell says, on a real macOS or Linux machine (lane FLT43, PR 3):
+// a fish user whose default node comes from nvm.fish, and a zsh (macOS) or bash
+// (Linux) user whose login profile prints and whose Claude Code and node sit in
+// different folders. A stand-in plays each program: the "npm-installed Claude
+// Code" is a script whose first line asks env for a node, and the stand-in node
+// prints the folder it was started from. Run by ci.yml in the macOS and Linux
+// Test jobs, after fish is installed and nvm.fish is checked out there
+// (CCC_NVM_FISH). It works in a home folder of its own: nothing of the runner's
+// user is read or changed, and no terminal is used.
+//
+//   CCC_NVM_FISH=<nvm.fish checkout> npx vitest run --config vitest.live.config.ts tests/live/posix-launch-path.live.ts --retry=0
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import * as fs from 'node:fs'
+import * as os from 'node:os'
+import * as path from 'node:path'
+
+// The headless run's neighbours that need the app: the run's environment is this
+// process's own, which the cases below build from nothing.
+vi.mock('../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
+vi.mock('../../src/main/pty-manager', () => ({ withProfileHome: () => ({ ...process.env }) }))
+vi.mock('../../src/main/managed-launch-diagnostics', () => ({ gateManagedLaunch: async () => ({ status: 'clean' }), peekGateVerdict: () => undefined }))
+vi.mock('../../src/main/profile-consumers', () => ({ acquireProfileConsumer: () => null, pendingProfileRefresh: () => null }))
+vi.mock('../../src/main/profile-id', () => ({ profileIdFromHome: () => null }))
+
+const { LOGIN_SHELL_PATH_COMMAND, extractLoginShellPath, loginShellPathReadAsync, findOnPosixPathAsync } = await import('../../src/main/login-shell')
+const { probeClaudeCli, _resetClaudeCliProbeForTest, _resetClaudeLoginShellLookupForTest } = await import('../../src/main/claude-cli-probe')
+const { spawnClaudeHeadless } = await import('../../src/main/claude-headless')
+const { reviewerEnv } = await import('../../src/main/providers/review-support')
+
+/** The PATH a macOS app opened from the Dock is given. */
+const BARE = '/usr/bin:/bin:/usr/sbin:/sbin'
+const NODE_VERSION = 'v20.11.0'
+const STAND_IN_NODE = 'ccc-stand-in-node'
+const PREFIX = 'ccc-posix-launch-'
+
+// This suite's one folder, removed at its end.
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), PREFIX))
+let root = ''
+let fish = ''
+const savedEnv = { ...process.env }
+
+/** The program's full path as the runner's own shell finds it. */
+const which = (name: string): string => execFileSync('/bin/sh', ['-c', `command -v ${name}`], { encoding: 'utf8' }).trim()
+
+const exec = (file: string, args: string[], env: NodeJS.ProcessEnv): { code: number; out: string } => {
+  try {
+    return { code: 0, out: execFileSync(file, args, { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000 }) }
+  } catch (err) {
+    const e = err as { status?: number; stdout?: string; stderr?: string }
+    return { code: e.status ?? -1, out: `${e.stdout ?? ''}${e.stderr ?? ''}` }
+  }
+}
+
+function write(file: string, lines: string[], mode = 0o644): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, lines.join('\n') + '\n', { mode })
+}
+
+/** The stand-in node: says which folder it was started from. */
+const standInNode = (dir: string): void => write(path.join(dir, STAND_IN_NODE), ['#!/bin/sh', 'echo "ran-by=$(dirname "$0")"'], 0o755)
+/** The stand-in "npm-installed Claude Code": a script that asks env for a node. */
+const standInClaude = (dir: string): string => {
+  const file = path.join(dir, 'claude')
+  write(file, [`#!/usr/bin/env ${STAND_IN_NODE}`, "console.log('2.1.999 (Claude Code)')"], 0o755)
+  return file
+}
+
+/** The variables a shell and its start-up files read: set from nothing for each case, and put back after. */
+const SHELL_VARS = ['HOME', 'SHELL', 'PATH', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'ZDOTDIR', 'BASH_ENV', 'ENV', 'NVM_DIR', 'nvm_data', 'nvm_default_version', 'nvm_current_version']
+
+/** process.env as the app has it when opened from the Dock: the shell's variables are `env`'s alone. */
+function useEnv(env: Record<string, string | undefined>): void {
+  for (const key of SHELL_VARS) delete process.env[key]
+  for (const [key, value] of Object.entries(env)) if (value !== undefined) process.env[key] = value
+}
+
+beforeAll(() => {
+  if (process.platform === 'win32') return
+  const nvmFish = savedEnv.CCC_NVM_FISH ?? ''
+  if (!fs.existsSync(path.join(nvmFish, 'conf.d', 'nvm.fish'))) throw new Error('CCC_NVM_FISH does not name a checkout of nvm.fish')
+  fish = which('fish')
+  root = fs.realpathSync.native(scratch)
+})
+afterAll(() => {
+  useEnv(Object.fromEntries(SHELL_VARS.map((key) => [key, savedEnv[key]])))
+  // TEST CLEANUP GUARD: only this suite's own folder, by its prefix.
+  if (path.basename(scratch).startsWith(PREFIX)) fs.rmSync(scratch, { recursive: true, force: true })
+})
+beforeEach(() => {
+  _resetClaudeCliProbeForTest()
+  _resetClaudeLoginShellLookupForTest()
+})
+
+describe.skipIf(process.platform === 'win32')('a login shell on this machine', () => {
+  it('fish with nvm.fish: the default node is in an interactive fish only, and Claude Code installed with npm under it is found', async () => {
+    const home = path.join(root, 'fish-home')
+    const config = path.join(home, '.config', 'fish')
+    const nvmData = path.join(home, '.local', 'share', 'nvm')
+    const nvmBin = path.join(nvmData, NODE_VERSION, 'bin')
+    // nvm.fish itself, with a default version chosen before its own file runs,
+    // and one installed version: the index line is what makes nvm.fish list it.
+    for (const sub of ['conf.d', 'functions']) fs.cpSync(path.join(savedEnv.CCC_NVM_FISH as string, sub), path.join(config, sub), { recursive: true })
+    write(path.join(config, 'conf.d', '00-default.fish'), [`set -g nvm_default_version ${NODE_VERSION}`])
+    write(path.join(config, 'config.fish'), ['echo "welcome to fish"', 'echo /usr/local/bin/claude'])
+    write(path.join(nvmData, '.index'), [`${NODE_VERSION} lts/iron`])
+    standInNode(nvmBin)
+    const claude = standInClaude(nvmBin)
+    const env = { HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local', 'share'), SHELL: fish, PATH: BARE, USER: savedEnv.USER ?? 'runner' }
+    useEnv(env)
+
+    // READING: what each way of asking this fish gives.
+    const plain = extractLoginShellPath(exec(fish, ['-l', '-c', LOGIN_SHELL_PATH_COMMAND], env).out)
+    const interactive = extractLoginShellPath(exec(fish, ['-l', '-i', '-c', LOGIN_SHELL_PATH_COMMAND], env).out)
+    console.log(`[reading] fish -l -c gives nvm's folder: ${String(plain?.split(':').includes(nvmBin))}`)
+    console.log(`[reading] fish -l -i -c gives nvm's folder: ${String(interactive?.split(':').includes(nvmBin))}`)
+    expect(plain?.split(':')).not.toContain(nvmBin)
+    expect(interactive?.split(':')).toContain(nvmBin)
+
+    const read = await loginShellPathReadAsync(fish, env)
+    expect(read.outcome).toBe('path')
+    const asked = read.outcome === 'path' ? read.path : ''
+    expect(asked.split(':')).toContain(nvmBin)
+    expect(await findOnPosixPathAsync('claude', asked)).toBe(claude)
+    expect(await probeClaudeCli()).toMatchObject({ installed: true, path: claude })
+
+    const run = await spawnClaudeHeadless(['--version'], 60_000)
+    expect(run.code, run.stderr).toBe(0)
+    expect(run.stdout).toContain(`ran-by=${nvmBin}`)
+  }, 120_000)
+
+  it('a profile that prints, and Claude Code and node in different folders: the probe reads only its own answer, and every start finds that node', async () => {
+    const home = path.join(root, 'sh-home')
+    const npmBin = path.join(home, 'npm-global', 'bin')
+    const nodeBin = path.join(home, 'nodes', 'bin')
+    standInNode(nodeBin)
+    const claude = standInClaude(npmBin)
+    const shell = process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash'
+    const profile = process.platform === 'darwin' ? '.zprofile' : '.profile'
+    // Two lines of its own, one of them shaped like the answer.
+    write(path.join(home, profile), ['echo "welcome to this machine"', 'echo /usr/local/bin/claude', 'export PATH="$HOME/npm-global/bin:$HOME/nodes/bin:$PATH"'])
+    const env = { HOME: home, SHELL: shell, PATH: BARE, USER: savedEnv.USER ?? 'runner' }
+    useEnv(env)
+
+    // READING: what the old question printed first, and what Claude Code does with no node on its PATH.
+    const oldAnswer = exec(shell, ['-lc', 'command -v claude'], env).out.split('\n').map((l) => l.trim()).find(Boolean)
+    console.log(`[reading] the first line of ${shell} -lc "command -v claude": ${oldAnswer === claude ? 'the path' : 'a line the profile printed'}`)
+    expect(oldAnswer).not.toBe(claude)
+    const without = exec(claude, ['--version'], { ...env, PATH: `${npmBin}:${BARE}` })
+    console.log(`[reading] Claude Code with its own folder alone on PATH exits ${without.code}`)
+    expect(without.code).toBe(127)
+
+    const found = await probeClaudeCli()
+    expect(found).toMatchObject({ installed: true, path: claude })
+
+    // The headless run, by name through sh.
+    const run = await spawnClaudeHeadless(['--version'], 60_000)
+    expect(run.code, run.stderr).toBe(0)
+    expect(run.stdout).toContain(`ran-by=${nodeBin}`)
+    // A review, an analysis and a version run: the program by its full path.
+    const review = exec(claude, ['--version'], reviewerEnv({ ...process.env } as Record<string, string>, process.platform))
+    expect(review.code, review.out).toBe(0)
+    expect(review.out).toContain(`ran-by=${nodeBin}`)
+  }, 120_000)
+})

@@ -430,6 +430,19 @@ jobs:
         if: steps.scope.outputs.suite != 'false'
         run: npm run test:unit:native
 
+      # What a login shell says (2.1.3-beta.43, lane FLT43), on a real fish with
+      # nvm.fish 3.1.0 (by its commit) and a real zsh or bash: the check is
+      # tests/live/posix-launch-path.live.ts, in a home folder of its own.
+      - name: Login shell check (fish and nvm.fish)
+        if: steps.scope.outputs.suite != 'false' && runner.os != 'Windows'
+        shell: bash
+        env:
+          CCC_NVM_FISH: ${{ runner.temp }}/nvm.fish
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then brew install fish; else sudo apt-get update -qq && sudo apt-get install -y -qq fish; fi
+          git clone -q https://github.com/jorgebucaran/nvm.fish "$CCC_NVM_FISH" && git -C "$CCC_NVM_FISH" checkout -q 0e0b21d0b4249ca2b5890d2a2d5b1a14256555eb
+          npx vitest run --config vitest.live.config.ts tests/live/posix-launch-path.live.ts --retry=0
+
       - name: Build
         if: steps.scope.outputs.suite != 'false'
         run: npm run build
