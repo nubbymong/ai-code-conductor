@@ -256,8 +256,30 @@ describe('one read for each card, as the page opens', () => {
     const c = await render()
     await advanced(c)
     expect(cells(q(c, 'svc-helper-lab-box-usage-helper-total'))).toEqual(['-', '-'])
-    expect(text(c.querySelector('[data-helper="dev-lab-0001"] [data-stats]'))).toBe('1 session, - CPU, -, reachable')
+    // The line says the words alone: its one session gave no figure.
+    expect(text(c.querySelector('[data-helper="dev-lab-0001"] [data-stats]'))).toBe('1 session, 1 no report, reachable')
     expect(text(c.querySelector('[role="dialog"]'))).not.toContain('no link')
+  })
+
+  it('a read that fails says how many sessions gave no report, on this computer as on another machine', async () => {
+    const both = (): MachineStatus => ({ ...status(), sessions: status().sessions.map((s) => ({ ...s, attached: true })) })
+    const api = mockApi({ status: both })
+    api.appUsage.mockResolvedValue(APP)
+    api.machineUsage.mockImplementation(() => Promise.reject(new Error('no link')))
+    const c = await render()
+    const line = (key: string) => text(c.querySelector('[data-helper="' + key + '"] [data-stats]'))
+    expect(line('this-computer')).toBe('2 sessions, 1.8% CPU, 808 MB, 2 no report')
+    expect(line(LAB)).toBe('1 session, 1 no report, reachable')
+  })
+
+  it('a tab the helper keeps with no window is said as Kept, and is not counted as one that gave no report', async () => {
+    const one = (): HelperHealthSnapshot => ({ ...helpersSnap(), machines: helpersSnap().machines.map((m) => (m.id === 'this-computer' ? { ...m, holders: 1, answered: 1, held: 1 } : m)) })
+    const api = mockApi({ helpers: one })
+    const c = await render()
+    await land(api, 'this-computer', { sessions: [{ session: LOCAL_SID, cpu: 20, mem: 268 * MB }] })
+    const card = c.querySelector('[data-helper="this-computer"]') as HTMLElement
+    expect(text(card.querySelector('[data-stats]'))).toBe('1 session, 2.3% CPU, 1.1 GB')
+    expect(text(card.querySelector('[data-keeps]'))).toBe('Kept: held two')
   })
 
   it('closing and opening is a new read; the first read\'s late answer is not drawn', async () => {

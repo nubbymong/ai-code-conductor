@@ -100,6 +100,23 @@ describe('a card\'s sum', () => {
     expect(cardSum({ ...REMOTE, unreported: 2 }, read).noReport).toBe(2)
   })
 
+  it('the sessions the read did not answer for are counted as no report, on every card by one rule', () => {
+    const failed = MACHINE({ helper: nothing, sessions: [] })
+    expect(cardSum(LOCAL, { app: APP, machine: failed }, 2)).toEqual({ cpu: '4.0%', mem: '1.9 GB', noReport: 2 })
+    // Another machine with nothing of it read says the words alone, with no dashes beside them.
+    expect(cardSum(REMOTE, { app: null, machine: failed }, 2)).toEqual({ cpu: null, mem: null, noReport: 2 })
+    // Added to those that answered without figures.
+    const half = MACHINE({ sessions: [{ session: 'a', cpu: 30, mem: 212 * MB }, { session: 'b', cpu: null, mem: null }], unread: 1 })
+    expect(cardSum(REMOTE, { app: null, machine: half }, 1).noReport).toBe(2)
+    // A session with only one of its figures is a part missing too.
+    expect(cardSum(REMOTE, { app: null, machine: MACHINE({ sessions: [{ session: 'a', cpu: null, mem: 212 * MB }] }) }).noReport).toBe(1)
+  })
+
+  it('a helper that runs and whose own figure was not read makes that figure a dash where no words say what is missing', () => {
+    expect(cardSum(LOCAL, { app: APP, machine: MACHINE({ helper: nothing }) })).toEqual({ cpu: '-', mem: '-', noReport: 0 })
+    expect(cardSum(REMOTE, { app: null, machine: MACHINE({ helper: { cpu: 10, mem: null } }) })).toEqual({ cpu: '2.1%', mem: '-', noReport: 0 })
+  })
+
   it('a read that answered nothing is a dash, never 0', () => {
     expect(cardSum(REMOTE, { app: null, machine: { machine: 'm', at: 1, helper: nothing, sessions: [], unread: 0 } })).toEqual({ cpu: '-', mem: '-', noReport: 0 })
   })
