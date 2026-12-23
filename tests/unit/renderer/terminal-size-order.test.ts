@@ -9,12 +9,17 @@
 // The tab in front is a stand-in (a .xterm-screen as wide as its columns, the
 // shipped FitAddon), so that the rule has a measure; the terminals whose lines
 // are read are real ones. The clock is the test's, xterm's parse among it.
+//
+// The last case reads what each assistant really wrote on Windows around a
+// size (the screen corpus, helper/fixtures/screens): they redraw differently.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { createTerminalSize, type SizeMember, type TerminalSizes } from '../../../src/renderer/components/terminal/terminalSize'
-import { createHiddenOutputQueue, type HiddenOutputQueue } from '../../../src/renderer/components/terminal/hiddenOutputQueue'
-import { createConsoleRepaintAligner, REPAINT_WINDOW_MS } from '../../../src/renderer/components/terminal/consoleRepaint'
+import { createHiddenOutputQueue, HIDDEN_OUTPUT_FLUSH_MS, type HiddenOutputQueue } from '../../../src/renderer/components/terminal/hiddenOutputQueue'
+import { consoleRepaintApplies, createConsoleRepaintAligner, REPAINT_WINDOW_MS, type ConsoleRepaintAligner } from '../../../src/renderer/components/terminal/consoleRepaint'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import { useGitHubStore } from '../../../src/renderer/stores/githubStore'
 
@@ -96,10 +101,11 @@ interface Real {
 
 /** A real terminal the rule sizes. `mark`: 'real' (xterm's own callback), 'held'
  *  (the test reports it), 'never', 'refused' (xterm refuses the write). */
-function real(id: string, opts: { cols: number; shown?: boolean; mark?: 'real' | 'held' | 'never' | 'refused'; before?: () => void; write?: (chunk: string, parsed?: () => void) => void } ): Real {
-  const term = new Terminal({ cols: opts.cols, rows: 24, scrollback: 1000, allowProposedApi: true, ...FONT })
+function real(id: string, opts: { cols: number; rows?: number; shown?: boolean; mark?: 'real' | 'held' | 'never' | 'refused'; before?: () => void; write?: (chunk: string, parsed?: () => void) => void } ): Real {
+  const rows = opts.rows ?? 24
+  const term = new Terminal({ cols: opts.cols, rows, scrollback: 1000, allowProposedApi: true, ...FONT })
   terms.push(term)
-  const r = { term, calls: [] as string[], held: [] as Array<() => void>, target: { cols: opts.cols, rows: 24 } } as Real
+  const r = { term, calls: [] as string[], held: [] as Array<() => void>, target: { cols: opts.cols, rows } } as Real
   const resize = term.resize.bind(term)
   term.resize = (c: number, rows: number) => { r.calls.push(`resize ${c}x${rows}`); resize(c, rows) }
   const write = opts.write ?? ((chunk: string, parsed?: () => void) => term.write(chunk, parsed))
@@ -383,5 +389,56 @@ describe('nothing received after a replay is written before it', () => {
     during(two.queue)
     for (let i = 0; i < 5; i++) { two.held.splice(0).forEach((cb) => cb()); await parse() }
     expect(two.calls.filter((c) => c.startsWith('write'))).toEqual(['write BEFORE', 'write REPLAY', 'write AFTER'])
+  })
+})
+
+/** A recording of the screen corpus: all a program wrote at 120x40 up to the console's last size of 39 rows, then its paint at that size. */
+function recorded(name: string): { before: string; paint: string } {
+  const file = resolve(__dirname, '../../../helper/fixtures/screens', `${name}.json`)
+  const events = (JSON.parse(readFileSync(file, 'utf-8')) as { events: Array<{ text?: string; ev?: string; rows?: number }> }).events
+  const at = events.map((e) => e.ev === 'resize' && e.rows === 39).lastIndexOf(true)
+  const end = events.findIndex((e, i) => i > at && e.ev === 'resize')
+  const text = (list: typeof events): string => list.map((e) => e.text ?? '').join('')
+  return { before: text(events.slice(0, at)), paint: text(events.slice(at + 1, end)) }
+}
+
+describe.each([
+  // Claude Code runs on the console built into Windows, whose paints the aligner places; Codex ships its own console.
+  ['Claude Code', 'claude-windows-system-after-reply', false],
+  ['Codex', 'codex-windows-bundled-after-reply', true],
+])('%s\'s recorded redraw after a size, on a hidden tab', (_who, name, shipsOwnConsole) => {
+  it('queued output, the rule\'s size, then the paint from the hidden queue: the lines of a tab that took the size on screen', async () => {
+    const { before, paint } = recorded(name)
+    expect([before.length > 10_000, paint.length > 1000]).toEqual([true, true])
+    /** A tab made 150 columns wide, written as TerminalView writes it on Windows. */
+    const tab = (id: string, shown: boolean): Real => {
+      let aligner: ConsoleRepaintAligner | null = null
+      const aligned = consoleRepaintApplies({ platform: 'win32', shipsOwnConsole })
+      const r = real(id, {
+        cols: 150, rows: 39, shown, before: () => aligner?.noteResize(),
+        ...(aligned ? { write: (chunk: string, parsed?: () => void) => aligner!.write(chunk, parsed) } : {}),
+      })
+      aligner = aligned ? createConsoleRepaintAligner(r.term as never, { now: () => Date.now() }) : null
+      return r
+    }
+    const on = tab('t3', true)
+    const off = tab('t2', false)
+    const one = front(rowFor(150))
+    on.queue.push(before)
+    one.layout(rowFor(120))
+    on.target = { cols: 120, rows: 39 }
+    await changed()
+    await parse()
+    await vi.advanceTimersByTimeAsync(1000)
+    off.queue.push(before)
+    runIdle()
+    await parse()
+    expect([on.term.cols, off.term.cols, on.term.rows, off.term.rows]).toEqual([120, 120, 39, 39])
+    on.queue.push(paint)
+    off.queue.push(paint)
+    await vi.advanceTimersByTimeAsync(HIDDEN_OUTPUT_FLUSH_MS)
+    await parse()
+    expect([on, off].map((t) => t.calls.filter((c) => c === `write ${paint}`).length)).toEqual([1, 1])
+    expect(held(off.term)).toEqual(held(on.term))
   })
 })
