@@ -143,7 +143,13 @@ decides whether Codex may be typed into
 The composer rule's question changed from "is every row one the app knows?" to
 "is there a reason not to type?". There are two reasons: a question or a list is
 open, so Enter would answer it; or the user's own unsent text is at the prompt,
-so it would be sent along. A turn under way is handled as #853 says.
+so it would be sent along. A turn under way is no reason: one way of typing
+serves every text that may go into a turn, at an idle prompt too (the "/" first,
+read at the prompt, then the text in one write and Enter after a last look). It
+proves that keys reach the prompt, so a dialog over it, or a view the app does
+not know, gets a "/" and nothing else. This holds in Plan mode, where Codex
+takes the message itself, and for Snap's sentence. One case still waits for the
+turn to end: on Windows, a text holding a digit, a tab or a line break.
 
 - **Codex.** The last row with the prompt glyph is the composer; under it the
   draft's wrapped rows, then the footer with the model and effort. Any other
@@ -152,12 +158,16 @@ so it would be sent along. A turn under way is handled as #853 says.
   list, or the question Codex's permission hook reported. After the text, a
   prompt that cannot be read gets its Enter unless a question or a list came up.
   Still refused beside the two reasons: Codex still starting, and no prompt on
-  the screen at all.
+  the screen at all. A goal tab whose prompt is read and shows no question
+  answers none, so an answered mark may clear; Codex's own report that it is
+  asking stays above the screen.
 - **Claude Code.** The same rule (`readClaudeForTyping`): a row under the prompt
   box that the app does not know is no reason. A question or a picker, vim mode,
   the history view, the user's own text, and a shell or a password prompt left
   where the program was stay reasons. A prompt button that sends, and Announce,
-  type nothing over unsent text.
+  type nothing over unsent text. The status strip's Compact, Model and Effort go
+  into a running turn too. A canvas note still waits for the turn to end, and
+  its tab says so.
 - **After a paste** the app says nothing unless it knows the picture did not
   arrive.
 - **Persistent.** Codex keeps the mode as a reasoning level in place of the

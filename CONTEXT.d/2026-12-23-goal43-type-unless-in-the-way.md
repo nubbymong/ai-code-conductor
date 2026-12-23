@@ -3,14 +3,22 @@
 A goal's mark beside Codex's footer made the whole screen "not readable", so
 every pick, command and broadcast was refused. The rule is turned round: the
 app types unless a question or a list is open, or the user's own unsent text is
-at the prompt. Claude Code tabs follow the same rule. After a paste the app is
-silent unless it knows the picture did not arrive. Codex's Persistent mode has
+at the prompt. A turn that runs is no reason: prompt buttons, broadcasts, Snap
+and the status line's picks go into it, on both assistants. On Windows a Codex
+text holding a digit, a tab or a line break still waits for the turn to end. A
+goal tab whose prompt is read and shows no question answers none, so an answered
+Needs you mark may clear; Codex's own report that it is asking stays above the
+screen. A session a broadcast missed says so in its own tab, with Send again for
+it alone. Claude Code tabs follow the same rule. After a paste the app is silent
+unless it knows the picture did not arrive. Codex's Persistent mode has
 an on and off at the end of the Effort menu and goes back to the level before.
 ADR-053 has the rule.
 
-Proof: unit tests; and real Codex 0.179.0 cases in the conformance suite (a
-goal at work, paused, resumed and cleared; Persistent on, off, after a resume
-and with /goal; a conversation opened with /resume, wide and narrow).
+Tests: unit tests. The conformance suite has real Codex 0.179.0 cases (a goal
+set, paused, resumed, reopened and cleared, with a broadcast into its running
+turn; Persistent on, off, after a resume and with a goal; a conversation opened
+with /resume, wide and narrow; what one way of typing costs at an idle prompt).
+They run in CI and count as proof once green there.
 
 Left open:
 - A tab on another machine, after the app starts again with the mode on: its
