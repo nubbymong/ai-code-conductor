@@ -472,6 +472,23 @@ describe('the lines the app log gets (#849)', () => {
     ])
   })
 
+  it('a helper that was not there before the gap had none of it: no line of what was missed', async () => {
+    const history = { cpu: Array(30).fill(10), mem: Array(30).fill(1048576) }
+    const first = link('dev-a', 'h1', 1, { answer: ok(report({ ...full, history })) })
+    const links = [first]
+    const c = told(links)
+    await c.read(false)
+    // Its last tab is closed, and a tab opened hours later starts a helper of its own.
+    first.closed = true
+    await pass(HELPER_HEALTH_CLOSED_EVERY_MS)
+    await c.read(false)
+    await pass(3 * 3_600_000)
+    links.push(link('dev-a', 'h9', 9, { answer: ok(report({ ...full, history })) }))
+    lines.length = 0
+    await c.read(false)
+    expect(lines).toEqual([`info [helper-health] dev-a: ${figures}`])
+  })
+
   it('a long gap gives at most the 30 samples the helper keeps', async () => {
     const history = { cpu: Array(30).fill(10), mem: Array(30).fill(1048576) }
     const first = link('dev-a', 'h1', 1, { answer: ok(report({ ...full, history })) })
@@ -482,10 +499,30 @@ describe('the lines the app log gets (#849)', () => {
     await pass(HELPER_HEALTH_CLOSED_EVERY_MS)
     await c.read(false)
     await pass(3 * 3_600_000)
-    links.push(link('dev-a', 'h9', 9, { answer: ok(report({ ...full, history })) }))
+    links.push(link('dev-a', 'h1', 1, { answer: ok(report({ ...full, history })) }))
     lines.length = 0
     await c.read(false)
     expect(lines[0]).toBe(`info [helper-health] dev-a: 181 min without a link: CPU ${Array(30).fill('0.1').join(' ')}, memory ${Array(30).fill(1).join(' ')} MB`)
+  })
+
+  it('what it keeps to write a line by goes when the machine is no longer listed', async () => {
+    const lost = new Map<string, number>()
+    const first = link('dev-first', 'h1', 1, { answer: ok(report(full)) })
+    const links = [first]
+    const c = told(links, { givenUp: () => lost })
+    const kept = c as unknown as { lines: Map<string, unknown>; toldLost: Map<string, unknown> }
+    lost.set('dev-gone', Date.now())
+    await c.read(false)
+    expect([...kept.lines.keys()]).toContain('dev-first')
+    expect([...kept.toldLost.keys()]).toEqual(['dev-gone'])
+    // Its link goes, and as many other machines as the list holds are linked after it.
+    first.closed = true
+    lost.clear()
+    for (let i = 0; i < HELPER_HEALTH_MACHINES_MAX; i++) links.push(link(`dev-${i}`, `s${i}`, i + 2, { answer: ok(report(full)) }))
+    await pass(HELPER_HEALTH_CLOSED_EVERY_MS)
+    await c.read(false)
+    expect(kept.lines.has('dev-first')).toBe(false)
+    expect(kept.toldLost.size).toBe(0)
   })
 
   it('an older helper is said once for each link; a link given up once for each time', async () => {
