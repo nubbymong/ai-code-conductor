@@ -53,7 +53,6 @@ export function registerCliHandlers(): void {
     // status 0 and no marked answer), or any failure that is not a status the
     // shell answered with. The bar keeps what its dot shows
     // on a null and asks again at the next poll.
-    let ownShellSilent = false
     try {
       if (process.platform === 'win32') {
         // First, at start: the bar asks as soon as it mounts, before this
@@ -95,6 +94,7 @@ export function registerCliHandlers(): void {
         // is not there, the launcher's own sh-family login shell, to pick up
         // Homebrew/nvm PATH entries. The platform is passed explicitly and is
         // the same source as the gate above.
+        let ownShellSilent = false
         if (loginShellWithOwnPath(process.env, process.platform)) {
           const own = await claudeInLoginShellPathAsync(process.env, process.platform)
           if (own?.claude) return true
@@ -127,7 +127,7 @@ export function registerCliHandlers(): void {
     } catch (err) {
       // A walk that failed with a status is an answer; anything else is not.
       const e = err as { code?: unknown; killed?: unknown } | null
-      return typeof e?.code === 'number' && e.killed !== true && !ownShellSilent ? false : null
+      return typeof e?.code === 'number' && e.killed !== true ? false : null
     }
   })
 

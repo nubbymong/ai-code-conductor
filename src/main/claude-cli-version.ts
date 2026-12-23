@@ -79,7 +79,9 @@ export function claudeCliProbeAllowed(): boolean {
  *  headless run (claude-cli-probe.ts claudeFoundByLastProbe) is never an
  *  answer to it. Without a floor, a user with no resolvable CLI would
  *  start a fresh resolution chain on every managed spawn -- and on POSIX that
- *  chain spawns a LOGIN SHELL (`$SHELL -lc 'command -v claude'`, 8s timeout).
+ *  chain spawns a LOGIN SHELL asked `command -v claude`, and on a miss an
+ *  interactive one too (8s between them, login-shell.ts findInLoginShell),
+ *  then `which`.
  *  It is bounded by user-initiated spawns and never blocks a launch, so this is
  *  a floor on wasted work rather than a fix for a hang. */
 const FAILED_PROBE_BACKOFF_MS = 60_000

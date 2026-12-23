@@ -73,7 +73,7 @@
   "src/main/claude-cli-probe.ts :: execFile(bin": {
    "count": 1,
    "how": "not-windows",
-   "reason": "macOS and Linux only (Windows answers from the in-process PATH walk before this): the login shell asked `command -v claude`, then which."
+   "reason": "macOS and Linux only (Windows answers from the in-process PATH walk before this): `which claude`, the probe's fallback after the login shell's answer."
   },
   "src/main/claude-cli-version.ts :: execFile(command.file": {
    "count": 1,
