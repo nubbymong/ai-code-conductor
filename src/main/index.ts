@@ -1456,7 +1456,7 @@ if (!gotTheLock) {
       write: (sessionId, line, canvasId) => {
         const tell = (over?: boolean): void => sayNote(sessionId, line, canvasId, over === true)
         const answer = submitMarker(sessionId, line, canvasId, tell)
-        if (answer) void answer.then(() => tell(true))
+        if (answer) void answer.then(() => tell(true), () => tell(true))
         return answer
       },
       onWaiting: (sessionId, line, canvasId) => sayNote(sessionId, line, canvasId, false),

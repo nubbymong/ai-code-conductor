@@ -310,6 +310,44 @@ describe('the account view', () => {
     closeAccountPane('sess-midnav')
   })
 
+  // #817: before its first page is committed the view's address is empty, which reads as off its
+  // service, so every cookie that came with that page loaded the start page again.
+  it('a view that has committed no page yet is not sent to its start page again by the cookies that page brings (#817)', async () => {
+    const win = new FakeParentWindow()
+    fakeSession(webPartitionForProfile('profile-blank1')).cookies.get.mockResolvedValue([{ name: 'sessionKey', expirationDate: 4102444800 }])
+    openAccountPane(win as never, 'sess-blank', 'profile-blank1', BOUNDS)
+    const ses = partitions[webPartitionForProfile('profile-blank1')]
+    const view = createdViews[0].view
+    view.webContents.currentUrl = ''
+    const flush = () => new Promise((r) => setTimeout(r, 0))
+    await flush(); await flush()
+    ses.cookies.listeners[0](null, { name: 'sessionKey' })
+    ses.cookies.listeners[0](null, { name: 'sessionKey' })
+    await flush(); await flush()
+    expect(view.webContents.loadURL.mock.calls.map((c: unknown[]) => c[0])).toEqual(['https://claude.ai/artifacts'])
+    closeAccountPane('sess-blank')
+  })
+
+  it('a first committed page that is off the service is still sent back', async () => {
+    vi.useFakeTimers()
+    try {
+      const win = new FakeParentWindow()
+      fakeSession(webPartitionForProfile('profile-first1')).cookies.get.mockResolvedValue([{ name: 'sessionKey', expirationDate: 4102444800 }])
+      openAccountPane(win as never, 'sess-first', 'profile-first1', BOUNDS)
+      const view = createdViews[0].view
+      view.webContents.currentUrl = ''
+      await vi.advanceTimersByTimeAsync(0)
+      view.webContents.loadURL.mockClear()
+      view.webContents.currentUrl = 'https://evil.example/landing'
+      view.webContents.handlers['did-navigate']()
+      await vi.advanceTimersByTimeAsync(250)
+      expect(view.webContents.loadURL).toHaveBeenCalledWith('https://claude.ai/artifacts')
+      closeAccountPane('sess-first')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('guards the MAIN frame only — a cross-origin sub-frame (Turnstile/Stripe) is left to same-origin policy, never handed to the OS', async () => {
     const win = new FakeParentWindow()
     openAccountPane(win as never, 'sess-frame', 'profile-p1a', BOUNDS)

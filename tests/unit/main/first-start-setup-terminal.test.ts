@@ -14,6 +14,12 @@ const h = vi.hoisted(() => ({
   gate: null as null | Promise<void>,
   refused: null as null | { code: string; providerId: string; message: string },
   handlers: new Map<string, (...a: unknown[]) => unknown>(),
+  /** The programs whose start was timed on the main thread. */
+  timed: [] as string[],
+}))
+vi.mock('../../../src/main/main-thread-ops', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/main-thread-ops')>()),
+  timedStart: <T,>(program: string, start: () => T): T => { h.timed.push(program); return start() },
 }))
 vi.mock('electron', () => ({
   ipcMain: { handle: (ch: string, fn: (...a: unknown[]) => unknown) => { h.handlers.set(ch, fn) }, on: vi.fn() },
@@ -54,7 +60,7 @@ const killCliSetup = h.handlers.get('setup:killCliSetup')!
 beforeEach(async () => {
   // A terminal an earlier case started is ended first, so each case starts with none.
   await killCliSetup({ sender: {} })
-  h.order.length = 0; h.warm.length = 0; h.gate = null; h.refused = null
+  h.order.length = 0; h.warm.length = 0; h.timed.length = 0; h.gate = null; h.refused = null
 })
 afterEach(() => { delete process.env.CCC_FIRST_START_MARK })
 
@@ -69,6 +75,8 @@ describe.runIf(process.platform === 'win32')('the first-run setup terminal on Wi
     release()
     expect(await started).toBe('__cli_setup__')
     expect(h.order).toEqual([`warm ${RESOLVED}`, `pty ${RESOLVED}`])
+    // The terminal's start is timed on the main thread (ADR-025, the [spawn] line).
+    expect(h.timed).toEqual([RESOLVED])
   })
 
   it('warms with Claude\'s --version environment, and nothing the renderer sends reaches it', async () => {

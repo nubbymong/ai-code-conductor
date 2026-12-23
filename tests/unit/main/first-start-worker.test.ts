@@ -17,6 +17,7 @@ import { mkdtempSync, rmSync, readFileSync, existsSync, realpathSync } from 'nod
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { EventEmitter } from 'node:events'
 import { FIRST_START_WORKER_SOURCE } from '../../../src/main/first-start-warmup'
 import type { FirstStartRequest, FirstStartRun } from '../../../src/main/first-start-warmup'
 
@@ -30,8 +31,9 @@ afterEach(() => {
 })
 
 /** Runs the worker's text as the worker would, on this thread: `workerData`
- *  and `parentPort` are the stand-in's, everything else is the real module. */
-function runBody(request: unknown, state?: Int32Array) {
+ *  and `parentPort` are the stand-in's, everything else is the real module,
+ *  but for `childProcess` when a case gives one. */
+function runBody(request: unknown, state?: Int32Array, childProcess?: unknown) {
   const listeners: Array<(m: unknown) => void> = []
   let resolveAnswer!: (r: FirstStartRun) => void
   const answer = new Promise<FirstStartRun>((r) => { resolveAnswer = r })
@@ -42,7 +44,8 @@ function runBody(request: unknown, state?: Int32Array) {
     postMessage: (m: unknown) => { answers.push(m); resolveAnswer(m as FirstStartRun) },
     close: () => { closed = true },
   }
-  const fakeRequire = (id: string) => (id === 'node:worker_threads' ? { workerData: { request, ...(state ? { state } : {}) }, parentPort } : nodeRequire(id))
+  const fakeRequire = (id: string) => (id === 'node:worker_threads' ? { workerData: { request, ...(state ? { state } : {}) }, parentPort }
+    : id === 'node:child_process' && childProcess ? childProcess : nodeRequire(id))
   new Function('require', FIRST_START_WORKER_SOURCE)(fakeRequire)
   return { answer, answers, send: (m: unknown) => { for (const l of listeners) l(m) }, closed: () => closed }
 }
@@ -85,6 +88,29 @@ describe('the first-start worker (ADR-025)', () => {
     await new Promise((res) => setTimeout(res, 700))
     expect(run.answers).toHaveLength(1)
     expect(run.closed()).toBe(true)
+  })
+
+  it('gives the program no input: its standard input ends at once', async () => {
+    const script = "process.stdin.on('data', () => {}); process.stdin.on('end', () => process.stdout.write('ended', () => process.exit(0)))"
+    const r = await runBody(request(script, { timeoutMs: 5_000 })).answer
+    expect(r).toMatchObject({ exitCode: 0, timedOut: false, stdout: 'ended' })
+  })
+
+  it('the wait after a program is ended ends by itself: one that never reports its exit is answered at the grace, and not before', async () => {
+    vi.useFakeTimers()
+    try {
+      const child = Object.assign(new EventEmitter(), { exitCode: null, signalCode: null, stdout: null, kill: vi.fn() })
+      const run = runBody(request('', { timeoutMs: 1_000, killGraceMs: 500 }), undefined, { spawn: () => child })
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(child.kill).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(499)
+      expect(run.answers).toHaveLength(0)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(run.answers).toHaveLength(1)
+      expect(await run.answer).toMatchObject({ exitCode: null, timedOut: true })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('keeps no more output than the cap', async () => {

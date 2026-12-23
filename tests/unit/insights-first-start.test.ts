@@ -34,6 +34,13 @@ const h = vi.hoisted(() => ({
   /** The walk of PATH and the resolution, in the order they happened. */
   steps: [] as string[],
   walkGate: null as null | Promise<void>,
+  /** The programs whose start was timed on the main thread. */
+  timed: [] as string[],
+}))
+
+vi.mock('../../src/main/main-thread-ops', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/main/main-thread-ops')>()),
+  timedStart: <T,>(program: string, start: () => T): T => { h.timed.push(program); return start() },
 }))
 
 vi.mock('../../src/main/ipc/setup-handlers', () => ({
@@ -103,6 +110,7 @@ beforeEach(() => {
   h.gate = null
   h.refusal = null
   h.steps.length = 0
+  h.timed.length = 0
   h.walkGate = null
   _resetProfileConsumersForTest()
   _resetProjectScanStateForTest()
@@ -137,6 +145,8 @@ describe('the /insights terminal (ADR-025)', () => {
     release()
     await run
     await vi.waitFor(() => expect(h.order).toEqual([`warm ${RESOLVED}`, `pty ${RESOLVED}`]), REACH)
+    // The terminal's start is timed on the main thread (ADR-025, the [spawn] line).
+    expect(h.timed).toContain(RESOLVED)
     const env = (await (h.warm[0].env as () => Promise<{ env: Record<string, string> }> | { env: Record<string, string> })()).env
     expect(Object.keys(env).some((k) => k.toUpperCase().startsWith('CCC_'))).toBe(false)
   })

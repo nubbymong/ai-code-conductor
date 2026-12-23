@@ -120,3 +120,48 @@ describe('the setup terminal\'s output (one pipeline, not an observed session)',
     expect(sent).toEqual([])
   })
 })
+
+// The setup screen can be left and opened again while its terminal runs: the screen then asks for a new terminal on the
+// same channel. The first one is ended with that start, and nothing of it reaches the screen after.
+describe('a second start of the setup terminal', () => {
+  const ORIGINAL_PLATFORM = Object.getOwnPropertyDescriptor(process, 'platform')!
+  afterEach(() => {
+    Object.defineProperty(process, 'platform', ORIGINAL_PLATFORM)
+    vi.useRealTimers()
+  })
+  const exitOf = (p: FakePty) => p.onExit.mock.calls[0][0] as (e: { exitCode: number }) => void
+
+  it('ends the first terminal once, and its late output and exit reach no screen', async () => {
+    await started()
+    const first = h.ptys[0]
+    expect(await spawnCliSetup({ sender: {} }, 100, 20)).toBe(SETUP_SESSION)
+    expect(h.ptys).toHaveLength(2)
+    const second = h.ptys[1]
+    expect(first.kill).toHaveBeenCalledTimes(1)
+    expect(second.kill).not.toHaveBeenCalled()
+    expect(real.countCliSetupInUse()).toBe(1)
+    first.data[0]('from the first')
+    exitOf(first)({ exitCode: 1 })
+    expect(sent).toEqual([])
+    expect(real.countCliSetupInUse()).toBe(1)
+    second.data[0]('from the second')
+    exitOf(second)({ exitCode: 0 })
+    expect(sent).toEqual([
+      [`pty:data:${SETUP_SESSION}`, 'from the second'],
+      [`pty:exit:${SETUP_SESSION}`, 0],
+    ])
+    expect(real.countCliSetupInUse()).toBe(0)
+  })
+
+  it('on macOS and Linux types claude into the second terminal only, when both were asked for at once', async () => {
+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
+    vi.useFakeTimers()
+    const both = [spawnCliSetup({ sender: {} }, 100, 20), spawnCliSetup({ sender: {} }, 100, 20)]
+    expect(await Promise.all(both)).toEqual([SETUP_SESSION, SETUP_SESSION])
+    expect(h.ptys).toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(500)
+    expect(h.ptys[0].kill).toHaveBeenCalledTimes(1)
+    expect(h.ptys[0].write).not.toHaveBeenCalled()
+    expect(h.ptys[1].write.mock.calls).toEqual([['claude\r']])
+  })
+})
