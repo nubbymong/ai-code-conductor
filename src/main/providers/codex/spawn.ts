@@ -26,7 +26,7 @@ export { codexWindowsSandboxChoice, codexWindowsSandboxArgs } from './session-fl
 import { logInfo, logWarn } from '../../debug-logger'
 import { isPlainScriptFile, isRealScriptFolder, deployFailedThisRun } from '../../script-deploy'
 import { checkDeployedScript, scriptFolderRefusal } from '../../script-folders'
-import { defaultLoginShell, findOnPosixPath, findOnPosixPathAsync, keptLoginShellPath, loginShellRun } from '../../login-shell'
+import { defaultLoginShell, findOnPosixPath, findOnPosixPathAsync, keptLoginShellPath, loginShellPathAsync, loginShellRun, loginShellWithOwnPath } from '../../login-shell'
 import { oneFileCannotBeRead, pathWalkDeadline, sharedFileLook, type PathWalkDeadline } from '../../windows-programs'
 
 /** The two forms a Codex install puts on PATH on Windows: `listed`, the ones
@@ -190,14 +190,36 @@ function codexFromLoginShell(out: string): { cmd: string; args: string[] } | nul
   return resolved ? { cmd: resolved, args: [] } : null
 }
 
-/** macOS and Linux, when the login shell's `which` named none: codex on the
- *  PATH a login shell gave (login-shell.ts keptLoginShellPath, asked before
- *  this lookup: process-env.ts). A fish asked `which` as a plain login shell
- *  misses what its interactive setup adds, nvm.fish among it. */
-async function codexOnKeptPath(): Promise<{ cmd: string; args: string[] } | null> {
-  const kept = keptLoginShellPath()
-  const cmd = kept ? await findOnPosixPathAsync('codex', kept) : null
+/** macOS and Linux: codex in a PATH a login shell gave, or null. */
+async function codexOnPath(pathValue: string | null): Promise<{ cmd: string; args: string[] } | null> {
+  const cmd = pathValue ? await findOnPosixPathAsync('codex', pathValue) : null
   return cmd ? { cmd, args: [] } : null
+}
+
+/** macOS and Linux: codex on the PATH the user's login shell builds, when that
+ *  shell is outside the sh family (login-shell.ts loginShellPathAsync: fish as
+ *  an interactive shell first). The order the Claude Code check has: that PATH
+ *  first, since a plain `which` in fish misses what its interactive setup
+ *  adds, nvm.fish among it, and can name another install. Null for an
+ *  sh-family shell. */
+async function codexOnOwnShellPath(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): Promise<{ cmd: string; args: string[] } | null> {
+  const own = loginShellWithOwnPath(env, platform)
+  return own ? codexOnPath(await loginShellPathAsync(own, env)) : null
+}
+
+/** macOS and Linux: codex as the login shell's `which` names it; else on the
+ *  PATH a login shell gave (login-shell.ts keptLoginShellPath). Null when
+ *  neither has one; rejects when the shell cannot be started at all. */
+function codexAsWhichNames(run: ReturnType<typeof loginShellRun>): Promise<{ cmd: string; args: string[] } | null> {
+  return new Promise((resolve) => {
+    const child = execFile(run.file, run.args, { cwd: run.cwd, env: run.env, encoding: 'utf-8', timeout: 8000, windowsHide: true }, (err, stdout) => {
+      let named: { cmd: string; args: string[] } | null = null
+      try { named = err ? null : codexFromLoginShell(String(stdout ?? '')) } catch { /* no answer */ }
+      if (named) resolve(named)
+      else void codexOnPath(keptLoginShellPath()).then(resolve, () => resolve(null))
+    })
+    try { child?.stdin?.end() } catch { /* already closed */ }
+  })
 }
 
 export interface CodexBinaryLookupAsync {
@@ -233,25 +255,15 @@ export interface CodexBinaryLookupAsync {
  */
 export async function resolveCodexBinaryAsync(lookup: CodexBinaryLookupAsync = {}): Promise<{ cmd: string; args: string[] } | null> {
   if ((lookup.platform ?? os.platform()) !== 'win32') {
-    return new Promise((resolve) => {
-      try {
-        const run = codexLoginShellQuestion(lookup)
-        const child = execFile(run.file, run.args, { cwd: run.cwd, env: run.env, encoding: 'utf-8', timeout: 8000, windowsHide: true }, (err, stdout) => {
-          let named: { cmd: string; args: string[] } | null = null
-          try { named = err ? null : codexFromLoginShell(String(stdout ?? '')) } catch { /* no answer */ }
-          // Kept for resolveCodexBinary (2.1.3-beta.5), which asks no process.
-          const keep = (found: { cmd: string; args: string[] } | null): void => {
-            keptPosixCodex = { key: posixCodexKey(run), found }
-            resolve(found)
-          }
-          if (named) keep(named)
-          else void codexOnKeptPath().then(keep, () => keep(null))
-        })
-        try { child?.stdin?.end() } catch { /* already closed */ }
-      } catch {
-        resolve(null)
-      }
-    })
+    try {
+      const run = codexLoginShellQuestion(lookup)
+      const found = await codexOnOwnShellPath(run.env, lookup.platform ?? os.platform()) ?? await codexAsWhichNames(run)
+      // Kept for resolveCodexBinary (2.1.3-beta.5), which asks no process.
+      keptPosixCodex = { key: posixCodexKey(run), found }
+      return found
+    } catch {
+      return null
+    }
   }
   const env = lookup.env ?? process.env
   const deadline = lookup.statFile ? null : pathWalkDeadline()

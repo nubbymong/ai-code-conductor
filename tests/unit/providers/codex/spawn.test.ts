@@ -14,6 +14,9 @@ vi.mock('child_process', async (importOriginal) => {
     // argument list (execFileSync), and the one made off the main thread
     // does the same without waiting in place (execFile).
     execFileSync: vi.fn(() => '/mock/path/codex\n'),
+    // An interactive question runs in a session of its own (spawn): no real
+    // shell is ever started here, so it gets no answer.
+    spawn: vi.fn(() => { throw new Error('no real process in this test') }),
     execFile: vi.fn((_file: string, _args: readonly string[], _opts: unknown, cb: (err: Error | null, stdout: string, stderr: string) => void) => {
       cb(null, '/mock/path/codex\n', '')
       return { stdin: { end: () => {} } }
@@ -259,6 +262,35 @@ describe('CodexProvider', () => {
         shellAnswers((done) => done(Object.assign(new Error('exit 1'), { code: 1 }), '', ''))
         expect(await resolveCodexBinaryAsync({ env: SHELL_ENV })).toEqual({ cmd: '/nvm/bin/codex', args: [] })
         expect(resolveCodexBinary({ env: SHELL_ENV })).toEqual({ cmd: '/nvm/bin/codex', args: [] })
+      } finally {
+        _resetKeptLoginShellPathForTest()
+        stat.mockRestore()
+        access.mockRestore()
+      }
+    })
+
+    // One order for both assistants: a fish user's codex is the first on the
+    // PATH fish builds, as the Claude Code check takes claude there; `which`
+    // is asked only when that PATH holds none.
+    it.each([
+      ['on that PATH and named by `which` too: the one on the PATH', '/nvm/bin:/usr/bin', '/nvm/bin/codex', ['path']],
+      ['not on that PATH: the one `which` names', '/opt/none', '/usr/bin/codex', ['path', 'which codex']],
+    ])('a login shell outside the sh family, codex %s', async (_what, given, expected, questions) => {
+      const { LOGIN_SHELL_PATH_COMMAND, _resetKeptLoginShellPathForTest } = await import('../../../../src/main/login-shell')
+      const { promises } = await import('fs')
+      const missing = () => Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+      const stat = vi.spyOn(promises, 'stat').mockImplementation((async (p: unknown) => { if (p === '/nvm/bin/codex' || p === '/usr/bin/codex') return { isFile: () => true }; throw missing() }) as never)
+      const access = vi.spyOn(promises, 'access').mockImplementation(async () => {})
+      const asked: string[] = []
+      vi.mocked(execFile).mockImplementation(((_f: string, args: string[], _o: unknown, done: Done) => {
+        const path = args[2] === LOGIN_SHELL_PATH_COMMAND
+        asked.push(path ? 'path' : args[2])
+        setImmediate(() => done(null, path ? `__CCC_LOGIN_PATH_BEGIN__${given}__CCC_LOGIN_PATH_END__` : '/usr/bin/codex\n', ''))
+        return { stdin: { end: () => {} } }
+      }) as never)
+      try {
+        expect(await resolveCodexBinaryAsync({ env: { ...SHELL_ENV, SHELL: '/usr/bin/fish' } })).toEqual({ cmd: expected, args: [] })
+        expect(asked).toEqual(questions)
       } finally {
         _resetKeptLoginShellPathForTest()
         stat.mockRestore()
