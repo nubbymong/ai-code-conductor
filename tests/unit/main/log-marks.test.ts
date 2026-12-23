@@ -120,6 +120,19 @@ describe('account switch: a start on another account than the tab\'s last one', 
     expect(said()).toEqual([`[accounts] ${TAB}: a start on another account`])
   })
 
+  it('the default account is an account: to it and from it are switches; a start with none known says nothing', () => {
+    const OTHER = 'abababababababababababab'
+    // Each start opens the tab again, as a spawn does: an account written as none lets go of the record.
+    const start = (id: string | null | undefined) => { openSession(OTHER); noteStart(OTHER, {}); setAccount(OTHER, id === undefined ? null : { provider: 'claude', id }); noteTabStarted(OTHER) }
+    start(null)
+    start('profile-one')
+    start(null)
+    start(undefined)
+    start(null)
+    start('profile-one')
+    expect(takeMarks()).toEqual(['account switch 3'])
+  })
+
   it('is asked of each start pty:spawn makes, once it has started', () => {
     const handler = read('ipc/pty-handlers.ts')
     expect(handler.indexOf('noteTabStarted(sessionId)')).toBeGreaterThan(handler.indexOf('const result = await spawnSession(sessionId, claim, options)'))
