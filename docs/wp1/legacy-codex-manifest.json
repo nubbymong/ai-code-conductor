@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-23T15:10:17.392Z",
-  "head": "10281f2fb328ba60bc17a7aa748846e195067d99",
-  "tree": "3cd373cc6a8de37f76804748399ba830925a70a9",
+  "generatedAt": "2026-12-23T17:30:49.078Z",
+  "head": "045e8f0adc34ad06b1c7b390cdd403d9bb585251",
+  "tree": "b9f60e8fe2b2ba7ebd0ae6656042f0b212853c2c",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6312,
-  "excludedFileCount": 1168,
-  "scannedFileCount": 5144,
+  "trackedFileCount": 6338,
+  "excludedFileCount": 1171,
+  "scannedFileCount": 5167,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1402,
-  "pathDigest": "76ee0cf07fae3f7832bc792b33c231133a227cc5f3b166d1406e3bd58722d06b",
+  "matchedPathCount": 1405,
+  "pathDigest": "34ff929ffd32544ba18d89c0ebfd19307a1b58a8b0416fdb522fce1c9197702e",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -149,7 +149,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 274
+      "lineCount": 282
     },
     {
       "path": ".github/workflows/upstream-cli-watch.yml",
@@ -3198,7 +3198,7 @@
       "predicates": [
         "P11"
       ],
-      "lineCount": 15
+      "lineCount": 16
     },
     {
       "path": "src/renderer/components/Sidebar.tsx",
@@ -4179,7 +4179,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 323
+      "lineCount": 325
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -5413,7 +5413,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 33
+      "lineCount": 42
     },
     {
       "path": "tests/integration/codex-conformance-lib.ts",
@@ -5421,7 +5421,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 18
+      "lineCount": 20
     },
     {
       "path": "tests/integration/codex-npm-kept.test.ts",
@@ -5460,7 +5460,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 483,
+      "lineCount": 486,
       "truncated": true
     },
     {
@@ -5480,7 +5480,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 77
+      "lineCount": 78
     },
     {
       "path": "tests/integration/codex-rights-lib.test.ts",
@@ -5513,6 +5513,15 @@
         "P13"
       ],
       "lineCount": 9
+    },
+    {
+      "path": "tests/live/codex-sign-in-file.live.mjs",
+      "predicates": [
+        "P01",
+        "P04",
+        "P13"
+      ],
+      "lineCount": 39
     },
     {
       "path": "tests/live/remote-helper-device.live.ts",
@@ -5947,6 +5956,13 @@
         "P13"
       ],
       "lineCount": 1
+    },
+    {
+      "path": "tests/unit/main/accounts-failed-sign-in.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 5
     },
     {
       "path": "tests/unit/main/app-session-durability.test.ts",
@@ -10415,6 +10431,13 @@
         "P13"
       ],
       "lineCount": 7
+    },
+    {
+      "path": "tests/unit/renderer/terminalview-earlier-lines.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
     },
     {
       "path": "tests/unit/renderer/terminalview-program-right-press.test.tsx",
