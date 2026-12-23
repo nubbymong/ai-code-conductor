@@ -350,8 +350,10 @@ async function runModelCoverageCheck(record: boolean): Promise<void> {
       state.setHarness('claude', modelsRecord(listed ? evaluateModelCoverage(registry, listed) : null))
     }
     // The check completed: every other model finding it no longer stands
-    // behind is closed too (never on the failure path below).
-    state.retireOpen(staleModelFindingIds(state.snapshot().findings, registry, current, EXPECTED_MODEL_SET, liveIds))
+    // behind is closed too (never on the failure path below), and (#844) a
+    // notice about a list's age the user unmuted since the start.
+    const stored = state.snapshot().findings
+    state.retireOpen([...staleModelFindingIds(stored, registry, current, EXPECTED_MODEL_SET, liveIds), ...retiredModelNoticeIds(stored)])
   } catch (err) {
     const msg = (err as Error).message
     logInfo(`[sentinel] model coverage check failed: ${msg}`)
@@ -379,8 +381,10 @@ function runCodexModelCoverageCheck(live: CodexLiveModelList | null): void {
     const listed: ExpectedModelSet | null = list ? { source: `the list bundled in the installed Codex ${list.version}`, models: list.models.map((m) => ({ id: m.id, label: m.label })) } : null
     state.setHarness('codex', modelsRecord(listed ? evaluateCodexModelCoverage(withInstalledCodexModels(registry, list!), listed) : null))
     // O8: the check completed, so the Codex model findings it no longer
-    // stands behind are closed (never on the failure path below).
-    state.retireOpen(staleCodexModelFindingIds(state.snapshot().findings, registry, current, CODEX_EXPECTED_MODEL_SET, live))
+    // stands behind are closed (never on the failure path below), by the
+    // Claude half's rule for the notices about a list's age.
+    const stored = state.snapshot().findings
+    state.retireOpen([...staleCodexModelFindingIds(stored, registry, current, CODEX_EXPECTED_MODEL_SET, live), ...retiredModelNoticeIds(stored)])
   } catch (err) {
     const msg = (err as Error).message
     logInfo(`[sentinel] Codex model coverage check failed: ${msg}`)

@@ -307,7 +307,8 @@ export function modelCheckFailedFinding(message: string, now: number = Date.now(
 // arm) closes once a completed check no longer raises it: that list is fixed
 // for a build, so it cannot flap. Codex's "not in the model picker" is raised
 // by no build, and closes at once; so are the notices about a list's age
-// (retiredModelNoticeIds, closed at start).
+// (retiredModelNoticeIds, closed at start and after each completed check,
+// which is where one the user unmuted goes).
 
 const MISSING = 'models:missing:'
 const RETIRED = 'models:retired:'
