@@ -181,6 +181,19 @@ describe('the first-start warm-up (ADR-025)', () => {
     expect(f.logs).toContain(`[first-start] claude.exe had not answered in ${FIRST_START_CALLER_BOUND_MS} ms; going on without it`)
   })
 
+  it('a slow read and then a run that never answers hold the caller no longer than the one bound, counted from the call', async () => {
+    vi.useFakeTimers()
+    const f = fakeDeps({ realpath: () => new Promise<string>((r) => { setTimeout(() => r(REAL), 12_000) }) })
+    let settled: unknown = null
+    void createFirstStartWarmup(f.deps).warm(EXE, ENV).then((r) => { settled = r })
+    await vi.advanceTimersByTimeAsync(FIRST_START_CALLER_BOUND_MS - 1)
+    // The read answered after 12 s and the run was started; what is left of the caller's bound is one second.
+    expect(f.requests).toHaveLength(1)
+    expect(settled).toBeNull()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(settled).toEqual({ outcome: 'gave-up' })
+  })
+
   it('gives the program an empty PATH when the caller\'s environment names none, and leaves a PATH of any spelling as it is', async () => {
     const f = fakeDeps()
     const w = createFirstStartWarmup(f.deps)
