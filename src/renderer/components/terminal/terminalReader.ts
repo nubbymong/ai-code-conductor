@@ -656,7 +656,7 @@ export function createEarlierReader(host: EarlierHost): EarlierReader {
         return
       }
       // Scrolled up with nothing over it: the reading was dropped while the tab was away, or did not come.
-      const buf = host.live.buffer.normal
+      const buf = host.live.buffer.active
       if (buf.viewportY < buf.baseY) me.scrolled()
     },
     close,

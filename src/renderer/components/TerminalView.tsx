@@ -1358,20 +1358,13 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       earlierSaidRef.current = sayView
       const unhear = window.electronAPI.pty.onEarlier?.(sessionId, (message) => reader.message(message))
       // The earlier lines are asked for by the person alone, on their own terminal or over it (terminal/personScroll.ts).
-      const unwatch = watchPersonScroll(container, () => overTerm() ?? live, () => reader.scrolled())
+      const unwatch = watchPersonScroll(container, live, overTerm, () => reader.scrolled())
       unsubEarlier = () => { unwatch(); unhear?.() }
       container.addEventListener('mousedown', onButtonDown, true)
       window.addEventListener('mouseup', onButtonUp, true)
       window.addEventListener('blur', onButtonUp)
       // A program that takes the whole screen gets the wheel itself: no earlier lines over it.
       live.buffer.onBufferChange?.(() => { if (live.buffer.active.type === 'alternate') reader.close() })
-      // Shift+Page Up and Down move the earlier lines while they are on view.
-      live.attachCustomKeyEventHandler?.((e) => {
-        const over = overTerm()
-        if (!over || !e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || (e.key !== 'PageUp' && e.key !== 'PageDown')) return true
-        if (e.type === 'keydown') over.scrollPages(e.key === 'PageUp' ? -1 : 1)
-        return false
-      })
       // #848: from here the one rule of terminal sizes gives this terminal its size and tells main of it
       // (terminal/terminalSize.ts); nothing in this view fits it or sizes its PTY by itself.
       unregisterSize = terminalSize.add({

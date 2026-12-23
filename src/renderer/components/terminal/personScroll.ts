@@ -6,10 +6,13 @@
  * The wheel and Shift+Page Up say it themselves, also where the view cannot move (at its first line). The scroll bar and
  * a drag are read at the button's release: the view is then above the line that was at its top at the press, which a
  * marker follows, so what is trimmed meanwhile counts for nothing.
+ *
+ * Shift+Page Up and Down are the live terminal's (the keyboard stays with it): over the earlier lines they move those.
  */
 import type { IMarker, Terminal } from '@xterm/xterm'
 
-export function watchPersonScroll(pane: HTMLElement, viewed: () => Terminal, up: () => void): () => void {
+export function watchPersonScroll(pane: HTMLElement, live: Terminal, over: () => Terminal | null, up: () => void): () => void {
+  const viewed = (): Terminal => over() ?? live
   let pressed: { term: Terminal; top: IMarker | undefined } | null = null
   // xterm moves the view while the event is handled, after this has heard it.
   const soon = (): void => { setTimeout(up, 0) }
@@ -17,9 +20,6 @@ export function watchPersonScroll(pane: HTMLElement, viewed: () => Terminal, up:
     // The wheel of a program that takes the mouse is the program's.
     const mouse = viewed().modes?.mouseTrackingMode
     if (e.deltaY < 0 && (!mouse || mouse === 'none')) soon()
-  }
-  const key = (e: KeyboardEvent): void => {
-    if (e.key === 'PageUp' && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) soon()
   }
   const press = (): void => {
     const term = viewed()
@@ -35,15 +35,23 @@ export function watchPersonScroll(pane: HTMLElement, viewed: () => Terminal, up:
     if (was.term.buffer.active.viewportY < was.top.line) up()
     was.top.dispose()
   }
+  live.attachCustomKeyEventHandler?.((e) => {
+    if (!e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || (e.key !== 'PageUp' && e.key !== 'PageDown')) return true
+    const top = over()
+    if (e.type === 'keydown') {
+      top?.scrollPages(e.key === 'PageUp' ? -1 : 1)
+      if (e.key === 'PageUp') soon()
+    }
+    // Over the earlier lines xterm does nothing more with it.
+    return !top
+  })
   const heard = { capture: true, passive: true }
   pane.addEventListener('wheel', wheel, heard)
-  pane.addEventListener('keydown', key, true)
   pane.addEventListener('pointerdown', press, true)
   window.addEventListener('pointerup', release, true)
   window.addEventListener('pointercancel', release, true)
   return () => {
     pane.removeEventListener('wheel', wheel, heard)
-    pane.removeEventListener('keydown', key, true)
     pane.removeEventListener('pointerdown', press, true)
     window.removeEventListener('pointerup', release, true)
     window.removeEventListener('pointercancel', release, true)

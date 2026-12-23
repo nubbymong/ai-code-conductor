@@ -377,14 +377,16 @@ describe('what brings the earlier lines and what lets them go', () => {
     await mount()
     const at = host().parentElement!
     const turn = async (e: Event): Promise<void> => { await act(async () => { at.dispatchEvent(e); await sleep(5) }) }
+    /** A key as xterm gives it to the tab's terminal. */
+    const press = async (key: string, shiftKey = true): Promise<void> => { await act(async () => { live().keyHandler!(new KeyboardEvent('keydown', { key, shiftKey })); await sleep(5) }) }
     await turn(new WheelEvent('wheel', { deltaY: 100, bubbles: true }))
     expect(did('scrolled')).toHaveLength(0)
     await turn(new WheelEvent('wheel', { deltaY: -100, bubbles: true }))
     expect(did('scrolled')).toHaveLength(1)
-    await turn(new KeyboardEvent('keydown', { key: 'PageUp', shiftKey: true, bubbles: true }))
+    await press('PageUp')
     expect(did('scrolled')).toHaveLength(2)
-    await turn(new KeyboardEvent('keydown', { key: 'PageDown', shiftKey: true, bubbles: true }))
-    await turn(new KeyboardEvent('keydown', { key: 'PageUp', bubbles: true }))
+    await press('PageDown')
+    await press('PageUp', false)
     // A program that takes the mouse takes the wheel.
     live().modes.mouseTrackingMode = 'any'
     await turn(new WheelEvent('wheel', { deltaY: -100, bubbles: true }))
