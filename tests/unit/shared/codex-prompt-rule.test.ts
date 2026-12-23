@@ -309,3 +309,18 @@ describe('#880: a goal tab at its prompt answers no question', () => {
     expect(codexQuestionReading(make([placeholder()]))).toEqual({ shows: 'none', composer: true })
   })
 })
+
+describe('#880: a prompt with no footer is read to the end of what stands in it', () => {
+  const typed = (rows: string[], text: string): boolean => codexTextTyped(screen(rows.map((r) => line(r)), null), text)
+
+  it('the app\'s text alone is typed, on one row, wrapped, and with a blank line in it', () => {
+    expect(typed([`${GLYPH} carry on please`], 'carry on please')).toBe(true)
+    expect(typed([`${GLYPH} carry on`, '  please'], 'carry on please')).toBe(true)
+    expect(typed([`${GLYPH} carry on`, '', '  please'], 'carry on\n\nplease')).toBe(true)
+  })
+
+  it('the user\'s own words on the row under it keep the Enter back', () => {
+    expect(typed([`${GLYPH} carry on please`, '  and my own words'], 'carry on please')).toBe(false)
+    expect(typed([`${GLYPH} carry on`, '', '  please', '  and my own words'], 'carry on\n\nplease')).toBe(false)
+  })
+})
