@@ -188,6 +188,8 @@ export interface WeekRow {
   ms: number
   /** Set when the week before had none of this cause. */
   isNew?: true
+  /** A background process's hours: counted since the app started, not over the seven days. */
+  sinceStart?: true
 }
 
 /** The week's freezes in all (2.1.3-beta.43, #850): every freeze of the seven days, counted before the rows are cut to

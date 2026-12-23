@@ -303,7 +303,7 @@ export function weekOf(freezes: readonly WeekFreeze[], hours: readonly HourlyPro
   // The row has every hour; the raise has the running build's hours alone, so the six it needs are its own.
   const ownHot = hotProcesses(mine === undefined ? [] : week.filter((h) => h.app === mine))
   const processRows: Array<WeekRow & { raised: boolean }> = [...hotProcesses(week)].map(([label, h]) => ({
-    cause: `${label} CPU`.slice(0, CAUSE_MAX), times: h.times, ms: h.ms,
+    cause: `${label} CPU`.slice(0, CAUSE_MAX), times: h.times, ms: h.ms, sinceStart: true as const,
     raised: !NEVER_RAISED_PROCESS.has(label.split(' ')[0]) && ownHot.has(label),
   }))
   processRows.sort((a, b) => b.ms - a.ms)
