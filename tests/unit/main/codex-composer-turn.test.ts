@@ -9,7 +9,7 @@
 // holds the app's side of the rule: what it writes, in which order, and when
 // it writes nothing more.
 import { describe, it, expect } from 'vitest'
-import { submitToCodexComposer, submitIngestionWindowMs, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, type ComposerSubmitDeps } from '../../../src/main/providers/codex/composer-submit'
+import { submitToCodexComposer, submitIngestionWindowMs, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, SUBMIT_CLEAR_VERIFY_MS, type ComposerSubmitDeps } from '../../../src/main/providers/codex/composer-submit'
 import { codexDoorMembers } from '../../../src/main/providers/codex/run-screen-doors'
 import type { ScreenLine } from '../../../src/shared/codex-screen'
 
@@ -71,6 +71,9 @@ interface Options {
   drawsLong?: (composer: string) => string
   /** The row Codex draws in the footer's place once a draft stands in a turn (a narrow pane, 0.155.1). */
   queueRow?: string
+  /** The rows of sent messages stand above the composer, wrapped at this many
+   *  characters; `earlier` were sent before the test began. */
+  history?: { wrap: number; earlier?: string[] }
 }
 
 // With the blank rows a real screen has round a row of the history.
@@ -106,6 +109,14 @@ function codex(o: Options = {}) {
       if (halfReads >= o.half.from && halfReads <= o.half.to) return o.half.rows ?? HALF
     }
     const head = [plain('  p11 reply')]
+    if (o.history) {
+      const wrap = o.history.wrap
+      for (const message of [...(o.history.earlier ?? []), ...sent.map((m) => m.text)]) {
+        const words = message.split(' ')
+        const rows = words.reduce<string[]>((all, w) => (all.length && `${all.at(-1)} ${w}`.length <= wrap ? [...all.slice(0, -1), `${all.at(-1)} ${w}`] : [...all, w]), [])
+        head.push(plain(''), ...rows.map((r, i) => plain(i === 0 ? `${P} ${r}` : `  ${r}`)), plain(''))
+      }
+    }
     if (question) {
       const words = question.kind === 'command' ? '  Would you like to run the following command?'
         : question.kind === 'tool' ? '  Allow the p11tool MCP server to run tool "p11_touch"?'
@@ -933,6 +944,43 @@ describe('a text written into a reply the screen does not show (macOS)', () => {
     expect(await held(s, {}, then(s, [1_000, () => s.userPressesNow(' and more')]))).toEqual({ delivered: false, reason: 'not-drawn' })
     expect(s.writes).toEqual([HELD])
     expect(s.composer).toBe(`${HELD} and more`)
+  })
+
+  // The user may send or delete the text while it is held: an empty prompt says neither.
+  const history = { wrap: 20 }
+
+  it('emptied by the user\'s Enter, the message on the screen: delivered, and no key of the app\'s after it', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000, history })
+    expect(await held(s, {}, then(s, [2_000, () => s.userPressesNow(ENTER)]))).toEqual({ delivered: true })
+    expect(s.writes).toEqual([HELD])
+    expect(s.sent).toEqual([{ text: HELD, inTurn: true }])
+    expect(s.now).toBeLessThan(4_000)
+  })
+
+  it('emptied by the user\'s deletion: not delivered within the clear wait, and no key into the empty prompt', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000, history })
+    expect(await held(s, {}, then(s, [2_000, () => s.userPressesNow(TAKE_BACK_KEY)]))).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
+    expect(s.writes).toEqual([HELD])
+    expect(s.now).toBeLessThan(2_000 + SUBMIT_CLEAR_VERIFY_MS + 1_000)
+  })
+
+  it('the same text sent before and still on the screen is no sign of this one', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000, history: { ...history, earlier: [HELD] } })
+    expect(await held(s, {}, then(s, [2_000, () => s.userPressesNow(TAKE_BACK_KEY)]))).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
+    expect(s.writes).toEqual([HELD])
+  })
+
+  it('and sent by the user beside that earlier one: delivered', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000, history: { ...history, earlier: [HELD] } })
+    expect(await held(s, {}, then(s, [2_000, () => s.userPressesNow(ENTER)]))).toEqual({ delivered: true })
+    expect(s.writes).toEqual([HELD])
+  })
+
+  it('a longer message that only begins with the text is no sign of it', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000, history })
+    const typedMore = then(s, [2_000, () => { s.userPressesNow(' and more besides'); s.userPressesNow(ENTER) }])
+    expect(await held(s, {}, typedMore)).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
+    expect(s.writes).toEqual([HELD])
   })
 
   it('a first-prompt text is not held for a turn: it must never run after another one', async () => {
