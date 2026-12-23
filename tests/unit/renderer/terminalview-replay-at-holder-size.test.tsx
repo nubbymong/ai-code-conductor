@@ -143,6 +143,13 @@ vi.mock('../../../src/renderer/hooks/useAccountIdentitySubscription', () => ({ u
 vi.mock('../../../src/renderer/hooks/useActiveTabEffect', () => ({ useActiveTabEffect: () => {} }))
 vi.mock('../../../src/renderer/hooks/useCursorLayerVisibility', () => ({ useCursorLayerVisibility: () => {} }))
 
+// The activity grace, watched: its place before the size main is told.
+const grace = vi.fn((_id: string) => {})
+vi.mock('../../../src/renderer/stores/activeStore', async (original) => ({
+  ...(await original<typeof import('../../../src/renderer/stores/activeStore')>()),
+  noteActivityGrace: (id: string) => { grace(id) },
+}))
+
 const spawn = vi.fn((_id: string, _opts: Record<string, unknown>) => Promise.resolve({ started: true }))
 const ptyResize = vi.fn((_id: string, cols: number, rows: number) => { H.calls.push(`size to main ${cols}x${rows}`) })
 ;(globalThis as any).window.electronAPI = {
@@ -238,6 +245,17 @@ describe("a restored terminal's replay at its holder's size", () => {
     parseAll()
     expect(H.calls).toEqual(['resize 103x27', `write ${REPLAY}`, 'fit 93x27', 'size to main 93x27'])
     expect(ptyResize).toHaveBeenCalledTimes(1)
+  })
+
+  it('the size the rule tells main starts the activity grace first: the redraw that answers it is not work', async () => {
+    await mounted()
+    notice({ cols: 103, rows: 27, length: REPLAY.length })
+    chunk(REPLAY)
+    grace.mockClear()
+    parseAll()
+    expect(grace.mock.calls).toEqual([['s-1']])
+    expect(ptyResize).toHaveBeenCalledTimes(1)
+    expect(grace.mock.invocationCallOrder[0]).toBeLessThan(ptyResize.mock.invocationCallOrder[0])
   })
 
   it('a window resize while the replay is being written runs no fit and sends main no size; the fit after the parse does both', async () => {

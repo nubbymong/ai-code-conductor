@@ -88,10 +88,8 @@ function terminal(id: string, opts: { state?: Fake['state']; cols?: number; rows
   const cell = opts.cell ?? CELL
   const f = { id, pane, renderer: opts.renderer ?? 'webgl', state: opts.state ?? 'shown', cell, held: [] as Array<() => void>, holding: false } as unknown as Fake
   const core = { _renderService: { dimensions: { css: { cell: { width: cell, height: ROW } } }, clear() {} } }
-  const draw = (cols: number): void => {
-    const w = core._renderService.dimensions.css.cell.width
-    screen.style.width = `${f.renderer === 'webgl' ? Math.round(cols * w * window.devicePixelRatio) / window.devicePixelRatio : cols * w}px`
-  }
+  // As xterm draws it, with either renderer: the columns' width, rounded to a CSS pixel.
+  const draw = (cols: number): void => { screen.style.width = `${Math.round(cols * core._renderService.dimensions.css.cell.width)}px` }
   const term = {
     cols: opts.cols ?? 80,
     rows: opts.rows ?? 24,
@@ -305,7 +303,8 @@ describe('the columns are the FitAddon\'s own', () => {
       for (const charWidth of [8.43, 7.2265625]) {
         const device = Math.floor(charWidth * scale)
         // WebGL draws a cell of whole device pixels; the DOM renderer's cell is its canvas over its columns, at the columns it was measured at.
-        const measuredCols = 120
+        // A count of columns at which the drawn width, rounded to a CSS pixel, does not divide back into the cell by itself.
+        const measuredCols = 121
         const cell = renderer === 'webgl' ? device / scale : Math.round((measuredCols * device) / scale) / measuredCols
         const rim = 26
         const s = createTerminalSize({ idle: () => () => {} })
@@ -591,5 +590,55 @@ describe('a tab shown with another renderer than the one measured', () => {
     await changed()
     expect(two.term.cols).toBe(cols(1700))
     expect(sentFor('t2').at(-1)).toEqual(['t2', cols(1700), 27])
+  })
+})
+
+describe('what the rule does that no test above tells apart', () => {
+  it('a tab shown inside the second in which it is still owed its width takes it', async () => {
+    const [, two] = await twoTabs()
+    layout({ width: 1300 })
+    await changed()
+    showTab(two)
+    await changed()
+    expect(two.term.cols).toBe(cols(1300))
+  })
+
+  it('a panel hidden long after every turn is over: the hidden tab follows by the stores alone', async () => {
+    session('t2', true)
+    const [, two] = await twoTabs()
+    await vi.advanceTimersByTimeAsync(10_000)
+    runAllIdle()
+    await vi.advanceTimersByTimeAsync(10_000)
+    runAllIdle()
+    useGitHubStore.setState({ panelVisible: false })
+    await vi.advanceTimersByTimeAsync(80 + 1000)
+    runAllIdle()
+    expect(two.term.cols).toBe(238)
+  })
+
+  it('the first terminal measured has its own panel open: a tab without one gets the whole row', async () => {
+    session('t1', true)
+    session('t2')
+    layout({ panel: PANEL, rim: 26 })
+    const one = terminal('t1')
+    const two = terminal('t2', { state: 'hidden' })
+    running(two)
+    start(one)
+    await vi.advanceTimersByTimeAsync(1000)
+    runAllIdle()
+    expect([one.term.cols, two.term.cols]).toEqual([cols(1918 - PANEL - 26), cols(1918 - 26)])
+  })
+
+  it('a hidden tab whose replay is being drawn is left alone by the turn, and takes the width at its end', async () => {
+    const [, two] = await twoTabs()
+    let done!: () => void
+    sizes.drawAt('t2', { cols: 103, rows: 27 }, (parsed) => { done = parsed })
+    layout({ width: 1300 })
+    await changed()
+    await vi.advanceTimersByTimeAsync(1000)
+    runAllIdle()
+    expect(two.term.cols).toBe(103)
+    done()
+    expect(two.term.cols).toBe(cols(1300))
   })
 })
