@@ -208,9 +208,9 @@ export function withPathFolders(env: Record<string, string>, first: readonly str
 /** macOS and Linux: `env` with the folders of the kept login shell's PATH
  *  that it lacks, after its own (withPathFolders). For the programs the app
  *  starts itself, which were given the app's own PATH: an app opened from the
- *  Dock has none of Homebrew, npm, a node manager. */
-export function withLoginShellFolders(env: Record<string, string>): Record<string, string> {
-  return withPathFolders(env, [], keptLoginShellPath()?.split(':') ?? [])
+ *  Dock has none of Homebrew, npm, a node manager. `env` itself on Windows. */
+export function withLoginShellFolders(env: Record<string, string>, platform: NodeJS.Platform = process.platform): Record<string, string> {
+  return platform === 'win32' ? env : withPathFolders(env, [], keptLoginShellPath()?.split(':') ?? [])
 }
 
 /** The login shell asked for the PATH a Claude session's launcher carries

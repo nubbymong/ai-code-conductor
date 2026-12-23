@@ -377,11 +377,10 @@ type ProbeWait = { aborted: true } | { aborted: false; claudePath: string | null
  *  the probe's own answer: by the time the probe settles it has updated
  *  that path (claude-cli-probe.ts keepFoundPath), which only ever holds a
  *  Claude Code its login shell named and a run may put on PATH, never a
- *  `which` answer. With none, the run starts as it
- *  did before it read the probe. When the bound passes first the probe has
- *  not settled, so that read finds what was kept when the wait began. The
- *  timer and the abort listener are removed when it settles; the probe
- *  itself goes on. Never rejects. */
+ *  `which` answer. With none, the run starts as it did before it read the
+ *  probe. When the bound passes first the probe has not settled, so that read
+ *  finds what was kept when the wait began. The timer and the abort listener
+ *  are removed when it settles; the probe itself goes on. Never rejects. */
 function waitForClaudeProbe(probing: Promise<ClaudeCliProbe>, signal: AbortSignal | undefined): Promise<ProbeWait> {
   if (signal?.aborted) return Promise.resolve({ aborted: true })
   return new Promise((resolve) => {

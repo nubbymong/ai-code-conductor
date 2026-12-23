@@ -34,7 +34,7 @@ import * as os from 'node:os'
 import { join } from 'node:path'
 import { composeProviders } from '../../src/main/providers/compose'
 import type { ClaudeCliAuthRun, ClaudeCliAuthRunner } from '../../src/main/account-web/claude-cli-auth'
-import { keepLoginShellPath, _resetKeptLoginShellPathForTest } from '../../src/main/login-shell'
+import { withKeptFolders } from '../helpers/kept-login-path'
 
 type ExecCb = (err: Error | null, res?: { stdout: string; stderr: string }) => void
 const execCalls: string[][] = []
@@ -84,26 +84,6 @@ const PER_PROFILE_PLATFORM: NodeJS.Platform = HOST_PLATFORM === 'darwin' ? 'linu
 let hostPlatformDescriptor: PropertyDescriptor | undefined
 const SANDBOXED_ENV = ['HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'CLAUDE_CONFIG_DIR'] as const
 let savedEnv: Partial<Record<(typeof SANDBOXED_ENV)[number], string | undefined>> = {}
-
-/** Run `body` as on Linux, with a PATH of /usr/bin and the login shell having
- *  given a PATH with a node folder, then put both back. */
-async function withKeptFolders<T>(body: () => Promise<T>): Promise<T> {
-  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
-  const key = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
-  const saved = process.env[key]
-  Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
-  delete process.env[key]
-  process.env.PATH = '/usr/bin'
-  keepLoginShellPath('/opt/ccc-nodes/bin:/usr/bin')
-  try {
-    return await body()
-  } finally {
-    _resetKeptLoginShellPathForTest()
-    delete process.env.PATH
-    if (saved !== undefined) process.env[key] = saved
-    Object.defineProperty(process, 'platform', platform)
-  }
-}
 
 type RunCall = { args: string[]; env: Record<string, string>; timeoutMs: number }
 const signedOut = (): ClaudeCliAuthRun => ({ exitCode: 1, stdout: JSON.stringify({ loggedIn: false, authMethod: 'none' }), timedOut: false })

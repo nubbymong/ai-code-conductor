@@ -305,7 +305,6 @@ function runVersionProbe(): Promise<string | null | undefined> {
  *  node in an app opened from the Dock. */
 function versionRunEnv(extra: Record<string, string> | undefined): { env?: NodeJS.ProcessEnv } {
   if (extra) return { env: { ...process.env, ...extra } }
-  if (process.platform === 'win32') return {}
   const own = process.env as Record<string, string>
   const added = withLoginShellFolders(own)
   return added === own ? {} : { env: added }

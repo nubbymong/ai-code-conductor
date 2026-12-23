@@ -37,7 +37,7 @@ export async function npmCommand(
 ): Promise<{ file: string; args: string[]; options: { shell?: boolean; windowsVerbatimArguments?: boolean; env?: NodeJS.ProcessEnv } } | { refused: string }> {
   if (platform !== 'win32') {
     const own = env as Record<string, string>
-    const added = withLoginShellFolders(own)
+    const added = withLoginShellFolders(own, platform)
     return { file: 'npm', args, options: { ...(viaShell ? { shell: true } : {}), ...(added === own ? {} : { env: added }) } }
   }
   const npm = await findOnWindowsPathAsync(['npm.exe', 'npm.cmd'], env)

@@ -742,16 +742,16 @@ export function probeClaudeCli(): Promise<ClaudeCliProbe> {
  *  (loginShellAnswers). A Claude Code it named that a run may put on PATH
  *  (claudeFolderForPath): that path. Its plain "not found": null. Anything
  *  else (no answer to go by, or a name that is no such path, such as an
- *  alias) keeps the path set before, while a file is still there. That check runs after the probe has settled and holds nothing (a
- *  stat that hangs leaves the path as it is); an error other than "no such
- *  file" keeps it. A fish or PowerShell user whose login shell gives no
- *  PATH in time, and whose sh-family login shell then says "not found",
- *  loses the kept path: that answer is the one taken. Not checked: who owns
- *  the file or its folder. A kept folder that was deleted and made again by
- *  another user, under a shared parent anyone may write to (a sticky one
- *  such as /tmp), is still used while a file named claude is there. On
- *  Windows (nothing recorded) it is the path found or null, as before, and
- *  nothing on Windows reads it. Never throws. */
+ *  alias) keeps the path set before, while a file is still there. That check
+ *  runs after the probe has settled and holds nothing (a stat that hangs
+ *  leaves the path as it is); an error other than "no such file" keeps it. A
+ *  fish or PowerShell user whose login shell gives no PATH in time, and whose
+ *  sh-family login shell then says "not found", loses the kept path: that
+ *  answer is the one taken. Not checked: who owns the file or its folder. A
+ *  kept folder that was deleted and made again by another user, under a shared
+ *  parent anyone may write to (a sticky one such as /tmp), is still used while
+ *  a file named claude is there. On Windows (nothing recorded) it is the path
+ *  found or null, as before, and nothing on Windows reads it. Never throws. */
 function keepFoundPath(result: ClaudeCliProbe): void {
   const said = loginShellAnswers.get(result)
   if (said === undefined) { lastFound = result.installed && result.path ? result.path : null; return }

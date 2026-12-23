@@ -276,7 +276,7 @@ export function reviewerEnv(source: Readonly<Record<string, string>> | undefined
     env.NoDefaultCurrentDirectoryInExePath = '1'
     return env
   }
-  return withLoginShellFolders(env)
+  return withLoginShellFolders(env, platform)
 }
 
 /** The environment Claude Code's `--version` run gets (its discovery,

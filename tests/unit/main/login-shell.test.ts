@@ -270,9 +270,10 @@ describe('the folders added to a PATH', () => {
 
   it('adds what the login shell gave after the PATH\'s own folders, and nothing before any answer', () => {
     const env = { PATH: '/usr/bin:/bin' }
-    expect(withLoginShellFolders(env)).toBe(env)
+    expect(withLoginShellFolders(env, 'linux')).toBe(env)
     keepLoginShellPath('/bin:/opt/homebrew/bin:rel:/home/u/nodes/bin:/usr/bin')
-    expect(withLoginShellFolders(env)).toEqual({ PATH: '/usr/bin:/bin:/opt/homebrew/bin:/home/u/nodes/bin' })
+    expect(withLoginShellFolders(env, 'linux')).toEqual({ PATH: '/usr/bin:/bin:/opt/homebrew/bin:/home/u/nodes/bin' })
+    expect(withLoginShellFolders(env, 'win32'), 'a Windows PATH is left alone').toBe(env)
     expect(env).toEqual({ PATH: '/usr/bin:/bin' })
   })
 })
