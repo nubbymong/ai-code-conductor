@@ -707,3 +707,89 @@ describe('a change of resolution on the window\'s own screen', () => {
     expect(w.window.sets).toEqual([{ x: 1920, y: 0, width: 1280, height: 680 }])
   })
 })
+
+describe('two screens that look the same: home is never the other one', () => {
+  // Two screens side by side of one size and one scale: two makes, or one model bought twice.
+  const left = (label: string) => screenOf(11, label, 0)
+  const right = (label: string) => screenOf(12, label, 2560)
+  const ON_LEFT: Rect = { x: 200, y: 100, width: 1400, height: 800 }
+  const ON_RIGHT: Rect = { x: 2760, y: 100, width: 1400, height: 800 }
+  const at = (d: HomeDisplay, x: number): HomeDisplay => ({ ...d, bounds: { ...d.bounds, x }, workArea: { ...d.workArea, x } })
+  const opens = (bounds: Rect) => ({ bounds: { ...bounds }, normal: { ...bounds } }) as Partial<FakeWindow>
+
+  it('the primary of two makes goes and returns: the window ends on it, not on the one that took its place', async () => {
+    const one = left('Make One')
+    const two = right('Make Two')
+    const w = await world({ displays: [one, two], window: opens(ON_LEFT) })
+    // The one that stays is the primary now, at the bounds the other had.
+    w.screen.displays = [at(two, 0)]
+    w.screen.emit('display-removed', {}, one)
+    w.screen.emit('display-metrics-changed', {}, at(two, 0), ['bounds', 'workArea'])
+    await w.run(CHANGE_CAP_MS)
+    // It comes back: the other goes to its old place and the system takes the window along.
+    w.screen.displays = [one, two]
+    w.window.systemMoves(ON_RIGHT)
+    w.screen.emit('display-added', {}, one)
+    w.screen.emit('display-metrics-changed', {}, two, ['bounds', 'workArea'])
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual(ON_LEFT)
+  })
+
+  it('the second of two of one model goes and returns: the window comes back to it', async () => {
+    const one = left('Same Model')
+    const two = right('Same Model')
+    const w = await world({ displays: [one, two], window: opens(ON_RIGHT) })
+    w.screen.goes(two.id)
+    w.window.systemMoves(ON_LEFT)
+    await w.run(CHANGE_CAP_MS)
+    w.screen.comes(two)
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual(ON_RIGHT)
+  })
+
+  it('both asleep and the other one wakes first: the window still ends on its own', async () => {
+    const one = left('Same Model')
+    const two = right('Same Model')
+    const w = await world({ displays: [one, two], window: opens(ON_RIGHT) })
+    w.screen.goes(one.id)
+    w.screen.goes(two.id)
+    w.window.systemMoves({ x: 0, y: 0, width: 1024, height: 728 })
+    await w.run(CHANGE_CAP_MS)
+    w.screen.comes(one)
+    await w.run(3_000)
+    w.screen.comes(two)
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual(ON_RIGHT)
+  })
+
+  it('both back under new ids, the other one first: nothing moves until the one at home\'s place is there', async () => {
+    const one = left('Same Model')
+    const two = right('Same Model')
+    const w = await world({ displays: [one, two], window: opens(ON_RIGHT) })
+    w.screen.goes(one.id)
+    w.screen.goes(two.id)
+    w.window.systemMoves({ x: 0, y: 0, width: 1024, height: 728 })
+    await w.run(CHANGE_CAP_MS)
+    w.screen.comes({ ...one, id: 31 })
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.sets).toEqual([])
+    w.screen.comes({ ...two, id: 32 })
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual(ON_RIGHT)
+  })
+
+  it('the system puts the window back on its own screen itself: the app moves it nowhere', async () => {
+    const one = left('Make One')
+    const two = right('Make Two')
+    const w = await world({ displays: [one, two], window: opens(ON_LEFT) })
+    w.screen.displays = [at(two, 0)]
+    w.screen.emit('display-removed', {}, one)
+    await w.run(CHANGE_CAP_MS)
+    w.screen.displays = [one, two]
+    w.window.systemMoves(ON_LEFT)
+    w.screen.emit('display-added', {}, one)
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.sets).toEqual([])
+    expect(w.window.getBounds()).toEqual(ON_LEFT)
+  })
+})
