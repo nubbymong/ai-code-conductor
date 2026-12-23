@@ -874,14 +874,6 @@ function buildCodexSpawnCommand(opts: SpawnOptions, part: CodexSpawnPart, sandbo
   const executable = launch.executable
   const win32 = process.platform === 'win32'
 
-  // Build the canonical Codex flag list once; both the picker and the direct
-  // spawn paths forward the same flags. 2.1.3-beta.25: its leading flags and
-  // the conductor server's tail are session-flags.ts's, which the launch on
-  // another machine gives from the same code (remote-launch.ts).
-  // CXSB (2.1.3-beta.35): with the Windows sandbox chosen for the launch
-  // (buildCodexSpawn), on every route below, so Codex's own sandbox menu and
-  // the administrator setup it starts never come up by themselves in an app
-  // tab.
   // P3.5 (rows 34, 35): an exact resume, as Claude's `claude --resume <uuid>`
   // (resolveResumeLaunch): the conversation's rollout must be in THIS realm's
   // sessions folder, and the CLI starts in the directory the conversation ran
@@ -898,6 +890,15 @@ function buildCodexSpawnCommand(opts: SpawnOptions, part: CodexSpawnPart, sandbo
   const fromFiles = codexVersionAtLeast(part.codexSandbox?.version, CODEX_C_WARNING_FROM) && (resumed !== null || !opts.useResumePicker)
     && codexFilesCouldMatter(co, resumed !== null)
   const files = fromFiles ? { ...codexStartFilesSay(launch.env.CODEX_HOME, resumed?.cwd || opts.cwd), resumed: resumed !== null } : undefined
+
+  // Build the canonical Codex flag list once; both the picker and the direct
+  // spawn paths forward the same flags. 2.1.3-beta.25: its leading flags and
+  // the conductor server's tail are session-flags.ts's, which the launch on
+  // another machine gives from the same code (remote-launch.ts).
+  // CXSB (2.1.3-beta.35): with the Windows sandbox chosen for the launch
+  // (buildCodexSpawn), on every route below, so Codex's own sandbox menu and
+  // the administrator setup it starts never come up by themselves in an app
+  // tab.
   const flags: string[] = codexLeadingFlags(co, { choice: sandboxChoice }, files)
   // WP2 PR 4, P4.3 (row 53): an Ask Conductor session reads the app's own
   // AGENTS.md in the app's help folder whole (on Windows it carries the user

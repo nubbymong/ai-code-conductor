@@ -8,10 +8,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { codexFileChoices, type CodexFileChoices } from './settings'
-import { isLocalAbsolutePath } from './rollout-lookup'
-
-/** The most of a config.toml read for this (the bound the account's file is read with). */
-const FILE_MAX = 1024 * 1024
+import { isLocalAbsolutePath, sameDirectory } from './rollout-lookup'
+import { SANDBOX_SMALL_FILE_MAX } from './discovery'
 
 /** What a path leads to; undefined where there is nothing; null where that cannot be told. */
 function statOf(file: string): fs.Stats | null | undefined {
@@ -27,7 +25,8 @@ function statOf(file: string): fs.Stats | null | undefined {
 function textOf(file: string): string | null | undefined {
   const stat = statOf(file)
   if (!stat) return stat
-  if (!stat.isFile() || stat.size > FILE_MAX) return null
+  // The bound the other small files of the CLI's own folders are read under (the account's file among them).
+  if (!stat.isFile() || stat.size > SANDBOX_SMALL_FILE_MAX) return null
   try { return fs.readFileSync(file, 'utf8') } catch { return null }
 }
 
@@ -54,9 +53,6 @@ function projectFolders(cwd: string): string[] | null {
   return [...new Set([...foldersToRoot(written), ...foldersToRoot(real)])]
 }
 
-const samePlace = (a: string, b: string): boolean =>
-  process.platform === 'win32' ? path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase() : path.resolve(a) === path.resolve(b)
-
 /** The effort and approver a session started in `cwd` with the Codex folder `home` would take from files. */
 export function codexStartFilesSay(home: string | undefined, cwd: string | undefined): CodexFileChoices {
   if (!home || !cwd || !isLocalAbsolutePath(home) || !isLocalAbsolutePath(cwd)) return {}
@@ -67,7 +63,7 @@ export function codexStartFilesSay(home: string | undefined, cwd: string | undef
   if (!folders) return {}
   for (const dir of folders) {
     const folder = path.join(dir, '.codex')
-    if (samePlace(folder, home)) continue
+    if (sameDirectory(folder, home)) continue
     const text = textOf(path.join(folder, 'config.toml'))
     if (text === undefined) continue
     const theirs = text === null ? null : codexFileChoices(text)
