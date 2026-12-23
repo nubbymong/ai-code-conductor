@@ -41,6 +41,11 @@
 // back in, so a refused major is read as well, in package.json, the lockfile and
 // Dependabot's settings. 46 is let through on purpose.
 //
+// Beta.43 (lane LIBS43) moves four libraries. Three are held here, top-level copy
+// only: marked 18.4.2, zustand 5.1.0 and better-sqlite3 13.2.0, the last a native
+// runtime module that package.json pins exactly. The fourth, node-pty, is held by
+// the version tests/unit/scripts/node-pty-close-on-exec.test.ts knows.
+//
 // The checker is a pure function of the two parsed files, and each way it can
 // fail is run below on a copy put back to the old value, so the checks are
 // shown able to go red, not only to pass.
