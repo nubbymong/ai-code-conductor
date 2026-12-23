@@ -297,6 +297,17 @@ describe('a tab hidden before its first fit starts its terminal at its own size'
     expect(spawnedSizes()).toEqual([[120, 30]])
   })
 
+  it('just before its program is started the rule is asked for its size, and it starts at that (#848)', async () => {
+    const { terminalSize } = await import('../../../src/renderer/components/terminal/terminalSize')
+    const asked = vi.spyOn(terminalSize, 'beforeStart').mockImplementation(() => { H.MockTerminal.last.cols = 77 })
+    mount()
+    await setUp()
+    await act(async () => { frame() })
+    expect(asked.mock.calls).toEqual([['s-1']])
+    expect(spawnedSizes()).toEqual([[77, 27]])
+    asked.mockRestore()
+  })
+
   it('a pane on screen spawns on its first fit frame, at once', async () => {
     mount()
     await setUp()

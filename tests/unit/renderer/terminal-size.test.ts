@@ -658,3 +658,21 @@ describe('what the rule does that no test above tells apart', () => {
     expect(two.term.cols).toBe(cols(1300))
   })
 })
+
+describe('a tab that waited before its program started (an account to choose)', () => {
+  it('left, and the width changed: nothing follows it with no PTY, and at its start it takes the width of now', async () => {
+    const one = terminal('t1')
+    const two = terminal('t2', { state: 'hidden' })
+    start(one)
+    sizes.firstFit('t2', { adopted: false })
+    await vi.advanceTimersByTimeAsync(1000)
+    runAllIdle()
+    layout({ width: 1300 })
+    await changed()
+    await vi.advanceTimersByTimeAsync(1000)
+    runAllIdle()
+    expect(two.term.cols, 'no PTY yet: not followed').toBe(238)
+    sizes.beforeStart('t2')
+    expect([two.term.cols, two.term.rows]).toEqual([cols(1300), 24])
+  })
+})
