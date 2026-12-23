@@ -92,10 +92,10 @@ describe('a Codex session on another machine', () => {
     expect(await screen.submitCodexText(SID, NOTE, { readyWaitMs: 600 })).toEqual({ delivered: false, reason: 'busy-timeout' })
   })
 
-  it('2. the footer must name the tab\'s own model where it is known', async () => {
+  it('2. #880: a footer naming another model than the tab\'s is no reason: the composer is typed into', async () => {
     const other = remoteCodex(SID, 'gpt-4o-mini', ['gpt-5.5'])
-    expect(await screen.submitCodexText(SID, NOTE, { readyWaitMs: 900 })).toEqual({ delivered: false, reason: 'busy-timeout' })
-    expect(other.sent).toEqual([])
+    expect(await screen.submitCodexText(SID, NOTE, { readyWaitMs: 5_000 })).toEqual({ delivered: true })
+    expect(other.submitted).toEqual([NOTE])
     other.dispose()
     const own = remoteCodex(SID, 'gpt-5.5', ['gpt-5.5'])
     expect(await screen.submitCodexText(SID, NOTE, { readyWaitMs: 5_000 })).toEqual({ delivered: true })

@@ -54,9 +54,9 @@ describe('a footer wrapped between the folder and the title', () => {
     expect(codexCommandTyped(typed(plain(`${P} /model`)), '/model')).toBe(true)
   })
 
-  it('refuses a second row where the first had room for the dot', () => {
+  it('#880: a second row under a footer is no reason, whatever room the first had', () => {
     const short = plain(`  GPT-5.5 high ${DOT} /tmp/work`)
-    expect(readCodexScreen(recorded(EMPTY, short), null, { title: 'work' }).screen).toBe('unrecognised')
+    expect(readCodexScreen(recorded(EMPTY, short), null, { title: 'work' }).screen).toBe('ready')
   })
 })
 
@@ -107,7 +107,7 @@ describe('a busy screen, when asked whether the composer stands on the footer', 
     expect(readCodexScreen(lines, null, { title, working: true })).toEqual({ screen: 'busy', text: DRAFT, composer: true })
     const at = lines.findIndex((l) => l.text === `${P} ${DRAFT}`)
     const wrapped = [...lines.slice(0, at + 1), plain('  and a second row of the draft'), ...lines.slice(at + 1)]
-    expect(readCodexScreen(wrapped, null, { title, working: true })).toEqual({ screen: 'busy', text: DRAFT, composer: false })
+    expect(readCodexScreen(wrapped, null, { title, working: true })).toEqual({ screen: 'busy', text: DRAFT + ' and a second row of the draft', composer: false })
   })
 })
 
@@ -238,10 +238,10 @@ describe('Plan mode, the other rows that name it', () => {
     expect(codexPlanModeUnderComposer([STATUS, EMPTY, plain(`${plainFooter.text}${' '.repeat(119 - plainFooter.text.length - MODE.length)}${MODE}`)])).toBe(false)
   })
 
-  it('a row with anything else stays unrecognised', () => {
+  it('#880: a row under the footer with anything else is no reason', () => {
     for (const other of [atEdge(SHORTCUTS, `${MODE} now`), atEdge(`${SHORTCUTS} and more`, MODE), atEdge(SHORTCUTS, `${MODE_KEYS} ${WARNING}`), atEdge(SHORTCUTS, `${WARNING} ${DOT} ${MODE}`)]) {
       const screen = [plain(RULE), EMPTY, plain(RULE), footer, other]
-      expect(readCodexScreen(screen, null, { title: 'work' }).screen, other.text).not.toBe('ready')
+      expect(readCodexScreen(screen, null, { title: 'work' }).screen, other.text).toBe('ready')
     }
   })
 })

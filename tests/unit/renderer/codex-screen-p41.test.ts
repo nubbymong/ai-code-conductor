@@ -186,8 +186,8 @@ describe('the composer height (PB9: at most the pane rows minus 4)', () => {
     expect(codexComposerRows(TALL)).toBe(12)
   })
 
-  it('a wrapped text is confirmed only by codexTextTyped (the shared reading calls it unrecognised)', () => {
-    expect(readCodexScreen(WRAPPED).screen).toBe('unrecognised')
+  it('a wrapped text is confirmed by codexTextTyped, and is no empty prompt', () => {
+    expect(readCodexScreen(WRAPPED).text).not.toBe('')
     expect(codexTextTyped(WRAPPED, TEXT)).toBe(true)
   })
 

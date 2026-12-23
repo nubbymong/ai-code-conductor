@@ -54,10 +54,10 @@ describe('readCodexScreen with the title', () => {
     expect(readCodexScreen(ready)).toEqual({ screen: 'ready', text: '' })
   })
 
-  it('a footer with a row under it that is none of Codex\'s (its warning count is read since 2.1.3-beta.17 C7) reads busy under a spinner title, else unrecognised', () => {
+  it('#880: a footer with any row under it reads busy under a spinner title, else ready', () => {
     const counted = screenOf('', [plain('  1 warning')])
     expect(readCodexScreen(counted, null, { title: spin() }).screen).toBe('busy')
-    expect(readCodexScreen(counted, null, { title: 'work' }).screen).toBe('unrecognised')
+    expect(readCodexScreen(counted, null, { title: 'work' }).screen).toBe('ready')
   })
 
   it('a draft at the composer keeps its text, busy under a spinner title', () => {

@@ -157,9 +157,9 @@ describe('the app reads it on the run\'s screen', () => {
     expect(marks).toEqual([])
   })
 
-  it('a composer over a footer it cannot read is a composer too: nothing more is read', async () => {
+  it('a composer with rows of its own under the footer is a composer too: nothing more is read', async () => {
     const unread = [...COMPOSER, '  a row Codex draws under it', '  and another one']
-    expect(readCodexScreen(rows(unread)).screen).toBe('unrecognised')
+    expect(readCodexScreen(rows(unread)).screen).toBe('ready')
     await draw(unread)
     await draw(FOLDER_ACCESS)
     expect(marks).toEqual([])

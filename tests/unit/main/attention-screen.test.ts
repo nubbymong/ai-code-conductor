@@ -672,7 +672,8 @@ describe('each package reads its own screen', () => {
     expect(await read(APPROVAL)).toEqual({ shows: 'question' })
     expect(await read(COMPOSER)).toEqual({ shows: 'none', composer: true })
     expect(await read(FOLDER)).toEqual({ shows: 'question', unhooked: true })
-    expect(await read([...COMPOSER, '  a row under it', '  and another'])).toEqual({ shows: null, composer: true })
+    // #880: a composer on its footer is a composer, whatever stands under the footer: no question.
+    expect(await read([...COMPOSER, '  a row under it', '  and another'])).toEqual({ shows: 'none', composer: true })
     expect(await read(['just some text'])).toEqual({ shows: null })
     screen.close(SID)
     expect(await screen.readQuestion!(SID)).toBeNull()

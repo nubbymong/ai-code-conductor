@@ -14,7 +14,7 @@
  * after it follows it on the same row ("[Image #1]  <sentence>"); the turn
  * then carries the picture and the placeholder, not the path.
  */
-import { readCodexScreen, codexScreenLessCountAlone, codexRowLessStaleCells, type CodexFooterModels, type ScreenLine } from './codex-screen'
+import { readCodexScreen, codexRowLessStaleCells, type CodexFooterModels, type ScreenLine } from './codex-screen'
 
 /** Codex's placeholder for an attached image. */
 const IMAGE_PLACEHOLDER_RE = /^\[Image #(\d{1,3})\]$/
@@ -51,13 +51,7 @@ export function codexImagePlaceholderShown(lines: ScreenLine[] | null | undefine
  * - The composer row starting with `placeholder`: that row without it (its
  *   text, and its typed and inverse readings, cut at the same cells; CODEX177,
  *   2.1.3-beta.37: less the cells Codex never wrote first, as the readers
- *   read the composer, so none is marked at a place the cut moved). Since
- *   2.1.3-beta.17 C9 Codex's warning count alone under
- *   the footer is left out as well, where ./codex-screen.ts's readers take it
- *   under the composer Codex shows (codexScreenLessCountAlone): with the
- *   placeholder cut that composer reads empty, and the count alone under an
- *   empty composer is not recorded, so the readers would refuse it. The
- *   count at the right of a hint row is read as the readers read it.
+ *   read the composer, so none is marked at a place the cut moved).
  * - Anything else (the placeholder gone or moved, the composer holding
  *   something before it, or emptied): no reading (null), so the primitive
  *   types nothing more and presses no Enter. The clipboard rule takes
@@ -79,7 +73,7 @@ export function codexScreenPastPlaceholder(lines: ScreenLine[] | null | undefine
   const prefix = GLYPH_PREFIX_RE.exec(row.text)?.[0] ?? ''
   if (row.text.slice(prefix.length).startsWith(placeholder)) {
     const cut = (s: string): string => (s.length > prefix.length ? s.slice(0, prefix.length) + s.slice(prefix.length + placeholder.length) : s)
-    const out = codexScreenLessCountAlone(lines).slice()
+    const out = lines.slice()
     out[i] = { ...row, text: cut(row.text), typed: cut(row.typed), ...(typeof row.inverse === 'string' ? { inverse: cut(row.inverse) } : {}) }
     return out
   }
