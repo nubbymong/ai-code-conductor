@@ -678,8 +678,10 @@ describe('a tab that waited before its program started (an account to choose)', 
 })
 
 describe('a tab on screen with nothing it reads changed', () => {
-  it('is not fitted again, though the FitAddon now says a column less (the DOM cell moves with the columns)', async () => {
+  it('drawn with the DOM renderer, is not fitted again, though the FitAddon now says a column less (its cell moves with the columns)', async () => {
     const [one] = await twoTabs()
+    drawsDom(one, CELL)
+    await changed()
     one.fit.proposeDimensions = () => ({ cols: 237, rows: 27 })
     sent.mockClear()
     one.fits.mockClear()

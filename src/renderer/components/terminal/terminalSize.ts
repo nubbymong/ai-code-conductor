@@ -120,6 +120,8 @@ interface Entry {
   replay: boolean
   /** What the terminal's columns were given for. */
   key: string | null
+  /** All the FitAddon read when it was last fitted on screen. */
+  reads: string | null
 }
 
 interface Measure {
@@ -190,6 +192,16 @@ export function createTerminalSize(opts: { idle?: (step: () => void) => () => vo
     // The pane's width cut to whole pixels, as the FitAddon reads it (a hair over, so 999.999999 of a floating sum is 1000).
     const content = Math.floor(width - panelOf(id) - measure.rim + 1e-6)
     return Math.max(2, Math.floor((content - measure.pad - measure.bar) / measure.cell))
+  }
+
+  /** Keeps what the FitAddon read of a terminal on screen, where it could read it: with nothing of it changed, a DOM terminal is not fitted again. */
+  const readsOf = (e: Entry): string => {
+    const r = e.m.pane.getBoundingClientRect()
+    return `${keyOf(e)}|${r.width}x${r.height}|${e.m.renderer()}|${fontOf(e)}|${dpr()}`
+  }
+  const keepReads = (e: Entry): void => {
+    const p = e.m.fitAddon.proposeDimensions?.()
+    e.reads = p && p.cols > 0 && p.rows > 0 ? readsOf(e) : null
   }
 
   /** The cell, the padding, the scroll bar and the rim, from the terminal on screen. */
@@ -263,6 +275,7 @@ export function createTerminalSize(opts: { idle?: (step: () => void) => () => vo
         onScreenStep()
         measureFrom(e)
         e.key = keyOf(e)
+        keepReads(e)
       } else if (e.key !== keyOf(e) && takeColumns(e)) {
         e.key = keyOf(e)
       }
@@ -284,14 +297,18 @@ export function createTerminalSize(opts: { idle?: (step: () => void) => () => vo
       // Both are of a pane on screen: a tab left during the wait never gets this far (take).
       const size = () => ({ cols: keep ? term.cols : ruleCols(id) ?? term.cols, rows: fitAddon.proposeDimensions?.()?.rows ?? term.rows })
       const now = size()
-      if (now.cols === term.cols && now.rows === term.rows && sameAsSent(id, now.cols, now.rows)) { e.key = keyOf(e); return }
+      if (now.cols === term.cols && now.rows === term.rows && sameAsSent(id, now.cols, now.rows)) { e.key = keyOf(e); keepReads(e); return }
       take(e, () => { const at = size(); resizeTerm(e, at.cols, at.rows) })
       return
     }
+    // The DOM renderer's cell moves with the columns: asked again with nothing changed, the FitAddon can say a column more or less.
+    // A WebGL cell does not move, so that one is always asked, whatever changed.
+    if (e.wasShown && e.m.renderer() === 'dom' && e.reads === readsOf(e) && sameAsSent(id, term.cols, term.rows)) return
     const p = fitAddon.proposeDimensions?.()
     if (p && p.cols === term.cols && p.rows === term.rows && sameAsSent(id, p.cols, p.rows)) {
       measureFrom(e)
       e.key = keyOf(e)
+      keepReads(e)
       told()
       return
     }
@@ -421,7 +438,7 @@ export function createTerminalSize(opts: { idle?: (step: () => void) => () => vo
       if (row && entries.size > 0) schedule()
     },
     add(member) {
-      const e: Entry = { m: member, fitted: false, wasShown: false, replay: false, key: null }
+      const e: Entry = { m: member, fitted: false, wasShown: false, replay: false, key: null, reads: null }
       entries.set(member.id, e)
       if (!observer && typeof ResizeObserver === 'function') {
         observer = new ResizeObserver(() => schedule())
@@ -431,6 +448,10 @@ export function createTerminalSize(opts: { idle?: (step: () => void) => () => vo
       unsubscribe ??= watchPanels()
       return () => {
         if (entries.get(member.id) === e) entries.delete(member.id)
+        // A closed tab is told no size again; a view that only goes leaves its tab's, for the view that takes the PTY over.
+        const tab = parentOfPartnerPtyId(member.id) ?? member.id
+        const open = useSessionStore.getState().sessions
+        if (open && !open.some((s) => s.id === tab)) lastSent.delete(member.id)
         observer?.unobserve(member.pane)
         if (entries.size === 0) stopWatching()
       }
@@ -451,6 +472,7 @@ export function createTerminalSize(opts: { idle?: (step: () => void) => () => vo
       }
       e.wasShown = shown
       e.key = keyOf(e)
+      if (shown) keepReads(e)
       if (adopted) {
         if (lastSent.has(id)) sendTerm(e)
         else if (e.m.term.cols > 0 && e.m.term.rows > 0) lastSent.set(id, { cols: e.m.term.cols, rows: e.m.term.rows })
@@ -500,6 +522,7 @@ export function createTerminalSize(opts: { idle?: (step: () => void) => () => vo
           measureFrom(e)
           // Off screen with no width from the rule: it stays owed.
           e.key = cols !== null || onScreen(e) ? keyOf(e) : null
+          if (onScreen(e)) keepReads(e)
           // Main sends the holder nothing until it hears the tab's size, even the size last sent.
           sendTerm(e, true)
           armFollow()
