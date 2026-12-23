@@ -10,7 +10,7 @@ import { parseClaudeVersion } from '../sentinel/sentinel-version'
 import { ensureHelpWorkspace, prepareHelpWorkspaceAhead } from '../help-workspace'
 import { startWorkOffThreadOnly } from '../start-off-thread'
 import { getResourcesDirectory } from './setup-handlers'
-import { findInLoginShell, findOnPosixPathAsync, keptLoginShellPath, loginShellWithOwnPath, shFamilyLoginShell } from '../login-shell'
+import { findInLoginShell, findOnPosixPathAsync, keptLoginShellPath, loginShellNamesProgram, loginShellWithOwnPath, shFamilyLoginShell } from '../login-shell'
 import { checkClaudeOnWindowsAsync, claudeInLoginShellPathAsync } from '../claude-cli-probe'
 import { warmPickerNodeOnWindows } from '../spawn-claude-command'
 import { awaitClaudeLaunchWalk } from '../claude-launch-walk'
@@ -49,8 +49,9 @@ export function registerCliHandlers(): void {
     // gave no answer, until the retry of that question has failed too (then
     // false: nothing is left to ask); elsewhere a login shell that gave none
     // (it was stopped at its limit, or did not start: the user's own shell
-    // outside the sh family, or the sh-family shell), or any failure that is
-    // not a status the shell answered with. The bar keeps what its dot shows
+    // outside the sh family, or the sh-family shell; or that one ended with
+    // status 0 and no marked answer), or any failure that is not a status the
+    // shell answered with. The bar keeps what its dot shows
     // on a null and asks again at the next poll.
     let ownShellSilent = false
     try {
@@ -111,16 +112,17 @@ export function registerCliHandlers(): void {
         const asked = await findInLoginShell(shell, process.env, ['claude'], {
           own: !loginShellWithOwnPath(process.env, process.platform),
           timeoutMs: 5000,
-          names: (a) => a.status === 'ok',
+          names: loginShellNamesProgram,
           interactive: !kept && Date.now() - interactiveMissAt >= INTERACTIVE_AGAIN_MS,
         })
         // An interactive shell's answer is taken only for a file.
-        if (asked.interactive || asked.status === 'ok') return true
+        if (asked.interactive || loginShellNamesProgram(asked)) return true
         if (asked.askedInteractive) interactiveMissAt = Date.now()
         // No answer: stopped at the limit, killed, or it did not start.
         if (asked.status === 'silent') return null
         if (kept) return true
-        return ownShellSilent ? null : false
+        // Status 0 with no marked answer is no answer to go by either.
+        return ownShellSilent || (asked.status === 'ok' && !asked.said) ? null : false
       }
     } catch (err) {
       // A walk that failed with a status is an answer; anything else is not.

@@ -516,6 +516,12 @@ export interface LoginShellSearch {
   askedInteractive: boolean
 }
 
+/** Found, for every Claude Code check: the marked answer names something.
+ *  Status 0 with no marked answer names nothing and is no answer to go by. */
+export function loginShellNamesProgram(answer: LoginShellSearch): boolean {
+  return (answer.said?.found.trim() ?? '') !== ''
+}
+
 /** Where the sh-family login shell `shell` has `programs`. Asked as a login
  *  shell first (`-l -c`). When that answer does not name them, the same
  *  question goes once more to the shell as an interactive login shell (`-l -i

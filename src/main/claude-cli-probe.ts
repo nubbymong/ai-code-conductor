@@ -2,7 +2,7 @@ import { execFile, type ChildProcess } from 'child_process'
 import * as os from 'os'
 import { posix } from 'path'
 import { logInfo } from './debug-logger'
-import { findInLoginShell, findOnPosixPathAsync, loginShellPathReadAsync, loginShellWithOwnPath, shFamilyLoginShell } from './login-shell'
+import { findInLoginShell, findOnPosixPathAsync, loginShellNamesProgram, loginShellPathReadAsync, loginShellWithOwnPath, shFamilyLoginShell } from './login-shell'
 import { findOnWindowsPathAsync, findWithPowerShellProfile, folderFileTest, isRegularFileAsync, pathWalkDeadline, windowsEnvValue, windowsPathRefreshCount, withPathWalkDeadline, type PathWalkInFlight, type PowerShellProfileLookup } from './windows-programs'
 
 /**
@@ -645,7 +645,7 @@ async function runProbe(): Promise<ClaudeCliProbe> {
   const asked = await findInLoginShell(shell, process.env, ['claude'], {
     own: !loginShellWithOwnPath(process.env, os.platform()),
     timeoutMs: probeStepTimeoutMs,
-    names: (a) => !!a.said && firstLine(a.said.found) !== null,
+    names: loginShellNamesProgram,
   })
   // Found: it named a program between the markers (the interactive shell's
   // answer is taken only for a file).

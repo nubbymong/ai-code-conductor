@@ -2,11 +2,12 @@
 // launcher's login shell `command -v claude` (login-shell.ts
 // findInLoginShell), and once more as an interactive login shell when that
 // finds none. Three outcomes, three answers:
-//   - the shell found it: true;
-//   - the shell answered and said it is not there (it exits with a status):
-//     false, a real "not found";
-//   - the shell gave no answer (it was stopped at the 5 s limit, or did not
-//     start): null, "could not tell". The bottom bar keeps what the dot shows and
+//   - the shell found it (its marked answer names something): true;
+//   - the shell answered and said it is not there (a marked answer that names
+//     nothing, or it exits with a status): false, a real "not found";
+//   - the shell gave no answer (it was stopped at the 5 s limit, did not
+//     start, or ended with status 0 and no marked answer): null, "could not
+//     tell". The bottom bar keeps what the dot shows and
 //     asks again at the next poll; it never turns red for a login shell that
 //     was only slow (2.1.3-beta.40, the CLI dot never starts red).
 //
