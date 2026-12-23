@@ -9,7 +9,7 @@ import type { MachineStatus } from '../../../shared/machines'
 import type { RemoteMachineView } from '../../../shared/remote-machines'
 import { SERVICES_MACHINES_EVERY_READS, endedTabsByMachine, helperCards, reachStatesOf, waitStarts } from './servicesModel'
 import type { HelperCardModel } from './servicesModel'
-import { useLatestHelperCards } from './latestHelperCards'
+import { dropRemoved, keepReports, useLatestHelperCards } from './latestHelperCards'
 
 // The sessions are read through the fields the cards read of them (lib/sessionsOn.ts), not whole: a status line replaces the
 // list on every tick, and the cards, which feed the title bar's parts, are not worked out again for one that changes none.
@@ -36,7 +36,9 @@ const SAME_ENDED_TABS = sessionsEqualOn(ENDED_TAB_SESSION_FIELDS)
  * as they were.
  *
  * 2.1.3-beta.34: the cards it computes are also kept as the latest
- * (latestHelperCards.ts), for a reader that must not poll beside it.
+ * (latestHelperCards.ts), for a reader that must not poll beside it; and
+ * (2.1.3-beta.43) each machine's last report, for a page that opens after it
+ * was lost.
  */
 export function useHelperCards(open: boolean, helperRow: ServiceHealth | undefined): HelperCardModel[] {
   const [helpers, setHelpers] = useState<HelperHealthSnapshot | null>(null)
@@ -53,10 +55,10 @@ export function useHelperCards(open: boolean, helperRow: ServiceHealth | undefin
     let reads = 0
     const read = () => {
       const n = reads++
-      void Promise.resolve().then(() => api?.serviceHealth?.helpers?.(false, false)).then((h) => { if (alive && h) setHelpers(h) }).catch(() => { /* not read this time */ })
+      void Promise.resolve().then(() => api?.serviceHealth?.helpers?.(false, false)).then((h) => { if (alive && h) { keepReports(h); setHelpers(h) } }).catch(() => { /* not read this time */ })
       void Promise.resolve().then(() => api?.machines?.status?.()).then((s) => { if (alive && s) setStatus(s) }).catch(() => { /* not read this time */ })
       if (n % SERVICES_MACHINES_EVERY_READS === 0) {
-        void Promise.resolve().then(() => api?.machines?.remote?.state?.()).then((s) => { if (alive && s && Array.isArray(s.machines)) setMachines(s.machines) }).catch(() => { /* not read this time */ })
+        void Promise.resolve().then(() => api?.machines?.remote?.state?.()).then((s) => { if (alive && s && Array.isArray(s.machines)) { setMachines(s.machines); dropRemoved(s.machines.map((m) => m.did)) } }).catch(() => { /* not read this time */ })
       }
     }
     read()

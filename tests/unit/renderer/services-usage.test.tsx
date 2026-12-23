@@ -32,6 +32,7 @@ import { remoteHeldId } from '../../../src/renderer/components/services/useUsage
 import { addUsage, appUsageGroups, machineUsageGroups, terminalName, uniqueSlugs, usageCells, usageTimeText } from '../../../src/renderer/components/services/servicesModel'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import { clearSpawned, markSpawned } from '../../../src/renderer/ptyTracker'
+import { useLatestHelperCards } from '../../../src/renderer/components/services/latestHelperCards'
 import { sentencesIn } from './no-sentence-harness'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 
@@ -174,6 +175,8 @@ const sessionLines = (c: HTMLElement, slug: string, kind: 's' | 'm' = 's') => Ar
 const names = (list: HTMLElement[]) => list.map((l) => text(l.querySelector('.svc-use-n')))
 
 beforeEach(() => {
+  // What a test read of a machine is kept beside the cards: each case starts with nothing read.
+  useLatestHelperCards.setState({ cards: null, last: new Map() })
   useSessionStore.setState({
     sessions: [
       { id: 'tab-alpha', label: 'App Dev', color: '#c071e0', sessionType: 'local' },

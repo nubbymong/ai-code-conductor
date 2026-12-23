@@ -6,7 +6,7 @@ import { useSettingsStore } from '../stores/settingsStore'
 import { useConductorMcpStore } from '../stores/conductorMcpStore'
 import { HELPER_HEALTH_READ_EVERY_MS, SERVICE_ID } from '../../shared/service-health'
 import { visionBrowserOffReason } from '../../shared/agent-tools'
-import type { DiagnosticsSnapshot, HelperHealthMachine, HelperHealthSnapshot, MachineUsage } from '../../shared/service-health'
+import type { DiagnosticsSnapshot, HelperHealthSnapshot, MachineUsage } from '../../shared/service-health'
 import type { MachineStatus } from '../../shared/machines'
 import type { RemoteMachineView } from '../../shared/remote-machines'
 import { SERVICES_CSS } from './services/servicesCss'
@@ -20,7 +20,7 @@ import { DotsButton, ItemMenu, type MenuAt, type MenuEntry } from './ui/ItemMenu
 import { helperCardMenu, serviceRowMenu, servicesHeadMenu } from './services/servicesMenus'
 import { useOverlayFrame } from './services/useOverlayFrame'
 import { useCardReads, useRemoteHeldIds, type CardAsk } from './services/useUsageRead'
-import { useLatestHelperCards } from './services/latestHelperCards'
+import { dropRemoved, keepRead, keepReports, useLatestHelperCards } from './services/latestHelperCards'
 import { worstService } from '../lib/services-reading'
 import { sidebarSessionOrder } from '../lib/sessionOrder'
 import { useConfigStore } from '../stores/configStore'
@@ -173,7 +173,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     const api = window.electronAPI
     return Promise.all([
       readStatus(),
-      Promise.resolve().then(() => api.machines?.remote?.state?.()).then((s) => { if (alive.current && s && Array.isArray(s.machines)) setMachines(s.machines) }).catch(() => { /* not read */ }),
+      Promise.resolve().then(() => api.machines?.remote?.state?.()).then((s) => { if (alive.current && s && Array.isArray(s.machines)) { setMachines(s.machines); dropRemoved(s.machines.map((m) => m.did)) } }).catch(() => { /* not read */ }),
     ])
   }, [readStatus])
 
@@ -194,6 +194,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
       return Promise.resolve().then(() => api.serviceHealth.helpers?.(true, wait)).then((h) => {
         if (!alive.current || !h || n < drawn) return
         drawn = n
+        keepReports(h)
         setHelpers(h)
       }).catch(() => { /* no report this time */ })
     }
@@ -309,8 +310,8 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const slugs = useMemo(() => uniqueSlugs(cards.map((c) => usageSlug(c.name) || usageSlug(c.key) || 'machine')), [cards])
 
   // ── The figures: one read for each card (2.1.3-beta.43) ──
-  // A machine's last read, kept while its helper is not linked: its figures stay under their own time.
-  const lastMachine = useRef(new Map<string, MachineUsage>())
+  // What was last read of each machine is kept beside the cards: one that is away shows it, also after the page was shut.
+  const lastKnown = useLatestHelperCards((s) => s.last)
   const readCard = useCallback(async (c: CardAsk): Promise<CardRead> => {
     const api = window.electronAPI.serviceHealth
     const [app, machine] = await Promise.all([
@@ -319,16 +320,17 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
         : Promise.resolve(null),
       c.linked
         ? Promise.resolve().then(() => api.machineUsage(c.key)).catch(() => null).then((m) => m ?? { machine: c.key, at: Date.now(), helper: NONE, sessions: [], unread: 0 })
-        : Promise.resolve(lastMachine.current.get(c.key) ?? null),
+        : Promise.resolve(null),
     ])
-    if (machine) lastMachine.current.set(c.key, machine)
     return { app, machine }
   }, [])
   const asks = useMemo(() => cards.map((c) => ({ key: c.key, app: !c.remote, linked: c.running })), [cards])
   const { reads, reread } = useCardReads(open, answered, asks, readCard)
-  // The last report of each helper, for a card whose link is gone: its curves stop where the reports did.
-  const heldReports = useRef(new Map<string, HelperHealthMachine>())
-  for (const m of helpers?.machines ?? []) if (m.answered > 0) heldReports.current.set(m.id, m)
+  // Only the reads drawn are kept (one that was dropped is not), and only for a card still on the page.
+  useEffect(() => {
+    const on = new Set(asks.map((a) => a.key))
+    for (const [key, r] of reads) if (on.has(key) && r.data?.machine) keepRead(key, r.data.machine)
+  }, [reads, asks])
 
   // A remote tab's own terminal and its partner's: the helper holds each.
   // This computer's partner of a remote tab (Command buttons v1) runs here, so
@@ -388,12 +390,15 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const figuresFor = (card: HelperCardModel): { usage: CardUsageView; data: CardRead | null; unanswered: number } => {
     const read = reads.get(card.key)
     const data = read?.data ?? null
-    const reading = data === null && (!answered || (read ? read.pending : !card.remote || card.running))
+    // With no link, what was last read of the machine and last reported by its helper stand.
+    const last = card.running ? undefined : lastKnown.get(card.key)
+    // Another machine with a kept read has nothing to wait for; this computer still reads the app's own.
+    const reading = data === null && !(card.remote && last?.read) && (!answered || (read ? read.pending : !card.remote || card.running))
     // Never read and nothing to wait for (no link): every figure is a dash, its sessions still named.
-    const machine: MachineUsage | null = data?.machine ?? (reading ? null : { machine: card.key, at: 0, helper: NONE, sessions: [], unread: 0 })
+    const machine: MachineUsage | null = data?.machine ?? last?.read ?? (reading ? null : { machine: card.key, at: 0, helper: NONE, sessions: [], unread: 0 })
     const named = usageNames(card, machine)
-    const times = [data?.app?.at, data?.machine?.at].filter((x): x is number => typeof x === 'number')
-    const held = card.running ? undefined : heldReports.current.get(card.key)
+    // The stand-in for a machine never read has no time of its own (0).
+    const times = [data?.app?.at, machine?.at].filter((x): x is number => !!x)
     return {
       data,
       unanswered: named.unanswered,
@@ -401,7 +406,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
         at: times.length > 0 ? Math.min(...times) : null,
         reading,
         app: data?.app ?? null,
-        report: card.report ?? figuresOf(held, helpers?.capturedAt ?? 0),
+        report: card.report ?? figuresOf(last?.report, Math.max(helpers?.capturedAt ?? 0, last?.reportAt ?? 0)),
         groups: [...(card.remote ? [] : appUsageGroups(data?.app ?? null)), ...machineUsageGroups(machine, named.nameOf, named.missing, named.known)],
       },
     }
