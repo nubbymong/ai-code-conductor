@@ -395,7 +395,7 @@ describe('beside another question', () => {
 })
 
 describe('the box does not hold the prompt', () => {
-  it('a prompt button, a broadcast and an Announce type as before: the same door answers none of them differently', async () => {
+  it('the prompt door refuses nothing while the box stands, and writes nothing', async () => {
     const s = session()
     await blockedTurn(s)
     const door = s.claude.runScreen as unknown as Required<PromptRefusalReader>
