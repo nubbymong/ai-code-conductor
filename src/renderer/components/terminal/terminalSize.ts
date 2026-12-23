@@ -292,10 +292,9 @@ export function createTerminalSize(opts: { idle?: (step: () => void) => () => vo
   function shownStep(e: Entry): void {
     const { term, fitAddon, id } = e.m
     if (!e.wasShown && row && measureFits(e) && measure?.renderer === e.m.renderer()) {
-      const keep = e.key === keyOf(e)
-      // Worked out when it is taken, not now: the wait for the parse may be long.
-      // Both are of a pane on screen: a tab left during the wait never gets this far (take).
-      const size = () => ({ cols: keep ? term.cols : ruleCols(id) ?? term.cols, rows: fitAddon.proposeDimensions?.()?.rows ?? term.rows })
+      // Worked out when it is taken, not now, whether its columns are kept too: the wait for the parse may be long and the width can
+      // change in it. Both are of a pane on screen: a tab left during the wait never gets this far (take).
+      const size = () => ({ cols: e.key === keyOf(e) ? term.cols : ruleCols(id) ?? term.cols, rows: fitAddon.proposeDimensions?.()?.rows ?? term.rows })
       const now = size()
       if (now.cols === term.cols && now.rows === term.rows && sameAsSent(id, now.cols, now.rows)) { e.key = keyOf(e); keepReads(e); return }
       take(e, () => { const at = size(); resizeTerm(e, at.cols, at.rows) })
