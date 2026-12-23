@@ -15,6 +15,7 @@ import {
   ASK_QUIET_MS,
   CHANGE_CAP_MS,
   INPUT_WAIT_MS,
+  POINTER_ANSWER_MS,
   QUIET_MS,
   type HomeDisplay,
   type Rect,
@@ -102,7 +103,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-async function world(opts: { places?: boolean; window?: Partial<FakeWindow>; displays?: HomeDisplay[]; early?: (screen: FakeScreen) => void } = {}): Promise<World> {
+async function world(opts: { places?: boolean; window?: Partial<FakeWindow>; displays?: HomeDisplay[]; early?: (screen: FakeScreen) => void; willResizeIsUsers?: boolean } = {}): Promise<World> {
   vi.useFakeTimers({ now: 1_000_000 })
   const screen = new FakeScreen()
   if (opts.displays) screen.displays = opts.displays
@@ -115,6 +116,7 @@ async function world(opts: { places?: boolean; window?: Partial<FakeWindow>; dis
     power,
     clock: { now: () => Date.now(), setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) },
     places: opts.places ?? true,
+    willResizeIsUsers: opts.willResizeIsUsers ?? true,
     record: {
       changeStarted: () => records.push('started'),
       changeSettled: () => records.push('settled'),
@@ -374,7 +376,9 @@ describe('a wake while the screen is away', () => {
     await w.run(INPUT_WAIT_MS + 1_000)
     expect(q.done).toBe(false)
     w.movePointer()
-    await w.run(0)
+    await w.run(POINTER_ANSWER_MS - 1)
+    expect(q.done).toBe(false)
+    await w.run(1)
     expect(q.done).toBe(true)
   })
 
@@ -627,5 +631,45 @@ describe('home is still the user\'s', () => {
     w.screen.comes()
     await w.run(CHANGE_CAP_MS)
     expect(w.window.getBounds()).toEqual(to)
+  })
+})
+
+describe('what the system does by itself', () => {
+  // Read in CI on Windows (run of the window screen job): with a change of resolution the system moves the pointer
+  // itself and reports it as a mouse move a few milliseconds before it tells of the screen.
+  for (const [name, change] of [['the screen comes back', (w: World) => w.screen.comes()], ['another screen changes', (w: World) => w.screen.emit('display-metrics-changed', {}, PANEL, ['bounds'])]] as const) {
+    it(`the pointer move the system makes just before ${name} answers nothing`, async () => {
+      const w = await world()
+      await screenOff(w)
+      const q = w.ask()
+      w.movePointer()
+      await w.run(INPUT_WAIT_MS + 500)
+      w.movePointer()
+      await w.run(6)
+      change(w)
+      expect(q.done).toBe(false)
+      await w.run(QUIET_MS - 1)
+      expect(q.done).toBe(false)
+    })
+  }
+
+  it('where the system announces its own resizes too (read in CI on macOS), one while the screen is away is not the user\'s', async () => {
+    const w = await world({ willResizeIsUsers: false })
+    await screenOff(w)
+    await w.run(30_000)
+    w.screen.cursor = { x: 1, y: 1 }
+    w.window.emit('will-resize')
+    w.window.systemMoves({ x: 0, y: 0, width: 1280, height: 720 })
+    // Within the time after a change in which only the user's own drag is taken.
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual(HOME_BOUNDS)
+    await screenOff(w)
+    w.window.emit('will-resize')
+    w.window.systemMoves({ x: 0, y: 0, width: 1280, height: 720 })
+    await w.run(3_000)
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual(HOME_BOUNDS)
   })
 })
