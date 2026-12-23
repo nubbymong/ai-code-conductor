@@ -1171,9 +1171,10 @@ export interface TelemetrySource {
   /** Codex (P3.10): the session's own hook reported `rolloutPath` as the
    *  conversation it is on. The watcher claims it exactly (it checks the
    *  path is a rollout inside its realm whose session_meta names the id in
-   *  its name), or confirms the claim it has. Returns what it claimed, or
-   *  null when the path is refused. */
-  noteExactRollout?(rolloutPath: string): { id: string; cwd: string } | null
+   *  its name), or confirms the claim it has. Returns what it claimed,
+   *  `not-the-users` for a rollout the user did not start (#878), or null
+   *  when the path is refused. */
+  noteExactRollout?(rolloutPath: string): { id: string; cwd: string } | 'not-the-users' | null
   /** Codex (P3.10): another session's hook proved `rolloutPath` is that
    *  session's conversation: a claim of it here that was only inferred is
    *  let go, and claiming goes on. True when a claim was let go. */

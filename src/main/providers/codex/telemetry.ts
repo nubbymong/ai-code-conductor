@@ -1815,7 +1815,7 @@ export function watchAndClaimRollout(
      *  on it. A picker launch's decisions are the picker's word; this is the
      *  process's own, and wins. #878: but never another rollout that is a
      *  sub-agent's: the session's conversation is the one the user started. */
-    noteExactRollout(rolloutPath: string): { id: string; cwd: string } | null {
+    noteExactRollout(rolloutPath: string): { id: string; cwd: string } | 'not-the-users' | null {
       if (stopped) return null
       const exact = exactRollout(rolloutPath)
       if (!exact) return null
@@ -1827,7 +1827,7 @@ export function watchAndClaimRollout(
         }
         return { id: exact.meta.id, cwd: exact.meta.cwd }
       }
-      if (!exact.meta.byUser) return null
+      if (!exact.meta.byUser) return 'not-the-users'
       if (claimedPath) release()
       if (intervalHandle) { clearInterval(intervalHandle); intervalHandle = null }
       claim(exact.path, exact.meta, true, { exact: true, fromHook: true, shared: claimed.has(exact.path) })
