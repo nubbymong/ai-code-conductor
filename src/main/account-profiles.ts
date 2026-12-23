@@ -2046,20 +2046,6 @@ function writeCredentialFile(file: string, data: string, opts?: { holdsNoCredent
   atomicWriteSecure(file, data, IS_POSIX ? CRED_FILE_MODE : undefined)
   hardenCredentialFile(file)   // rename preserves the tmp's mode; re-assert to be safe
 }
-/** Copy a credential file to `dest` SAFELY. Plain copyFileSync opens the
- *  destination THROUGH a link planted there and writes the token into it
- *  (COPYFILE_EXCL is not set), and the follow-up chmod then hardens the
- *  attacker's file -- the exact write-through this module exists to stop, one
- *  copy away from writeCredentialFile. Route the bytes through the same
- *  exclusive-create staging instead, then re-assert 0o600. No caller in the app
- *  since the identity folder keeps no sign-in; the write-gate tests drive it. */
-export function copyCredentialFile(src: string, dest: string): void {
-  mkdirSecure(path.dirname(dest))
-  guardCredentialFolder(path.dirname(dest))
-  atomicWriteSecure(dest, fs.readFileSync(src), IS_POSIX ? CRED_FILE_MODE : undefined)
-  hardenCredentialFile(dest)
-}
-
 /** A profile home's `.claude.json` (the CLI's identity file, which can carry a
  *  token), owner-only on POSIX and, on Windows, only into a home checked
  *  owner-only in this run (as writeCredentialFile). */
