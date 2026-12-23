@@ -43,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Auto mode's "Run anyway?" box, shown when Claude Code stopped without a command auto mode blocked, now shows Needs you, also for a command of a sub-agent or a workflow, on this computer and on a machine you added. It clears when you allow or deny it, send a new message, or the session ends. The prompt under it stays free, so buttons and broadcasts type as before.
 - Codex: a new session on this computer no longer shows the '-c is deprecated' warning when your config.toml already says what its Effort and Permissions choose (Standard, Read-only and Plan still show it).
 - A terminal that could not start closed with no reason. The tab now says that it did not start and why, as far as Windows says, and Restart tries again.
+- On a Mac, a canvas note sent while Codex was replying could be taken back and reported as not sent. It now waits and is sent once the reply ends.
+- On macOS and Linux, programs that a Codex run in the background (a review, an analysis, a Cloud Agent or an Insights run) left running are now ended when the run is over.
 
 ## [2.1.3-beta.42] - 2026-12-23
 

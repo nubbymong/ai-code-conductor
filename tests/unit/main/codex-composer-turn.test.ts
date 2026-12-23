@@ -9,7 +9,7 @@
 // holds the app's side of the rule: what it writes, in which order, and when
 // it writes nothing more.
 import { describe, it, expect } from 'vitest'
-import { submitToCodexComposer, submitIngestionWindowMs, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, type ComposerSubmitDeps } from '../../../src/main/providers/codex/composer-submit'
+import { submitToCodexComposer, submitIngestionWindowMs, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, SUBMIT_CLEAR_VERIFY_MS, type ComposerSubmitDeps } from '../../../src/main/providers/codex/composer-submit'
 import { codexDoorMembers } from '../../../src/main/providers/codex/run-screen-doors'
 import type { ScreenLine } from '../../../src/shared/codex-screen'
 
@@ -71,6 +71,9 @@ interface Options {
   drawsLong?: (composer: string) => string
   /** The row Codex draws in the footer's place once a draft stands in a turn (a narrow pane, 0.155.1). */
   queueRow?: string
+  /** The rows of sent messages stand above the composer, wrapped at this many
+   *  characters; `earlier` were sent before the test began. */
+  history?: { wrap: number; earlier?: string[]; pending?: boolean; earlierGoneAt?: number }
 }
 
 // With the blank rows a real screen has round a row of the history.
@@ -106,6 +109,16 @@ function codex(o: Options = {}) {
       if (halfReads >= o.half.from && halfReads <= o.half.to) return o.half.rows ?? HALF
     }
     const head = [plain('  p11 reply')]
+    if (o.history?.pending) head.push(...sent.map((m) => plain(`  ${String.fromCharCode(0x21b3)} ${m.text}`)))
+    else if (o.history) {
+      const wrap = o.history.wrap
+      const earlier = t < (o.history.earlierGoneAt ?? Number.POSITIVE_INFINITY) ? o.history.earlier ?? [] : []
+      for (const message of [...earlier, ...sent.map((m) => m.text)]) {
+        const words = message.split(' ')
+        const rows = words.reduce<string[]>((all, w) => (all.length && `${all.at(-1)} ${w}`.length <= wrap ? [...all.slice(0, -1), `${all.at(-1)} ${w}`] : [...all, w]), [])
+        head.push(plain(''), ...rows.map((r, i) => plain(i === 0 ? `${P} ${r}` : `  ${r}`)), plain(''))
+      }
+    }
     if (question) {
       const words = question.kind === 'command' ? '  Would you like to run the following command?'
         : question.kind === 'tool' ? '  Allow the p11tool MCP server to run tool "p11_touch"?'
@@ -887,5 +900,229 @@ describe('#880: a canvas note held by the door for a turn', () => {
     const said: number[] = []
     expect(await door(s).marker('s', NOTE, { readyWaitMs: 60_000, onWaiting: () => said.push(s.now) })).toEqual({ delivered: true })
     expect(said).toEqual([])
+  })
+})
+
+// 2.1.3-beta.43: a text that waits for the turn (a canvas note, a Watchdog retry) is written into a reply the
+// screen does not show (macOS). Only the queue hint under it then says a turn runs.
+describe('a text written into a reply the screen does not show (macOS)', () => {
+  const HELD = 'Review R3: 5 notes on the canvas'
+  const held = (s: ReturnType<typeof codex>, opts: Record<string, unknown> = {}, over: Partial<ComposerSubmitDeps> = {}) =>
+    submitToCodexComposer(HELD, { ...s.deps, ...over }, { readyWaitMs: 5_000, whileWorking: 'after', ...opts })
+  /** Things that happen once the app's text is in the prompt: each at its time, as the app waits. */
+  const then = (s: ReturnType<typeof codex>, ...events: Array<[number, () => void]>): Partial<ComposerSubmitDeps> => {
+    const left = [...events]
+    return { sleep: async (ms) => { await s.deps.sleep(ms); while (left.length && s.now >= left[0][0]) left.shift()![1]() } }
+  }
+
+  it('a note waits for the reply to end, past its door\'s own wait, then goes once: nothing is taken back', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 60_000 })
+    let told = 0
+    expect(await held(s, { onWaiting: () => { told++ } })).toEqual({ delivered: true })
+    expect(s.writes).toEqual([HELD, ENTER])
+    expect(s.sent).toEqual([{ text: HELD, inTurn: false }])
+    expect(s.now).toBeGreaterThanOrEqual(60_000)
+    expect(told).toBe(1)
+  })
+
+  it('a retry waits to its own limit, and only then is taken back', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000 })
+    expect(await held(s, { whileWorking: undefined, readyWaitMs: 20_000 })).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes).toEqual([HELD, TAKE_BACK_KEY])
+    expect(s.composer).toBe('')
+    expect(s.now).toBeGreaterThanOrEqual(20_000)
+    expect(s.now).toBeLessThan(25_000)
+  })
+
+  it('one its caller no longer wants is taken back, and no Enter ever goes', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000 })
+    expect(await held(s, { stillWanted: () => s.now < 10_000 })).toEqual({ delivered: false, reason: 'session-gone' })
+    expect(s.writes).toEqual([HELD, TAKE_BACK_KEY])
+    expect(s.sent).toEqual([])
+  })
+
+  it('the user typing beside it gets today\'s answer, and nothing of theirs is taken back', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000 })
+    expect(await held(s, {}, then(s, [1_000, () => s.userPressesNow(' and more')]))).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes).toEqual([HELD])
+    expect(s.composer).toBe(`${HELD} and more`)
+  })
+
+  // The user may send or delete the text while it is held: an empty prompt says neither.
+  const history = { wrap: 20 }
+
+  it('emptied by the user\'s Enter, the message on the screen: delivered, and no key of the app\'s after it', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000, history })
+    expect(await held(s, {}, then(s, [2_000, () => s.userPressesNow(ENTER)]))).toEqual({ delivered: true })
+    expect(s.writes).toEqual([HELD])
+    expect(s.sent).toEqual([{ text: HELD, inTurn: true }])
+    expect(s.now).toBeLessThan(4_000)
+  })
+
+  it('emptied by the user\'s deletion: not delivered within the clear wait, and no key into the empty prompt', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000, history })
+    expect(await held(s, {}, then(s, [2_000, () => s.userPressesNow(TAKE_BACK_KEY)]))).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
+    expect(s.writes).toEqual([HELD])
+    expect(s.now).toBeLessThan(2_000 + SUBMIT_CLEAR_VERIFY_MS + 1_000)
+  })
+
+  it('the same text sent before and still on the screen is no sign of this one', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000, history: { ...history, earlier: [HELD] } })
+    expect(await held(s, {}, then(s, [2_000, () => s.userPressesNow(TAKE_BACK_KEY)]))).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
+    expect(s.writes).toEqual([HELD])
+  })
+
+  it('and sent by the user beside that earlier one: delivered', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000, history: { ...history, earlier: [HELD] } })
+    expect(await held(s, {}, then(s, [2_000, () => s.userPressesNow(ENTER)]))).toEqual({ delivered: true })
+    expect(s.writes).toEqual([HELD])
+  })
+
+  it('and sent by the user once that earlier one has scrolled off: delivered', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000, history: { ...history, earlier: [HELD], earlierGoneAt: 1_000 } })
+    expect(await held(s, {}, then(s, [2_000, () => s.userPressesNow(ENTER)]))).toEqual({ delivered: true })
+    expect(s.writes).toEqual([HELD])
+  })
+
+  it('sent by the user into the running turn, drawn in the list of messages waiting: delivered', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000, history: { ...history, pending: true } })
+    expect(await held(s, {}, then(s, [2_000, () => s.userPressesNow(ENTER)]))).toEqual({ delivered: true })
+    expect(s.writes).toEqual([HELD])
+  })
+
+  it('a longer message that only begins with the text is no sign of it', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000, history })
+    const typedMore = then(s, [2_000, () => { s.userPressesNow(' and more besides'); s.userPressesNow(ENTER) }])
+    expect(await held(s, {}, typedMore)).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
+    expect(s.writes).toEqual([HELD])
+  })
+
+  // A reply often asks to run something while the text is held.
+  const asked = (s: ReturnType<typeof codex>) => then(s, [2_000, () => s.asksAt(s.now)], [4_000, () => s.userPressesNow('y')])
+
+  it('a question that comes and goes gets no key from the app, and one Enter follows after the reply', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 10_000 })
+    expect(await held(s, {}, asked(s))).toEqual({ delivered: true })
+    expect(s.writes).toEqual([HELD, ENTER])
+    expect(s.answered).toBe(true)
+    expect(s.sent).toEqual([{ text: HELD, inTurn: false }])
+  })
+
+  it('a question still up at the limit: no key at all', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000 })
+    expect(await held(s, { readyWaitMs: 30_000 }, then(s, [2_000, () => s.asksAt(s.now)]))).toEqual({ delivered: false, reason: 'prompt-on-screen', typed: true })
+    expect(s.writes).toEqual([HELD])
+    expect(s.now).toBeGreaterThanOrEqual(30_000)
+  })
+
+  it('a question before the turn was seen keeps today\'s answer', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000, questionAt: 0 })
+    expect(await held(s)).toEqual({ delivered: false, reason: 'prompt-on-screen', typed: true })
+    expect(s.writes).toEqual([HELD])
+    expect(s.now).toBeLessThan(2_000)
+  })
+
+  it('after a question the user answered, the app still takes its own held text back at the limit', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000 })
+    expect(await held(s, { whileWorking: undefined, readyWaitMs: 20_000 }, asked(s))).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes).toEqual([HELD, TAKE_BACK_KEY])
+    expect(s.composer).toBe('')
+  })
+
+  // A text the user sends is never held back by a turn: the held one makes way for it.
+  const OTHER = 'and check the tests too'
+
+  it('makes way for a text that goes into the turn, and goes after the reply', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 30_000 })
+    let queued = true
+    const behind: Partial<ComposerSubmitDeps> = {
+      keysWanted: () => queued && s.now >= 3_000,
+      // As the run's keys do it: the one behind goes, then this one has them again.
+      whileWaiting: async (over) => {
+        if (queued) { queued = false; expect(s.composer).toBe(''); expect(await take(s, OTHER)).toEqual({ delivered: true }) }
+        await over()
+      },
+    }
+    expect(await held(s, {}, behind)).toEqual({ delivered: true })
+    expect(s.sent).toEqual([{ text: OTHER, inTurn: true }, { text: HELD, inTurn: false }])
+    expect(s.writes).toEqual([HELD, TAKE_BACK_KEY, '/', `${TAKE_BACK_JOIN_KEY}${paste(OTHER)}`, SEND, HELD, ENTER])
+  })
+
+  it('stays where the user pressed a key since it was written (nothing of theirs could be cleared), and the keys still go to the one behind', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 10_000 })
+    let given = 0
+    const behind: Partial<ComposerSubmitDeps> = { ...then(s, [1_000, () => s.userPressesNow(`${String.fromCharCode(27)}[A`)]), keysWanted: () => given === 0 && s.now >= 3_000, whileWaiting: async (over) => { given++; expect(s.composer).toBe(HELD); await over() } }
+    expect(await held(s, {}, behind)).toEqual({ delivered: true })
+    expect(s.writes).toEqual([HELD, ENTER])
+    expect(given).toBe(1)
+  })
+
+  // Now that a text can stand at the prompt for a whole reply, the user is far likelier to be typing there.
+  it('a key of the user\'s whose echo is not drawn yet when the reply ends is not sent with the text', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 10_000 })
+    const read = s.deps.readScreen
+    let pressed = false
+    const late: Partial<ComposerSubmitDeps> = { readScreen: () => {
+      const lines = read()
+      // The first read without the turn: the key is counted 50 ms later and drawn 200 ms later.
+      if (!pressed && s.now >= 10_000) { pressed = true; s.userPressesDrawnLate(' x', s.now + 50, s.now + 200) }
+      return lines
+    } }
+    expect(await held(s, {}, late)).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes).toEqual([HELD])
+    expect(s.sent).toEqual([])
+    expect(s.composer).toBe(`${HELD} x`)
+  })
+
+  // Something else asks for the keys from `from` on, for a few seconds: each time they are given up is counted.
+  const askedFor = (s: ReturnType<typeof codex>, from: number) => {
+    const seen = { gaveWay: 0 }
+    return { seen, deps: { keysWanted: () => s.now >= from && s.now < from + 4_000, whileWaiting: async () => { seen.gaveWay++ } } satisfies Partial<ComposerSubmitDeps> }
+  }
+
+  it('asked for the keys as the user has just emptied the prompt: it is told gone first, and gives nothing up', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000, history })
+    const other = askedFor(s, 2_000)
+    expect(await held(s, {}, { ...then(s, [2_000, () => s.userPressesNow(TAKE_BACK_KEY)]), ...other.deps })).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
+    expect(other.seen.gaveWay).toBe(0)
+    expect(s.writes).toEqual([HELD])
+  })
+
+  it('asked for the keys as the reply ends: its Enter goes first, and nothing is taken back', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 10_000 })
+    const other = askedFor(s, 10_000)
+    expect(await held(s, {}, other.deps)).toEqual({ delivered: true })
+    expect(other.seen.gaveWay).toBe(0)
+    expect(s.writes).toEqual([HELD, ENTER])
+  })
+
+  it('asked for the keys at the end of its own wait: it gives up there, and does not wait on for the other', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000 })
+    const other = askedFor(s, 8_000)
+    expect(await held(s, { readyBy: 8_000 }, other.deps)).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(other.seen.gaveWay).toBe(0)
+    expect(s.writes).toEqual([HELD, TAKE_BACK_KEY])
+    expect(s.now).toBeLessThan(11_000)
+  })
+
+  // What is not held answers within the confirm step's own wait, and no Enter goes when the reply ends.
+  it.each([
+    ['a text that is never taken back, as the clipboard\'s sentence', HELD, { takeBack: false }, [HELD]],
+    ['a command line', '/model gpt-5.5', { command: true }, ['/model gpt-5.5', TAKE_BACK_KEY]],
+  ])('%s is not held for a turn', async (_what, text, opts, writes) => {
+    const s = codex({ unseen: true, turnEndsAt: 10_000 })
+    expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 20_000, ...opts })).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes).toEqual(writes)
+    expect(s.sent).toEqual([])
+    expect(s.now).toBeLessThan(10_000)
+  })
+
+  it('a first-prompt text is not held for a turn: it must never run after another one', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000 })
+    let interrupted = 0
+    expect(await held(s, { whileWorking: undefined, firstReady: { interrupted: () => { interrupted++ } } })).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes).toEqual([HELD, TAKE_BACK_KEY])
+    expect(interrupted).toBe(1)
+    expect(s.now).toBeLessThan(12_000)
   })
 })

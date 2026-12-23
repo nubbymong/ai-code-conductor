@@ -20,7 +20,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
-  readCodexScreen, codexComposerDraft, codexComposerRows, codexCommandTyped, codexTextTyped, codexFooterReading, type ScreenLine,
+  readCodexScreen, codexComposerDraft, codexComposerRows, codexCommandTyped, codexTextTyped, codexFooterReading, codexSentCount, type ScreenLine,
 } from '../../../src/shared/codex-screen'
 import { pasteShown } from '../../helpers/codex-paste-shown'
 import { codexPlanModeOnScreen } from '../renderer/codex-screen-readings'
@@ -332,5 +332,82 @@ describe('a folder whose own name ends in the words', () => {
     const screen = [plain(RULE), EMPTY, plain(RULE), plain(`${head}${'x'.repeat(118 - head.length - tail.length)}${tail}`)]
     expect(codexPlanModeOnScreen(screen)).toBe(false)
     expect(codexFooterReading(screen)?.planMode).toBe(false)
+  })
+})
+
+// 2.1.3-beta.43: a text held in the prompt that is gone from it was sent only when it stands as a new message above.
+describe('the messages above the prompt that are a text (codexSentCount)', () => {
+  const SHORT = "p19 short: print the probe's short reply"
+  it.each(['codex-macos-queue-hint', 'codex170-macos-queue-hint'])('counts a sent message as recorded, never the draft (%s)', (name) => {
+    const { lines } = lastScreen(name)
+    expect(codexSentCount(lines, SHORT)).toBe(1)
+    expect(codexSentCount(lines, DRAFT)).toBe(0)
+    expect(codexSentCount(lines, `${SHORT} and more`)).toBe(0)
+    expect(codexSentCount(lines, 'p19 short')).toBe(0)
+  })
+
+  const composer = [plain(''), EMPTY, plain(FOOTER_ONE.text)]
+  it('joins the rows a long message wraps onto, and counts each time it stands there', () => {
+    const message = [plain(`${P} carry on please and`), plain('  keep the change'), plain('  small')]
+    expect(codexSentCount([...message, plain(''), ...message, ...composer], 'carry on please and keep the change small')).toBe(2)
+  })
+
+  it('a message with more on the next row is another text', () => {
+    expect(codexSentCount([plain(`${P} carry on`), plain('  and more'), ...composer], 'carry on')).toBe(0)
+  })
+
+  it('reads nothing without a screen, a text or a composer', () => {
+    expect(codexSentCount(null, 'x')).toBe(0)
+    expect(codexSentCount([plain(`${P} x`), ...composer], '  ')).toBe(0)
+    expect(codexSentCount([plain('  nothing here')], 'x')).toBe(0)
+  })
+})
+
+// 2.1.3-beta.43: the rows of macOS, Codex 0.157.1, as probe P19 recorded them (CI run 51388619486, probe-p19-macos-latest:
+// launches queue-reply, queue-enter and queue-tab): the composer rows, what stands above them and under them.
+describe('a draft after the reply, and one sent or queued mid-reply, as recorded on macOS', () => {
+  const at = (launch: string) => plain(`  p19-probe default ${DOT} /private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/p19-KgZeiq/codex-pty-${launch}-1/work`)
+  const WARNING = plain(`${' '.repeat(95)}${String.fromCharCode(0x26a0)} 1 warning ${DOT} f2 to view`)
+  const SHORTCUTS = plain(`  ? for shortcuts${' '.repeat(78)}${String.fromCharCode(0x26a0)} 1 warning ${DOT} f2 to view`)
+  const BULLET = String.fromCharCode(0x2022)
+  const ITEM = `  ${String.fromCharCode(0x21b3)} ${DRAFT}`
+  const under = (launch: string) => [EMPTY, at(launch), SHORTCUTS]
+  const line = plain('  p19 line 048 of 300: the quick brown fox jumps over the lazy dog')
+
+  it('after the reply the draft still stands and the prompt reads ready, so its Enter follows', () => {
+    const screen = [plain('  p19 line 300 of 300: the quick brown fox jumps over the lazy dog'), plain(`${P} ${DRAFT}`), at('queue-reply'), WARNING]
+    expect(readCodexScreen(screen, null, { title: 'work' })).toEqual({ screen: 'ready', text: DRAFT })
+    expect(codexTextTyped(screen, DRAFT, null, 'work')).toBe(true)
+    expect(codexSentCount(screen, DRAFT)).toBe(0)
+  })
+
+  it('Enter mid-reply: the message waits for the next tool call, and counts as sent', () => {
+    const screen = [line, plain(`${BULLET} Messages to be submitted after next tool call (press esc to interrupt and send immediately)`), plain(ITEM), ...under('queue-enter')]
+    expect(codexSentCount(screen, DRAFT)).toBe(1)
+    expect(codexSentCount(screen, 'p19 queued')).toBe(0)
+  })
+
+  it('Tab mid-reply: the message is queued, the hint under it no part of it', () => {
+    const screen = [line, plain(`${BULLET} Queued follow-up inputs`), plain(ITEM), plain(`    ${String.fromCharCode(0x2325)}+${String.fromCharCode(0x2191)} edit last queued message`), ...under('queue-tab')]
+    expect(codexSentCount(screen, DRAFT)).toBe(1)
+  })
+
+  // Codex 0.170.0 on macOS (CI run 51388657728, probe-p19-macos-latest): Enter mid-reply shows the message at once,
+  // and the edit hint under a queued one names other keys.
+  it('0.170.0: Enter mid-reply puts the message above the reply at once', () => {
+    const reply = (n: string) => plain(`  p19 line ${n} of 300: the quick brown fox jumps over the lazy dog`)
+    const screen = [reply('034'), plain(''), plain(''), plain(`${P} ${DRAFT}`), plain(''), plain(''), reply('001'), plain(''), EMPTY, at('queue-enter'), plain('  p19 probe: print the probe\'s lines'), plain(`  ${ARROW} for agents ${DOT} ? for shortcuts`)]
+    expect(codexSentCount(screen, DRAFT)).toBe(1)
+  })
+
+  it('0.170.0: a queued message counts with its own edit hint under it', () => {
+    const hint = plain(`    ${String.fromCharCode(0x21e7)}${ARROW} edit last queued message`)
+    expect(codexSentCount([line, plain(`${BULLET} Queued follow-up inputs`), plain(ITEM), hint, ...under('queue-tab')], DRAFT)).toBe(1)
+  })
+
+  it('two queued messages are two, and a longer one is another text', () => {
+    const queued = (rows: ScreenLine[]) => [plain(`${BULLET} Queued follow-up inputs`), ...rows, ...under('queue-tab')]
+    expect(codexSentCount(queued([plain(ITEM), plain(ITEM)]), DRAFT)).toBe(2)
+    expect(codexSentCount(queued([plain(ITEM), plain('    and more')]), DRAFT)).toBe(0)
   })
 })

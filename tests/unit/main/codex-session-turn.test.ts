@@ -10,6 +10,12 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 vi.mock('../../../src/main/config-manager', () => ({ readConfig: vi.fn(() => ({})) }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 vi.mock('../../../src/main/hooks/index', () => ({ getGateway: () => null }))
+/** The keys the user has pressed, as the window counts them for a run. */
+const theirKeys = vi.hoisted(() => ({ n: 0 }))
+vi.mock('../../../src/main/sessions/run-input', async (original) => ({
+  ...(await original<typeof import('../../../src/main/sessions/run-input')>()),
+  userKeysOf: () => theirKeys.n,
+}))
 
 const screen = await import('../../../src/main/providers/codex/session-screen')
 const { Terminal } = await import('@xterm/headless')
@@ -27,12 +33,14 @@ const CLEAR = '\x1b[2J\x1b[H'
 const DIM = (s: string): string => `\x1b[2m${s}\x1b[22m`
 const FOOTER = `  gpt-5.5 medium ${DOT} C:\\dev\\demo`
 const DELETE = '\x1b[3~'
+/** The key the clipboard paste presses here: Codex takes the picture into its prompt. */
+const PICTURE = '\x16'
 const SID = 'turn2222turn2222turn2222'
 
 /** A fake Codex in a turn until `end()`: it draws what it holds, takes each
  *  write as keys, and submits on Enter. On another machine (`remote`) its
  *  screen is read there, as the session helper's holder gives it. */
-function fakeCodex(opts: { running?: boolean; remote?: 'windows' | 'posix'; sid?: string; asks?: boolean; asksAfterEnter?: boolean; version?: string } = {}) {
+function fakeCodex(opts: { running?: boolean; remote?: 'windows' | 'posix'; sid?: string; asks?: boolean; asksAfterEnter?: boolean; version?: string; unseen?: boolean } = {}) {
   const SID_OF = opts.sid ?? SID
   const sent: string[] = []
   const submitted: Array<{ text: string; inTurn: boolean }> = []
@@ -41,12 +49,13 @@ function fakeCodex(opts: { running?: boolean; remote?: 'windows' | 'posix'; sid?
   let asked = opts.asks === true
   const rows = (): string[] => {
     if (asked) return ['  p11', '  Would you like to run the following command?', `${P} 1. Yes, proceed`, '  2. No']
-    const status = running ? [`${BULLET} Working (2s ${BULLET} esc to interrupt)`] : []
+    // `unseen`: a streaming reply as macOS draws it, no status row and no spinner: the queue hint under a draft is all.
+    const status = running && !opts.unseen ? [`${BULLET} Working (2s ${BULLET} esc to interrupt)`] : []
     const row = composer === '' ? `${P} ${DIM('Ask Codex to do anything')}` : `${P} ${composer}`
     if (/^\/[a-z]*$/.test(composer)) return ['  p11', ...status, row, '  /model  choose the model', '  /permissions  choose']
     return ['  p11', ...status, row, FOOTER, ...(running && composer ? ['  tab to queue message'] : [])]
   }
-  const title = (): string => (running ? '\u2839 work' : 'work')
+  const title = (): string => (running && !opts.unseen ? '\u2839 work' : 'work')
   // The holder's own terminal on the other machine.
   const there = new Terminal({ cols: 100, rows: 30, allowProposedApi: true })
   const redraw = (): void => {
@@ -71,6 +80,7 @@ function fakeCodex(opts: { running?: boolean; remote?: 'windows' | 'posix'; sid?
       }
       else if (data[i] === '\x7f') { composer = composer.slice(0, -1); i++ }
       else if (data[i] === '\x15') { composer = ''; i++ }
+      else if (data[i] === PICTURE) { composer += '[Image #1]'; i++ }
       else composer += data[i++]
     }
   }
@@ -95,11 +105,19 @@ function fakeCodex(opts: { running?: boolean; remote?: 'windows' | 'posix'; sid?
       : {}),
   } as Parameters<typeof screen.openCodexScreen>[1])
   redraw()
-  return { sent, submitted, endTurn: () => { running = false; redraw() } }
+  return {
+    sent, submitted,
+    endTurn: () => { running = false; redraw() },
+    /** A question of Codex's comes up, or is answered. */
+    setAsked: (on: boolean) => { asked = on; redraw() },
+    /** The user's own Enter at the prompt. */
+    userSends: () => { theirKeys.n++; take('\r'); redraw() },
+  }
 }
 
 afterEach(() => {
   screen._resetCodexScreensForTest()
+  theirKeys.n = 0
 })
 
 const drawn = (): Promise<void> => new Promise((r) => setTimeout(r, 40))
@@ -155,6 +173,137 @@ describe('a text that waits for the turn', () => {
     expect([await first, await other, await second]).toEqual([{ delivered: true }, { delivered: true }, { delivered: true }])
     expect(codex.submitted.map((x) => x.text)).toEqual(['/permissions :workspace', '/model --reasoning=high'])
   }, 20_000)
+})
+
+// 2.1.3-beta.43: a note written into a reply the screen does not show is held in the prompt until it ends,
+// and makes way for what the user sends meanwhile.
+describe('a note held in a reply the screen does not show (macOS)', () => {
+  const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+  const soon = <T,>(p: Promise<T>): Promise<T | 'held back'> => Promise.race([p, pause(8_000).then(() => 'held back' as const)])
+
+  it('makes way for a message, and goes after the reply', async () => {
+    const codex = fakeCodex({ unseen: true })
+    await drawn()
+    const note = submit('after the turn', { whileWorking: 'after' })
+    await pause(1_200)
+    expect(codex.sent).toEqual(['after the turn'])
+    expect(await soon(submit('into the turn'))).toEqual({ delivered: true })
+    expect(codex.submitted).toEqual([{ text: 'into the turn', inTurn: true }])
+    // The reply goes on: with the message gone, the note is typed once more and stays.
+    await pause(3_000)
+    expect(codex.sent.filter((w) => w === 'after the turn')).toHaveLength(2)
+    codex.endTurn()
+    expect(await note).toEqual({ delivered: true })
+    expect(codex.submitted.at(-1)).toEqual({ text: 'after the turn', inTurn: false })
+  }, 30_000)
+
+  it('two notes keep their order when a message passes them', async () => {
+    const codex = fakeCodex({ unseen: true })
+    await drawn()
+    const first = submit('the first one', { whileWorking: 'after' })
+    const second = submit('the second one', { whileWorking: 'after' })
+    await pause(1_200)
+    expect(await soon(submit('into the turn'))).toEqual({ delivered: true })
+    await pause(1_200)
+    codex.endTurn()
+    expect([await first, await second]).toEqual([{ delivered: true }, { delivered: true }])
+    expect(codex.submitted.map((s) => s.text)).toEqual(['into the turn', 'the first one', 'the second one'])
+    // The later note never typed ahead of the earlier one's turn at the prompt.
+    const beforeTheMessage = codex.sent.slice(0, codex.sent.findIndex((w) => w.includes('into the turn'))).join('')
+    expect(beforeTheMessage).toContain('the first one')
+    expect(beforeTheMessage).not.toContain('the second one')
+  }, 30_000)
+
+  // The note alone waits: whatever else is asked of the run is answered in its usual time, whatever stands on screen.
+  /** A note held at the prompt of a reply the screen does not show, with a long wait of its own. */
+  async function noteHeld(codex: ReturnType<typeof fakeCodex>) {
+    await drawn()
+    const note = submit('after the turn', { whileWorking: 'after', readyWaitMs: 60_000 })
+    await pause(1_200)
+    expect(codex.sent).toEqual(['after the turn'])
+    return { note }
+  }
+
+  it('Compact gets the prompt, and the note follows', async () => {
+    const codex = fakeCodex({ unseen: true })
+    const { note } = await noteHeld(codex)
+    expect(await soon(submit('/compact', { whileWorking: undefined, command: true, explain: true, readyWaitMs: 2_000 }))).toEqual({ delivered: true })
+    codex.endTurn()
+    expect(await note).toEqual({ delivered: true })
+    expect(codex.submitted.map((s) => s.text)).toEqual(['/compact', 'after the turn'])
+  }, 30_000)
+
+  it('a button\'s "/" line that waits for no turn is answered as it is with no note held', async () => {
+    const codex = fakeCodex({ unseen: true })
+    const { note } = await noteHeld(codex)
+    expect(await soon(press(SID, '/review x'))).toEqual({ outcome: 'not-sent', reason: 'not-drawn' })
+    codex.endTurn()
+    expect(await note).toEqual({ delivered: true })
+    expect(codex.submitted.map((s) => s.text)).toEqual(['after the turn'])
+  }, 30_000)
+
+  it('a "/" line that a message comes in behind is answered while the reply still runs', async () => {
+    const codex = fakeCodex({ unseen: true })
+    const { note } = await noteHeld(codex)
+    const line = press(SID, '/review x')
+    await pause(1_500)
+    const message = submit('into the turn')
+    // The reply is not ended: a line that waits for no turn never stands behind the note.
+    expect(await Promise.race([line, pause(20_000).then(() => 'held back' as const)])).toMatchObject({ outcome: 'not-sent' })
+    expect(await soon(message)).toEqual({ delivered: true })
+    codex.endTurn()
+    expect(await note).toEqual({ delivered: true })
+    expect(codex.submitted.map((s) => s.text)).toEqual(['into the turn', 'after the turn'])
+  }, 60_000)
+
+  it('after a key of the user\'s the note stays, and a message is told its text is at the prompt', async () => {
+    const codex = fakeCodex({ unseen: true })
+    const { note } = await noteHeld(codex)
+    theirKeys.n++
+    expect(await soon(press(SID, 'carry on'))).toEqual({ outcome: 'not-sent', reason: 'busy-timeout', why: 'text-at-prompt' })
+    codex.endTurn()
+    expect(await note).toEqual({ delivered: true })
+    expect(codex.submitted).toEqual([{ text: 'after the turn', inTurn: false }])
+  }, 30_000)
+
+  it('with a question up over the note, a message is told of the question', async () => {
+    const codex = fakeCodex({ unseen: true })
+    const { note } = await noteHeld(codex)
+    codex.setAsked(true)
+    expect(await soon(press(SID, 'carry on'))).toEqual({ outcome: 'not-sent', reason: 'prompt-on-screen' })
+    codex.setAsked(false)
+    codex.endTurn()
+    expect(await note).toEqual({ delivered: true })
+    expect(codex.submitted).toEqual([{ text: 'after the turn', inTurn: false }])
+  }, 30_000)
+
+  it('a question met while something waits for the keys: the user\'s answer is not held against the note', async () => {
+    const codex = fakeCodex({ unseen: true })
+    const { note } = await noteHeld(codex)
+    codex.setAsked(true)
+    // Asked for before the note reads the question, so the note meets both at once.
+    const first = press(SID, 'carry on')
+    await pause(600)
+    theirKeys.n++ // their answer to the question
+    codex.setAsked(false)
+    expect(await soon(first)).toMatchObject({ outcome: 'not-sent' })
+    await pause(1_000)
+    expect(await soon(submit('into the turn'))).toEqual({ delivered: true })
+    codex.endTurn()
+    expect(await note).toEqual({ delivered: true })
+    expect(codex.submitted.map((s) => s.text)).toEqual(['into the turn', 'after the turn'])
+  }, 60_000)
+
+  it('a pasted picture gets the prompt at once, and the note goes once the user has sent it', async () => {
+    const codex = fakeCodex({ unseen: true })
+    const { note } = await noteHeld(codex)
+    expect(await soon(screen.submitCodexClipboard(SID, PICTURE, null, { readyWaitMs: 2_000, placeholderWaitMs: 2_000 }))).toEqual({ outcome: 'placeholder' })
+    codex.userSends()
+    await pause(1_200)
+    codex.endTurn()
+    expect(await note).toEqual({ delivered: true })
+    expect(codex.submitted.map((s) => s.text)).toEqual(['[Image #1]', 'after the turn'])
+  }, 30_000)
 })
 
 describe('a model and a reasoning level picked while a turn runs go as one line, the last pick of each', () => {

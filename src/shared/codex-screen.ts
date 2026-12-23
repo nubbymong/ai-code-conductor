@@ -1128,6 +1128,36 @@ export function codexPickerShown(lines: ScreenLine[] | null | undefined): boolea
   return rows.length >= 2 && PICKER_HINT_RE.test(rows[rows.length - 1].text)
 }
 
+/** A message's first row: the prompt glyph once it is sent, or the arrow of
+ *  Codex's lists of messages waiting to go into a turn or after it. */
+const MESSAGE_ROW_RE = new RegExp(`^(?:[${GLYPHS}] |\\s+\\u21b3 )(?=\\S)`)
+/** The hint under the list of queued messages: never more of a message. */
+const QUEUE_EDIT_RE = /edit last queued message\s*$/
+const messageGoesOn = (row: string): boolean => WRAPPED_ROW_RE.test(row) && !MESSAGE_ROW_RE.test(row) && !QUEUE_EDIT_RE.test(row)
+
+/** 2.1.3-beta.43: how many messages above the composer, sent or waiting, are
+ *  the whole of `text`: each its first row and the rows it wraps onto, together
+ *  with every space dropped. One more row of it straight under is another text. */
+export function codexSentCount(lines: ScreenLine[] | null | undefined, text: string): number {
+  const want = text.replace(/\s+/g, '')
+  if (!lines || want === '') return 0
+  const end = composerIndex(lines)
+  let count = 0
+  for (let i = 0; i < end; i++) {
+    const mark = MESSAGE_ROW_RE.exec(lines[i].text)
+    if (!mark) continue
+    let read = lines[i].text.slice(mark[0].length).replace(/\s+/g, '')
+    let j = i + 1
+    for (; read !== want && want.startsWith(read) && j < end; j++) {
+      if (lines[j].text.trim() === '') continue
+      if (!messageGoesOn(lines[j].text)) break
+      read += lines[j].text.replace(/\s+/g, '')
+    }
+    if (read === want && !(j < end && messageGoesOn(lines[j].text))) count++
+  }
+  return count
+}
+
 /** WP2 PR 4, P4.1 (PB9): how many rows the composer takes on screen now, the
  *  row with the prompt glyph and those Codex wraps a text onto, or null when
  *  there is no composer (composerBox). Codex's composer is at most the pane's

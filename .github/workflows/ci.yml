@@ -1865,6 +1865,23 @@ jobs:
         if: ${{ !cancelled() && steps.kept_helper.outcome == 'success' }}
         run: node tests/integration/codex-conformance-ci.mjs own-home check "${{ runner.temp }}/own-codex-home.txt"
 
+      # 2.1.3-beta.43, helpers left by a run, a reading: after a run that fails at once,
+      # through the app's own runner, what stays running by npm's codex.cmd and
+      # by the native program the package holds, 40 runs each
+      # (tests/integration/codex-fast-failures.test.ts). The model is a refusing
+      # stand-in on a loopback port that is the run's proxy too; no account.
+      - name: "A fast-failing Codex run: what stays running, by the npm route and the direct one"
+        id: fast_failures
+        if: ${{ !cancelled() && runner.os == 'Windows' && matrix.cli == 'pinned' }}
+        env:
+          CCC_CODEX_FAST_BIN: ${{ steps.bin.outputs.bin }}
+          CCC_CODEX_FAST_VERSION: ${{ steps.ver.outputs.version }}
+        run: npx vitest run tests/integration/codex-fast-failures.test.ts
+
+      - name: The fast-failure reading did not touch the runner's own Codex home
+        if: ${{ !cancelled() && steps.fast_failures.outcome != 'skipped' }}
+        run: node tests/integration/codex-conformance-ci.mjs own-home check "${{ runner.temp }}/own-codex-home.txt"
+
       # 2.1.3-beta.42 (#854): the app leaves a right click to a Codex that acts
       # on the press itself (src/renderer/utils/terminalInput.ts). What it says
       # Codex does is proven here: select a word, press the right button, and

@@ -74,7 +74,7 @@
 // the rest, shown whole, is sent without them and the answer counts them
 // (`leftOut`), as plan D24 has it.
 import {
-  readCodexScreen, codexTextTyped, codexCommandTyped, codexComposerRows, codexComposerDraft, isWideLetter,
+  readCodexScreen, codexTextTyped, codexCommandTyped, codexComposerRows, codexSentCount, codexComposerDraft, isWideLetter,
   codexPromptBoxText, codexPromptKeeps, codexPickerShown, codexTitleBusy, codexTurnRowShown, codexListShown, codexComposerWithoutFooter, codexFootedReads,
   type CodexConfirmOptions, type CodexFooterModels, type ScreenLine,
 } from '../../../shared/codex-screen'
@@ -297,6 +297,10 @@ export interface ComposerSubmitDeps {
   /** #853: lets others type into this run while a text waits for a turn to
    *  end; resolves once `over` says so. Absent: the wait polls here. */
   whileWaiting?: (over: () => Promise<boolean>) => Promise<void>
+  /** 2.1.3-beta.43: something else asked of this run waits for its keys and
+   *  does not itself wait for a turn. A text held at the prompt for a turn
+   *  gives them up (by `whileWaiting`). Absent: nothing does. */
+  keysWanted?: () => boolean
   /** The models the footer may name; none: any model with a Codex level. */
   models?: CodexFooterModels | null
   /** #880: the CLI's own report that it is asking (its hooks). Read only where
@@ -575,10 +579,25 @@ function stillHolds(draft: string, own: readonly string[], folded: boolean): boo
  *    showing it less those characters (codexPromptKeeps: its rows, or the
  *    placeholder naming the rest's code points), as Codex on Windows draws
  *    it; it is sent so, and the answer counts them (`leftOut`).
+ *    2.1.3-beta.43: a turn can show only once the text stands in the composer
+ *    (macOS, a reply streaming: no status row, no spinner, the queue hint
+ *    under the text). While it runs over this text and nothing else, the app
+ *    holds: no key, a read every SUBMIT_READY_POLL_MS, up to the caller's
+ *    limit for the ready wait (for a text that waits for a turn, the turn's
+ *    time not counted), never less than the confirm step's own, and the
+ *    confirm step goes on once it has ended. A question
+ *    meanwhile gets no key and does not end it; a caller that no longer
+ *    wants the text has it taken back; and it holds nobody back: whatever
+ *    else is asked of the run (`keysWanted`) gets the keys, the text taken
+ *    back first where only it is at the prompt and no key of the user's came
+ *    since (and typed again after), else left where it is for the other to
+ *    read and answer by. Not for a first-prompt text, a command or one that
+ *    is never taken back.
  *    CODEX177 (2.1.3-beta.37): Enter goes only once the text is still shown
  *    SUBMIT_ENTER_AFTER_SHOWN_MS after the first read that showed it, past
  *    Codex's paste-burst Enter window (CODEX_PASTE_ENTER_WINDOW_MS); a read
- *    that no longer shows it starts that wait again. Then the answer waits,
+ *    that no longer shows it, or a key of the user's meanwhile (one not drawn
+ *    yet would go with it), starts that wait again. Then the answer waits,
  *    within SUBMIT_CLEAR_VERIFY_MS, for the composer to read empty: read
  *    empty, or holding none of the text, delivered. Still holding the text
  *    (or a part of it, or its placeholder) at the end: not delivered
@@ -1155,6 +1174,8 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   let waitUntil = Math.min(deps.now() + Math.max(0, opts.readyWaitMs), readyBy)
   const typeable = (state: Ready): boolean => state === 'ready' || state === 'turn'
   let startBy: number | null = null
+  /** The screen as the plain write found it: the messages already on it. */
+  let atWrite: ScreenLine[] | null = null
   for (;;) {
     if (!deps.live()) return notDelivered('session-gone')
     if (!wanted()) return withdrawn()
@@ -1181,7 +1202,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
           const { cols, rows } = deps.size()
           if (estimateComposerRows(body, cols) > rows - COMPOSER_ROW_MARGIN) return notDelivered('too-tall')
         }
-        if (state === 'ready' && !turnWay) break
+        if (state === 'ready' && !turnWay) { atWrite = shot.lines; break }
         if (!wanted()) return withdrawn()
         const typed = await typeIntoTurn()
         if (typed !== 'later') return typed
@@ -1212,7 +1233,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   // 2.1.3-beta.31 (#538): every form this paste can take in the composer,
   // the paste less the characters a composer drops among them.
   const own = marked ? [body, kept.text, written.split(String.fromCharCode(27)).join('')] : [body]
-  const keys = userKeys()
+  let keys = userKeys()
   if (opts.firstReady) watched = own
   deps.write(written)
   if (marked) log(`a text of ${codePoints} code points written as one bracketed paste`)
@@ -1227,29 +1248,137 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   // SUBMIT_ENTER_AFTER_SHOWN_MS after the first read that showed it, past
   // Codex's paste-burst Enter window; a read that no longer shows it starts
   // that wait again.
-  const confirmUntil = wroteAt + (folded ? submitFoldedConfirmMs(codePoints, readsAsKeys) : SUBMIT_EXACT_CONFIRM_MS)
+  const confirmFor = folded ? submitFoldedConfirmMs(codePoints, readsAsKeys) : SUBMIT_EXACT_CONFIRM_MS
+  let confirmUntil = wroteAt + confirmFor
   let tallest = 0
   let shownSince: number | null = null
+  /** The user's keys at the first read of the text's wait before Enter. */
+  let shownKeys = 0
   let sent: ComposerSubmitResult | null = null
   // #853: Codex's start-up row came up over the text (only a first-prompt
   // command acts on it, below).
   let startupRow = false
+  // A turn that shows only once the text stands at the prompt holds it there
+  // (`parked`, from the first such read); `waiting`: the last read found the
+  // turn, or a question, still in the way.
+  const holds = !opts.firstReady && opts.command !== true && opts.takeBack !== false
+  let parked = false
+  let waiting = false
+  /** A question came up over the held text. */
+  let questioned = false
+  // A held text gone from the prompt was sent or deleted by the user: only a
+  // message of it that was not there before the write says sent.
+  let sentBefore = codexSentCount(atWrite, body)
+  let sentBeforeKept = codexSentCount(atWrite, kept.text)
+  const sentAs = (lines: ScreenLine[] | null): ComposerSubmitResult | null => codexSentCount(lines, body) > sentBefore
+    ? { delivered: true } : kept.removed > 0 && codexSentCount(lines, kept.text) > sentBeforeKept ? { delivered: true, leftOut: kept.removed } : null
+  let emptiedAt: number | null = null
+  const gone = (): SubmitTextResult => {
+    log('the held text left the prompt and no message of it came up; not delivered, no key sent')
+    return { delivered: false, reason: 'not-drawn', typed: true }
+  }
+  // As long as the caller's wait, and never less than the confirm step alone.
+  const heldUntil = (): number => Math.max(waitUntil, wroteAt + confirmFor)
   for (;;) {
-    await deps.sleep(shownSince === null ? SUBMIT_CONFIRM_POLL_MS : Math.max(1, shownSince + SUBMIT_ENTER_AFTER_SHOWN_MS - deps.now()))
+    const from = deps.now()
+    await deps.sleep(shownSince !== null ? Math.max(1, shownSince + SUBMIT_ENTER_AFTER_SHOWN_MS - deps.now()) : waiting ? SUBMIT_READY_POLL_MS : SUBMIT_CONFIRM_POLL_MS)
     if (!deps.live()) return notDelivered('session-gone')
     const screen = await read()
-    if (stateOf(screen) === 'blocked') {
-      log('a prompt came up before the text was confirmed; no further key sent')
-      return promptAfterWrite()
+    if (parked && !wanted()) {
+      log('its caller no longer wants it; the text held for the turn is taken back')
+      const back = await takeBackText({ wroteAt, own, entered: false, tallest, turn: true, keys })
+      return back.cleared ? notDelivered('session-gone') : { delivered: false, reason: 'session-gone', typed: true }
+    }
+    const blocked = stateOf(screen) === 'blocked'
+    // A question over the held text: the keys pressed until it is back are the question's own.
+    if (blocked && parked) questioned = true
+    const box = holds && !blocked ? codexPromptBoxText(screen.lines, models) : null
+    // The keys pressed while a question was up were its own: with the whole
+    // text, and only it, back at the prompt, they changed nothing of it.
+    if (questioned && box && own.some((t) => t.replace(/\s+/g, '') === box)) {
+      keys = userKeys()
+      questioned = false
+    }
+    // A running turn holds nothing back, so a held text holds nobody back:
+    // whatever else is asked of the run gets its keys. Not while its prompt is
+    // empty (that is being told sent or not), nor once the reply is over and
+    // only it is there (its Enter is next).
+    const mine = !!box && holdsOnlyOwnText(box, own, folded)
+    // An earlier message of the same words may scroll off while the text is held: never counted as more than is shown.
+    if (mine) {
+      sentBefore = Math.min(sentBefore, codexSentCount(screen.lines, body))
+      sentBeforeKept = Math.min(sentBeforeKept, codexSentCount(screen.lines, kept.text))
+    }
+    if (parked && box !== '' && !(mine && !turnRunning(screen, models)) && deps.now() < heldUntil() && deps.whileWaiting && deps.keysWanted?.()) {
+      // Taken back first only where nothing of the user's can be cleared with it.
+      const takeItBack = mine && userKeys() === keys
+      if (takeItBack) {
+        log('something else waits for the keys; the held text is taken back and typed again after it')
+        const back = await takeBackText({ wroteAt, own, entered: false, tallest, turn: true, keys })
+        if (!back.cleared) return back.answer
+      } else log('something else waits for the keys; the held text stays where it is meanwhile')
+      await deps.whileWaiting(async () => true)
+      if (!deps.live()) return notDelivered('session-gone')
+      if (takeItBack) return submitToCodexComposer(text, deps, { ...opts, ...(rule === 'after' ? {} : { readyBy: waitUntil }), ...(told ? { onWaiting: undefined } : {}) }, tries)
+      if (rule === 'after' && !blocked) waitUntil = Math.min(waitUntil + Math.max(0, deps.now() - from), readyBy)
+      shownSince = null
+      confirmUntil = deps.now() + confirmFor
+      waiting = true
+      continue
+    }
+    if (blocked) {
+      if (!parked) {
+        log('a prompt came up before the text was confirmed; no further key sent')
+        return promptAfterWrite()
+      }
+      // A reply often asks to run something: no key while it is up.
+      if (emptiedAt !== null && deps.now() - emptiedAt >= SUBMIT_CLEAR_VERIFY_MS) return gone()
+      if (deps.now() >= heldUntil()) {
+        log('a prompt came up over the held text and is still up; no further key sent')
+        return promptAfterWrite()
+      }
+      shownSince = null
+      waiting = true
+      continue
     }
     tallest = Math.max(tallest, codexComposerRows(screen.lines, models) ?? 0)
     if (readCodexScreen(screen.lines, models).screen === 'starting') startupRow = true
+    if (parked && box === '') {
+      const sentNow = sentAs(screen.lines)
+      if (sentNow) {
+        log('the held text left the prompt and stands as a message; delivered')
+        return sentNow
+      }
+      emptiedAt ??= deps.now()
+      if (deps.now() - emptiedAt >= SUBMIT_CLEAR_VERIFY_MS) return gone()
+      shownSince = null
+      waiting = false
+      continue
+    }
+    if (box) emptiedAt = null
+    if (mine && turnRunning(screen, models)) {
+      if (!parked) log('a turn runs with the text at the prompt; held until it ends')
+      parked = true
+      waiting = true
+      tellWaiting()
+      if (rule === 'after') waitUntil = Math.min(waitUntil + Math.max(0, deps.now() - from), readyBy)
+      shownSince = null
+      confirmUntil = deps.now() + confirmFor
+      if (deps.now() >= heldUntil()) break
+      continue
+    }
+    waiting = false
     const shown = shownBy(screen)
     if (!shown) shownSince = null
-    else if (shownSince === null) shownSince = deps.now()
-    if (shown && deps.now() - (shownSince ?? deps.now()) >= SUBMIT_ENTER_AFTER_SHOWN_MS) { sent = shown; break }
+    else if (shownSince === null) { shownSince = deps.now(); shownKeys = userKeys() }
+    if (shown && deps.now() - (shownSince ?? deps.now()) >= SUBMIT_ENTER_AFTER_SHOWN_MS) {
+      if (userKeys() === shownKeys) { sent = shown; break }
+      // A key of theirs came meanwhile and may not be drawn yet: the wait starts again, and the next read decides.
+      shownSince = deps.now()
+      shownKeys = userKeys()
+    }
     if (!shown && deps.now() >= confirmUntil) {
-      if (!startupRow && unread(screen, keys)) {
+      if (!parked && !startupRow && unread(screen, keys)) {
         // Words the screen cannot name, and Codex's own report that it is asking: no Enter.
         if (asking()) { log('no prompt to read after the text, and Codex says it is asking; no Enter'); return promptAfterWrite() }
         log('no prompt to read after the text, and no question or list came up; its Enter goes all the same')
@@ -1301,7 +1430,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     entered = true
   }
 
-  const back = await takeBackText({ wroteAt, own, entered, tallest, turn: false, keys })
+  const back = await takeBackText({ wroteAt, own, entered, tallest, turn: parked, keys })
   if (!opts.firstReady || back.answer.delivered) return back.answer
   // The user's text, a key of theirs or a turn was in the way: said as that
   // (a question of Codex's is said as itself), and not typed again.
