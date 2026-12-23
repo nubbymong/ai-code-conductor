@@ -15,6 +15,9 @@ const emit = (id: string): void => { for (const cb of [...(dataListeners.get(id)
 // The flow state main pushes for a tab of another machine: who listens, and a way to push one.
 const flowListeners = new Map<string, Set<(msg: { state: string; running?: true }) => void>>()
 const push = (id: string, msg: { state: string; running?: true }): void => { for (const cb of [...(flowListeners.get(id) ?? [])]) cb(msg) }
+// Main's words on a machine's helper update: who listens, and a way to say one.
+const updateListeners = new Set<(n: { sessionId: string; state: string }) => void>()
+const helperSays = (sessionId: string, state: string): void => { for (const cb of [...updateListeners]) cb({ sessionId, state }) }
 ;(window as unknown as { electronAPI: unknown }).electronAPI = {
   pty: {
     onData: vi.fn((id: string, cb: (data: string) => void) => {
@@ -24,6 +27,7 @@ const push = (id: string, msg: { state: string; running?: true }): void => { for
       return () => { set.delete(cb) }
     }),
   },
+  machines: { remote: { onHelperUpdate: vi.fn((cb: (n: { sessionId: string; state: string }) => void) => { updateListeners.add(cb); return () => { updateListeners.delete(cb) } }) } },
   ssh: {
     onFlowState: vi.fn((id: string, cb: (msg: { state: string; running?: true }) => void) => {
       const set = flowListeners.get(id) ?? new Set<(msg: { state: string; running?: true }) => void>()
@@ -340,5 +344,28 @@ describe('a tab of another machine is not asked about the sign-in of this comput
       app.restoreRunner.release()
       vi.useRealTimers()
     }
+  })
+})
+
+// #877: the machine's helper is updated before the tab can start; that time is not the tab's own.
+describe('a tab whose machine\'s helper is being updated', () => {
+  const remote = (id: string) => tab(id, { sessionType: 'ssh', remoteVia: 'helper', sshConfig: { host: 'edge-box', port: 22, username: 'me' } })
+
+  it('reads updating while main says so, and not after the update, however it ends', () => {
+    setTabs(remote('a'))
+    app.hearFirstOutput(['a'])
+    markSpawned('a')
+    for (const end of ['updated', 'failed', 'waiting', 'again']) {
+      helperSays('a', 'updating')
+      expect(app.readTab('a'), end).toBe('updating')
+      helperSays('another', end)
+      expect(app.readTab('a'), end).toBe('updating')
+      helperSays('a', end)
+      expect(app.readTab('a'), end).toBe('pending')
+    }
+    helperSays('a', 'updating')
+    app.stopHearing(['a'])
+    expect(updateListeners.size).toBe(0)
+    expect(app.readTab('a'), 'nothing is left of it once the run stopped hearing').toBe('pending')
   })
 })
