@@ -245,6 +245,10 @@ describe('a marker held on a holder\'s screen names the rule that held it', () =
     expect((await r.probe())?.ok).toBe(false)
     expect((await r.type())?.ok).toBe(false)
     expect(writes).toEqual([])
+    // A row under the prompt the app does not know is no reason (#880), and the box still is one.
+    const under = { text: ' Zorbling gently (quux)', typed: ' Zorbling gently (quux)' }
+    expect((await (await reader([...A.BOX, under])).r.type())?.ok).toBe(false)
+    expect((await (await reader([...A.NO_BOX, under])).r.type())?.ok).toBe(true)
     const clear = await reader(A.NO_BOX)
     expect((await clear.r.type())?.ok).toBe(true)
     expect(clear.writes).not.toEqual([])

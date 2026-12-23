@@ -337,6 +337,14 @@ describe('the request to the renderer', () => {
   })
 })
 
+// #880 with #882: an answer says what the app may type by, and whether a box stands above the prompt; both are kept.
+describe('an answer of the window', () => {
+  it('keeps the words for typing and the box above the prompt', async () => {
+    T.setClaudeMarkerSender((ask) => { queueMicrotask(() => T.resolveClaudeMarkerAnswer({ requestId: ask.requestId, ok: false, takes: true, draft: true, turn: true, aboveComposer: true })); return true })
+    expect(await T.askClaudePrompt('s1', 'read', '', 'm1')).toMatchObject({ ok: false, takes: true, draft: true, turn: true, aboveComposer: true })
+  })
+})
+
 describe('queueClaudeMarkerLine', () => {
   /** A renderer whose screen reads ready when `ready` is true; records types. */
   function renderer() {

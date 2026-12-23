@@ -3,7 +3,7 @@
 // stands above the prompt (Needs you reads it). Said on a 'read' alone, from the same screen.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import * as A from '../shared/claude-run-anyway-screens'
-import type { Row } from '../shared/claude-screens'
+import { plain, type Row } from '../shared/claude-screens'
 
 const view: { rows: Row[] | null } = { rows: null }
 vi.mock('../../../src/renderer/components/terminal/screenRegistry', () => ({ readSessionScreen: () => view.rows }))
@@ -52,6 +52,15 @@ describe('a canvas note and the box', () => {
     const { answer, write } = note(A.BOX, mode)
     expect(answer?.ok).toBe(false)
     expect(write).not.toHaveBeenCalled()
+  })
+
+  // Both readings at once: a row under the prompt the app does not know is no reason (#880), and the box still is one.
+  const UNKNOWN = plain(' Zorbling gently (quux)')
+  it('under a row the app does not know: the box still holds the note, and a read says both things', () => {
+    const rows = [...A.BOX, UNKNOWN]
+    expect(read(rows)).toMatchObject({ ok: false, takes: true, aboveComposer: true })
+    expect(note(rows, 'type').answer?.ok).toBe(false)
+    expect(note([...A.NO_BOX, UNKNOWN], 'type').answer?.ok).toBe(true)
   })
 
   it('typed once the box is gone', () => {
