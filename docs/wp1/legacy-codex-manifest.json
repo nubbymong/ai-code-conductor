@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-23T20:04:34.746Z",
-  "head": "7ddda4aaaed1541ad4a1f69f7b08ed639b060632",
-  "tree": "f8d97887cbcfacb124f3a61050babba8d8a4fd11",
+  "generatedAt": "2026-12-23T21:09:58.946Z",
+  "head": "c3c105f69b24f1df4ee36439cd94fe6d1c00f18f",
+  "tree": "b29cf027a35d18590cd4615ef0af6cbd11faaae7",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -4313,7 +4313,7 @@
         "P05",
         "P14"
       ],
-      "lineCount": 109
+      "lineCount": 110
     },
     {
       "path": "src/shared/providers/accounts-view.ts",
@@ -7349,7 +7349,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 428,
+      "lineCount": 433,
       "truncated": true
     },
     {
@@ -7364,7 +7364,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 1
+      "lineCount": 2
     },
     {
       "path": "tests/unit/main/sentinel-runs-folder-checked.test.ts",
