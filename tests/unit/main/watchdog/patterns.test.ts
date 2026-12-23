@@ -336,7 +336,9 @@ describe('overload and safeguard detection read only the current turn (P3.16, M2
     expect(detectOverload(['> task', ERR, '  > quoted in the answer', ...box()].join('\n'), OVERLOAD_PATTERNS)).toBe(true)
   })
   it('the safeguard flag follows the same rule', () => {
-    const FLAG = "  API Error: Fable 5's safeguards flagged this message (https://www.anthropic.com/legal/aup)."
+    // Claude Code draws a notice with a result marker (2.1.3-beta.43: a bare indented row right under a message is that
+    // message's own text, and masked).
+    const FLAG = "  \u23bf  API Error: Fable 5's safeguards flagged this message (https://www.anthropic.com/legal/aup)."
     expect(detectSafeguard([`${PROMPT} task`, FLAG, ...box()].join('\n'), SAFEGUARD_PATTERNS)).toBe(true)
     expect(detectSafeguard([`${PROMPT} task`, FLAG, `${PROMPT} continue`, OK, ...box()].join('\n'), SAFEGUARD_PATTERNS)).toBe(false)
   })
@@ -1109,5 +1111,130 @@ describe('a tab started with --agent: the named top border is furniture, as a pl
     const work = Array<string>(11).fill('● unrelated work')
     const pane = [BANNER, ...work, NAMED_TOP, '', ...box(BOTTOM)].join('\n')
     expect(isRateLimited(pane, [], TAIL)).toBe(false)
+  })
+})
+
+// 2.1.3-beta.43 (FLT43 PR 6): the Watchdog and your own words. A limit notice
+// or an error you paste into a prompt is your text, not the session's state.
+// The rows are those probe P19 recorded from Claude Code 2.1.328 (CI run
+// 51459768761, the claude-sent launches, on Linux and macOS): a sent message is
+// the prompt glyph and its text at column 0, the rest of it and any further
+// paragraph indented two columns; a draft in the input box is drawn the same way
+// with a no-break space after the glyph; an API error right under a message is a
+// flush-left row under a blank one.
+describe('a message you sent or are typing is never read as a notice (FLT43 PR 6)', () => {
+  const NB = String.fromCharCode(0xa0)
+  const RULE = String.fromCharCode(0x2500).repeat(120)
+  const LIMIT = "You've hit your limit \u00b7 resets 3pm"
+  const REPLY = '\u25cf p19 short line 01 of 30: the quick brown fox jumps over the lazy dog'
+  const BOX = [RULE, `\u276f${NB}`, RULE, '  \u23f5\u23f5 auto mode on (shift+tab to cycle)']
+  const rateLimited = (rows: string[]) => isRateLimited([...rows, ...BOX].join('\n'), [], TAIL)
+  const overloaded = (rows: string[]) => detectOverload([...rows, ...BOX].join('\n'), OVERLOAD_PATTERNS)
+
+  const ONE_ROW = [`\u276f the log said ${LIMIT}`, '', REPLY]
+  const WRAPPED = [
+    "\u276f p19 short: I saw this line in the log, on the day the run stopped by itself with",
+    `  nothing else on the screen: ${LIMIT}; tell me if it matters.`,
+    '',
+    REPLY,
+  ]
+  const TWO_PARAGRAPHS = ["\u276f p19 short: pasted, the run stopped", '', `  and pasted too, ${LIMIT}`, '']
+
+  it.each([['one row', ONE_ROW], ['wrapped', WRAPPED], ['two paragraphs', TWO_PARAGRAPHS]])('a limit quoted in a sent message of %s is not a limit', (_what, rows) => {
+    expect(rateLimited(rows)).toBe(false)
+    expect(findRateLimitMessage([...rows, ...BOX].join('\n'))).toBeNull()
+    expect(resumedAfterLimit([...rows, ...BOX].join('\n'), TAIL)).toBe(isWorking([...rows, ...BOX].join('\n')))
+  })
+
+  it('the same with the ASCII glyph, as Claude Code draws it on Windows', () => {
+    expect(rateLimited(['> the log said', `  ${LIMIT}`, ''])).toBe(false)
+  })
+
+  it.each([
+    ['wrapped', ['\u276f it said this and stopped:', '  API Error: 529 Overloaded and then nothing', '', REPLY]],
+    ['of two paragraphs', ['\u276f p19 short: pasted, the run stopped', '', '  and pasted too, API Error: 529 Overloaded', '', REPLY]],
+  ])('an overload quoted in a sent message %s is not an overload', (_what, rows) => {
+    expect(overloaded(rows)).toBe(false)
+  })
+
+  it('a draft of several rows in the input box is your text too', () => {
+    const draft = [RULE, `\u276f${NB}p19 short: pasted, the run stopped`, '', `  and pasted too, ${LIMIT}`, RULE, '  auto mode on (shift+tab to cycle)']
+    expect(isRateLimited(draft.join('\n'), [], TAIL)).toBe(false)
+    const empty = [RULE, '\u276f', `  ${LIMIT}`, RULE, '  auto mode on (shift+tab to cycle)']
+    expect(isRateLimited(empty.join('\n'), [], TAIL)).toBe(false)
+  })
+
+  it('a real notice right under a sent message is still seen', () => {
+    // Under an elbow, on the next row and after a blank one.
+    expect(rateLimited(['> please go on', `  \u23bf  ${LIMIT}`])).toBe(true)
+    expect(rateLimited(['\u276f please go on', '', `  \u23bf  ${LIMIT}`])).toBe(true)
+    // Flush left, after a blank row, as the recording draws an API error.
+    const recorded = [
+      '\u276f p19 error 529 say anything',
+      '',
+      '\u25cf API Error: 529 Overloaded (p19). This is a server-side issue, usually temporary. If it',
+      '  persists, check your inference gateway (127.0.0.1:39981).',
+    ]
+    expect(overloaded(recorded)).toBe(true)
+    expect(rateLimited(['\u276f please go on', LIMIT])).toBe(true)
+    // After your message's own rows, a limit drawn with a marker is read.
+    expect(rateLimited([...TWO_PARAGRAPHS, `  \u23bf  ${LIMIT}`])).toBe(true)
+  })
+
+  it('a row with the pointer and a numbered answer is a menu, not a sent message', () => {
+    expect(rateLimited(['> 1. Stop and wait for limit to reset', `  ${LIMIT}`])).toBe(true)
+  })
+
+  it('a pattern of your own still reads the raw rows', () => {
+    expect(isRateLimited([`\u276f note: quota-marker`, ...BOX].join('\n'), ['quota-marker'], TAIL)).toBe(true)
+  })
+})
+
+// 2.1.3-beta.43 (FLT43 PR 6): the screen Claude Code draws for a screen reader
+// (recorded by the same P19 run: CLAUDE_AX_SCREEN_READER=1): flat text, no input
+// box. The input row is "$" and a no-break space with the draft after it, wrapped
+// rows at column 0 under it; a question is answered by letter.
+describe('the send gate on a screen reader\'s screen (FLT43 PR 6)', () => {
+  const NB = String.fromCharCode(0xa0)
+  const HEAD = ['auto mode on (shift+tab to cycle)', 'effort: medium \u00b7 /effort']
+  const DRAFT = [
+    ...HEAD,
+    `$${NB} p19 short: I saw this line in the log, on the day the run stopped by itself with`,
+    'nothing else on the screen; tell me if it matters, this first paragraph is long enough to wrap.',
+  ]
+
+  it('a draft after the "$" and its no-break space is a draft', () => {
+    expect(canSendNow(DRAFT.join('\n'))).toEqual({ ok: false, reason: 'draft' })
+    expect(canSendNow(DRAFT.slice(0, 3).join('\n'))).toEqual({ ok: false, reason: 'draft' })
+    // A line break typed first: the text is on the rows under the prompt's row.
+    expect(canSendNow([...HEAD, '$', 'the draft on the next row'].join('\n'))).toEqual({ ok: false, reason: 'draft' })
+  })
+
+  it('a question answered by letter is a menu', () => {
+    expect(canSendNow(['Claude wants to create notes.txt', 'y. Yes', 'n. No', 'Enter y/n: '].join('\n'))).toEqual({ ok: false, reason: 'menu' })
+    // Claude Code's development channels warning, under an earlier frame's box.
+    const rule = String.fromCharCode(0x2500).repeat(41)
+    const warning = [rule, '\u276f', rule, 'WARNING: Loading development channels', 'y. I am using this for local development', 'n. Exit', 'Enter y/n: ']
+    expect(canSendNow(warning.join('\n'))).toEqual({ ok: false, reason: 'menu' })
+    expect(canSendNow(['Pick one', 'a. The first', 'b. The second'].join('\n'))).toEqual({ ok: false, reason: 'menu' })
+  })
+
+  it('an empty prompt is sendable, also under an error and your message', () => {
+    const recorded = [
+      'you: p19 error 429 say anything',
+      'error: API Error: 529 Overloaded (p19). This is a server-side issue, usually temporary. If it',
+      'persists, check your inference gateway (127.0.0.1:39981).',
+      'auto mode on (shift+tab to cycle)',
+      'Resend your message to try again',
+      '$',
+    ]
+    expect(canSendNow(recorded.join('\n'))).toEqual({ ok: true })
+    expect(canSendNow([...HEAD, `$${NB}`].join('\n'))).toEqual({ ok: true })
+  })
+
+  it('a lettered list in a reply above the prompt, or a "$" line above the input box, is not held', () => {
+    expect(canSendNow(['claude: two ways', 'a. The first', 'b. The second', ...HEAD, '$'].join('\n'))).toEqual({ ok: true })
+    const rule = String.fromCharCode(0x2500).repeat(41)
+    expect(canSendNow(['  run this:', '$', '  and then that', rule, '\u276f ', rule, '  auto mode on'].join('\n'))).toEqual({ ok: true })
   })
 })
