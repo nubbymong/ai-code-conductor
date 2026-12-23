@@ -230,6 +230,14 @@ describe('a text that may go while Codex works', () => {
     expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
   })
 
+  it.each([['a turn runs', undefined, 'typed into a turn'], ['no turn runs', 0, 'typed, the "/" first']] as const)('the line that times the typing says what happened, under a tag of its own: %s', async (_what, turnEndsAt, words) => {
+    const s = codex({ turnEndsAt })
+    const said: Array<{ msg: string; tag?: string }> = []
+    expect(await take(s, TEXT, {}, { log: (msg: string, tag?: string) => said.push({ msg, tag }) })).toEqual({ delivered: true })
+    const typed = said.filter((l) => l.msg.startsWith('typed'))
+    expect(typed.map((l) => [l.msg.split(': the text went ')[0], l.tag])).toEqual([[words, 'codex-typed']])
+  })
+
   it('a command line goes the same way, confirmed with its popup', async () => {
     const s = codex()
     expect(await take(s, '/model --reasoning=high', { command: true })).toEqual({ delivered: true })
