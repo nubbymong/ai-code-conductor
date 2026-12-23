@@ -467,7 +467,7 @@ describe('what held a wait that gave up (#859)', () => {
     const lines = sim({ busyUntil: 60_000 }).deps.readScreen()
     expect(waitHeldBy({ lines, title: null }, null)).toBe('its busy row')
     const idle = sim().deps.readScreen()
-    expect(waitHeldBy({ lines: idle, title: SPIN }, null, { sinceSetMs: 1_200, alone: true })).toBe('a spinner title, set 1.2 s ago, one frame after a title at rest')
+    expect(waitHeldBy({ lines: idle, title: SPIN }, null, { sinceSetMs: 1_200, alone: true })).toBe('a spinner title, set 1.2 s ago, left behind a title at rest')
     expect(waitHeldBy({ lines: idle, title: SPIN }, null, { sinceSetMs: 90, alone: false })).toBe('a spinner title, set 0.1 s ago')
     expect(waitHeldBy({ lines: idle, title: SPIN }, null)).toBe('a spinner title')
   })

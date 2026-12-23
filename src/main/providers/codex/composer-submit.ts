@@ -442,7 +442,7 @@ export function waitHeldBy({ lines, title }: Shot, models: CodexFooterModels | n
   if (why === 'text-at-prompt') return 'text at its prompt'
   if (bare.screen === 'busy') return 'its busy row'
   if (why === 'working') {
-    const stood = clock ? `, set ${(Math.max(0, clock.sinceSetMs) / 1000).toFixed(1)} s ago${clock.alone ? ', one frame after a title at rest' : ''}` : ''
+    const stood = clock ? `, set ${(Math.max(0, clock.sinceSetMs) / 1000).toFixed(1)} s ago${clock.alone ? ', left behind a title at rest' : ''}` : ''
     return `a spinner title${stood}`
   }
   return why === 'list' ? 'a list on its screen' : `no prompt on its screen (${bare.screen})`

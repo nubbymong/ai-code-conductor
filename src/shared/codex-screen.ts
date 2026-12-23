@@ -384,12 +384,15 @@ export function codexTitleBusy(title: string | null | undefined): boolean {
 export const CODEX_TITLE_STALE_MS = 15_000
 
 /** 2.1.3-beta.42 (#859): how long ONE spinner title that follows a title at rest may stand, with no
- *  other title, before it is no turn. On Windows a turn's end can print the title at rest and then one
- *  more frame and nothing after it (the stream above), and 15 s of that held back a picture or a Snap,
+ *  other title, before it is no turn. On Windows a turn's end can print the title at rest and then a frame
+ *  or two more and nothing after them (the stream above), and 15 s of that held back a picture or a Snap,
  *  whose wait for a free prompt is 5 s, at a composer that was ready. At a turn's start the next frame
  *  comes within some hundred milliseconds, and Codex draws its "esc to interrupt" row too, which stays a
  *  busy sign whatever the title says. */
 export const CODEX_TITLE_LONE_MS = 2_000
+/** #859: frames set this soon after a title at rest are one leftover of the turn that ended: two were recorded,
+ *  12 and 98 ms after it. A turn that runs goes on setting its title. */
+const CODEX_TITLE_LEFTOVER_MS = 300
 
 /** The title a reader is given (codexTitleBusy's reader, readCodexScreen's `title`): the title, or none
  *  when it is a spinner frame and `sinceSetMs`, the time since a title was last set, is
@@ -405,8 +408,8 @@ export function codexTitleStanding(title: string | null | undefined, sinceSetMs:
 
 /** A session's window title clock (lane MACP41, stage 3): when a title was last SET, which is what
  *  codexTitleStanding needs to tell a spinner that runs from one left standing. 2.1.3-beta.42 (#859):
- *  it also counts the spinner titles the output set since the last title at rest, so that one frame
- *  alone after a title at rest is held for CODEX_TITLE_LONE_MS only. */
+ *  it also counts the spinner titles the output set since the last title at rest (those within
+ *  CODEX_TITLE_LEFTOVER_MS of it as one), so that one alone is held for CODEX_TITLE_LONE_MS only. */
 export interface CodexTitleWatch {
   /** The session's output, a chunk at a time, in order. Stamps the clock when the chunk ends a window
    *  title (OSC 0 or 2, ended by BEL or by ST), also when the sequence is split over any number of
@@ -434,7 +437,7 @@ export interface CodexTitleWatch {
   standing(title: string | null | undefined): string | null
   /** How long since a title was last set, in ms (since the opening, until one is). */
   sinceSetMs(): number
-  /** Whether the last title the output set is one spinner frame after a title at rest, with no change unseen since. */
+  /** Whether the last title the output set is a spinner left alone after a title at rest, with no change unseen since. */
   alone(): boolean
 }
 
@@ -457,8 +460,9 @@ export function createCodexTitleWatch(now: () => number = () => Date.now()): Cod
   /** The text of the last title the output set (undefined: none yet, or one longer than CODEX_TITLE_TEXT_MAX). */
   let lastSet: string | undefined
   /** The spinner titles the output set since the last title at rest (undefined: none at rest yet, one too long to
-   *  keep, or a change the output did not show since). */
+   *  keep, or a change the output did not show since), and when that title was set. */
   let spins: number | undefined
+  let restAt = 0
   /** The text of the title in progress (at 4), and whether it has outgrown CODEX_TITLE_TEXT_MAX. */
   let text = ''
   let over = false
@@ -499,8 +503,9 @@ export function createCodexTitleWatch(now: () => number = () => Date.now()): Cod
             setAt = now()
             lastSet = over ? undefined : text
             if (lastSet === undefined) spins = undefined
-            else if (!codexTitleBusy(lastSet)) spins = 0
-            else if (spins !== undefined) spins++
+            else if (!codexTitleBusy(lastSet)) { spins = 0; restAt = setAt }
+            // A frame within CODEX_TITLE_LEFTOVER_MS of the title at rest is the same leftover as the one before it.
+            else if (spins === 0 || (spins !== undefined && setAt - restAt > CODEX_TITLE_LEFTOVER_MS)) spins++
           }
           text = ''
           // An ESC begins what follows (the backslash of ST, or a new sequence): looked at again from it.

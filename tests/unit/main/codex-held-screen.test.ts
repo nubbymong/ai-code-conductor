@@ -565,7 +565,7 @@ describe('7. a turn that ends on one lone frame', () => {
     const gaveUp = infos().filter((l) => l.includes('the wait for a ready prompt gave up'))
     expect(gaveUp).toHaveLength(1)
     for (const line of gaveUp) {
-      expect(line).toMatch(/gave up: a spinner title, set \d+\.\d s ago, one frame after a title at rest; /)
+      expect(line).toMatch(/gave up: a spinner title, set \d+\.\d s ago, left behind a title at rest; /)
       expect(line).not.toContain('Tip')
     }
     expect(codex.sent).toEqual([])
