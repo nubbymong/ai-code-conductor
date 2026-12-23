@@ -6,7 +6,7 @@ import { execFile } from 'child_process'
 import { getResourcesDirectory, getDataDirectory } from '../../ipc/setup-handlers'
 import type { SpawnOptions, ProviderSpawnCommand, PickFolderIdentity } from '../types'
 import { getConductorMcpPort, issueMcpSessionToken } from '../../conductor-mcp-server'
-import { codexConductorToolFlags, codexDaemonAutoStartOffArgs, codexLeadingFlags, codexLoopbackToolEntries, codexResumeRights, codexWindowsSandboxChoice, type CodexWindowsSandbox } from './session-flags'
+import { codexConductorToolFlags, codexDaemonAutoStartOffArgs, codexFilesCouldMatter, codexLeadingFlags, codexLoopbackToolEntries, codexResumeRights, codexWindowsSandboxChoice, type CodexWindowsSandbox } from './session-flags'
 import { getConfigDir } from '../../config-manager'
 import { readConductorToolSwitches } from '../../conductor-tools-switch'
 import { colorFgBgValue } from '../host-color-scheme'
@@ -892,9 +892,11 @@ function buildCodexSpawnCommand(opts: SpawnOptions, part: CodexSpawnPart, sandbo
 
   // #879: a key config.toml already gives this start the same is left off the
   // line, from the version that warns of it (codexLeadingFlags, files). Read
-  // where the CLI starts; the resume list keeps every key, as a conversation
-  // picked there keeps its own settings.
+  // where the CLI starts, and only where a key could be left off; the resume
+  // list keeps every key, as a conversation picked there keeps its own
+  // settings.
   const fromFiles = codexVersionAtLeast(part.codexSandbox?.version, CODEX_C_WARNING_FROM) && (resumed !== null || !opts.useResumePicker)
+    && codexFilesCouldMatter(co, resumed !== null)
   const files = fromFiles ? { ...codexStartFilesSay(launch.env.CODEX_HOME, resumed?.cwd || opts.cwd), resumed: resumed !== null } : undefined
   const flags: string[] = codexLeadingFlags(co, { choice: sandboxChoice }, files)
   // WP2 PR 4, P4.3 (row 53): an Ask Conductor session reads the app's own

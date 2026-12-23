@@ -3,10 +3,12 @@
 // account's file alone, and a project's .codex/config.toml (from the start folder up to the folder that holds .git)
 // with another value keeps it on the line. Codex counts a project's file only in a folder the user trusts; the app
 // does not judge that, so an untrusted project's file keeps a key on the line too. A file that is there and cannot be
-// read or understood keeps both.
+// read or understood keeps both. These reads run on the main thread, so a folder that is not on a local drive (a
+// network share can hold a call until it times out) is not looked at, and keeps both.
 import fs from 'node:fs'
 import path from 'node:path'
 import { codexFileChoices, type CodexFileChoices } from './settings'
+import { isLocalAbsolutePath } from './rollout-lookup'
 
 /** The most of a config.toml read for this (the bound the account's file is read with). */
 const FILE_MAX = 1024 * 1024
@@ -42,11 +44,13 @@ function foldersToRoot(start: string): string[] {
   }
 }
 
-/** The project folders of a start: by the folder's name as written and as it resolves (a link, a junction). */
-function projectFolders(cwd: string): string[] {
+/** The project folders of a start: by the folder's name as written and as it resolves (a link, a junction); null
+ *  where it resolves to a network share, which is not looked into. */
+function projectFolders(cwd: string): string[] | null {
   const written = path.resolve(cwd)
   let real = written
   try { real = fs.realpathSync.native(written) } catch { /* as written */ }
+  if (!isLocalAbsolutePath(real)) return null
   return [...new Set([...foldersToRoot(written), ...foldersToRoot(real)])]
 }
 
@@ -55,11 +59,13 @@ const samePlace = (a: string, b: string): boolean =>
 
 /** The effort and approver a session started in `cwd` with the Codex folder `home` would take from files. */
 export function codexStartFilesSay(home: string | undefined, cwd: string | undefined): CodexFileChoices {
-  if (!home || !cwd || !path.isAbsolute(home) || !path.isAbsolute(cwd)) return {}
+  if (!home || !cwd || !isLocalAbsolutePath(home) || !isLocalAbsolutePath(cwd)) return {}
   const own = textOf(path.join(home, 'config.toml'))
   const said = typeof own === 'string' ? codexFileChoices(own) : null
   if (!said) return {}
-  for (const dir of projectFolders(cwd)) {
+  const folders = projectFolders(cwd)
+  if (!folders) return {}
+  for (const dir of folders) {
     const folder = path.join(dir, '.codex')
     if (samePlace(folder, home)) continue
     const text = textOf(path.join(folder, 'config.toml'))

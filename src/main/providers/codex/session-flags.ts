@@ -266,6 +266,14 @@ export function codexLeadingFlags(co: Pick<CodexOptions, 'model' | 'reasoningEff
 /** #879: what config.toml already says for a start (start-files.ts), and whether the start resumes a conversation. */
 export interface CodexFilesSay { readonly effort?: string; readonly reviewer?: string; readonly resumed?: boolean }
 
+/** Whether anything config.toml could say would have codexLeadingFlags leave a key off this start. Where nothing
+ *  could, no file is read. */
+export function codexFilesCouldMatter(co: Pick<CodexOptions, 'model' | 'reasoningEffort' | 'permissionsPreset'>, resumed: boolean): boolean {
+  const reviewer = co.permissionsPreset === 'default' ? undefined : reviewerFor(co.permissionsPreset)
+  const agreeing: CodexFilesSay = { effort: co.reasoningEffort, reviewer, resumed }
+  return codexLeadingFlags(co, null, agreeing).length < codexLeadingFlags(co, null).length
+}
+
 /** Whether the files give a named choice its approver. Where nothing is ever asked, the key changes nothing. Where
  *  Codex's own reviewer answers, on a new conversation only: a resumed one keeps its own. Never where Codex asks the
  *  user: a later /new reads the files again, and must not take another approver than the tab's choice. */
