@@ -283,6 +283,46 @@ describe('a goal in a request that lists code mode\'s exec and no create_goal', 
     await turn.finished
   })
 
+  // Codex 0.180.0 keeps exec's declaration as it was and adds a tool that comes later to the conversation,
+  // as a developer message holding the entry (codex-rs/core top_level_tools.rs, rust-v0.180.0, read).
+  const added = (name: string) => ({ type: 'message', role: 'developer', content: [{ type: 'input_text', text: `## Namespace: functions\n### \`${name}\`\nSets a goal.\n` }] })
+  const withAdded = (url: string, run: string, extra: unknown) => {
+    const tools = RECORDED.filter((t) => !JSON.stringify(t).includes('goals__create_goal'))
+    return fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'p11', input: [{ type: 'additional_tools', role: 'developer', tools }, extra, { role: 'user', content: [{ type: 'input_text', text: `p11 probe ${run} go` }] }] }),
+    })
+  }
+
+  it('is released with a goal where the goal tool was added to the conversation and no exec names it', async () => {
+    const { stand, url, events } = await start(true)
+    const turn = collect(await withAdded(url, 'hold-goal-7', added('goals__create_goal')))
+    await until(() => turn.text().includes('response.created'))
+    expect(events.find((e) => e.ev === 'request')!.toolUpdates, 'a goal run keeps what was added').toHaveLength(1)
+    expect(stand.release('hold-goal-7', 'goal')).toBe(true)
+    await turn.finished
+    expect(item(turn.text())).toMatchObject({ type: 'custom_tool_call', name: 'exec', namespace: 'functions' })
+    expect(item(turn.text())!.input).toContain('await tools.goals__create_goal(')
+  })
+
+  it('takes only a developer message that adds that very tool', async () => {
+    const { stand, url } = await start(true)
+    const developer = (text: string) => ({ type: 'message', role: 'developer', content: [{ type: 'input_text', text }] })
+    const others = [
+      added('goals__get_goal'), developer('Use goals__create_goal when asked.'), { ...added('goals__create_goal'), role: 'user' },
+      // Each rule on its own: a mere mention under the heading, and the tool's own entry with no such heading.
+      developer('## Namespace: functions\nUse goals__create_goal when asked.\n'), developer('### `goals__create_goal`\nSets a goal.\n'),
+    ]
+    for (const [n, extra] of others.entries()) {
+      const turn = collect(await withAdded(url, `hold-goal-${n + 1}`, extra))
+      await until(() => turn.text().includes('response.created'))
+      expect(stand.release(`hold-goal-${n + 1}`, 'goal'), `case ${n}`).toBe(false)
+      expect(stand.release(`hold-goal-${n + 1}`)).toBe(true)
+      await turn.finished
+    }
+  })
+
   it('keeps no tools for another run, and is not released where no tool can set a goal', async () => {
     const { stand, url, events } = await start(true)
     const turn = collect(await codeMode(url, 'hold-plain-9', [{ type: 'function', name: 'exec_command' }]))

@@ -434,9 +434,8 @@ export interface AllowedAppWarning {
 }
 
 export const ALLOWED_APP_WARNINGS: readonly AllowedAppWarning[] = [
-  { name: 'model_reasoning_effort', run: 'tab', from: '0.179.0', reason: 'the interactive CLI has no flag for the effort of one tab (ADR-049)', issue: 845 },
-  { name: 'approvals_reviewer', run: 'tab', from: '0.179.0', reason: 'no flag names the user as the reviewer (ADR-049)', issue: 845 },
-  { name: 'agents.enabled', run: 'background', from: '0.179.0', reason: 'the flag it names is new, and these runs send one line to every version (ADR-049)', issue: 845 },
+  { name: 'model_reasoning_effort', run: 'tab', from: '0.179.0', reason: 'a tab whose effort config.toml does not give keeps -c: the interactive CLI has no flag (ADR-049)', issue: 845 },
+  { name: 'approvals_reviewer', run: 'tab', from: '0.179.0', reason: 'no flag names the user as the reviewer, and a tab Codex asks keeps the key (ADR-049)', issue: 845 },
 ]
 
 /** The problems of one run's warnings: a name the list does not allow this

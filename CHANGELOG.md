@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A tab the app itself starts again now starts whether you are looking at it or not, for example a tab on another machine whose session helper is updated first after an app update. Before, it could wait until you clicked it, and the Restoring cover could count it as back before it had started. A tab whose start would ask you something still waits for your click.
 - After an app update that keeps your sessions running, the card of a Claude Code session on this computer shows its last status again, without waiting for the session to say something new. This starts with the update after this one, because the version you update from is the one that lets the sessions go.
 - Auto mode's "Run anyway?" box, shown when Claude Code stopped without a command auto mode blocked, now shows Needs you, also for a command of a sub-agent or a workflow, on this computer and on a machine you added. It clears when you allow or deny it, send a new message, or the session ends. The prompt under it stays free, so buttons and broadcasts type as before.
+- Codex: a new session on this computer no longer shows the '-c is deprecated' warning when your config.toml already says what its Effort and Permissions choose (Standard, Read-only and Plan still show it).
 
 ## [2.1.3-beta.42] - 2026-12-23
 

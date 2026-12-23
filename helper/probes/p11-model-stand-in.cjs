@@ -27,14 +27,16 @@
 // choices (Codex offers it in Plan mode); `plan`, update_plan, which needs no
 // approval; `goal`, create_goal (a goal of the conversation's). A request of a code-mode model lists no
 // create_goal: its goal tools are nested in an `exec` whose description names them, and the call is then a line of
-// JavaScript for that exec that calls `goals__create_goal`. A held response the CLI closes itself is told as
-// `held-closed`.
+// JavaScript for that exec that calls `goals__create_goal`. Codex 0.180.0 names a tool that came after the first
+// request in a developer message instead, and the call is the same. A held response the CLI closes itself is told
+// as `held-closed`.
 // With keepUserTexts, a request's event also carries every user item's text,
 // whole (`userTexts`), so a test can count what was sent, the reasoning effort
 // it asked for (`effort`), the tools it lists (`toolNames`) and the calls
 // whose output it carries (`callOutputs`: an answered or refused question). A
 // `hold-goal-<n>` run's request event carries the tools it was sent, whole
-// (`toolsSent`), so a test can keep what that Codex offered.
+// (`toolsSent`), and the developer messages that add to them (`toolUpdates`),
+// so a test can keep what that Codex offered.
 //
 // A turn is a request that carries tools (for Claude Code, a streamed one)
 // and whose user text names a run with the probe's marker, "p11 probe
@@ -253,14 +255,24 @@ function listedTools(body) {
 const GOAL_ARGS = { objective: 'p11 keep the notes short' };
 const GOAL_CODE = `const made = await tools.goals__create_goal(${JSON.stringify(GOAL_ARGS)});\ntext(made);`;
 
-/** Code mode's exec that names the goal tool (a request can list more than one exec), the free-form tool: its name
- *  and namespace, or null. A new conversation of Codex 0.179.0, with a Persistent model listed, names none. */
+/** What Codex 0.180.0 added to the conversation about code mode's tools: it keeps exec's declaration as it was and
+ *  writes a tool that comes later into a developer message, under "## Namespace: functions". */
+function toolUpdatesOf(body) {
+  const input = Array.isArray(body && body.input) ? body.input : [];
+  return input.filter((it) => it && it.role === 'developer').flatMap((it) => partsOf(it.content).map((p) => (p && typeof p.text === 'string' ? p.text : ''))).filter((text) => text.includes('## Namespace: functions'));
+}
+/** The heading of the goal tool's own entry in such a message (not a mention of it). */
+const GOAL_ADDED_RE = /^### `goals__create_goal`/m;
+
+/** Code mode's exec, the free-form tool, that can set a goal: the one whose declaration names the goal tool (a
+ *  request can list more than one exec), or, where the goal tool was added to the conversation, the exec listed.
+ *  Its name and namespace, or null. A new conversation of Codex 0.179.0, with a Persistent model listed, names none. */
 function goalExec(body) {
-  for (const t of toolsOf(body)) {
-    const inner = t && t.type === 'namespace' && Array.isArray(t.tools) ? t.tools : [t];
-    if (inner.some((u) => u && u.type === 'custom' && u.name === 'exec' && String(u.description).includes('goals__create_goal'))) return { name: 'exec', ...(t.type === 'namespace' ? { namespace: t.name } : {}) };
-  }
-  return null;
+  const execs = toolsOf(body).flatMap((t) => (t && t.type === 'namespace' && Array.isArray(t.tools) ? t.tools.map((u) => ({ u, namespace: t.name })) : [{ u: t }]))
+    .filter((e) => e.u && e.u.type === 'custom' && e.u.name === 'exec');
+  const found = execs.find((e) => String(e.u.description).includes('goals__create_goal'))
+    || (toolUpdatesOf(body).some((text) => GOAL_ADDED_RE.test(text)) ? execs[0] : undefined);
+  return found ? { name: 'exec', ...(found.namespace ? { namespace: found.namespace } : {}) } : null;
 }
 
 /** The call a held request is released with, or null when it lists no tool for it. */
@@ -474,7 +486,7 @@ function createModelStandIn({ onEvent, keepUserTexts = false }) {
         if (toolUse) called.add(step.run);
         const unscripted = step && (step.step === 'again' || step.step === 'other');
         const script = step ? { ...step, ...(toolUse ? { toolUse } : {}), ...(unscripted ? { shape: messagesShape(body) } : {}) } : null;
-        onEvent({ ...base, api: c.api, kind: c.kind, run: c.run, images: c.images, text: c.text ? c.text.slice(0, 400) : null, ...(script ? { script } : {}), ...(keepUserTexts && c.api === 'responses' ? { userTexts: userTextsOf(body), effort: (body.reasoning && body.reasoning.effort) || null, toolNames: toolNamesOf(body), callOutputs: callOutputsOf(body), ...(HOLD_EACH_RE.test(c.run || '') ? { toolsSent: toolsOf(body), callOutputTexts: callOutputTextsOf(body) } : {}) } : {}) });
+        onEvent({ ...base, api: c.api, kind: c.kind, run: c.run, images: c.images, text: c.text ? c.text.slice(0, 400) : null, ...(script ? { script } : {}), ...(keepUserTexts && c.api === 'responses' ? { userTexts: userTextsOf(body), effort: (body.reasoning && body.reasoning.effort) || null, toolNames: toolNamesOf(body), callOutputs: callOutputsOf(body), ...(HOLD_EACH_RE.test(c.run || '') ? { toolsSent: toolsOf(body), toolUpdates: toolUpdatesOf(body), callOutputTexts: callOutputTextsOf(body) } : {}) } : {}) });
         const text = !step || unscripted ? (c.kind === 'turn' ? 'p11 ok' : 'ok') : step.step === 'answer' ? REVIEW_DONE_TEXT : REVIEW_NOT_OFFERED_TEXT;
         // Codex 0.179.0 makes a request beside its turn that lists only apply_patch, and it can come first: not the turn.
         const beside = toolNamesOf(body).join() === 'apply_patch';

@@ -1944,7 +1944,7 @@
         }
       },
       "route": "-c",
-      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); where a review, analysis or Insights run gives it, --ignore-user-config drops a profile too (F5)",
+      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); where a review, analysis or Insights run gives it, --ignore-user-config drops a profile too (F5). Dated 2026-12-23 (#879): from 0.180.0 the headless run has an --effort flag, which the background runs give there; a session line leaves the key off where config.toml gives the same, from 0.179.0.",
       "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
@@ -1980,7 +1980,7 @@
         }
       },
       "route": "-c",
-      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); and the review, analysis and Insights runs that give it pass --ignore-user-config, under which no profile is read (F5)",
+      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); and the review, analysis and Insights runs that give it pass --ignore-user-config, under which no profile is read (F5). Dated 2026-12-23 (#879): from 0.180.0 the headless run has a --web-search flag, which the background runs give there.",
       "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
@@ -2016,7 +2016,7 @@
         }
       },
       "route": "-c",
-      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); and the review, analysis and Insights runs that give it pass --ignore-user-config, under which no profile is read (F5)",
+      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); and the review, analysis and Insights runs that give it pass --ignore-user-config, under which no profile is read (F5). Dated 2026-12-23 (#879): from 0.179.0 the headless run has a --no-subagents flag, which the background runs give there.",
       "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
@@ -2172,7 +2172,7 @@
         }
       },
       "route": "-c",
-      "reason": "No supported version of the CLI has a flag that sets it to the user: --approve-for-me (every supported version) sets auto_review only, and only together with the sandbox and the approval policy, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4)",
+      "reason": "No supported version of the CLI has a flag that sets it to the user: --approve-for-me (every supported version) sets auto_review only, and only together with the sandbox and the approval policy, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4). Dated 2026-12-23 (#879): a session line leaves the key off where config.toml gives the same, from 0.179.0, except where the CLI asks the user: the app always says itself who approves there.",
       "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {

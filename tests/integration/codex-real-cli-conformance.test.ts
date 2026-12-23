@@ -131,7 +131,8 @@ import type { HookEvent } from '../../src/shared/hook-types'
 import { createToolStandIn, type ToolStandInEvent } from './codex-tool-stand-in'
 import { askCodexMxcInBackground } from '../../src/main/providers/codex/index'
 import { codexMxcReadingFor } from '../../src/main/providers/codex/discovery'
-import { CODEX_HOLDS_QUESTIONS_MIN_VERSION, CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
+import { codexFileChoices } from '../../src/main/providers/codex/settings'
+import { CODEX_C_WARNING_FROM, CODEX_HOLDS_QUESTIONS_MIN_VERSION, CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
 import { submitToCodexComposer, needsBracketedPaste, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, type ComposerSubmitDeps, type ComposerSubmitResult } from '../../src/main/providers/codex/composer-submit'
 import { pasteClipboardIntoCodexComposer } from '../../src/main/providers/codex/session-screen'
 import { codexImagePasteKey } from '../../src/main/providers/codex/clipboard-paste'
@@ -299,13 +300,16 @@ function launchSets(head: readonly string[]): Array<[string, string[]]> {
 /** One run of the real CLI with `args` as a launch gives them: the program
  *  itself, or on Windows the install's launcher script by this Node (the app's
  *  runner takes only plain words, and a hook command is not one), in a fresh
- *  home. `env` adds names to the allowlisted environment. */
-function runAsLaunch(args: readonly string[], opts: { stdin?: string; env?: Record<string, string> } = {}): Promise<CodexRunResult> {
+ *  home. `env` adds names to the allowlisted environment; `files` are written into the home first. */
+function runAsLaunch(args: readonly string[], opts: { stdin?: string; env?: Record<string, string>; files?: Record<string, string> } = {}): Promise<CodexRunResult> {
   const file = process.platform === 'win32' ? process.execPath : BIN
   const argv = process.platform === 'win32' ? [path.join(path.dirname(BIN), 'node_modules', '@openai', 'codex', 'bin', 'codex.js'), ...args] : [...args]
-  return withHome((home) => runCodexCli({ file, args: argv, verbatim: false, cwd: path.dirname(BIN) }, {
-    env: { ...cliEnv(home), ...opts.env }, timeoutMs: RUN_MS, ...(opts.stdin === undefined ? {} : { stdin: opts.stdin }),
-  }))
+  return withHome((home) => {
+    for (const [name, text] of Object.entries(opts.files ?? {})) fs.writeFileSync(path.join(home, name), text)
+    return runCodexCli({ file, args: argv, verbatim: false, cwd: path.dirname(BIN) }, {
+      env: { ...cliEnv(home), ...opts.env }, timeoutMs: RUN_MS, ...(opts.stdin === undefined ? {} : { stdin: opts.stdin }),
+    })
+  })
 }
 
 /** The model ids each recorded version's own picker lists (P3.1 fixture for
@@ -923,15 +927,20 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
     }
     const NO_SCREEN = /stdin is not a terminal/
     const NO_PROMPT = /No prompt provided via stdin\./
-    const lines: Array<{ label: string; run: AllowedAppWarning['run']; args: string[]; ends: RegExp; env?: Record<string, string> }> = [
+    // #879: a tab whose config.toml says what it chose gets neither key, and Codex warns of neither.
+    const chosen = 'model_reasoning_effort = "high"\napprovals_reviewer = "auto_review"\n'
+    const mended = codexLeadingFlags({ model: 'gpt-5.5', reasoningEffort: 'high', permissionsPreset: 'approve-for-me' }, sandbox, codexFileChoices(chosen) ?? undefined)
+    const MENDED = 'a tab whose config.toml says the same'
+    const lines: Array<{ label: string; run: AllowedAppWarning['run']; args: string[]; ends: RegExp; env?: Record<string, string>; files?: Record<string, string> }> = [
+      { label: MENDED, run: 'tab' as const, args: mended, ends: NO_SCREEN, env: { TERM: 'xterm-256color' }, files: { 'config.toml': chosen } },
       ...launchSets(head).slice(0, 2).flatMap(([label, args]) => [
         { label, run: 'tab' as const, args, ends: NO_SCREEN, env: { TERM: 'xterm-256color' } },
         { label: `${label}, resumed`, run: 'tab' as const, args: [...resumed, ...args], ends: NO_SCREEN, env: { TERM: 'xterm-256color' } },
       ]),
-      { label: 'a review at an effort', run: 'background', args: built(codexReviewCommandLine(exe, { model: 'gpt-5.5', effort: 'high' }, process.platform, machine)), ends: NO_PROMPT },
-      { label: 'the analysis', run: 'background', args: built(codexCommandLine(exe, 'analysis', process.platform, machine)), ends: NO_PROMPT },
-      { label: 'the Insights run', run: 'background', args: built(codexCommandLine(exe, 'insights', process.platform, machine)), ends: NO_PROMPT },
-      { label: 'an agent run with an effort', run: 'background', args: built(codexAgentCommandLine(exe, { model: 'gpt-5.5', effort: 'high', sandbox: 'workspace-write', windowsSandbox: sandbox?.choice ?? null }, process.platform, machine)), ends: NO_PROMPT },
+      { label: 'a review at an effort', run: 'background', args: built(codexReviewCommandLine(exe, { model: 'gpt-5.5', effort: 'high' }, process.platform, machine, VERSION)), ends: NO_PROMPT },
+      { label: 'the analysis', run: 'background', args: built(codexCommandLine(exe, 'analysis', process.platform, machine, VERSION)), ends: NO_PROMPT },
+      { label: 'the Insights run', run: 'background', args: built(codexCommandLine(exe, 'insights', process.platform, machine, VERSION)), ends: NO_PROMPT },
+      { label: 'an agent run with an effort', run: 'background', args: built(codexAgentCommandLine(exe, { model: 'gpt-5.5', effort: 'high', sandbox: 'workspace-write', windowsSandbox: sandbox?.choice ?? null, version: VERSION }, process.platform, machine)), ends: NO_PROMPT },
     ]
     const CANNOT_BE: AllowedAppWarning[] = [
       { name: 'model_reasoning_effort', run: 'tab', from: '0.0.1', reason: WRONG, issue: 845 },
@@ -940,7 +949,7 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
     const allowed = !PROVE_RED ? ALLOWED_APP_WARNINGS : codexVersionAtLeast(VERSION, '0.179.0') ? [] : [...ALLOWED_APP_WARNINGS, ...CANNOT_BE]
     const problems: string[] = []
     for (const line of lines) {
-      const r = await runAsLaunch(line.args, { stdin: '', env: line.env })
+      const r = await runAsLaunch(line.args, { stdin: '', env: line.env, files: line.files })
       const said = stderrSaid(r.stderr, 1000)
       const exit = `exit ${r.exitCode}${r.timedOut ? ', timed out' : ''}`
       note(`launch line of ${line.label}: ${exit}${said ? `; stderr: ${said}` : '; nothing on stderr'}`)
@@ -951,8 +960,44 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
         note(`launch line of ${line.label}: a warning that names nothing of the app's: ${other.slice(0, 300)}`)
       }
       problems.push(...warningProblems({ version: VERSION, run: line.run, passed }, found, allowed).map((p) => `${line.label}: ${p}`))
+      if (line.label === MENDED) problems.push(...warningLines(r.stderr).filter((w) => /model_reasoning_effort|approvals_reviewer/.test(w)).map((w) => `${line.label}: ${w.slice(0, 300)}`))
     }
     expect(problems, PROVE_RED ? `${WRONG}\n${problems.join('\n')}` : problems.join('\n')).toEqual([])
+  }, CASE_MS)
+
+  // #879: which of the app's -c keys Codex warns about, that the same value in
+  // the account's config.toml warns of nothing, and what flags the newest
+  // releases have for them. Both lines end before a screen or a prompt, after
+  // the warnings. Asserted from the version that warns: the file's values draw
+  // no warning; the rest is recorded.
+  it('#879: a value in config.toml draws no warning where the same -c key may; the flags there are', async () => {
+    const keys: Array<[string, string, string]> = [
+      ['model_reasoning_effort', 'high', 'model_reasoning_effort = "high"'],
+      ['approvals_reviewer', 'user', 'approvals_reviewer = "user"'],
+      ['web_search', 'disabled', 'web_search = "disabled"'],
+      ['agents.enabled', 'false', '[agents]\nenabled = false'],
+    ]
+    const config = `${keys.slice(0, 3).map((k) => k[2]).join('\n')}\n${keys[3][2]}\n`
+    const runs: Array<{ label: string; args: string[]; env?: Record<string, string> }> = [
+      { label: 'a tab', args: [], env: { TERM: 'xterm-256color' } },
+      { label: 'exec', args: ['exec', '--skip-git-repo-check', '-'] },
+    ]
+    const withKey = (args: readonly string[], k: [string, string, string]): string[] => (args[0] === 'exec' ? ['exec', '-c', `${k[0]}=${k[1]}`, ...args.slice(1)] : ['-c', `${k[0]}=${k[1]}`, ...args])
+    for (const r of runs) {
+      for (const k of keys) {
+        const got = await runAsLaunch(withKey(r.args, k), { stdin: '', env: r.env })
+        note(`#879 ${r.label} with -c ${k[0]}: ${JSON.stringify(warningLines(got.stderr))}`)
+      }
+      const file = await runAsLaunch(r.args, { stdin: '', env: r.env, files: { 'config.toml': config } })
+      note(`#879 ${r.label} with all four in config.toml: ${JSON.stringify(warningLines(file.stderr))}; exit ${file.exitCode}`)
+      const named = warningLines(file.stderr).filter((w) => keys.some((k) => w.includes(k[0])))
+      if (codexVersionAtLeast(VERSION, CODEX_C_WARNING_FROM)) expect(named, PROVE_RED ? WRONG : `${r.label}: ${named.join('; ')}`).toEqual(PROVE_RED ? [WRONG] : [])
+    }
+    for (const sub of [[], ['resume'], ['exec']]) {
+      const help = await runAsLaunch([...sub, '--help'])
+      const lines = help.stdout.split(/\r?\n/).map((l) => l.trim()).filter((l) => /--(effort|approvals-reviewer|web-search|service-tier|subagents|no-subagents|profile)\b/.test(l))
+      note(`#879 codex ${[...sub, '--help'].join(' ')}: ${JSON.stringify(lines)}`)
+    }
   }, CASE_MS)
 
   // CXSB Part 2 reading (reported, not asserted: the app gives no deny
@@ -1729,7 +1774,7 @@ const TURN_QUESTIONS = {
 } as const
 type TurnAsk = keyof typeof TURN_QUESTIONS
 type TurnTool = { type?: string; name?: string; description?: string; tools?: TurnTool[] }
-type TurnEvent = F6Event & { userTexts?: string[]; model?: string | null; effort?: string | null; toolNames?: string[]; callOutputs?: string[]; toolsSent?: TurnTool[]; callOutputTexts?: string[] }
+type TurnEvent = F6Event & { userTexts?: string[]; model?: string | null; effort?: string | null; toolNames?: string[]; callOutputs?: string[]; toolsSent?: TurnTool[]; toolUpdates?: string[]; callOutputTexts?: string[] }
 type TurnStandIn = F6StandIn & { release(run: string, call?: TurnAsk | 'plan' | 'goal'): boolean; held(run: string): boolean }
 const turnStandIn = createModelStandIn as unknown as (o: { onEvent: (e: TurnEvent) => void; keepUserTexts: boolean }) => TurnStandIn
 /** How long after the question reached Codex the app's keys are held in (g) where Codex holds the question back: the
@@ -2375,9 +2420,12 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
   /** What to read when a step did not happen: the rows drawn and what the stand-in saw last. */
   const sawLast = (tui: Tui) => ({ rows: lastRows(tui), events: events.slice(-6).map((e) => ({ ev: e.ev, kind: e.kind, run: e.run, tools: e.toolNames })) })
   /** Keeps the tools the held goal turn was sent, whole, in the run's artifacts, and says where create_goal is among them:
-   *  a tool of its own, or only nested in the free-form exec tool of a code-mode model. */
+   *  a tool of its own, or only nested in the free-form exec tool of a code-mode model: named in that exec's declaration,
+   *  or (0.180.0) in a developer message that adds it to the conversation while the declaration stays as it was. */
   function keepGoalTools(name: string, run: string): void {
-    const sent = turnRequests(run).find((e) => e.toolsSent)?.toolsSent ?? []
+    const held = turnRequests(run).find((e) => e.toolsSent)
+    const sent = held?.toolsSent ?? []
+    const added = (held?.toolUpdates ?? []).filter((text) => /^### `goals__create_goal`/m.test(text))
     const flat = sent.flatMap((t) => (t.type === 'namespace' ? (t.tools ?? []).map((u) => ({ ...u, namespace: t.name })) : [{ ...t, namespace: undefined as string | undefined }]))
     const listed = flat.find((t) => t.name === 'create_goal')
     // A request can list more than one exec: each is read.
@@ -2385,17 +2433,19 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     const named = execs.find((t) => t.description?.includes('goals__create_goal'))
     const where = listed ? `a tool of its own, in ${listed.namespace ?? 'no namespace'}`
       : named ? `nested in ${named.namespace}:exec, named in its description`
-        : execs.length ? `named by none of the ${execs.length} exec tools` : 'nowhere'
+        : added.length && execs.length ? `nested in ${execs[0].namespace}:exec, added to the conversation by a developer message`
+          : execs.length ? `named by none of the ${execs.length} exec tools` : 'nowhere'
     record({ case: `${name}: where create_goal is`, where })
     if (OUT) {
       fs.mkdirSync(OUT, { recursive: true })
-      fs.writeFileSync(path.join(OUT, `goal-tools-${run}.json`), JSON.stringify({ version: VERSION, os: OS_TAG, run, where, tools: sent }, null, 2))
+      fs.writeFileSync(path.join(OUT, `goal-tools-${run}.json`), JSON.stringify({ version: VERSION, os: OS_TAG, run, where, tools: sent, updates: held?.toolUpdates ?? [] }, null, 2))
     }
   }
   /** A goal, set as 0.179.0 sets one where it offers Persistent: bare /goal, the task as a message, and the model's own
    *  create_goal call. (`/goal` with words sets a goal itself only where the model list holds no Persistent model; here it
    *  would be sent to the model as plain text.) The conversation must be a resumed one: a new one of 0.179.0 has its
-   *  goal feature off where the model list holds a Persistent model, and no tool of it names a goal. */
+   *  goal feature off where the model list holds a Persistent model, and no tool of it names a goal. 0.180.0 offers the
+   *  goal tools of such a resumed conversation too, added to the conversation (keepGoalTools). */
   async function setGoal(tui: Tui, name: string, run: string, footer: Footer): Promise<void> {
     await line(tui, name, '/goal', () => footer(tui)?.level === 'persistent')
     await says(tui, name, `p11 probe ${run} keep the notes short`)

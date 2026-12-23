@@ -240,15 +240,18 @@ export interface CodexLaunchSandbox {
  *  Codex's own settings (config.toml) decide for a new conversation. From
  *  0.160.0 a conversation already there keeps how it asks, and full access if
  *  it was given that, and takes its sandbox from config.toml again; before it,
- *  config.toml decides all three. From 0.179.0 a launch with an effort or a
- *  named preset shows Codex's warning that the key is deprecated on -c; the
- *  interactive CLI has no flag for either (ADR-049, amended 22 Dec 2026;
- *  #845). The conformance job fails on a warning its list does not allow. */
-export function codexLeadingFlags(co: Pick<CodexOptions, 'model' | 'reasoningEffort' | 'permissionsPreset'>, sandbox?: CodexLaunchSandbox | null): string[] {
+ *  config.toml decides all three. From 0.179.0 an effort or approver key on -c
+ *  draws Codex's warning that it is deprecated there, and the interactive CLI
+ *  has no flag for either; so a key config.toml already gives the same is left
+ *  off (`files`, #879; ADR-049). The conformance job fails on a warning its
+ *  list does not allow. */
+export function codexLeadingFlags(co: Pick<CodexOptions, 'model' | 'reasoningEffort' | 'permissionsPreset'>, sandbox?: CodexLaunchSandbox | null, files?: CodexFilesSay): string[] {
   const flags: string[] = []
   if (co.model) flags.push('-m', co.model)
   if (co.reasoningEffort && co.reasoningEffort !== 'none') {
-    flags.push('-c', `model_reasoning_effort=${co.reasoningEffort}`)
+    // A resumed conversation keeps its own saved effort over every file, unless the launch names a model (-m).
+    const fromFiles = files?.effort === co.reasoningEffort && (!files.resumed || !!co.model)
+    if (!fromFiles) flags.push('-c', `model_reasoning_effort=${co.reasoningEffort}`)
   }
   const named = co.permissionsPreset !== 'default'
   if (named) {
@@ -256,8 +259,27 @@ export function codexLeadingFlags(co: Pick<CodexOptions, 'model' | 'reasoningEff
     flags.push('--ask-for-approval', approvalFor(co.permissionsPreset))
   }
   flags.push(...codexWindowsSandboxArgs(sandbox?.choice))
-  if (named) flags.push('-c', `approvals_reviewer=${reviewerFor(co.permissionsPreset)}`)
+  if (named && !reviewerFromFiles(co.permissionsPreset, files)) flags.push('-c', `approvals_reviewer=${reviewerFor(co.permissionsPreset)}`)
   return flags
+}
+
+/** #879: what config.toml already says for a start (start-files.ts), and whether the start resumes a conversation. */
+export interface CodexFilesSay { readonly effort?: string; readonly reviewer?: string; readonly resumed?: boolean }
+
+/** Whether anything config.toml could say would have codexLeadingFlags leave a key off this start. Where nothing
+ *  could, no file is read. */
+export function codexFilesCouldMatter(co: Pick<CodexOptions, 'model' | 'reasoningEffort' | 'permissionsPreset'>, resumed: boolean): boolean {
+  const reviewer = co.permissionsPreset === 'default' ? undefined : reviewerFor(co.permissionsPreset)
+  const agreeing: CodexFilesSay = { effort: co.reasoningEffort, reviewer, resumed }
+  return codexLeadingFlags(co, null, agreeing).length < codexLeadingFlags(co, null).length
+}
+
+/** Whether the files give a named choice its approver. Where nothing is ever asked, the key changes nothing. Where
+ *  Codex's own reviewer answers, on a new conversation only: a resumed one keeps its own. Never where Codex asks the
+ *  user: the app always says itself who approves there. */
+function reviewerFromFiles(preset: CodexOptions['permissionsPreset'], files?: CodexFilesSay): boolean {
+  if (files?.reviewer !== reviewerFor(preset)) return false
+  return approvalFor(preset) === 'never' || (files.reviewer === 'auto_review' && !files.resumed)
 }
 
 /** 2.1.3-beta.42 (#852): the permission words a start gives a conversation it

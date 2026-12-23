@@ -3995,6 +3995,18 @@
       ]
     },
     {
+      "path": "src/main/providers/codex/start-files.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P14"
+      ],
+      "category": "LAUNCH",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 TOML43 PR 1 (#879): reads what the config.toml files a new session loads already say of its effort and approver, so that a launch line can leave out a -c they give (WP1.68); tests/unit/providers/codex/config-files.test.ts",
+      "note": ""
+    },
+    {
       "path": "src/main/providers/codex/telemetry.ts",
       "predicates": [
         "P01",
@@ -11913,6 +11925,19 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.43 #876 test (tests/unit/providers/codex/codex-npm-kept.test.ts): each way Codex is installed on Windows by each kind of start: the launch, the relay and the manager's kept count, over made-up installs; nothing is started (WP1.68)",
       "note": "created by 2.1.3-beta.43 lane KEEP43 (#876, #878)"
+    },
+    {
+      "path": "tests/unit/providers/codex/config-files.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 TOML43 PR 1 (#879): which -c keys a launch line leaves out where config.toml says the same, and that a file is read only where a key could be left off, on a local drive (WP1.68); tests/unit/providers/codex/config-files.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/providers/codex/conversation-carry-folders.test.ts",
