@@ -983,6 +983,38 @@ describe('a text written into a reply the screen does not show (macOS)', () => {
     expect(s.writes).toEqual([HELD])
   })
 
+  // A reply often asks to run something while the text is held.
+  const asked = (s: ReturnType<typeof codex>) => then(s, [2_000, () => s.asksAt(s.now)], [4_000, () => s.userPressesNow('y')])
+
+  it('a question that comes and goes gets no key from the app, and one Enter follows after the reply', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 10_000 })
+    expect(await held(s, {}, asked(s))).toEqual({ delivered: true })
+    expect(s.writes).toEqual([HELD, ENTER])
+    expect(s.answered).toBe(true)
+    expect(s.sent).toEqual([{ text: HELD, inTurn: false }])
+  })
+
+  it('a question still up at the limit: no key at all', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000 })
+    expect(await held(s, { readyWaitMs: 30_000 }, then(s, [2_000, () => s.asksAt(s.now)]))).toEqual({ delivered: false, reason: 'prompt-on-screen', typed: true })
+    expect(s.writes).toEqual([HELD])
+    expect(s.now).toBeGreaterThanOrEqual(30_000)
+  })
+
+  it('a question before the turn was seen keeps today\'s answer', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000, questionAt: 0 })
+    expect(await held(s)).toEqual({ delivered: false, reason: 'prompt-on-screen', typed: true })
+    expect(s.writes).toEqual([HELD])
+    expect(s.now).toBeLessThan(2_000)
+  })
+
+  it('after a question the user answered, the app still takes its own held text back at the limit', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000 })
+    expect(await held(s, { whileWorking: undefined, readyWaitMs: 20_000 }, asked(s))).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes).toEqual([HELD, TAKE_BACK_KEY])
+    expect(s.composer).toBe('')
+  })
+
   it('a first-prompt text is not held for a turn: it must never run after another one', async () => {
     const s = codex({ unseen: true, turnEndsAt: 600_000 })
     let interrupted = 0
