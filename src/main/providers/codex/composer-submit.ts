@@ -1224,7 +1224,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   // 2.1.3-beta.31 (#538): every form this paste can take in the composer,
   // the paste less the characters a composer drops among them.
   const own = marked ? [body, kept.text, written.split(String.fromCharCode(27)).join('')] : [body]
-  const keys = userKeys()
+  let keys = userKeys()
   if (opts.firstReady) watched = own
   deps.write(written)
   if (marked) log(`a text of ${codePoints} code points written as one bracketed paste`)
@@ -1253,6 +1253,8 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   const holds = !opts.firstReady && opts.command !== true && opts.takeBack !== false
   let parked = false
   let waiting = false
+  /** A question came up over the held text. */
+  let questioned = false
   // A held text gone from the prompt was sent or deleted by the user: only a
   // message of it that was not there before the write says sent.
   const sentBefore = codexSentCount(atWrite, body)
@@ -1289,6 +1291,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       }
       shownSince = null
       waiting = true
+      questioned = true
       continue
     }
     tallest = Math.max(tallest, codexComposerRows(screen.lines, models) ?? 0)
@@ -1307,6 +1310,12 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       continue
     }
     if (box) emptiedAt = null
+    // The keys pressed while a question was up were its own: with the whole
+    // text, and only it, back at the prompt, they changed nothing of it.
+    if (questioned && box && own.some((t) => t.replace(/\s+/g, '') === box)) {
+      keys = userKeys()
+      questioned = false
+    }
     if (box && holdsOnlyOwnText(box, own, folded) && turnRunning(screen, models)) {
       if (!parked) log('a turn runs with the text at the prompt; held until it ends')
       parked = true
