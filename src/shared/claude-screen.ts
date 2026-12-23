@@ -507,38 +507,36 @@ export function claudePromptImages(lines: readonly ScreenRow[] | null | undefine
 }
 
 // #882: auto mode's "Run anyway?" box, drawn above the prompt box when Claude Code stops without a command auto mode blocked.
-// It leaves the prompt free and no hook tells of it. Its words AND its row of keys, in the block that ends right above the
-// prompt box: either alone, or the same words further up in the conversation, in a draft or under the prompt, is no box.
-const RUN_ANYWAY_RE = /Run anyway\?/
+// It leaves the prompt free and no hook tells of it. It is one run of rows with no blank row in it, right above the prompt box:
+// its question first, at the start of its row (after an indent or one mark of a frame), the reason's words with their colon, and
+// its row of keys last. A reply that speaks of it, or the same words in a draft or under the prompt, is no box.
+const CARD_QUESTION_RE = /^Run anyway\?/
+const CARD_REASON_RE = /Auto mode blocked it:/
 /** A key of the box, ctrl+x and one letter: any letter, as a release may add or change one. */
 const CARD_KEY_RE = /\bctrl\+x [a-z](?![a-z+])/i
-/** The keys are on one of this many text rows above the prompt box: their row may wrap. */
+/** The keys are on one of this many of the box's last rows: their row may wrap. */
 const CARD_KEY_ROWS = 3
 /** The rows above the prompt box the box may take. */
 const CARD_ROWS_MAX = 24
-/** A blank row, or a frame's edge. */
-const BARE_ROW_RE = /^[\s\u2500-\u257f]*$/
-/** A row of the conversation: a reply's or a status line's mark, the user's own message, a result's elbow, a quote's bar. */
-const TRANSCRIPT_ROW_RE = /^(?:\s{0,4}[\u23bf\u258e]|[\u23fa\u25cf\u273b\u273d\u2736\u2733\u2722]|[\u276f>][ \u00a0])/
+/** A row of nothing but a frame's side or edge (a blank row is another thing: it ends the box). */
+const CARD_BARE_ROW_RE = /^[\s|\u2500-\u257f\u23a1-\u23a6]*$/
+/** A row's indent and the mark of the box's frame. */
+const CARD_MARK_RE = /^\s*(?:[+|\u2500-\u257f\u23a1-\u23a6]\s*)?/
 
-/** Whether auto mode's "Run anyway?" box stands above the screen's prompt box (a blank row or a frame's edge over its words). */
+/** Whether auto mode's "Run anyway?" box stands above the screen's prompt box. */
 export function claudeRunAnywayBox(lines: readonly ScreenRow[] | null | undefined): boolean {
   const box = lines ? promptBox(lines) : null
   if (!lines || !box) return false
-  let texts = 0
+  const run: string[] = []
   let bands = 0
-  let keys = false
-  let words = false
-  for (let i = box.top - 1; i >= 0 && i >= box.top - CARD_ROWS_MAX; i--) {
+  for (let i = box.top - 1; i >= 0; i--) {
     const row = lines[i].text
     // The band an app's own mod draws above the prompt (the Ask Conductor line).
-    if (!texts && bands < BAND_ROWS_MAX && BAND_ROW_RE.test(row)) { bands++; continue }
-    if (BARE_ROW_RE.test(row)) { if (words) return true; continue }
-    if (TRANSCRIPT_ROW_RE.test(row)) return false
-    texts++
-    if (keys) words ||= RUN_ANYWAY_RE.test(row)
-    else if (CARD_KEY_RE.test(row)) keys = true
-    else if (texts === CARD_KEY_ROWS) return false
+    if (!run.length && bands < BAND_ROWS_MAX && BAND_ROW_RE.test(row)) { bands++; continue }
+    if (!row.trim()) { if (run.length) break; continue }
+    if (box.top - i > CARD_ROWS_MAX) return false
+    if (!CARD_BARE_ROW_RE.test(row)) run.unshift(row.replace(CARD_MARK_RE, ''))
   }
-  return words
+  const words = run.join(' ')
+  return CARD_QUESTION_RE.test(words) && CARD_REASON_RE.test(words) && run.slice(-CARD_KEY_ROWS).some((r) => CARD_KEY_RE.test(r))
 }
