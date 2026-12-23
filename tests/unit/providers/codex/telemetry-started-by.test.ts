@@ -72,7 +72,7 @@ describe('a hook that names a transcript', () => {
     const child = r.put(CHILD, true)
     // Said as such, so the session need not ask again for each of its hooks.
     expect(src.noteExactRollout?.(child)).toBe('not-the-users')
-    expect(src.noteExactRollout?.(own)?.id).toBe(USER)
+    expect(src.noteExactRollout?.(own)).toMatchObject({ id: USER })
     // Its own, named by the hook, is said again as exact; nothing else ever was.
     expect(new Set(claims)).toEqual(new Set([USER]))
     expect(releases).toEqual([])
