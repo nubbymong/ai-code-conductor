@@ -527,11 +527,13 @@ describe('the warnings a launch line draws (#845)', () => {
 // Codex runs git of its own on the terminal it draws on: a git that asks for a
 // sign-in writes its question over the composer. So every environment the
 // suites hand a Codex tells git not to ask. Read from the suites' text, as
-// both start the real CLI and run on CI alone.
-describe('every Codex the conformance suites start is told git may not ask', () => {
+// they start the real CLI and run on CI alone.
+describe('every Codex the suites of the Codex CLI jobs start is told git may not ask', () => {
   const suite = (name: string): string => readFileSync(join(__dirname, name), 'utf8').split('\r\n').join('\n')
   const real = suite('codex-real-cli-conformance.test.ts')
   const rights = suite('codex-rights-conformance.ts')
+  const press = suite('codex-right-press.test.ts')
+  const kept = suite('codex-npm-kept.test.ts')
 
   it('the value is the one the app\'s own background runs give git', () => {
     expect(NO_GIT_ASK).toEqual({ GIT_TERMINAL_PROMPT: '0' })
@@ -539,7 +541,7 @@ describe('every Codex the conformance suites start is told git may not ask', () 
 
   it('every environment built for a start on a terminal carries it', () => {
     // A start's environment is the one that names the home folders first.
-    for (const [name, text, starts] of [['real', real, 4], ['rights', rights, 1]] as const) {
+    for (const [name, text, starts] of [['real', real, 4], ['rights', rights, 1], ['right press', press, 1], ['npm kept', kept, 1]] as const) {
       const built = [...text.matchAll(/Object\.assign\(env, \{\s*HOME:[^}]*\}\)/g)].map((m) => m[0])
       expect(built.length, name).toBe(starts)
       for (const block of built) expect(block, `${name}: ${block.slice(0, 100)}`).toContain('...NO_GIT_ASK')

@@ -43,6 +43,7 @@ import { isClipboardWrite, hasHighlight, pressCopied, PROGRAM_COPY_WAIT_MS, type
 import { codexOverSshEnv } from '../../src/main/providers/codex/over-ssh-env'
 import { createWheelSum } from '../../src/renderer/components/terminal/wheelReports'
 import { codexDescriptor } from '../../src/renderer/providers/codex'
+import { NO_GIT_ASK } from './codex-conformance-lib'
 
 const BIN = process.env.CCC_CODEX_PRESS_BIN ?? ''
 const VERSION = process.env.CCC_CODEX_PRESS_VERSION ?? '?'
@@ -123,7 +124,7 @@ async function startCodex(label: string, extraEnv: Record<string, string>): Prom
   for (const k of keep) { const v = process.env[k]; if (v) env[k] = v }
   Object.assign(env, {
     HOME: dirs.home, USERPROFILE: dirs.home, APPDATA: dirs.appdata, LOCALAPPDATA: dirs.localappdata, CODEX_HOME: dirs.codex,
-    TEMP: dirs.tmp, TMP: dirs.tmp, RIGHT_PRESS_KEY: 'right-press-placeholder-not-a-key', ...extraEnv,
+    TEMP: dirs.tmp, TMP: dirs.tmp, RIGHT_PRESS_KEY: 'right-press-placeholder-not-a-key', ...extraEnv, ...NO_GIT_ASK,
   })
   if (process.platform !== 'win32') Object.assign(env, { TMPDIR: dirs.tmp, TERM: 'xterm-256color', XDG_CONFIG_HOME: path.join(dirs.home, '.config') })
   const args = ['-c', 'features.daemon_auto_start=false']

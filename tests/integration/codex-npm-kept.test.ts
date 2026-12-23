@@ -52,6 +52,7 @@ import { CodexProvider } from '../../src/main/providers/codex'
 import * as toolHost from '../../src/main/conductor-mcp-server'
 import { SessionHelperManager, setSessionHelper, spawnAgentPty } from '../../src/main/session-helper/manager'
 import { createToolStandIn, type ToolStandInEvent } from './codex-tool-stand-in'
+import { NO_GIT_ASK } from './codex-conformance-lib'
 import { flatBuild } from '../helpers/flat-launch'
 import { mcpTestPorts, startOnNextPort } from '../unit/main/mcp-test-port'
 
@@ -113,7 +114,7 @@ describe.skipIf(!LIVE)('the real Codex from npm, held by the session helper (Win
       if (value) env[name] = value
     }
     const at = (d: string) => path.join(base, d)
-    Object.assign(env, { HOME: at('home'), USERPROFILE: at('home'), APPDATA: at('appdata'), LOCALAPPDATA: at('localappdata'), CODEX_HOME: at('codex'), TEMP: at('tmp'), TMP: at('tmp'), P11_PROBE_KEY: 'p11-probe-placeholder-not-a-key' })
+    Object.assign(env, { HOME: at('home'), USERPROFILE: at('home'), APPDATA: at('appdata'), LOCALAPPDATA: at('localappdata'), CODEX_HOME: at('codex'), TEMP: at('tmp'), TMP: at('tmp'), P11_PROBE_KEY: 'p11-probe-placeholder-not-a-key', ...NO_GIT_ASK })
 
     const built = flatBuild(new CodexProvider(), {
       sessionId: SID,
