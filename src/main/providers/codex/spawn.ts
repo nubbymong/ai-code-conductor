@@ -967,7 +967,7 @@ function buildCodexSpawnCommand(opts: SpawnOptions, part: CodexSpawnPart, sandbo
   // Built on the REALM's environment; nothing set below names a realm or a
   // credential, so CODEX_HOME stays the one the launch set.
   const env: Record<string, string> = { ...launch.env }
-  for (const [name, value] of Object.entries(start.env)) setOwned(env, name, value, win32)
+  if (start.nodePath !== undefined) setOwned(env, 'NODE_PATH', start.nodePath, win32)
   setOwned(env, 'CLAUDE_MULTI_SESSION_ID', opts.sessionId, win32)
   // 2.1.3-beta.18 (ADR-030 S12): the hook mode's variables come only from the
   // session helper, on the launch a holder runs for this session (its

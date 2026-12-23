@@ -17,8 +17,8 @@ import * as path from 'path'
 export interface CodexStart {
   file: string
   args: string[]
-  /** What the launcher itself set for Codex, to set as it did. */
-  env: Record<string, string>
+  /** NODE_PATH as pnpm's launcher sets it for Codex; absent: not set. */
+  nodePath?: string
 }
 
 /** A launcher as its writer makes it (lines trimmed, blank ones left out):
@@ -88,7 +88,7 @@ function isCodexEntry(script: string): boolean {
  * is not whole or no node is found, the file itself is answered.
  */
 export function codexStartOf(executable: string, env: Readonly<Record<string, string | undefined>>, nodeOnPath: () => string | null, platform: NodeJS.Platform = process.platform): CodexStart {
-  const itself: CodexStart = { file: executable, args: [], env: {} }
+  const itself: CodexStart = { file: executable, args: [] }
   if (platform !== 'win32' || path.win32.basename(executable).toLowerCase() !== 'codex.cmd') return itself
   const text = readSmall(executable)?.split('\n').map((l) => l.trim()).filter(Boolean).join('\n')
   const found = text === undefined ? null : LAUNCHERS.map((form) => form.exec(text)).find(Boolean)
@@ -99,7 +99,7 @@ export function codexStartOf(executable: string, env: Readonly<Record<string, st
   const node = isFile(beside) ? beside : nodeOnPath()
   if (!node || !isCodexEntry(script)) return itself
   const set = found.groups.p
-  if (set === undefined) return { file: node, args: [script], env: {} }
+  if (set === undefined) return { file: node, args: [script] }
   const had = Object.entries(env).find(([name]) => name.toUpperCase() === 'NODE_PATH')?.[1]
-  return { file: node, args: [script], env: { NODE_PATH: had ? `${set};${had}` : set } }
+  return { file: node, args: [script], nodePath: had ? `${set};${had}` : set }
 }

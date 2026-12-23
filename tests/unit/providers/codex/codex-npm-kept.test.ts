@@ -157,7 +157,7 @@ beforeEach(() => { disk.clear(); disk.set(ON_PATH, 'MZ') })
 
 describe('how a found Codex is started (codex-start.ts)', () => {
   const noNode = () => null
-  const itself = (file: string) => ({ file, args: [], env: {} })
+  const itself = (file: string) => ({ file, args: [] })
   const shim = `${NPM}\\codex.cmd`
   const start = (executable = shim, env: Record<string, string> = {}, node: () => string | null = () => ON_PATH) => codexStartOf(executable, env, node, 'win32')
 
@@ -166,10 +166,10 @@ describe('how a found Codex is started (codex-start.ts)', () => {
       const script = install(shim, text)
       expect(start()).toMatchObject({ file: ON_PATH, args: [script] })
     }
-    expect(start().env).toEqual({ NODE_PATH: `${NPM}\\store` })
-    expect(start(shim, { Node_Path: 'C:\\mine' }).env).toEqual({ NODE_PATH: `${NPM}\\store;C:\\mine` })
+    expect(start().nodePath).toBe(`${NPM}\\store`)
+    expect(start(shim, { Node_Path: 'C:\\mine' }).nodePath).toBe(`${NPM}\\store;C:\\mine`)
     install(shim, npmLauncher(ENTRY))
-    expect(start().env).toEqual({})
+    expect(start().nodePath).toBeUndefined()
   })
 
   it('a launcher that is not one of them, or does not point at Codex\'s own entry, is started as it is', () => {
@@ -249,6 +249,8 @@ describe('every way Codex is installed on Windows, every kind of start: the laun
       expect(b.args.includes('resume')).toBe(kind === 'exact resume')
       expect(b.env.CCC_CODEX_EXECUTABLE_ARGS).toBeUndefined()
     }
+    // What pnpm's launcher set for Codex is set as it did, and nothing for the others.
+    expect(b.env.NODE_PATH).toBe(way.name === 'pnpm' ? `${PNPM}\\global\\5\\node_modules` : undefined)
     const args = (answer as { args: string[] }).args
     expect(args.some((a) => a.startsWith('mcp_servers.conductor.command='))).toBe(true)
     expect(args.some((a) => a.startsWith('mcp_servers.conductor.url='))).toBe(false)
