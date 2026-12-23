@@ -355,7 +355,7 @@ describe('a tab whose machine\'s helper is being updated', () => {
     setTabs(remote('a'))
     app.hearFirstOutput(['a'])
     markSpawned('a')
-    for (const end of ['updated', 'failed', 'waiting', 'again']) {
+    for (const end of ['failed', 'waiting', 'again']) {
       helperSays('a', 'updating')
       expect(app.readTab('a'), end).toBe('updating')
       helperSays('another', end)
@@ -367,5 +367,18 @@ describe('a tab whose machine\'s helper is being updated', () => {
     app.stopHearing(['a'])
     expect(updateListeners.size).toBe(0)
     expect(app.readTab('a'), 'nothing is left of it once the run stopped hearing').toBe('pending')
+  })
+
+  it('an update that passed is the machine\'s answer: until its output the tab reads answered, so it is not said to be silent', () => {
+    setTabs(remote('b'))
+    app.hearFirstOutput(['b'])
+    helperSays('b', 'updating')
+    helperSays('b', 'updated')
+    markSpawned('b')
+    useTabLinkStore.getState().set('b', 'attaching')
+    expect(app.readTab('b')).toBe('answered')
+    emit('b')
+    useTabLinkStore.getState().set('b', null)
+    expect(app.readTab('b')).toBe('ready')
   })
 })

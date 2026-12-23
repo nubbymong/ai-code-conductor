@@ -228,7 +228,7 @@ afterEach(() => {
 })
 
 describe('a tab that waits for its machine\'s helper update is not back until it has started', () => {
-  it('reads updating through both of main\'s messages, pending once it is updated, and ready only at its output', async () => {
+  it('reads updating through both of main\'s messages, is not back once updated, and is ready only at its output', async () => {
     await restored(true)
     expect(spawn).toHaveBeenCalledTimes(1)
     mainSaysItWaits()
@@ -244,7 +244,8 @@ describe('a tab that waits for its machine\'s helper update is not back until it
     expect(app.readTab('s-1')).toBe('pending')
     await settle()
     expect(spawn).toHaveBeenCalledTimes(2)
-    expect(app.readTab('s-1')).toBe('pending')
+    // Started again and nothing printed yet: its machine took the update, so it has answered.
+    expect(app.readTab('s-1')).toBe('answered')
     act(() => { prints('s-1') })
     expect(app.readTab('s-1')).toBe('ready')
     await act(async () => { await run })

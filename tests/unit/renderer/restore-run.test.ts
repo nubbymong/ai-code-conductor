@@ -579,7 +579,7 @@ describe('while a machine\'s helper is being updated, the tab\'s own time does n
     expect(e.starts.map((s) => s.id)).toEqual(['t2', 't3', 't4', 't5'])
   })
 
-  it('its machine has answered: the machine\'s other tabs are begun while it is updated', () => {
+  it('the machine\'s other tabs are begun while it is updated: one update serves them all', () => {
     const e = env()
     e.machines.t2 = 'box'
     e.machines.t3 = 'box'
@@ -590,7 +590,34 @@ describe('while a machine\'s helper is being updated, the tab\'s own time does n
     expect(e.starts.map((s) => s.id)).toEqual(['t2', 't3'])
   })
 
-  it('the cover still ends at 30 s: an update longer than that leaves the tab kept as Not ready', async () => {
+  it('an update is no word of the machine: one that turns out not to be reached reads No answer on every tab of it', () => {
+    const e = env()
+    e.machines.t2 = 'box'
+    e.machines.t3 = 'box'
+    void e.runner.run({ ids: ids(3), front: 't1' })
+    e.setFront(SIZE)
+    e.say('t2', 'updating')
+    e.say('t3', 'updating')
+    e.say('t2', 'unreached')
+    e.say('t3', 'unreached')
+    expect(e.runner.view()?.chips.filter((c) => c.id !== 't1')).toMatchObject([{ state: 'kept', word: 'No answer' }, { state: 'kept', word: 'No answer' }])
+  })
+
+  it('and one still on at the cover\'s end, with nothing heard of the machine, reads No answer too', async () => {
+    const e = env()
+    e.machines.t2 = 'box'
+    e.machines.t3 = 'box'
+    const ended = e.runner.run({ ids: ids(3), front: 't1' })
+    e.setFront(SIZE)
+    e.say('t1', 'ready')
+    e.say('t2', 'updating')
+    e.say('t3', 'updating')
+    vi.advanceTimersByTime(30_000)
+    await expect(ended).resolves.toMatchObject({ kept: 2, keptIds: ['t2', 't3'] })
+    expect(e.runner.view()?.chips.filter((c) => c.id !== 't1').map((c) => c.word)).toEqual(['No answer', 'No answer'])
+  })
+
+  it('the cover still ends at 30 s: an update longer than that leaves a tab of this computer kept as Not ready', async () => {
     const e = env()
     const ended = e.runner.run({ ids: ids(2), front: 't1' })
     e.setFront(SIZE)
