@@ -149,4 +149,10 @@ describe('the README', () => {
     expect(r).toContain('has one card for each machine, with everything that runs there')
     expect(r).not.toContain('the chevron on the App head')
   })
+
+  it('the Settings card says each card\'s figures are read once as the page opens, with no chevron (2.1.3-beta.43, #850)', () => {
+    const card = trainingSteps.flatMap((step) => [...step.bullets, ...(step.highlights ?? [])]).find((bullet) => bullet.startsWith('Services -- '))!
+    expect(card).toContain('Each card\'s CPU and memory are read once, as the page opens')
+    expect(card).not.toMatch(/chevron|arrow/i)
+  })
 })
