@@ -264,6 +264,33 @@ describe('the alternate screen switch that left with the oldest block', () => {
     expect(copyOf(id)!.alternate).toBe(true)
   })
 
+  /** A block that enters the alternate screen and ends part-way through the switch that leaves it, and the block that
+   *  holds the rest of that switch: a block each, to the byte. */
+  const cutInTwo = (id: string): void => {
+    const enter = '\x1b[?1049h\r\n'
+    const half = '\x1b[?10'
+    copyOutput(id, `${enter}${'p'.repeat(COPY_BLOCK_BYTES - enter.length - half.length)}${half}`)
+    copyOutput(id, `49l\r\n${'p'.repeat(COPY_BLOCK_BYTES - 5)}`)
+  }
+
+  it('a switch cut in two by the end of the last dropped block is read whole', () => {
+    const id = tab()
+    cutInTwo(id)
+    for (let i = 0; i < PAST_ONE_TAB && copyOf(id)!.word !== 'dropped'; i++) copyOutput(id, 'p'.repeat(COPY_BLOCK_BYTES))
+    expect(parts(id)[0].text.startsWith('ppp'), 'premise: the line the switch ends on is cut off').toBe(true)
+    expect(copyOf(id)!.alternate).toBe(false)
+  })
+
+  it('and so is one cut where the newest part starts', () => {
+    const id = tab()
+    cutInTwo(id)
+    // With the second block, the newest part's 2 MiB to the byte.
+    for (let i = 0; i < 31; i++) copyOutput(id, 'p'.repeat(COPY_BLOCK_BYTES))
+    const newest = copyOf(id, false)!
+    expect(newest.parts).toHaveLength(32)
+    expect(newest.alternate).toBe(false)
+  })
+
   it('a switch cut in two by a block\'s end is read whole', () => {
     const id = tab()
     copyOutput(id, `${'p'.repeat(COPY_BLOCK_BYTES - 5)}\x1b[?10`)
