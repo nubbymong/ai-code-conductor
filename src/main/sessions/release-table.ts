@@ -240,6 +240,9 @@ export const RELEASE_ROWS = [
    *  pane showing on that tab loses its view until the pane navigates or mounts again (its next navigate finds no view
    *  and opens one). Known, and left to a follow-up: that Stop's own kill reason, or the pane opening its view again. */
   { row: 'browserView', block: 'tab-close', held: true },
+  /** #848: the copy of what the window was sent for this tab (session-copy.ts), in memory only, so it outlives the
+   *  program's exit and every kill. Held: the copy's own door says so where it begins one (beginCopy, from pty:spawn). */
+  { row: 'earlierOutput', block: 'tab-close', held: true },
   /** The tab's account, let go of, and the tab marked closed (no account is written until a spawn opens it again).
    *  The record goes once its session has ended and nothing of it is ending. */
   { row: 'closedMark', block: 'tab-close' },

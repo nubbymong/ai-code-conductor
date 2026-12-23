@@ -305,6 +305,7 @@ const logBinders = await import(/* @vite-ignore */ `../../../src/main/logging/${
 const { heldRows, RELEASE_ROWS } = await import('../../../src/main/sessions/release-table')
 const { routeAttentionEvent } = await import('../../../src/main/attention-source')
 const { openWebview, webviewOpenForTest } = await import('../../../src/main/webview-manager')
+const { beginCopy, copyHeldForTest } = await import('../../../src/main/session-copy')
 const { closeTab } = await import('../../../src/main/sessions/close-tab')
 const { setGateway } = await import('../../../src/main/hooks')
 const { startHookSignals, hookSignalStoresForTest, _resetHookSignalsForTest } = await import('../../../src/main/session-signals/hooks')
@@ -423,6 +424,8 @@ const NEIGHBOURS: Record<string, Neighbour> = {
   'remote restoredTabs': { store: 'remote-helper/index.ts:245', klass: 'close', how: 'state', read: (id) => remoteTabStoresForTest(id).restoredTabs },
   // S2.9: the tab's browser pane's view, held under the tab-close row (OUT before: only the renderer closed it).
   'browser views': { store: 'webview-manager.ts:16 views', klass: 'close', how: 'state', read: (id) => webviewOpenForTest(id), held: 'browserView' },
+  // #848: the copy of what the window was sent, held under the tab-close row: it outlives every run.
+  'window copy': { store: 'session-copy.ts (the tab record\'s earlier slot)', klass: 'close', how: 'state', read: (id) => copyHeldForTest(id), held: 'earlierOutput' },
   'carry accounts': { store: 'sessions/carried-journals.ts:299 (this computer\'s carries, providers/claude/journal-carries.ts)', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).accounts },
   'carry ranOn': { store: 'sessions/carried-journals.ts:303', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).ranOn },
   'carry lastId': { store: 'sessions/carried-journals.ts:304', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).lastId },
@@ -797,6 +800,8 @@ function seedNeighbours(id: string, kind: Kind, ending: string): string[] {
   take('remote restoredTabs', () => {})
   // The tab's browser pane opens its view (the webview:open handler's own call).
   take('browser views', () => { void openWebview(paneWindow, id, 'https://example.com/', { x: 0, y: 0, width: 100, height: 100 }) })
+  // The pty:spawn handler's own call, before the spawn.
+  take('window copy', () => { beginCopy(id, 80, 24) })
   // A Switch account on a conversation arms its carry; the transcript the tab then reports is its last id and its account's.
   take('carry accounts', () => { CLAUDE_SWITCH_CARRY.launched(id, { account: PROFILE, resumes: null }) })
   take('carry armed', () => { CLAUDE_SWITCH_CARRY.launched(id, { account: 'ledgerprofile02', resumes: CLAUDE_RESUMED }) })
@@ -1466,6 +1471,7 @@ describe('S2.9: each door alone says what the tab holds (a dropped hold line fai
     ['keptRead', 'status localReads', 'a status that carries the windows the script read', (id) => { deliverStatus({ sessionId: id, usageBuckets: [{ key: 'weekly_scoped:Ledger', label: 'Ledger', group: 'weekly', percent: 9, resetsAt: '', severity: 'normal' }] } as never, null) }],
     ['effort', 'effort lastBySession', 'a turn\'s effort', (id) => { emitEffort({ event: 'UserPromptSubmit', sessionId: id, payload: { effort: { level: 'high' } } } as never) }],
     ['browserView', 'browser views', 'openWebview for an open tab', (id) => { openSession(id); void openWebview(paneWindow, id, 'https://example.com/', { x: 0, y: 0, width: 100, height: 100 }) }],
+    ['earlierOutput', 'window copy', 'beginCopy at a spawn', (id) => { beginCopy(id, 80, 24) }],
   ]
   afterEach(() => { vi.clearAllTimers() })
   it.each(DOORS)('%s through %s\'s door (%s)', (row, fact, _door, take) => {
@@ -1492,7 +1498,7 @@ describe('S2.9: each door alone says what the tab holds (a dropped hold line fai
 
 describe('S2.9\'s eleven things: held or fixed, as the table marks them', () => {
   it('each held row is marked held in the table; each fixed row is not, and says why', () => {
-    expect([...HELD_FACTS.keys()].sort()).toEqual(['backgroundContext', 'browserView', 'effort', 'idleMarks', 'keptRead', 'pastes'])
+    expect([...HELD_FACTS.keys()].sort()).toEqual(['backgroundContext', 'browserView', 'earlierOutput', 'effort', 'idleMarks', 'keptRead', 'pastes'])
     expect([...FIXED_FACTS.keys()].sort()).toEqual(['integrityCount', 'integrityEnd', 'registrations', 'servicesRecord', 'sessionName', 'statusFile', 'watchdog'])
     for (const row of HELD_FACTS.keys()) expect(tableRow(row)?.held, `${row} is held in the table`).toBe(true)
     for (const row of FIXED_FACTS.keys()) {

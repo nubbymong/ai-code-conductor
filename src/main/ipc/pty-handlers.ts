@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { spawnPty, writePty, resizePty, killPty, holdsCodexLaunchLease, codexLaunchLeaseTaken, beginSpawnPreparation, isSessionLiveOrStarting, SSHOptions, getKeptCodexConversation, getKeptCodexConversationSource, codexRunEnded, codexConversationHeldElsewhere, endAgentRunsInFolder } from '../pty-manager'
 import type { CodexLaunch } from '../pty-manager'
 import { closeTab } from '../sessions/close-tab'
+import { beginCopy, copyHolderSize, copySize } from '../session-copy'
 import { partOf } from '../sessions/session-directory'
 import { noteUserKeys } from '../sessions/run-input'
 import type { LaunchedRunPart } from '../providers/types'
@@ -856,6 +857,11 @@ export function withKeptAtStart<R>(result: R, kept: boolean): R | { started: tru
   return result
 }
 
+/** A size of a terminal from the window, else `d`: a whole number from 1 to 10,000. */
+function sizeOr(n: unknown, d: number): number {
+  return typeof n === 'number' && Number.isInteger(n) && n > 0 && n <= 10_000 ? n : d
+}
+
 export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void {
   // 2.1.3-beta.9: on Windows, ssh.exe is looked for
   // off the event loop from here on: now, every SSH_PROGRAM_RECHECK_MS, after
@@ -873,6 +879,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const win = getWindow()
     if (!win || win.isDestroyed()) return false
     win.webContents.send(ptyReplayAtHolderSizeChannel(sessionId), notice)
+    // #848: the copy draws that chunk at the holder's size too.
+    copyHolderSize(sessionId, notice)
     return true
   })
 
@@ -1863,6 +1871,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
 
   ipcMain.handle('pty:spawn', async (_event, sessionId: string, options?: Parameters<typeof spawnSession>[2]) => {
     const claim: SpawnClaim = {}
+    // #848: the window starts an empty terminal here, so the copy of what it is sent starts empty, before any line of
+    // this start. A spawn with no size is given pty-manager's own.
+    if (sessionIdSchema.safeParse(sessionId).success) beginCopy(sessionId, sizeOr(options?.cols, 120), sizeOr(options?.rows, 30))
     try {
       // S34: only a spawn pty-manager took says
       // its saved arguments were left out.
@@ -1891,8 +1902,10 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     writePty(sessionId, data)
   })
 
-  ipcMain.on('pty:resize', (_event, sessionId: string, cols: number, rows: number) => {
+  // #848: `nudge` is true for the shorter size of a repaint nudge only, which is no size of the window's terminal.
+  ipcMain.on('pty:resize', (_event, sessionId: string, cols: number, rows: number, nudge?: unknown) => {
     resizePty(sessionId, cols, rows)
+    if (sizeOr(cols, 0) > 0 && sizeOr(rows, 0) > 0) copySize(sessionId, cols, rows, nudge === true)
   })
 
   ipcMain.on('pty:kill', (_event, sessionId: string, reason?: unknown) => {

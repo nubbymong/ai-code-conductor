@@ -32,6 +32,7 @@ const tab = (cols = 80, rows = 24): string => {
 const passed = (ms: number): void => { now += ms }
 
 beforeEach(() => {
+  now = 1_000_000
   clock = vi.spyOn(Date, 'now').mockImplementation(() => now)
 })
 afterEach(() => {
