@@ -147,6 +147,8 @@ describe('Settings, Terminal: only an assistant in use that is not reached bring
     expect(lines(card)).toHaveLength(0)
     await act(async () => { inUse(true, true) })
     expect(lines(card)).toHaveLength(SWITCHES.length)
+    await act(async () => { inUse(true, false) })
+    expect(lines(card)).toHaveLength(0)
   })
 })
 
