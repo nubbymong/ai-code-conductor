@@ -311,7 +311,7 @@ describe('the cards, the onboarding pages, the README and the user guide (beta.3
   it('the Settings card says Advanced counts the freezes, and Slow', () => {
     const s = card('settings')
     // Moved (STAT40, 2.1.3-beta.40): on every build, and Slow replaces the Froze toast. (Services v2: the week's line.)
-    expect(s).toContain('Advanced ends with **This week**, how many freezes and for how long, and a freeze that is slow now makes the part say **Slow**')
+    expect(s).toContain('Advanced ends This computer\'s card with **This week**, how many freezes and for how long, and a freeze that is slow now makes the part say **Slow**')
     expect(s).not.toContain('**Froze**')
   })
 

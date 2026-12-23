@@ -366,7 +366,7 @@ describe('pass 2: the Services overlay v3', () => {
   it('the known issues say No report, the empty chart and the two minutes, each with its workaround', () => {
     expect(knowledge).toContain('a session helper from before this version (earlier than 0.3.0) sends no report')
     expect(knowledge).toContain('Workaround: restart that tab; it starts on this version\'s helper, which reports.')
-    expect(knowledge).toContain('shows an empty chart when its card is open, because it reports one reading a minute. Workaround: wait a minute')
+    expect(knowledge).toContain('shows an empty chart, because it reports one reading a minute. Workaround: wait a minute')
     expect(knowledge).toContain('reads reconnecting for about two minutes before it reads unreachable')
     expect(knowledge).toContain('Workaround: choose Reconnect in its card\'s menu, which checks the machine at once.')
   })
@@ -381,13 +381,13 @@ describe('pass 2: the Services overlay v3', () => {
     expect(tip).toContain('A card\'s menu has **Open machine**')
     expect(tip).toContain('**Simple** or **Advanced** stays as you left it')
     expect(tips).not.toMatch(/Services panel|Services Panel/)
-    expect(card('settings')).toContain('and a card for the session helper on every machine, with **Open machine** in its menu.')
+    expect(card('settings')).toContain('and one card for each machine, with everything that runs there and **Open machine** in its menu.')
     // Moved (STAT40, 2.1.3-beta.40): the Settings card says the title bar's unreachable-machine part, not an amber dot.
     expect(card('settings')).toContain('A machine you added that is unreachable shows in the title bar, with **Reconnect**, only while a tab is open on it')
     expect(card('settings')).not.toContain('Its dot turns amber')
     expect(card('settings')).not.toContain('session helper) with its real state')
     // 2.1.3-beta.33 (the surface sweep's review): Services is named the one way everywhere, a part of the title bar's first group.
-    expect(card('machines')).toContain('Title bar -> Services (first group) -> Session helpers')
+    expect(card('machines')).toContain('Title bar -> Services (first group) -> the machine\'s card')
   })
 
   it('the user guide and the README say the overlay', () => {
@@ -403,7 +403,8 @@ describe('pass 2: the Services overlay v3', () => {
     expect(g).not.toContain('with its one action')
     const r = read('README.md')
     // Moved (STAT40, 2.1.3-beta.40): the README says the title bar's lost-machine part, not an amber dot.
-    expect(r).toContain('and a card for the session helper on every machine, with its sessions, CPU and memory as that helper reports them. A machine you added that is unreachable shows in the title bar, with its session, only while a tab is open on it or a session you left running waits for it.')
+    // Moved (2.1.3-beta.43, #850): one card for each machine, so the README says what a machine's card holds.
+    expect(r).toContain('on every other machine its session helper and its sessions. A machine you added that is unreachable shows in the title bar, with its session, only while a tab is open on it or a session you left running waits for it.')
     expect(r).not.toContain('has a card for each background service')
   })
 })
