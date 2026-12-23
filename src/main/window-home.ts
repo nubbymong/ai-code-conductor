@@ -323,6 +323,8 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
     if (!home) { done('the screens settled'); arm('hold', HOME_HOLD_MS, hold); return }
     const display = findHome(displays, home.display)
     if (!display) return goAway()
+    // Its screen is here: an input from while it was gone measures nothing later.
+    firstInputAt = null
     // A screen of the same shape elsewhere takes home with it.
     if (sameShape(display, home.display)) home = { ...home, bounds: placeOn(home, display), display }
     if (!deps.places) return done('the screens settled')
