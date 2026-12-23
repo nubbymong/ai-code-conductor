@@ -48,9 +48,11 @@ export function useStatuslineSubscription(sessionId: string) {
       // #881: the level Persistent goes back to is one conversation's. On another (/resume), what the last one held goes.
       if (data.conversationId) {
         updates.levelConversation = data.conversationId
-        if (prior?.levelConversation && prior.levelConversation !== data.conversationId) {
+        // Also the first one named, where its record gives a level of its own: a resumed one, whatever the footer showed.
+        const other = prior?.levelConversation ? prior.levelConversation !== data.conversationId : !!data.reasoningEffortBefore && data.reasoningEffortBefore !== prior?.codexFooter?.before
+        if (other) {
           updates.reasoningEffortBefore = undefined
-          if (prior.codexFooter) updates.codexFooter = { ...prior.codexFooter, before: undefined }
+          if (prior?.codexFooter) updates.codexFooter = { ...prior.codexFooter, before: undefined }
         }
       }
       if (data.reasoningEffortBefore) updates.reasoningEffortBefore = data.reasoningEffortBefore
