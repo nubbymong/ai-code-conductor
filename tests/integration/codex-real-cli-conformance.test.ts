@@ -129,7 +129,7 @@ import type { HookEvent } from '../../src/shared/hook-types'
 import { createToolStandIn, type ToolStandInEvent } from './codex-tool-stand-in'
 import { askCodexMxcInBackground } from '../../src/main/providers/codex/index'
 import { codexMxcReadingFor } from '../../src/main/providers/codex/discovery'
-import { CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
+import { CODEX_HOLDS_QUESTIONS_MIN_VERSION, CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
 import { submitToCodexComposer, needsBracketedPaste, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, type ComposerSubmitDeps, type ComposerSubmitResult } from '../../src/main/providers/codex/composer-submit'
 import { pasteClipboardIntoCodexComposer } from '../../src/main/providers/codex/session-screen'
 import { codexImagePasteKey } from '../../src/main/providers/codex/clipboard-paste'
@@ -1731,8 +1731,14 @@ const turnStandIn = createModelStandIn as unknown as (o: { onEvent: (e: TurnEven
  *  the keys until such a question shows would be a write the app's own clock
  *  never makes. */
 const TURN_KEY_LAG_MS = 400
-/** Where Codex reads a paste as keys (Windows), only a text with no digit, line break or tab goes while a turn runs. */
-const goesInTurn = (text: string): boolean => process.platform !== 'win32' || !/[0-9\n\r\t]/.test(text)
+/** Where Codex reads a paste as keys (Windows) and does not yet hold a question back, only a text with no digit, line
+ *  break or tab goes while a turn runs. */
+const goesInTurn = (text: string): boolean => process.platform !== 'win32' || codexVersionAtLeast(VERSION, CODEX_HOLDS_QUESTIONS_MIN_VERSION) || !/[0-9\n\r\t]/.test(text)
+/** A text with digits and a line break, where it may go into a turn; else plain words. */
+const keyed = (): string => {
+  const text = `carry on 1 2 3${LF}please`
+  return goesInTurn(text) ? text : 'carry on please'
+}
 describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} ${VERSION || '?'})`, () => {
   const events: TurnEvent[] = []
   const readings: Array<Record<string, unknown>> = []
@@ -1864,6 +1870,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     sleep,
     // As the app has them for a session on this system.
     textReadsAsKeys: process.platform === 'win32',
+    startedVersion: () => VERSION,
     // Where the door gives a text up, the rows it saw then are read into the log.
     log: (msg) => {
       note(`turn door: ${msg}`)
@@ -1959,7 +1966,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
   /** Exactly `n` characters. */
   const letters = (n: number) => 'abcdefghij '.repeat(Math.ceil(n / 11)).slice(0, n - 1) + 'z'
   it.each([
-    ['three lines', 'three', `the first line of it${LF}and its second${LF}and its third`],
+    ['three lines', 'three', `the first line of it, 1${LF}and its second, 2${LF}and its third: 3`],
     ['1,200 characters', 'twelve', letters(1_200)],
     ['8,000 characters', 'eight', letters(8_000)],
   ])('(b) %s typed into a held turn arrive once', (name, key, text) => withTui(async (tui) => {
@@ -2139,7 +2146,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     let writes = 0
     let queue: Promise<void> = Promise.resolve()
     const since = Date.now()
-    const result = await take(tui, 'carry on please', { stillWanted: () => Date.now() - since < 20_000 }, {
+    const result = await take(tui, keyed(), { stillWanted: () => Date.now() - since < 20_000 }, {
       write: (d) => {
         const n = writes++
         queue = queue.then(async () => { if (n === 1) await ask(); tui.write(d) })
@@ -2259,7 +2266,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     let shownAtKeys: boolean | null = null
     let queue: Promise<void> = Promise.resolve()
     const started = Date.now()
-    const result = await take(tui, 'carry on please', { stillWanted: () => Date.now() - started < 40_000 }, {
+    const result = await take(tui, kind === 'command' ? keyed() : 'carry on please', { stillWanted: () => Date.now() - started < 40_000 }, {
       write: (d) => {
         const n = writes++
         queue = queue.then(async () => {
@@ -2394,7 +2401,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     }
     try {
       await setGoal(tui, '(j) at work', run, footer)
-      await saysInTurn(tui, '(j) at work', 'carry on please and keep it short')
+      await saysInTurn(tui, '(j) at work', `carry on please,${LF}keep it to 2 lines`)
       await pickLevel(tui, '(j) at work', 'high', footer)
       await pickPermissions(tui, '(j) at work', ':workspace')
 
@@ -2423,7 +2430,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
 
       await line(tui, '(j) resumed', '/goal resume', () => stand!.held(run))
       await pickLevel(tui, '(j) resumed', 'medium', footer)
-      await saysInTurn(tui, '(j) resumed', 'resumed and carrying on')
+      await saysInTurn(tui, '(j) resumed', `resumed,${LF}carrying on 3 times`)
       await line(tui, '(j) paused again', '/goal pause', () => footHas(tui, /Goal paused/))
       await letEnd()
 
@@ -2492,7 +2499,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
       await press(first, '(k) on again', 'persistent', '/persistent', 'persistent')
       await turn(first, 'p11 probe say-persist-2 go')
       await held(first, 'hold-persist-1')
-      await saysInTurn(first, '(k) persistent', 'carry on while it runs')
+      await saysInTurn(first, '(k) persistent', `carry on 4${LF}while it runs`)
       stand!.release('hold-persist-1')
       expect(await first.ready(60_000), 'the turn ends').toBe(true)
     } finally {
