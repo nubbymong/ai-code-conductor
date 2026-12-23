@@ -2909,7 +2909,10 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
   }
 
   /** Codex in the work folder with the recording hooks, at its ready composer
-   *  (the screens before it answered). */
+   *  (the screens before it answered). Its review of the hooks is owed at every
+   *  start, as writeConfig leaves no trust record, and it can come up after the
+   *  composer is ready and cover it (CI run 51395443022): so no start counts
+   *  as ready before the review was answered. */
   async function startCodex(more: string[]): Promise<void> {
     started = false
     exited = null
@@ -2936,16 +2939,21 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
       write(keys)
       return true
     }
+    /** Enter has gone on the review's Trust all. */
+    let trusted = false
     while (Date.now() < end && exited === null) {
       await sleep(300)
       await settled()
       const text = screen().map((l) => l.text).join('\n')
       // Codex's review of the app's hooks: its second option, Trust all and continue.
-      if (/Hooks need review/.test(text)) { if (answer('hooks', /^\s*[\u203a\u00bb>]\s*2[.)]\s*Trust all/m.test(text) ? '\r' : '\u001b[B')) { await sleep(1_200); continue } }
+      if (/Hooks need review/.test(text)) {
+        const onTrustAll = /^\s*[\u203a\u00bb>]\s*2[.)]\s*Trust all/m.test(text)
+        if (answer('hooks', onTrustAll ? '\r' : '\u001b[B')) { trusted ||= onTrustAll; await sleep(1_200); continue }
+      }
       if (/Use existing model/i.test(text)) { if (answer('offer', /^\s*[\u203a\u00bb>]\s*\d[.)]\s*Use existing model/im.test(text) ? '\r' : '\u001b[B')) { await sleep(1_200); continue } }
       if (/trust the contents|allow Codex to work in this folder|Do you trust|Trust this folder/i.test(text)) { if (answer('trust', '\r')) { await sleep(1_200); continue } }
       if (/[Pp]ress [Ee]nter to continue/.test(text)) { if (answer('enter', '\r')) { await sleep(1_200); continue } }
-      if (await ready(1_000)) { started = true; break }
+      if (trusted && await ready(1_000)) { started = true; break }
     }
     note(`tools start: ${started ? 'the composer is ready' : `no ready composer (exit ${exited ?? 'none'})`}; answered ${JSON.stringify(Object.fromEntries(answered))}`)
     if (!started) note(`tools screen: ${JSON.stringify(rowsShown())}`)
