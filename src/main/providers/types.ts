@@ -192,8 +192,7 @@ export interface HeldToolLaunch {
  *  entries for this session (the built-in tools are off, or the server was not
  *  started when it was built). `unsafe-path`: a path the relay needs cannot
  *  ride the launch exactly. `cmd-line`: the launch is a cmd.exe line, or
- *  hands its arguments to one, and the relay's cannot pass that line's
- *  quoting rule. */
+ *  hands its arguments to one, which the relay's never go on. */
 export type HeldToolLaunchAnswer =
   | { args: string[] | string }
   | { refused: 'no-tools' | 'unsafe-path' | 'cmd-line' }

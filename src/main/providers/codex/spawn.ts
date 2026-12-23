@@ -581,10 +581,6 @@ const CMD_EXE_NETWORK_FOLDER_RE = /^[\\/]{2}/
  *  npm or pnpm install is not one (codex-start.ts). */
 export const CODEX_NETWORK_FOLDER_REFUSAL = 'Cannot start Codex in a network folder through this codex.cmd or codex.bat: open the folder from a mapped drive letter, or install the standalone Codex.'
 
-/** cmd.exe takes a command line under this many characters (its documented
- *  limit is 8,191 including the terminator). */
-export const CMD_EXE_LINE_MAX = 8_191
-
 /** Refuses, with the reason, a launch that would start a batch launcher
  *  through cmd.exe in a folder cmd.exe cannot start in. */
 function refuseCmdExeNetworkFolder(viaCmdExe: boolean, folder: string | undefined): void {
