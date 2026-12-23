@@ -2343,13 +2343,17 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     expect(requests[0].userTexts!.filter((t) => t === text), `${name}: whole`).toHaveLength(1)
     expect(tui.turnContexts().length, `${name}: the same turn`).toBe(turns)
   }
+  /** What to read when a step did not happen: the rows drawn and what the stand-in saw last. */
+  const sawLast = (tui: Tui) => ({ rows: lastRows(tui), events: events.slice(-6).map((e) => ({ ev: e.ev, kind: e.kind, run: e.run, tools: e.toolNames })) })
   /** A goal, set as 0.179.0 sets one where it offers Persistent: bare /goal, the task as a message, and the model's own create_goal call. */
   async function setGoal(tui: Tui, name: string, run: string, footer: Footer): Promise<void> {
     await line(tui, name, '/goal', () => footer(tui)?.level === 'persistent')
     await says(tui, name, `p11 probe ${run} keep the notes short`)
-    expect(await until(() => stand!.held(run), 30_000), `${name}: the task's turn is held`).toBe(true)
-    expect(stand!.release(run, 'goal'), `${name}: create_goal is offered`).toBe(true)
-    expect(await until(() => stand!.held(run), 30_000), `${name}: the goal's turn is held`).toBe(true)
+    const task = await until(() => stand!.held(run), 30_000)
+    const called = task && stand!.release(run, 'goal')
+    const going = called && await until(() => stand!.held(run), 30_000)
+    if (!going) record({ case: `${name}: no goal turn`, task, called, ...sawLast(tui) })
+    expect({ task, called, going }, `${name}: the task's turn, the create_goal call, the goal's turn`).toEqual({ task: true, called: true, going: true })
     const marked = await until(() => footHas(tui, /Pursuing goal/), 30_000)
     record({ case: `${name}: a goal set`, marked, rows: lastRows(tui) })
     expect(marked, `${name}: the goal's mark under the footer`).toBe(true)
@@ -2453,7 +2457,9 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     }
     const turn = async (tui: Tui, text: string) => {
       expect(await submitToCodexComposer(text, depsOf(tui), { readyWaitMs: 30_000 })).toEqual({ delivered: true })
-      expect(await until(() => carrying(text).length > 0, 30_000), 'the turn reaches the model').toBe(true)
+      const came = await until(() => carrying(text).length > 0, 30_000)
+      if (!came) record({ case: `(k) no turn: ${text}`, ...sawLast(tui) })
+      expect(came, 'the turn reaches the model').toBe(true)
       expect(await tui.ready(60_000), 'the turn ends').toBe(true)
     }
     const first = await launch(dirs.work, ['-m', model.id])
