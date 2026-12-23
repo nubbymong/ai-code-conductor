@@ -344,7 +344,7 @@ describe('a tab through the session helper: its pills say what they read (text s
     mapped()
     render(sshNoIdentity({ accountEmail: 'remote@x.com' }))
     await settle()
-    expect(title('ssh-connection-pill')).toBe('Remote session over SSH through the session helper on its machine: a dropped connection comes back within two minutes with what you missed; closing the tab ends it.')
+    expect(title('ssh-connection-pill')).toBe('Remote session over SSH through the session helper on its machine: a dropped connection comes back within about 95 seconds with what you missed; closing the tab ends it.')
     expect(title('session-pill-account')).toBe("Remote Claude account: remote@x.com (the account Claude Code's config names on the remote host)")
     expect(title('session-pill-claudeai')).toBe('claude.ai web session for this account on this computer')
     // 2.1.3-beta.42 (PARI42 PR 5, D7): Claude Code's part is the machine's own read, and no machine of this computer's is read here.

@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-22T23:11:37.418Z",
-  "head": "e8eb27b8f89b9504af3d1802785f3b16d65ff393",
-  "tree": "f17eabfc8019ce3effbe927a88247c0d4843dfb3",
-  "scannedWorkingTree": true,
+  "generatedAt": "2026-12-22T23:47:26.973Z",
+  "head": "c59d9b38928d7e96693a0e64a053defb77de56d6",
+  "tree": "77b50481612123f4da27a691a9cdc7f6d00948c8",
+  "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6237,
-  "excludedFileCount": 1149,
-  "scannedFileCount": 5088,
+  "trackedFileCount": 6241,
+  "excludedFileCount": 1151,
+  "scannedFileCount": 5090,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1375,
-  "pathDigest": "8a48cc7838965d7f599516dcec89ef200d2aae354025ff4dfc1f68bc1386ebe9",
+  "matchedPathCount": 1378,
+  "pathDigest": "31a22fdf13379946cc47b5df6e32a325054f1e151fa0d85566589822f9f939ba",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -177,7 +177,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 84
+      "lineCount": 85
     },
     {
       "path": "README.md",
@@ -206,7 +206,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 245
+      "lineCount": 257
     },
     {
       "path": "docs/dev-alongside-prod.md",
@@ -271,6 +271,13 @@
         "P12"
       ],
       "lineCount": 154
+    },
+    {
+      "path": "helper/Cargo.toml",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 3
     },
     {
       "path": "helper/README.md",
@@ -4005,14 +4012,14 @@
         "P11",
         "P12"
       ],
-      "lineCount": 326
+      "lineCount": 344
     },
     {
       "path": "src/renderer/training-steps.ts",
       "predicates": [
         "P11"
       ],
-      "lineCount": 128
+      "lineCount": 129
     },
     {
       "path": "src/renderer/types/electron.d.ts",
@@ -4149,7 +4156,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 319
+      "lineCount": 323
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -6754,7 +6761,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 180
+      "lineCount": 177
     },
     {
       "path": "tests/unit/main/launch-bindings.test.ts",
@@ -7658,6 +7665,13 @@
         "P13"
       ],
       "lineCount": 17
+    },
+    {
+      "path": "tests/unit/native/tk-db-price-names.native.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 3
     },
     {
       "path": "tests/unit/native/tk-db-schema.native.test.ts",
@@ -8660,7 +8674,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 4
+      "lineCount": 3
     },
     {
       "path": "tests/unit/remote-helper/restart-program.test.ts",
@@ -9273,7 +9287,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 156
+      "lineCount": 158
     },
     {
       "path": "tests/unit/renderer/commandbar-focus-handoff.test.tsx",
@@ -10278,7 +10292,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 36
+      "lineCount": 38
     },
     {
       "path": "tests/unit/renderer/titlebar-provider-status.test.tsx",
@@ -10701,7 +10715,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 819,
+      "lineCount": 821,
       "truncated": true
     },
     {
@@ -10782,6 +10796,15 @@
         "P13"
       ],
       "lineCount": 357
+    },
+    {
+      "path": "tests/unit/shared/codex-settings-words.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P13"
+      ],
+      "lineCount": 30
     },
     {
       "path": "tests/unit/shared/codex-text-typed-wrap.test.ts",

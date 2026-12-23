@@ -1006,7 +1006,7 @@ describe('the P4.11 review: images, privacy and the first-launch session', () =>
 
   it('privacy: when the staged skills are written and removed, in a managed account\'s folder and in your own (question 5, answered C)', () => {
     const p = read('PRIVACY.md').replace(/\s+/g, ' ')
-    expect(p).toMatch(/Last updated: 4 October 2026/)
+    expect(p).toMatch(/Last updated: 22 December 2026/)
     expect(p).toMatch(/while the built-in tools are on, whichever of them are on, and removes them at that account's next launch with the built-in tools off/)
     expect(p).not.toMatch(/while the matching built-in tool is on/)
     expect(p).toMatch(/In either folder it rewrites or removes only the skill folders it marked as its own, never through a link, and never a skill of yours with the same name\./)
@@ -1995,7 +1995,9 @@ describe('surfaces for the Codex review fix and the last 2.1.1-beta.3 text', () 
 
   it('the Feature Guide says your own Codex instructions go before every run on an added account (#866)', () => {
     const codex = body('codex')
-    expect(codex).toContain("Before every Codex run on such an account (a session, an agent, a code review, Sentinel's analysis or an Insights report), the app copies your AGENTS.md")
+    expect(codex).toContain("Before every Codex run on such an account (a session, a code review, Sentinel's analysis or an Insights report), the app copies your AGENTS.md")
+    // Cloud agents is retired: no Codex agent starts, so no surface says one does.
+    for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toMatch(/Codex agents|a session, an agent|session or agent/)
     expect(codex).toContain("So each of these runs follows your instructions, as it does on your own sign-in. It follows your file at the account's next run and goes when you remove yours.")
     // A copy put there by hand is followed from then on: the guide and the changelog line both say so.
     const clause = 'says the same as yours follows yours from then on, and goes when yours goes.'
@@ -2386,15 +2388,15 @@ it('a known issue names a FreeBSD host and a 32-bit Arm Linux machine, what Add 
   expect(issue).toContain('a Terminal only config on This computer and set its Command (More, Startup) to ssh user@host')
 })
 
-// The saved configs paragraph and the training card say what a dropped link does: the away clock's two minutes, then Persistent.
+// The saved configs paragraph and the training card say what a dropped link does: the app's own tries (about 95 seconds, the release notes' words), or Persistent.
 it('a session on a machine is not said to end when the connection drops unless Persistent is on', () => {
   const sessions = APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'sessions')!.body
   expect(sessions).not.toContain('ends when the connection drops, unless Persistent is on')
-  expect(sessions).toContain('A session on a machine comes back by itself when a dropped connection returns within two minutes, and ends after that, or when you close its tab or quit; with Persistent on in the Session behaviour group the machine keeps it until you end it. A machine that cannot keep sessions')
+  expect(sessions).toContain('A session on a machine comes back by itself when a dropped connection returns within about 95 seconds, and ends after that, or when you close its tab or quit; with Persistent on in the Session behaviour group the machine keeps it until you end it, and the app goes on trying the machine however long the link is down. A machine that cannot keep sessions')
   expect(sessions).toContain('ends one when the connection drops, Persistent or not.')
   const card = trainingSteps.find((x) => x.id === 'session-options')!.summary
   expect(card).not.toContain('survives a dropped link')
-  expect(card).toContain('a remote session comes back when a dropped link returns within two minutes, and with **Persistent** on a machine that can keep sessions holds it until you end it')
+  expect(card).toContain('with **Persistent** on, a machine that can keep sessions holds it until you end it, and the app goes on trying the machine after a dropped link; without it, the session comes back when the link returns within about 95 seconds')
 })
 
 // A Restart under tmux whose End the machine did not answer leaves the old session on the machine; the known issue says so and how to end it.
@@ -5112,7 +5114,7 @@ describe('the 2.1.3-beta.38 Codex credits, refresh and Pick a conversation text 
   })
 
   it('a known issue gives the workaround for a remote session\'s credits', () => {
-    expect(issue('A Codex session on another machine does not show the account\'s credits on its status line')).toBe("A Codex session on another machine does not show the account's credits on its status line when it was started by a session helper older than 2.1.3-beta.42's, nor its lines changed and duration. Workaround: Restart the tab; for an account of this computer, its line on the Accounts page shows its credits too.")
+    expect(issue('A session a machine kept from an earlier version shows no copy of its usage limits')).toBe("A session a machine kept from an earlier version shows no copy of its usage limits until it is restarted: a Codex session on another machine that a session helper older than 2.1.3-beta.42's started shows no limits by name, credits, lines changed or duration, and a Claude Code one on an account this computer does not hold shows no weekly limit by model or extra usage. Workaround: Restart the tab; for an account of this computer, its line on the Accounts page shows its credits too.")
   })
 
   it('the tip, the cards, the onboarding pages, the user guide and the README say the warning\'s Pick a conversation', () => {

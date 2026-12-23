@@ -157,7 +157,8 @@ describe('the surfaces beside it', () => {
     expect(t.variants.primary.shortText.length).toBeLessThan(60)
     expect(t.variants.primary.body).toContain('Turn on **Remote Login** on the Mac')
     expect(t.variants.primary.body).toContain('`export PATH="$HOME/.local/bin:$PATH"` to `.zprofile`')
-    expect(t.variants.primary.body).toContain('Image paste and code reviews are not available on a Mac yet')
+    // 2.1.3-beta.42: a Mac you added takes pictures; code reviews are still not offered there.
+    expect(t.variants.primary.body).toContain('Image paste and Snap work there while someone is signed in at the Mac\'s own screen. Code reviews are not available on a Mac yet')
     const tour = trainingSteps.find((s) => s.id === 'machines')!.highlights.join('\n')
     // 2.1.3-beta.30 (plan section 7, L9): the Windows machines you added are listed beside them.
     expect(tour).toContain('the Macs and the Windows machines (x86-64 or arm64) you added')

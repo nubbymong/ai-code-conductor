@@ -16,6 +16,4 @@ merged tree.
   sent within its wait past one lone spinner frame.
 - With the merge: a screen that gives no reading while a question waits is read
   ten times at most until the next key or event, as one that says neither is.
-- Still owed at the cut: the helper's version, which the protocol page calls
-  0.5.0.
 - README, tips and the guided tour need nothing: the lanes' own words stand.

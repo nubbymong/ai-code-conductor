@@ -545,7 +545,10 @@ describe('7. a turn that ends on one lone frame', () => {
     Object.defineProperty(process, 'platform', { value: system, configurable: true })
     try {
       const codex = ended()
+      // The door does not count a turn's time in its wait, so the 5 s of the name are held here, on the clock.
+      const began = performance.now()
       expect(await screen.submitCodexText(SID, text, { readyWaitMs: 5_000, whileWorking: 'take' })).toMatchObject({ delivered: true })
+      expect(performance.now() - began).toBeLessThan(5_000)
       expect(codex.sent).toEqual(system === 'win32' ? [text, '\r'] : inTurn(text))
       expect(codex.submitted).toEqual([text])
       expect(infos().filter((l) => l.includes('the wait for a ready prompt gave up'))).toEqual([])

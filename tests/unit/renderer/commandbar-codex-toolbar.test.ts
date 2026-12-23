@@ -647,6 +647,14 @@ describe('the Codex Model and Effort controls on a live session (P3.8 round 1)',
     expect(hint('standard')).toBe('Workspace writes, prompts on tool use')
   })
 
+  // #856: Auto never asks, so Codex refuses a tool it would have to ask for: the hint says so where the choice is made.
+  it("Auto's hint says most of the app's own tools are refused, and no other choice's does", async () => {
+    const { getRendererProvider } = await import('../../../src/renderer/providers/core')
+    const rows = getRendererProvider('codex').configForm!.permissions
+    expect(rows.find((p) => p.value === 'auto')!.hint).toBe("Workspace writes, no prompts. Most of the app's own tools are refused")
+    expect(rows.filter((p) => /tools are refused/.test(p.hint ?? '')).map((p) => p.value)).toEqual(['auto'])
+  })
+
   it("on 'default', a tab the app gave full access says the conversation restarts as Standard", () => {
     mockSessions = [liveCodex({ launchedCodexPreset: 'unrestricted', fullAccessGiven: true, codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' } })]
     show()

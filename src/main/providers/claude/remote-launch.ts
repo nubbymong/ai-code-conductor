@@ -371,8 +371,8 @@ export function hooksOfSettingsText(text: string | null): Record<string, unknown
 /** The session's settings file: the host user's own settings (the `home`
  *  read, ~/.claude/settings.json) less mcpServers (the usual SSH setup, deleted
  *  in 2.1.3-beta.40, copied them the same way), then over them the status line, the helper's status mode, and the hooks,
- *  the host's own (in `reads`' order) then the helper's hook mode for the events
- *  events, identical entries dropped. Claude Code reads some keys differently
+ *  the host's own (in `reads`' order) then the helper's hook mode for the events,
+ *  identical entries dropped. Claude Code reads some keys differently
  *  by source: a top-level effortLevel in the user's own settings is a
  *  legacy effort it applies to some models only, while in a --settings file it
  *  is the session's effort (2.1.3-beta.18 fix round, item 2: without the copy
