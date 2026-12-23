@@ -78,6 +78,7 @@ import type { LifecycleCore, LifecycleTakeOver, ProviderLifecycle, SessionProvid
 import { getGateway } from '../hooks'
 import { removeLocalSessionSettings, removeLocalSessionMcpConfig, removeLocalSessionStatusUrl, getLocalSessionStatusUrlPath, writeLocalSessionStatusUrl } from '../hooks/per-session-settings'
 import { forgetSessionTokenFiles, giveBackSessionTokenFiles } from '../hooks/session-token-files'
+import { removeStatusFile, showKeptStatus } from '../session-signals/status-file'
 import { logInfo, logError, logWarn } from '../debug-logger'
 import { readConfig } from '../config-manager'
 import { resolveCwd } from '../path-utils'
@@ -517,6 +518,8 @@ export function takeOverKeptLaunch(b: KeptTakeOverBinding): KeptSessionTakenOver
   // 2.1.3-beta.38: worded by the keep it took over, as the session helper's own take-over line is (manager.ts takeOverKept).
   logInfo(`[pty] ${b.sessionId}: took over the session ${taken.afterCrash ? 'the last run held when it did not quit' : 'the last update kept running'}, with no launch (conversation ${kept.conversation ?? 'none'})`)
   const now = Date.now()
+  // #877: its card as it was, with no click and no new status.
+  void showKeptStatus(b.sessionId, b.win)
   return { ptyProcess: proc, launchCwd, conversation: kept.conversation, profileId, since: kept.at > 0 ? Math.min(kept.at, now) : now }
 }
 
@@ -1053,6 +1056,7 @@ export function removeKeptLaunchFiles(kept: KeptLaunch): void {
   removeLocalSessionSettings(kept.sessionId)
   removeLocalSessionMcpConfig(kept.sessionId)
   removeLocalSessionStatusUrl(kept.sessionId)
+  removeStatusFile(kept.sessionId)
   if (kept.hookFolder) {
     try { tryGetProvider(kept.provider)?.removeSessionHookFolder?.(kept.hookFolder) } catch (err) { logWarn(`[pty] ${kept.sessionId}: the hook folder an update kept could not be removed: ${(err as Error)?.message ?? err}`) }
   }

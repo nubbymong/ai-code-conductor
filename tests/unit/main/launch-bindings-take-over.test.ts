@@ -972,8 +972,9 @@ describe('the card\'s status over an update', () => {
     deliverStatus(data as never, () => win as never)
     setKeptLaunchCheck((id) => id === CLAUDE_SID)
     killPty(CLAUDE_SID, { reason: 'quit' })
-    setKeptLaunchCheck(null)
+    // Its terminal's end is reported while the update is still on, as it is before the app goes.
     for (const p of h.ptys) for (const cb of [...p.exit]) cb({ exitCode: 0 })
+    setKeptLaunchCheck(null)
     sent.length = 0
   }
   /** The new run: the restored tab starts and takes the kept session over. */
@@ -991,6 +992,8 @@ describe('the card\'s status over an update', () => {
     await oldRun(status())
     await takeOver()
     expect(sent).toHaveLength(1)
+    // Read once: nothing of this update is there for a later take-over to show again.
+    expect(fs.existsSync(fileOf(CLAUDE_SID))).toBe(false)
     expect(sent[0]).toMatchObject({ sessionId: CLAUDE_SID, model: 'Opus', contextUsedPercent: 42, rateLimitCurrent: 30, rateLimitCurrentResets: later })
     expect(sent[0].rateLimitsAt as number).toBeGreaterThanOrEqual(from)
     expect(sent[0].rateLimitsAt as number).toBeLessThanOrEqual(Date.now())
@@ -1028,8 +1031,8 @@ describe('the card\'s status over an update', () => {
     await takeOver()
     setKeptLaunchCheck((id) => id === CLAUDE_SID)
     killPty(CLAUDE_SID, { reason: 'quit' })
-    setKeptLaunchCheck(null)
     for (const cb of [...kept!.exit]) cb({ exitCode: 0 })
+    setKeptLaunchCheck(null)
     sent.length = 0
     await takeOver()
     expect(sent).toHaveLength(1)

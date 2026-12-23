@@ -104,10 +104,11 @@ export const RELEASE_ROWS = [
   /** The channel paste queue: stop draining, drop what is pending (P1.5). Held: the queue's maker says so
    *  (session-input/index.ts pasteEnvelope). */
   { row: 'pastes', block: 'cleanup', held: true },
-  /** The status file, so the watcher's poll fan-out stays bounded. */
+  /** The status file, so the watcher's poll fan-out stays bounded. A session an update keeps is not over: its file stays, holding
+   *  its last status for its take-over (session-signals/status-file.ts cleanupStatusFile). */
   {
     row: 'statusFile', block: 'cleanup',
-    fixed: 'the CLI writes the file, not the app: there is no take in the app to hold it at',
+    fixed: 'the CLI writes the file too, and what its release does turns on whether the session is kept: there is no one take to hold it at',
   },
   /** The background context (sub-agent depth, main transcript anchor). Held: each of its four stores says so where
    *  it first takes the tab (background-context.ts). */
