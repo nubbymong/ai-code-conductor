@@ -293,7 +293,9 @@ describe('every way Codex is installed on Windows, every kind of start: the laun
     })
 
     async function held(id: string, b: ReturnType<typeof built>): Promise<FakeHolder> {
-      spawnAgentPty({ sessionId: id, kind: 'codex' }, b.cmd, b.commandLine ?? b.args, { name: 'xterm-256color', cols: 120, rows: 30, cwd: dir, env: b.env, useConpty: true })
+      // A Windows folder on every system: the manager is built for Windows and
+      // takes no other (the temp folder is one only on Windows).
+      spawnAgentPty({ sessionId: id, kind: 'codex' }, b.cmd, b.commandLine ?? b.args, { name: 'xterm-256color', cols: 120, rows: 30, cwd: `${ROOT}\\work`, env: b.env, useConpty: true })
       const sid = heldAgentSessionId(id, 'codex')
       await until(() => !!helper.holders.get(sid)?.attached, 'the session to attach')
       await until(() => logs.some((l) => l.startsWith(`[session-helper] ${id}: its Conductor tools`)), 'the tools line')
