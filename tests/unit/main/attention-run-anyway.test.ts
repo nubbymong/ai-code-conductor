@@ -201,10 +201,28 @@ describe('what ends it', () => {
     expect(s.marked()).toBe(false)
   })
 
-  it('a prompt the CLI makes itself (a task reporting back) leaves it, and what was refused', async () => {
+  it('the user\'s own prompt that opens with a tag ends it at once, and what was refused with it', async () => {
     const s = session()
     await blockedTurn(s)
-    s.send(ev('UserPromptSubmit', { prompt: '<task-notification><task-id>t1</task-id></task-notification>' }))
+    s.send(ev('UserPromptSubmit', { prompt: '<div> why does this not close?' }))
+    expect(s.marked()).toBe(false)
+    await later()
+    const n = s.reads()
+    s.send(ev('Stop'))
+    for (let i = 0; i < 4; i++) await drawn()
+    expect(s.reads()).toBe(n)
+    expect(s.marked()).toBe(false)
+  })
+
+  it.each([
+    ['a task reporting back', '<task-notification><task-id>t1</task-id></task-notification>'],
+    ['an agent\'s message', '<agent-message from="first-check">done</agent-message>'],
+    ['a teammate\'s message', '<teammate-message teammate_id="t1">done</teammate-message>'],
+    ['a task\'s report under a reminder', '<system-reminder>x</system-reminder>\n<task-notification></task-notification>'],
+  ])('a prompt the CLI makes itself (%s) leaves it, and what was refused', async (_how, prompt) => {
+    const s = session()
+    await blockedTurn(s)
+    s.send(ev('UserPromptSubmit', { prompt }))
     await later()
     expect(s.marked()).toBe(true)
     expect(s.changes(), 'no flicker').toEqual([true])
