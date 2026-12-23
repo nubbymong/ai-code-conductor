@@ -308,7 +308,12 @@ describe('a goal in a request that lists code mode\'s exec and no create_goal', 
 
   it('takes only a developer message that adds that very tool', async () => {
     const { stand, url } = await start(true)
-    const others = [added('goals__get_goal'), { type: 'message', role: 'developer', content: [{ type: 'input_text', text: 'Use goals__create_goal when asked.' }] }, { ...added('goals__create_goal'), role: 'user' }]
+    const developer = (text: string) => ({ type: 'message', role: 'developer', content: [{ type: 'input_text', text }] })
+    const others = [
+      added('goals__get_goal'), developer('Use goals__create_goal when asked.'), { ...added('goals__create_goal'), role: 'user' },
+      // Each rule on its own: a mere mention under the heading, and the tool's own entry with no such heading.
+      developer('## Namespace: functions\nUse goals__create_goal when asked.\n'), developer('### `goals__create_goal`\nSets a goal.\n'),
+    ]
     for (const [n, extra] of others.entries()) {
       const turn = collect(await withAdded(url, `hold-goal-${n + 1}`, extra))
       await until(() => turn.text().includes('response.created'))
