@@ -218,7 +218,7 @@
   "src/main/login-shell.ts :: execFile(run.file": {
    "count": 1,
    "how": "not-windows",
-   "reason": "macOS and Linux only: a login shell asked, with a fixed command, for the PATH it builds (one outside the sh family) or where a program is (a sh-family one, findInLoginShell)."
+   "reason": "macOS and Linux only: a login shell asked, with a fixed command, for the PATH it builds (one outside the sh family) or where a program is (a sh-family one, findInLoginShell; one outside it, its own `which` for codex or node, findProgramForLoginShell, off the main thread)."
   },
   "src/main/login-shell.ts :: spawn(file": {
    "count": 1,
@@ -289,11 +289,6 @@
    "count": 2,
    "how": "system-folder",
    "reason": "taskkill.exe by its full path under an absolute SystemRoot, run there; with none, the process is signalled directly."
-  },
-  "src/main/providers/codex/spawn.ts :: execFile(run.file": {
-   "count": 1,
-   "how": "not-windows",
-   "reason": "macOS and Linux only (reached only from the non-Windows branches): a login shell outside the sh family, started itself with an argument list (login-shell.ts loginShellRun), asked with its own `which` where codex or node is, off the main thread; the answers are kept and no launch asks the shell in place. A sh-family shell is asked by login-shell.ts findInLoginShell."
   },
   "src/main/registry.ts :: execFileSync(systemTool('reg.exe')": {
    "count": 1,

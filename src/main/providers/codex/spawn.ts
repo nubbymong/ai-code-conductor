@@ -2,7 +2,6 @@ import * as os from 'os'
 import { z } from 'zod'
 import * as fs from 'fs'
 import * as path from 'path'
-import { execFile } from 'child_process'
 import { getResourcesDirectory, getDataDirectory } from '../../ipc/setup-handlers'
 import type { SpawnOptions, ProviderSpawnCommand, PickFolderIdentity } from '../types'
 import { getConductorMcpPort, issueMcpSessionToken } from '../../conductor-mcp-server'
@@ -26,7 +25,7 @@ export { codexWindowsSandboxChoice, codexWindowsSandboxArgs } from './session-fl
 import { logInfo, logWarn } from '../../debug-logger'
 import { isPlainScriptFile, isRealScriptFolder, deployFailedThisRun } from '../../script-deploy'
 import { checkDeployedScript, scriptFolderRefusal } from '../../script-folders'
-import { defaultLoginShell, findInLoginShell, findOnPosixPath, findOnPosixPathAsync, isShFamilyShell, keptLoginShellPath, loginShellPathAsync, loginShellRun } from '../../login-shell'
+import { defaultLoginShell, findOnPosixPath, findProgramForLoginShell } from '../../login-shell'
 import { oneFileCannotBeRead, pathWalkDeadline, sharedFileLook, type PathWalkDeadline } from '../../windows-programs'
 
 /** The two forms a Codex install puts on PATH on Windows: `listed`, the ones
@@ -180,37 +179,6 @@ function codexLookupShell(lookup: { platform?: NodeJS.Platform; env?: Readonly<R
   return { file: defaultLoginShell(env, lookup.platform ?? os.platform()), env }
 }
 
-/** What a login shell outside the sh family names for `program` with its own
- *  `which`: the last line that is an absolute path, or null. Rejects when the
- *  shell cannot be started at all. */
-function whichInLoginShell(shell: string, env: NodeJS.ProcessEnv, program: string): Promise<string | null> {
-  return new Promise((resolve) => {
-    const run = loginShellRun(shell, `which ${program}`, env)
-    const child = execFile(run.file, run.args, { cwd: run.cwd, env: run.env, encoding: 'utf-8', timeout: 8000, windowsHide: true }, (err, stdout) => {
-      let named: string | undefined
-      try { named = err ? undefined : String(stdout ?? '').trim().split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith('/')).pop() } catch { /* no answer */ }
-      resolve(named ?? null)
-    })
-    try { child?.stdin?.end() } catch { /* already closed */ }
-  })
-}
-
-/** macOS and Linux: codex for the login shell `shell`, or null. A sh-family
- *  one is asked by login-shell.ts findInLoginShell (once more as an
- *  interactive shell when the plain one names none). Another is asked for the
- *  PATH it builds (fish as an interactive shell first), then its `which`: the
- *  order the Claude Code check has, since a plain `which` in fish misses what
- *  its interactive setup adds, nvm.fish among it, and can name another
- *  install. Else codex on the PATH a login shell gave earlier. */
-async function codexForLoginShell(shell: string, env: NodeJS.ProcessEnv): Promise<{ cmd: string; args: string[] } | null> {
-  const onPath = async (value: string | null): Promise<string | null> => (value ? findOnPosixPathAsync('codex', value) : null)
-  const named = isShFamilyShell(shell)
-    ? (await findInLoginShell(shell, env, ['codex'])).files[0]
-    : await onPath(await loginShellPathAsync(shell, env)) ?? await whichInLoginShell(shell, env, 'codex')
-  const cmd = named ?? await onPath(keptLoginShellPath())
-  return cmd ? { cmd, args: [] } : null
-}
-
 export interface CodexBinaryLookupAsync {
   /** Default: this machine's. */
   platform?: NodeJS.Platform
@@ -246,7 +214,8 @@ export async function resolveCodexBinaryAsync(lookup: CodexBinaryLookupAsync = {
   if ((lookup.platform ?? os.platform()) !== 'win32') {
     try {
       const asked = codexLookupShell(lookup)
-      const found = await codexForLoginShell(asked.file, asked.env)
+      const file = await findProgramForLoginShell(asked.file, asked.env, 'codex')
+      const found = file ? { cmd: file, args: [] } : null
       // Kept for resolveCodexBinary (2.1.3-beta.5), which asks no process.
       keptPosixCodex = { key: posixCodexKey(asked), found }
       return found
@@ -432,12 +401,8 @@ export function warmNodeExeOnPosix(lookup: { platform?: NodeJS.Platform; env?: R
   if (nodeWarming) return nodeWarming
   const warming: Promise<void> = (async () => {
     const env = (lookup.env ?? process.env) as NodeJS.ProcessEnv
-    const shell = defaultLoginShell(env, platform)
-    // A sh-family shell is asked once more as an interactive one when the
-    // plain one names no node (login-shell.ts findInLoginShell).
-    const named = isShFamilyShell(shell)
-      ? (await findInLoginShell(shell, env, ['node'])).files[0]
-      : await whichInLoginShell(shell, env, 'node')
+    // The same question as for codex (login-shell.ts findProgramForLoginShell).
+    const named = await findProgramForLoginShell(defaultLoginShell(env, platform), env, 'node')
     if (named) cachedNodeExe = named
   })().catch(() => { /* no answer */ }).finally(() => { if (nodeWarming === warming) nodeWarming = null })
   nodeWarming = warming

@@ -111,6 +111,12 @@ function plainProgramName(name: string): boolean {
   return typeof name === 'string' && name !== '' && name !== '.' && name !== '..' && !name.includes('/') && !name.includes('\0')
 }
 
+/** `program`, when it is a plain name a shell command may hold; else it throws. */
+function commandWord(program: string): string {
+  if (!/^[A-Za-z0-9._-]+$/.test(program) || !plainProgramName(program)) throw new Error('not a plain program name')
+  return program
+}
+
 /** A PATH value with only its absolute entries (`/...`), or null when none is. */
 export function absolutePosixPathEntries(value: string): string | null {
   const kept = value.split(':').filter((p) => p.startsWith('/'))
@@ -147,8 +153,7 @@ export function extractLoginShellPath(out: string): string | null {
  *  the user's ~/.bash_logout. `if` keeps a profile's `set -e` from ending the
  *  shell before it has printed. */
 export function loginShellFindCommand(program: string): string {
-  if (!/^[A-Za-z0-9._-]+$/.test(program) || !plainProgramName(program)) throw new Error('loginShellFindCommand: not a plain program name')
-  return `if p=$(command -v ${program}); then s=0; else s=$?; fi; printf '%s%s%s%s%s' ${LOGIN_PATH_BEGIN} "$p" ${LOGIN_PATH_NEXT} "$PATH" ${LOGIN_PATH_END}; (exit $s)`
+  return `if p=$(command -v ${commandWord(program)}); then s=0; else s=$?; fi; printf '%s%s%s%s%s' ${LOGIN_PATH_BEGIN} "$p" ${LOGIN_PATH_NEXT} "$PATH" ${LOGIN_PATH_END}; (exit $s)`
 }
 
 /** What loginShellFindCommand printed, read between the markers only: what
@@ -561,6 +566,26 @@ export async function findInLoginShell(
   if (o.interactive === false || first.status === 'silent' || (o.names ?? everyFile)(first) || left < LOGIN_SHELL_SECOND_MIN_MS) return first
   const second = await ask(true, left)
   return everyFile(second) ? second : { ...first, askedInteractive: true }
+}
+
+/** Where `program` is for the login shell `shell`, of any family, or null. A
+ *  sh-family one by findInLoginShell; another by the PATH it builds (fish as
+ *  an interactive shell first), then by its own `which` (the last absolute
+ *  line), asked only when the PATH question got an answer. Else the first on a
+ *  PATH a login shell gave earlier. */
+export async function findProgramForLoginShell(shell: string, env: NodeJS.ProcessEnv, program: string): Promise<string | null> {
+  let file: string | null = null
+  if (isShFamilyShell(shell)) {
+    file = (await findInLoginShell(shell, env, [program])).files[0]
+  } else {
+    const read = await loginShellPathReadAsync(shell, env)
+    if (read.outcome === 'path') file = await findOnPosixPathAsync(program, read.path)
+    if (!file && read.outcome !== 'silent') {
+      const { status, out } = await runLoginShell(shell, `which ${commandWord(program)}`, env, false, LOGIN_SHELL_PATH_TIMEOUT_MS)
+      if (status === 'ok') file = out.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.startsWith('/')).pop() ?? null
+    }
+  }
+  return file ?? findOnPosixPathAsync(program, keptLoginShellPath() ?? '')
 }
 
 /** The PATH the user's login shell builds, for running `programs`: a shell

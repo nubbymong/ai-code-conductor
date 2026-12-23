@@ -382,6 +382,9 @@ describe('CodexProvider', () => {
     })
 
     it('a `which` that never answers is given up at the limit, and its shell killed with SIGKILL', async () => {
+      // The PATH search answers at once: a real stat does not end under fake timers.
+      const { promises } = await import('fs')
+      const stat = vi.spyOn(promises, 'stat').mockImplementation((async () => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }) }) as never)
       const killed: string[] = []
       vi.mocked(execFile).mockImplementation(((_f: string, args: string[], _o: unknown, done: Done) => {
         if (!args[2].startsWith('which ')) queueMicrotask(() => done(null, pathSays('/ccc-none'), ''))
@@ -396,6 +399,7 @@ describe('CodexProvider', () => {
         expect(killed).toEqual(['SIGKILL'])
       } finally {
         vi.useRealTimers()
+        stat.mockRestore()
       }
     })
 
