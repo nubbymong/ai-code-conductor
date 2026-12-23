@@ -82,6 +82,8 @@ function tab(o: Options = {}) {
     /** Run at each time the reader gives the event loop back. */
     onYield: null as null | (() => void),
     log: [] as string[],
+    /** The turns around the laying of a box: what was drawn, given back, opened, seen, waited for and removed. */
+    steps: [] as string[],
     clipboard: [] as string[],
   }
   const deliver = (all = state.asked[state.asked.length - 1] ?? false): void => {
@@ -106,6 +108,7 @@ function tab(o: Options = {}) {
       const dispose = term.dispose.bind(term)
       term.write = (data: string | Uint8Array, done?: () => void) => {
         if (data !== '') { state.log.push('write'); state.longest = Math.max(state.longest, data.length) }
+        else state.steps.push('drained')
         write(data, done)
       }
       term.resize = (c: number, r: number) => { state.log.push('size'); resize(c, r) }
@@ -118,19 +121,20 @@ function tab(o: Options = {}) {
       const term = t as unknown as Terminal
       const box = { whole, seen: null as string[] | null, removed: false }
       state.boxes.push(box)
+      state.steps.push('open')
       return {
-        show: () => { box.seen = viewRows(term); state.open = term },
-        remove: () => { box.removed = true; if (state.open === term) state.open = null },
+        show: () => { state.steps.push('show'); box.seen = viewRows(term); state.open = term },
+        remove: () => { state.steps.push('remove'); box.removed = true; if (state.open === term) state.open = null },
       }
     },
-    frame: async () => { state.frames++; await tick() },
+    frame: async () => { state.frames++; state.steps.push('frame'); await tick() },
     onScreen: () => state.onScreen,
     request: (all) => { state.requests++; state.asked.push(all); if (!state.held) setTimeout(() => deliver(all), 0) },
     filter: (d) => d,
     aligns: !!o.aligns,
     row: () => o.conversation !== false,
     now: () => clock,
-    yield: async () => { state.log.push('yield'); state.onYield?.(); await tick() },
+    yield: async () => { state.log.push('yield'); state.steps.push('yield'); state.onYield?.(); await tick() },
     released: () => state.released,
     appearMs: 0,
     loading: (on) => { state.loading.push(on) },
@@ -708,6 +712,27 @@ describe('the newest part of the copy first, the whole of it from the reader\'s 
     whole.scrollToLine(0)
     await tick()
     expect(t.state.asked).toHaveLength(2)
+    t.release()
+  }, 60_000)
+
+  it('the box is laid in a turn of its own, after what came is drawn', async () => {
+    const t = tab()
+    for (let at = 1; at < 4000; at += 100) t.print(numbered(at, at + 99, 60))
+    await t.open()
+    expect(t.state.steps[t.state.steps.indexOf('open') - 1]).toBe('yield')
+    t.release()
+  })
+
+  it('the reader it takes the place of is let go of a frame after the new one is seen', async () => {
+    const t = tab({ cols: 420 })
+    printLong(t)
+    await openWhole(t)
+    await until(() => t.state.boxes[0].removed)
+    const seen = t.state.steps.lastIndexOf('show')
+    const gone = t.state.steps.indexOf('remove')
+    expect(gone).toBeGreaterThan(seen)
+    expect(t.state.steps.slice(seen, gone)).toContain('frame')
+    expect(t.made[0].disposed).toBe(true)
     t.release()
   }, 60_000)
 

@@ -602,6 +602,19 @@ describe('where the earlier lines are laid, and when', () => {
   })
 })
 
+describe('the frame the reader waits for', () => {
+  it('ends after the frame is drawn, so what follows is a task of its own', async () => {
+    await mount()
+    let done = false
+    const wait = reader().host.frame().then(() => { done = true })
+    frame()
+    await microtasks()
+    expect(done, 'not inside the frame itself').toBe(false)
+    await wait
+    expect(done).toBe(true)
+  })
+})
+
 describe('the live terminal\'s top says that earlier output is not held', () => {
   const note = () => container.querySelector('[data-testid="earlier-note"]') as HTMLElement | null
 
