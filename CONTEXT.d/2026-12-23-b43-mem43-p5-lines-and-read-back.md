@@ -5,6 +5,8 @@ Fifth part of the window's memory plan. The second part (graphics) is not in it.
 - A terminal in the window keeps 1,000 lines. Main keeps the newest 8 MiB of the text each terminal was sent, in
   memory only, its full blocks packed; scrolling near the top draws the newest 2 MiB of it in a second, read-only
   terminal laid over the live one, and reaching the top of that draws the whole copy (ADR-070).
+- Only the person asks for the earlier lines (their wheel, Shift+Page Up, the scroll bar or a drag), heard in one
+  place; output, a trimmed line and a size never do.
 - A replay after a gap is sent whole. The counting of its rows is deleted, in a commit of its own.
 - Three behaviours are not the same: the reach is in bytes as well as lines (a working session some hours, plain
   output 10,000 lines; Transcripts holds the rest); on the console built into Windows the first screen after the line

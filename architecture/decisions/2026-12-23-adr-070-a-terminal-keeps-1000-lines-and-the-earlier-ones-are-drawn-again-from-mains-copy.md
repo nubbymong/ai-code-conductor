@@ -21,19 +21,22 @@ for one must find it.
    program ends, at a Restart and at the sandbox setup's Stop, whose tab stays), and is never written to a file or a
    log. A block of it that is full or closed is packed with deflate off the main thread; the plain text stays until
    the packed form is there.
-3. **The window asks for it by the tab's id** (`pty:earlier`) when a tab is scrolled near its top. It is sent in parts
-   on the same road as the output, so it ends exactly where the output that follows starts. The first question is
-   answered with the newest 2 MiB; a question that passes `true` (and nothing else is read as it) with the whole copy.
+3. **The window asks for it by the tab's id** (`pty:earlier`) when the person takes a tab's view near its top: their
+   wheel, Shift+Page Up, the scroll bar or a drag, heard in one place (`personScroll.ts`). Output that scrolls, a line
+   trimmed and a size change move a view too and never ask; a tab shown again takes up a reading dropped while it was
+   away. It is sent in parts on the same road as the output, so it ends exactly where the output that follows starts.
+   The first question is answered with the newest 2 MiB; a question that passes `true` (and nothing else is read as it)
+   with the whole copy.
 4. **A second, read-only terminal draws it** (`terminalReader.ts`, up to 10,000 lines) and is laid over the live one at
    the same place, seen only once its view is where the live one's was. Reaching its top while the copy has more draws
-   the whole copy in its place, the line being looked at where it was. Where the newest part holds nothing older than
-   the live terminal does (a working row drawn again and again fills it), the whole copy is read at once; where that
-   holds nothing older either and has dropped text, the live terminal's top says so (the row to Transcripts, or the
-   line about earlier output). It takes no mouse mode, clipboard write or query from the text it draws, and sends
-   nothing. One is on view in the window at most (a second exists while it is
-   drawn to take its place), none for a tab that is not on screen. While a mouse button is held it goes on being drawn,
-   unseen; it is given up only past about 16 million characters waiting. The live terminal is never cleared or filled
-   from the front.
+   the whole copy in its place, the line being looked at where it was; a copy that by then holds less than the reader on
+   view is let go of, and the reader stays. Where the newest part holds nothing older than the live terminal does (a
+   working row drawn again and again fills it), the whole copy is read at once; where that holds nothing older either
+   and has dropped text, the live terminal's top says so (the row to Transcripts, or the line about earlier output),
+   until a new answer says otherwise. It takes no mouse mode, clipboard write or query from the text it draws, and sends
+   nothing. One is on view in the window at most (a second exists while it is drawn to take its place), none for a tab
+   that is not on screen. While a mouse button is held it goes on being drawn, unseen; it is given up only past about 16
+   million characters waiting. The live terminal is never cleared or filled from the front.
 5. **A replay after a gap is sent whole.** The window keeps what it keeps, and the copy holds what was sent. The row
    counting that cut it is gone.
 6. **`pty:resize` carries one more value**, true for the shorter size of a repaint nudge, so the copy does not take a
@@ -99,5 +102,5 @@ So the check prints a new colour every two cells.
     program's own screen; it is gone when the program leaves that screen. (The test 'attached again after falling
     behind' no longer asserts that the line is on the normal screen.)
 - The tests that hold it: `tests/unit/main/session-copy.test.ts`, `tests/unit/main/pty-earlier.test.ts`,
-  `tests/unit/renderer/terminal-reader.test.ts`, `tests/unit/renderer/terminalview-earlier-lines.test.tsx`, and in the
-  built app `tests/e2e/terminal-memory.spec.ts` and case E21 of `tests/e2e/remote-app-machine.spec.ts`.
+  `tests/unit/renderer/terminal-reader.test.ts`, `tests/unit/renderer/terminalview-earlier-lines.test.tsx`,
+  `tests/unit/renderer/terminalview-earlier-asks.test.tsx`, and in the built app `tests/e2e/terminal-memory.spec.ts` and case E21 of `tests/e2e/remote-app-machine.spec.ts`.
