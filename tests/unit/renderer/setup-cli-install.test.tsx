@@ -202,7 +202,7 @@ describe('first-run setup: installing Claude Code from the setup screen', () => 
     expect(setup.spawnCliSetup).toHaveBeenCalledTimes(1)
   })
 
-  it.each([[0, 'Claude CLI setup complete. Click Finish to continue.'], [-1, 'The setup terminal ended with code -1. Click Finish to continue.']] as const)(
+  it.each([[0, 'Claude CLI setup complete. Click Done to continue.'], [-1, 'The setup terminal ended with code -1. Click Done to continue.']] as const)(
     'the setup terminal ending with %i says so, and only a clean end is called complete (#870)', async (code, said) => {
       setup.probeCli.mockResolvedValue({ installed: true, path: 'C:\\Users\\u\\.local\\bin\\claude.exe', probe: 'PATH walk' })
       await renderMissing()
