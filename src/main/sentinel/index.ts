@@ -403,14 +403,13 @@ function runCodexModelCoverageCheck(live: CodexLiveModelList | null): void {
 }
 
 /** 2.1.3-beta.36 (lane SVS): a model check's figures: found is every model
- *  of the list it read (known or not), known those the registry covers; none
- *  for an empty one, and (#844) a list that could not be read (null) is said
- *  as such, never counted as nothing new. */
+ *  of the list it read (known or not), known those the registry covers; (#844)
+ *  a list that could not be read (null) is said as such, never counted as
+ *  nothing new. */
 function modelsRecord(r: ReturnType<typeof evaluateModelCoverage> | null): Pick<SentinelHarnessRecord, 'modelsFound' | 'modelsKnown' | 'modelsUnread'> {
-  const found = r ? r.covered.length + r.missing.length : 0
-  return r && found > 0
-    ? { modelsFound: found, modelsKnown: r.covered.length, modelsUnread: undefined }
-    : { modelsFound: null, modelsKnown: null, modelsUnread: r ? undefined : true }
+  return r
+    ? { modelsFound: r.covered.length + r.missing.length, modelsKnown: r.covered.length, modelsUnread: undefined }
+    : { modelsFound: null, modelsKnown: null, modelsUnread: true }
 }
 
 /** Said when the installed Codex could not be checked on a Re-run. */
