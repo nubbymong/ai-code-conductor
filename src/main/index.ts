@@ -93,7 +93,7 @@ import { registerVisionHandlers } from './ipc/vision-handlers'
 import { registerConfigHandlers } from './ipc/config-handlers'
 import { registerAccountProfilesHandlers } from './ipc/account-profiles-handlers'
 import { registerAccountsHandlers } from './ipc/accounts-handlers'
-import { migrateProfilesToHomeLayout, cleanupSessionHomes, syncPrimaryCredentialsWithGlobal, repairSharedProjectJunctions, startOwnerOnlyCredentialFolders, hardenDirsAheadOfExit, getPrimaryProfileId, getProfilesRoot, getProfileConfigDir, isValidProfileId } from './account-profiles'
+import { migrateProfilesToHomeLayout, cleanupSessionHomes, syncPrimaryCredentialsWithGlobal, removeStoredSignInCopies, repairSharedProjectJunctions, startOwnerOnlyCredentialFolders, hardenDirsAheadOfExit, getPrimaryProfileId, getProfilesRoot, getProfileConfigDir, isValidProfileId } from './account-profiles'
 import { listProfiles, updateProfilesStrict } from './account-profiles'
 import { initSessionAccounts, SESSION_ACCOUNTS_FILE } from './session-accounts'
 import { initConfigAccounts, seedConfigAccountsOnLoad, forgetConfigsNotIn, CONFIG_ACCOUNTS_FILE } from './config-accounts'
@@ -104,7 +104,7 @@ import { secureScriptFolders, scriptFoldersDeployed } from './script-folders'
 import { startCodexHookFolders, codexHookFoldersSettingsChanged } from './codex-hook-folders'
 import { startCodexUserSkills, codexUserSkillsSettingsChanged } from './canvas/codex-user-skills'
 import { runFirstRunCapture } from './first-run-accounts'
-import { backupRealClaudeOnce } from './claude-backup'
+import { backupRealClaudeOnce, removeSnapshotSignIns } from './claude-backup'
 import { registerCloudAgentHandlers } from './ipc/cloud-agent-handlers'
 import { registerLegacyVersionHandlers } from './ipc/legacy-version-handlers'
 import { registerMemoryHandlers } from './ipc/memory-handlers'
@@ -1088,7 +1088,8 @@ if (!gotTheLock) {
     // 2.1.3-beta.31 (#534): the Accounts dashboard's channels.
     registerAccountsHandlers(getWindow)
     // SAFETY: snapshot the real Claude config before the multi-account feature
-    // does anything, so the user's original login is always recoverable.
+    // does anything, so the user's Claude Code settings as they were can be got
+    // back. The snapshot keeps the settings, without the sign-in.
     try { backupRealClaudeOnce() } catch (e) { logInfo(`[backup] snapshot skipped: ${e}`) }
     // One-time migration to the USERPROFILE fake-home isolation layout (older
     // profiles isolated only CLAUDE_CONFIG_DIR, which never isolated the account
@@ -1113,8 +1114,8 @@ if (!gotTheLock) {
       try { runFirstRunCapture() } catch (e) { logInfo(`[profiles] first-run capture skipped: ${e}`) }
       // Bug 2: migrate OFF the per-session-home model. Sessions of one account now
       // share its profile home (one rotating-OAuth store); salvage the freshest live
-      // token out of any retired account-homes/<sessionId>/ into the profile home +
-      // canonical (so no re-auth after upgrade), then KEEP + re-point those homes at
+      // token out of any retired account-homes/<sessionId>/ into the profile home
+      // (so no re-auth after upgrade), then KEEP + re-point those homes at
       // the shared store (UPGRADE GUARD -- a resumed pre-upgrade session may still
       // name an account-homes path, so we never delete it). Idempotent; bounded set.
       try { cleanupSessionHomes() } catch (e) { logInfo(`[profiles] session-home cleanup skipped: ${e}`) }
@@ -1122,6 +1123,9 @@ if (!gotTheLock) {
       // launch (a prior session rotated the primary account's OAuth token, leaving
       // external `claude -p` on a dead refresh token). Freshest-wins + email-guarded.
       try { const r = syncPrimaryCredentialsWithGlobal(); if (r !== 'none') logInfo(`[profiles] primary<->global credential sync at launch: ${r}`) } catch (e) { logInfo(`[profiles] credential sync skipped: ${e}`) }
+      // Each account keeps one copy of its sign-in: the ones earlier versions kept (inside each
+      // account's folder and in the one-time snapshot) go.
+      void removeStoredSignInCopies({ alsoRemove: removeSnapshotSignIns }).catch((e) => logInfo(`[profiles] stored sign-in cleanup skipped: ${e}`))
     }).catch((e) => logInfo(`[profiles] start profile steps failed: ${e}`))
     registerScreenshotHandlers(getWindow)
     startPicturesSweep() // #554: the pictures folder's sweep, at start, 10 minutes after, and every hour (D21, D22)

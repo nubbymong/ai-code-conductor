@@ -202,7 +202,7 @@ export const RELEASE_ROWS = [
   { row: 'accountCapture', block: 'session-end-tail', keys: ['accountCapture'] },
   /** The account identity watch. Keyed, with the two rows that read it. */
   { row: 'accountWatch', block: 'session-end-tail', keys: ['accountWatch'] },
-  /** A token refresh in the shared profile home, backed up to the account's canonical copy (email-guarded). */
+  /** The profile's identity file, without token fields, kept in its identity folder (email-guarded). */
   { row: 'profileBackup', block: 'session-end-tail', keys: ['accountWatch'] },
   /** The freshest primary token, pushed back to the global home (freshest wins, email-guarded). */
   { row: 'credentialSync', block: 'session-end-tail', keys: ['accountWatch'] },

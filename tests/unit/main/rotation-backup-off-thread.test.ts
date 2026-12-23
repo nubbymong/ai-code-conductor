@@ -4,29 +4,29 @@
  *
  * The follower (claude-account-identity.ts followCredentialRotation) runs from a 5 s poll. Its backup,
  * backupProfileHomeToCanonical, read the profile's .claude.json (twice: once for the text, once for the
- * email), the accounts list and the credentials, then wrote both into the identity folder, all on the
- * main thread. One poll waited 22.9 s on 15 Dec 2026 for that folder's rights check; the check moved off
- * the thread earlier, the file calls were still there.
+ * email) and the accounts list, then wrote into the identity folder, all on the main thread. One poll
+ * waited 22.9 s on 15 Dec 2026 for that folder's rights check; the check moved off the thread earlier,
+ * the file calls were still there. The sign-in itself is never read or written: Claude Code keeps it in
+ * the account's own folder.
  *
  * backupProfileHomeToCanonicalOffThread does the same job with the same rules:
  *  - the reads are read jobs of the file thread (one read of .claude.json: its text and its email);
  *  - the email guard is the same: a home that names another account than the profile's is not backed up,
  *    an identity-less home never overwrites a profile that has an account, a profile with no account yet
  *    (a first capture) is backed up;
- *  - the writes are save jobs (offthread-save.ts): staged beside the file, exclusive, owner-only, into the
+ *  - the write is a save job (offthread-save.ts): staged beside the file, exclusive, owner-only, into the
  *    folder the main process proved, which the thread checks by its file identity at the moment it writes;
  *  - a folder whose proof lapsed while the reads ran is not written to: 'later' (the follower stays armed);
- *  - the three reads are three jobs, a stall apart: the credential's stamp is looked at again after them,
- *    and a /login that landed between the reads (one account's email beside the other's token) hands
- *    nothing over: 'later' (review round, finding 2);
+ *  - the reads are two jobs, a stall apart: after them the caller is asked whether its watch has ended,
+ *    and an ended watch hands nothing over: 'later'. A sign-in that moved meanwhile does not stop the
+ *    hand-over (no sign-in goes with what is written; the follower sees it at its next poll);
  *  - a drive or thread that did not answer a read (not taken, an I/O error, no answer in 30 s) is
  *    'unanswered': nothing is saved and NOTHING is done the old way on this thread, which would only
  *    wait for the same drive (review round, finding 3); a file that the drive answered about but this
  *    app may not read is absent as to .claude.json (nothing to back up, as readFileSync's throw was) but
- *    unanswered as to the accounts list (unless it is not there) and the credentials (denied while the
- *    stamp shows them there): the guard is not skipped and no credential is left out; one too long is 'nothing',
- *    said once;
- *  - the saves are readings, not kept (offthread-save.ts `keep: false`), and carry the owner's `lost`.
+ *    unanswered as to the accounts list (unless it is not there): the guard is not skipped; one too long
+ *    is 'nothing', said once;
+ *  - the save is a reading, not kept (offthread-save.ts `keep: false`), and carries the owner's `lost`.
  *
  * `deps` carry the saver, the thread, the proof question and the old way, so nothing here writes a file or
  * reads an access list: the account folders are plain temp folders of the test's own, and the saves are
@@ -92,18 +92,27 @@ afterEach(() => {
 })
 
 describe('a rotation backed up off the main thread', () => {
-  it('reads the home and the list on the file thread, and saves both files into the identity folder with the account\'s own text', async () => {
+  it('reads the home and the list on the file thread, and saves the account\'s identity, never its sign-in', async () => {
     lay({})
     const json = fs.readFileSync(path.join(home(), '.claude.json'), 'utf8')
-    const creds = fs.readFileSync(path.join(home(), '.claude', '.credentials.json'), 'utf8')
     h.reads = []
-    expect(await backupProfileHomeToCanonicalOffThread(ID, deps())).toBe('done')
+    const read: string[] = []
+    const thread: FileThreads = { submit: (job, done) => { read.push(path.basename(job.file)); done(runFileJob(job)); return true }, shutdown: () => {} }
+    expect(await backupProfileHomeToCanonicalOffThread(ID, deps({ threads: () => thread }))).toBe('done')
     expect(h.reads, 'no read on the main thread').toEqual([])
-    expect(saves.map((s) => s.file)).toEqual([path.join(getAccountIdentityDir(ID), '.claude.json'), path.join(getAccountIdentityDir(ID), '.credentials.json')])
-    expect(saves.map((s) => s.text)).toEqual([json, creds])
-    expect(saves.map((s) => s.mode)).toEqual(IS_POSIX ? [0o600, 0o600] : [null, null])
-    // Readings of files that others write too: not kept, never replayed at the quit.
-    expect(saves.map((s) => s.keep)).toEqual([false, false])
+    expect(read, 'the sign-in file is not read').toEqual(['.claude.json', 'profiles.json'])
+    expect(saves.map((s) => s.file)).toEqual([path.join(getAccountIdentityDir(ID), '.claude.json')])
+    expect(saves.map((s) => s.text)).toEqual([json])
+    expect(saves.map((s) => s.mode)).toEqual(IS_POSIX ? [0o600] : [null])
+    // A reading of a file that others write too: not kept, never replayed at the quit.
+    expect(saves.map((s) => s.keep)).toEqual([false])
+  })
+
+  it('a token field in the account\'s .claude.json is not in what is saved', async () => {
+    lay({ json: JSON.stringify({ oauthAccount: { emailAddress: 'a@x.test', accessToken: 'tok-inline' }, primaryApiKey: 'tok-key' }) })
+    expect(await backupProfileHomeToCanonicalOffThread(ID, deps())).toBe('done')
+    expect(saves).toHaveLength(1)
+    expect(JSON.parse(saves[0].text as string)).toEqual({ oauthAccount: { emailAddress: 'a@x.test' } })
   })
 
   it('the email guard: another account\'s home is not backed up; an identity-less home never overwrites a profile that has an account; a profile with no account yet is backed up', async () => {
@@ -116,7 +125,7 @@ describe('a rotation backed up off the main thread', () => {
     expect(saves).toEqual([])
     lay({ email: 'other@x.test', profileEmail: null })
     expect(await backupProfileHomeToCanonicalOffThread(ID, deps())).toBe('done')
-    expect(saves).toHaveLength(2)
+    expect(saves).toHaveLength(1)
   })
 
   it('the same email in another letter case or with spaces is the same account', async () => {
@@ -124,7 +133,7 @@ describe('a rotation backed up off the main thread', () => {
     expect(await backupProfileHomeToCanonicalOffThread(ID, deps())).toBe('done')
   })
 
-  it('no .claude.json: nothing to back up; no credentials file: only the identity is saved', async () => {
+  it('no .claude.json: nothing to back up; no credentials file: the identity is saved all the same', async () => {
     lay({ json: null })
     expect(await backupProfileHomeToCanonicalOffThread(ID, deps())).toBe('nothing')
     expect(saves).toEqual([])
@@ -164,9 +173,9 @@ describe('a rotation backed up off the main thread', () => {
     expect(h.reads, 'no file call on this thread for what the drive did not answer').toEqual([])
   })
 
-  it('each of the three reads can be the one that stalls: still unanswered, and nothing is saved', async () => {
+  it('each of the two reads can be the one that stalls: still unanswered, and nothing is saved', async () => {
     lay({})
-    for (let stalled = 0; stalled < 3; stalled++) {
+    for (let stalled = 0; stalled < 2; stalled++) {
       let n = 0
       const thread: FileThreads = { submit: (job, done) => { if (n++ === stalled) done({ kind: 'error', name: 'EIO' }); else done(runFileJob(job)); return true }, shutdown: () => {} }
       expect(await backupProfileHomeToCanonicalOffThread(ID, deps({ threads: () => thread })), `read ${stalled + 1}`).toBe('unanswered')
@@ -214,15 +223,12 @@ describe('a rotation backed up off the main thread', () => {
     expect(saves).toEqual([])
   })
 
-  it('a credentials file the stamp shows is there, that this app may not read, is unanswered: the account is not saved without its credential', async () => {
+  it('a sign-in file this app may not read changes nothing: it is not read', async () => {
     lay({})
     for (const name of ['EACCES', 'EPERM']) {
-      expect(await backupProfileHomeToCanonicalOffThread(ID, deps({ threads: () => failing('.credentials.json', name) })), name).toBe('unanswered')
+      expect(await backupProfileHomeToCanonicalOffThread(ID, deps({ threads: () => failing('.credentials.json', name) })), name).toBe('done')
     }
-    expect(saves).toEqual([])
-    // Not there at all: only the identity is saved, as before.
-    expect(await backupProfileHomeToCanonicalOffThread(ID, deps({ threads: () => failing('.credentials.json', 'ENOENT') }))).toBe('done')
-    expect(saves.map((s) => path.basename(s.file))).toEqual(['.claude.json'])
+    expect(saves.map((s) => path.basename(s.file))).toEqual(['.claude.json', '.claude.json'])
   })
 
   it('a file too long for the backup is nothing, said once and without a path', async () => {
@@ -235,14 +241,14 @@ describe('a rotation backed up off the main thread', () => {
     expect(h.warns.join('\n')).not.toContain(root)
   })
 
-  it('the lost note of the caller travels with each save', async () => {
+  it('the lost note of the caller travels with the save', async () => {
     lay({})
     const lost = (): void => {}
     await backupProfileHomeToCanonicalOffThread(ID, deps({ lost }))
-    expect(saves.map((s) => s.lost)).toEqual([lost, lost])
+    expect(saves.map((s) => s.lost)).toEqual([lost])
   })
 
-  describe('the credential stamp is looked at again after the reads', () => {
+  describe('the caller is asked again after the reads', () => {
     /** A thread that holds each job until the test answers it, with the worker's own job function. */
     function held(): { thread: FileThreads; next: () => Promise<FileJob> } {
       const queue: Array<{ job: FileJob; done: (a: FileAnswer) => void }> = []
@@ -257,36 +263,26 @@ describe('a rotation backed up off the main thread', () => {
         },
       }
     }
-    const credFile = (): string => path.join(home(), '.claude', '.credentials.json')
-    const stamp = (): string => String(fs.statSync(credFile()).mtimeMs)
-    const login = (): void => {
-      // A /login to another account lands between two of the reads: its token, a later stamp.
-      fs.writeFileSync(credFile(), '{"claudeAiOauth":{"accessToken":"at-b","refreshToken":"rt-b"}}')
-      const later = new Date(Date.now() + 10_000)
-      fs.utimesSync(credFile(), later, later)
-    }
 
-    it('a /login between the reads hands nothing over: later, no save', async () => {
+    it('a watch that ends between the reads hands nothing over: later, no save', async () => {
       lay({})
-      const before = stamp()
+      let watching = true
       const t = held()
-      const run = backupProfileHomeToCanonicalOffThread(ID, deps({ threads: () => t.thread, confirm: async () => stamp() === before }))
-      await t.next() // .claude.json: this account's email
-      login()
+      const run = backupProfileHomeToCanonicalOffThread(ID, deps({ threads: () => t.thread, confirm: async () => watching }))
+      await t.next() // .claude.json
+      watching = false
       await t.next() // the accounts list
-      await t.next() // .credentials.json: the OTHER account's token
       expect(await run).toBe('later')
-      expect(saves, 'one account\'s email beside the other\'s token is never written').toEqual([])
+      expect(saves, 'an account that is no longer watched is not written back').toEqual([])
     })
 
-    it('the credential that stayed as it was is handed over: done, both files', async () => {
+    it('a watch that goes on is handed over: done, the identity saved', async () => {
       lay({})
-      const before = stamp()
       const t = held()
-      const run = backupProfileHomeToCanonicalOffThread(ID, deps({ threads: () => t.thread, confirm: async () => stamp() === before }))
-      await t.next(); await t.next(); await t.next()
+      const run = backupProfileHomeToCanonicalOffThread(ID, deps({ threads: () => t.thread, confirm: async () => true }))
+      await t.next(); await t.next()
       expect(await run).toBe('done')
-      expect(saves).toHaveLength(2)
+      expect(saves).toHaveLength(1)
     })
 
     it('a caller that says the watch ended (confirm false) hands nothing over either, and the proof is not even asked', async () => {
@@ -297,7 +293,7 @@ describe('a rotation backed up off the main thread', () => {
       expect(asked).toBe(0)
     })
 
-    it('nothing awaits between the last look and the hand-over: the confirm is asked once, after the third read', async () => {
+    it('nothing awaits between the last look and the hand-over: the confirm is asked once, after the second read', async () => {
       lay({})
       const order: string[] = []
       const thread: FileThreads = { submit: (job, done) => { order.push(`read ${path.basename(job.file)}`); done(runFileJob(job)); return true }, shutdown: () => {} }
@@ -307,7 +303,7 @@ describe('a rotation backed up off the main thread', () => {
         startsIcacls: () => { order.push('proof'); return false },
         save: (r) => { order.push(`save ${path.basename(r.file)}`); saves.push(r); return true },
       }))
-      expect(order).toEqual(['read .claude.json', 'read profiles.json', 'read .credentials.json', 'confirm', 'proof', 'save .claude.json', 'save .credentials.json'])
+      expect(order).toEqual(['read .claude.json', 'read profiles.json', 'confirm', 'proof', 'save .claude.json'])
     })
   })
 
@@ -316,10 +312,10 @@ describe('a rotation backed up off the main thread', () => {
     expect(h.reads).toEqual([])
   })
 
-  it('each save carries the old way for its own file, which writes that file and no other', async () => {
+  it('the save carries the old way for its own file, which writes that file and no other', async () => {
     lay({})
     await backupProfileHomeToCanonicalOffThread(ID, deps())
-    expect(saves).toHaveLength(2)
+    expect(saves).toHaveLength(1)
     for (const s of saves) expect(typeof s.now).toBe('function')
     // What each one writes when it is called is held in claude-account-rotation-hardening.test.ts, where
     // the access-list program is a fake (writing into the identity folder asks for its rights).

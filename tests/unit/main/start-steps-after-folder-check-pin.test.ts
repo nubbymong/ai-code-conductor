@@ -28,7 +28,7 @@ const callsTo = (root: Node, name: string): Node[] => nodesOf(root).filter((n) =
 
 const src = fs.readFileSync(path.join(__dirname, '../../../src/main/index.ts'), 'utf8')
 const program = parse(src, { sourceType: 'module', plugins: ['typescript'] }).program as unknown as Node
-const STEPS = ['runFirstRunCapture', 'cleanupSessionHomes', 'syncPrimaryCredentialsWithGlobal']
+const STEPS = ['runFirstRunCapture', 'cleanupSessionHomes', 'syncPrimaryCredentialsWithGlobal', 'removeStoredSignInCopies']
 
 describe('the start\'s profile steps run only after the sign-in folders are checked', () => {
   // Mutation to prove this can fail: run the steps while the call is built and hand the check a function that does nothing.
@@ -43,5 +43,14 @@ describe('the start\'s profile steps run only after the sign-in folders are chec
       expect(callsTo(steps, step), `${step} inside the steps`).toHaveLength(1)
       expect(callsTo(program, step), `${step} in index.ts`).toHaveLength(1)
     }
+  })
+
+  // Mutation to prove this can fail: drop the argument, and the app never takes the sign-in out of the one-time snapshot.
+  it('the start removal is handed the one-time snapshot\'s own removal', () => {
+    const [call] = callsTo(program, 'removeStoredSignInCopies')
+    const options = (call.arguments as Node[])[0]
+    expect(options?.type).toBe('ObjectExpression')
+    const handed = (options.properties as Node[]).map((p) => `${(p.key as { name?: string }).name}: ${(p.value as { name?: string }).name}`)
+    expect(handed).toEqual(['alsoRemove: removeSnapshotSignIns'])
   })
 })

@@ -69,16 +69,14 @@ describe('syncPrimaryCredentialsWithGlobal', () => {
     expect(readGlobalCredExp()).toBe(5000) // external claude -p now has the live token
   })
 
-  it('pulls a fresher GLOBAL token (external /login) into the profile + canonical', () => {
+  it('pulls a fresher GLOBAL token (external /login) into the profile, and into no second place', () => {
     const id = makePrimary(EMAIL)
     writeProfileHome(id, EMAIL, 1000)
     writeGlobal(EMAIL, 9000) // user re-logged outside CCC
 
     expect(syncPrimaryCredentialsWithGlobal()).toBe('global->profile')
     expect(readProfileCredExp(id)).toBe(9000)
-    // canonical kept in lockstep
-    const canon = JSON.parse(fs.readFileSync(path.join(getAccountIdentityDir(id), '.credentials.json'), 'utf8'))
-    expect(canon.claudeAiOauth.expiresAt).toBe(9000)
+    expect(fs.existsSync(path.join(getAccountIdentityDir(id), '.credentials.json'))).toBe(false)
   })
 
   it('is a no-op when both tokens are equally fresh', () => {

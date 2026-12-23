@@ -29,7 +29,7 @@ describe('captureGlobalLogin', () => {
     expect(profile!.accountEmail).toBe('me@live.co.uk')
     expect(profile!.name).toBe('Live')
     expect(readCanonicalIdentityEmail(profile!.id)).toBe('me@live.co.uk')
-    expect(fs.existsSync(path.join(getAccountIdentityDir(profile!.id), '.credentials.json'))).toBe(true)
+    expect(fs.existsSync(path.join(getAccountIdentityDir(profile!.id), '.credentials.json'))).toBe(false) // no second copy of the sign-in
     // per-account-home layout (USERPROFILE=<profileDir>) also seeded
     const homeDir = getProfileConfigDir(profile!.id)
     expect(fs.readFileSync(path.join(homeDir, '.claude.json'), 'utf8')).toContain('me@live.co.uk')

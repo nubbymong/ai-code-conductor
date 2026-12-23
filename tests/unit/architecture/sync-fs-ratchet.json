@@ -1,7 +1,7 @@
 {
   "src/main/account-auth-info.ts": 3,
   "src/main/account-identity.ts": 2,
-  "src/main/account-profiles.ts": 135,
+  "src/main/account-profiles.ts": 130,
   "src/main/account-settings.ts": 5,
   "src/main/account-web/claude-cli-auth.ts": 4,
   "src/main/account-web/orphan-partitions.ts": 2,
@@ -22,7 +22,7 @@
   "src/main/channel-attachments.ts": 6,
   "src/main/channel-storage.ts": 11,
   "src/main/claude-account-identity.ts": 2,
-  "src/main/claude-backup.ts": 12,
+  "src/main/claude-backup.ts": 11,
   "src/main/claude-headless.ts": 1,
   "src/main/cloud-agent-manager.ts": 6,
   "src/main/~-review-mcp-tool.ts": 1,

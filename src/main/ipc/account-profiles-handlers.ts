@@ -387,12 +387,11 @@ export function registerAccountProfilesHandlers(getWindow: () => BrowserWindow |
         logWarn(`[account-profiles] refreshIdentity for ${p.id}: ${err.message}`)
         saved = false
       }
-      // Ensure a canonical backup exists now (not just after the next restart),
-      // so a later capture/restore always has a source to restore from. Not
-      // while the identity is older than the credentials (the sign-in guard):
-      // mid-/login that is another account's token beside this account's
-      // email, which the backup's email check would let through.
-      if (!identityBehindCredentials(p.id)) backupProfileHomeToCanonical(p.id)
+      // Ensure the identity copy exists now (not just after the next restart),
+      // so a later capture/restore has an identity to put back. It holds the
+      // identity file alone, without token fields, and the backup's own email
+      // check keeps another account's out.
+      backupProfileHomeToCanonical(p.id)
     }
     return { ok: true, email: saved ? email : null, configDir: getProfileConfigDir(p.id) }
   })
@@ -413,10 +412,8 @@ export function registerAccountProfilesHandlers(getWindow: () => BrowserWindow |
     // Bug 2: the /login wrote the new account into the session's SHARED profile home.
     // Resolve that profile, capture the new account out of it into a fresh profile,
     // then put the source profile's IDENTITY back so its saved profile recovers.
-    // rc.15 review R4: identity only -- the canonical token may be a generation
-    // the account has already spent (a rotation and this /login inside one
-    // unobserved poll), so it is never reinstalled; the source account shows
-    // Sign in instead of failing silently on a dead token (owner decision, plan Q1).
+    // Identity only: the app keeps no copy of a sign-in, so none goes back, and
+    // the source account shows Sign in (owner decision, plan Q1).
     const profileId = getWatchedProfileId(p.sessionId)
     if (!profileId) return null
     // ADR-009 adversarial review (Lens B, R4): capture only when a new account
