@@ -10,6 +10,8 @@ describe('the box stands: its question, its reason and its row of keys, one run 
     ['the real box, in plain characters', S.BOX], ['the real box, in a rounded frame', S.BOX_FRAMED], ['a square frame', S.BOX_SQUARE], ['a bracket frame', S.BOX_BRACKET],
     ['with no blank row under it', S.BOX_NO_GAP], ['its rows wrapped in a narrow pane', S.BOX_WRAPPED_KEYS], ['with a key a later release added', S.BOX_NEW_KEY],
     ['a row of the frame\'s side alone', S.BOX_SIDE_ALONE], ['the same in a frame', S.BOX_SIDE_ALONE_FRAMED],
+    ['the second wording', S.BOX_SECOND], ['the first question with the second reason', S.BOX_SECOND_REASON],
+    ['the second question with the first reason', S.BOX_SECOND_QUESTION], ['the longer question wrapped', S.BOX_SECOND_WRAPPED],
     ['under the Ask Conductor band', S.BOX_UNDER_BAND], ['at the top of a short pane', S.BOX_AT_TOP],
   ])('%s', (_how, rows) => {
     expect(claudeRunAnywayBox(rows)).toBe(true)

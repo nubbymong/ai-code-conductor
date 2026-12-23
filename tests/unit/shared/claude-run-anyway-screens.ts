@@ -4,6 +4,10 @@
 // plain characters; a frame's corner and side elsewhere), a "Claude says:" row, the command, and the row of keys ending in a
 // link; then a blank row, the prompt box, and a workflow's agents running under it. Every other layout here is made up, to test
 // one thing the real one does not.
+//
+// The question and the reason have two wordings. "Run anyway?" with "Auto mode blocked it:" is the one in that picture.
+// "Allow Claude to run this command?" and "Blocked by auto mode:" have not been seen drawn: the builds hold them as words
+// (2.1.353, 2.1.355, 2.1.357), and the public documentation calls the prompt the one that says "Blocked by auto mode".
 import { plain, type Row } from './claude-screens'
 
 const rule = plain('\u2500'.repeat(100))
@@ -39,8 +43,8 @@ const PLAIN: Marks = ['+', '|', '+']
 const ROUNDED: Marks = ['\u256d', '\u2502', '\u2570']
 
 /** The box's own rows. */
-const card = ([first, side, last]: Marks = PLAIN): Row[] => [
-  plain(`${first} Run anyway? Auto mode blocked it: Undermining Oversight`),
+const card = ([first, side, last]: Marks = PLAIN, question = 'Run anyway?', reason = 'Auto mode blocked it:'): Row[] => [
+  plain(`${first} ${question} ${reason} Undermining Oversight`),
   plain(`${side} Claude says: Read the queue on the test machine`),
   plain(`${side} ${COMMAND}`),
   plain(`${last} ${KEYS}`),
@@ -55,6 +59,12 @@ export const BOX: Row[] = above(card())
 export const BOX_FRAMED: Row[] = above(card(ROUNDED))
 export const BOX_SQUARE: Row[] = above(card(['\u250c', '\u2502', '\u2514']))
 export const BOX_BRACKET: Row[] = above(card(['\u23a1', '\u23a2', '\u23a3']))
+/** The second wording in the real box's layout, and each question with the other's reason. */
+export const BOX_SECOND: Row[] = above(card(PLAIN, 'Allow Claude to run this command?', 'Blocked by auto mode:'))
+export const BOX_SECOND_REASON: Row[] = above(card(PLAIN, 'Run anyway?', 'Blocked by auto mode:'))
+export const BOX_SECOND_QUESTION: Row[] = above(card(PLAIN, 'Allow Claude to run this command?'))
+/** Made up: a narrow pane, the longer question wrapped. */
+export const BOX_SECOND_WRAPPED: Row[] = above([plain('+ Allow Claude to run this'), plain('| command? Blocked by auto'), plain('| mode: Undermining Oversight'), RUNS, KEY_ROW])
 /** Made up: no blank row between the box and the prompt box. */
 export const BOX_NO_GAP: Row[] = above(card(), [])
 /** Made up: a narrow pane, the question's row and the row of keys wrapped. */

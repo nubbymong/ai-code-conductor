@@ -81,7 +81,9 @@ beforeEach(() => { vi.useFakeTimers(); clock = 0 })
 afterEach(() => { _resetAttentionSourceForTest(); vi.useRealTimers() })
 
 describe('a refused command, a turn\'s end and the box on screen', () => {
-  it.each([['plain characters', S.BOX], ['a rounded frame', S.BOX_FRAMED]])('raises Needs you, a question of the screen: the real box in %s', async (_how, rows) => {
+  it.each([
+    ['the real box in plain characters', S.BOX], ['the real box in a rounded frame', S.BOX_FRAMED], ['its second wording', S.BOX_SECOND],
+  ])('raises Needs you, a question of the screen: %s', async (_how, rows) => {
     const s = session()
     await blockedTurn(s, rows)
     expect(s.marked()).toBe(true)
