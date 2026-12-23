@@ -286,6 +286,20 @@ describe('the first-start warm-up (ADR-025)', () => {
     expect(dispose).toHaveBeenCalledTimes(1)
   })
 
+  it('a finished worker leaves the set: the quit stops only the one still running', async () => {
+    const f = fakeDeps()
+    const w = createFirstStartWarmup(f.deps)
+    const first = w.warm(EXE, ENV)
+    await vi.waitFor(() => expect(f.requests).toHaveLength(1))
+    f.answers[0].resolve(ok)
+    await first
+    f.setStat({ mtimeMs: 5 })
+    void w.warm(EXE, ENV)
+    await vi.waitFor(() => expect(f.requests).toHaveLength(2))
+    w.stopAll()
+    expect(f.stops).toEqual([1])
+  })
+
   it('at quit every worker still running is stopped', async () => {
     const f = fakeDeps()
     const w = createFirstStartWarmup(f.deps)
