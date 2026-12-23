@@ -75,7 +75,7 @@ vi.mock('../../../src/main/logging/transcript-discovery', async (importOriginal)
 vi.mock('../../../src/main/logging/logging-service', () => ({
   getLogSupervisor: () => null,
   // A Restart's self-captured conversation: the exact bind of the run it ends.
-  getTranscriptBinder: () => (h.captured ? { getExactResumeTarget: () => `/transcripts/${UUID}.jsonl`, getLatestTranscriptPath: () => `/transcripts/${UUID}.jsonl` } : null),
+  getTranscriptBinder: () => (h.captured ? { registerRun() {}, notifyTranscriptPath() {}, endRun() {}, getExactResumeTarget: () => `/transcripts/${UUID}.jsonl`, getLatestTranscriptPath: () => `/transcripts/${UUID}.jsonl` } : null),
 }))
 vi.mock('../../../src/main/conductor-mcp-server', () => ({ getConductorMcpPort: () => 0, registerCodexReviewSession: () => {}, registerClaudeReviewSession: () => {}, unregisterCodexReviewSession: () => {}, releaseMcpSessionProvider: () => {} }))
 vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (() => ({

@@ -711,7 +711,7 @@ const holesSeen = new Set<string>()
  *  is a launch here, and takes the same keys as one through node-pty). */
 const RUN_KEYS_HELD: Record<string, string[]> = {
   'helper-here terminal': [],
-  'helper-here Claude Code': ['accountCapture', 'accountWatch', 'launchFiles', 'gatewayToken'],
+  'helper-here Claude Code': ['accountCapture', 'accountWatch', 'launchFiles', 'gatewayToken', 'binderRun'],
   'helper-here second provider': ['gatewayToken'],
   'remote Claude Code': [], 'remote second provider': [], 'remote terminal': [],
 }

@@ -95,6 +95,7 @@ vi.mock('../../../src/main/logging/logging-service', () => ({
   // re-entry's own capture runs. A binder that kept answering would let the
   // re-entry re-capture the target itself and hide the carry's absence.
   getTranscriptBinder: () => (h.resumeTargetCwd ? {
+    registerRun() {}, notifyTranscriptPath() {}, endRun() {},
     getLatestTranscriptPath: () => (h.bindsLeft-- > 0 ? `/transcripts/${UUID}.jsonl` : null),
     getExactResumeTarget: () => (h.bindsLeft-- > 0 ? `/transcripts/${UUID}.jsonl` : null),
   } : null),
