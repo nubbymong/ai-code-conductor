@@ -3137,14 +3137,14 @@ jobs:
   # helper, so nothing is built in Rust. Playwright runs with retries off, and a
   # retried or flaky test fails the job. The readings are uploaded as
   # terminal-memory-<os>. The job timeout: about 10 minutes of install, native
-  # rebuild and build, then the two specs (their own bounds: 33 and 18 minutes at
+  # rebuild and build, then the two specs (their own bounds: 41 and 19 minutes at
   # most).
   # tests/unit/scripts/terminal-memory-job.test.ts reads it.
   terminal-memory:
     if: github.event_name == 'workflow_dispatch' && inputs.terminal_memory == true
     name: Terminal memory (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 65
+    timeout-minutes: 75
     permissions:
       contents: read
     strategy:
