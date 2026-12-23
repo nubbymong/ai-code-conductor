@@ -637,9 +637,23 @@ test('the newest part and then the whole of a full copy at eight widths are draw
   record('widths given', widthsOf(await given(), READ_ID))
   const before = await figures('a full copy, before its earlier lines')
   await ctx!.page.evaluate(() => {
-    const w = window as unknown as { __long: Array<[number, number]> }
+    const w = window as unknown as { __long: Array<[number, number]>; __frames: unknown[] }
     w.__long = []
+    w.__frames = []
     new PerformanceObserver((list) => { for (const e of list.getEntries()) w.__long.push([Math.round(performance.timeOrigin + e.startTime), Math.round(e.duration)]) }).observe({ entryTypes: ['longtask'] })
+    // What a long frame was made of, printed beside the long tasks: how long it was, its rendering, its styling and
+    // layout, and each script with the layout it forced.
+    type Frame = PerformanceEntry & { renderStart: number; styleAndLayoutStart: number; scripts: Array<{ invoker: string; duration: number; forcedStyleAndLayoutDuration: number }> }
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries() as Frame[]) {
+        if (e.duration < 100) continue
+        const since = (from: number): number => from ? Math.round(e.startTime + e.duration - from) : 0
+        w.__frames.push({
+          at: Math.round(performance.timeOrigin + e.startTime), ms: Math.round(e.duration), render: since(e.renderStart), styleAndLayout: since(e.styleAndLayoutStart),
+          scripts: e.scripts.map((s) => [s.invoker.split('/').pop(), Math.round(s.duration), Math.round(s.forcedStyleAndLayoutDuration)]),
+        })
+      }
+    }).observe({ type: 'long-animation-frame' })
   })
 
   await openEarlier()
@@ -661,6 +675,7 @@ test('the newest part and then the whole of a full copy at eight widths are draw
   const whole = during(askedAll, Number.POSITIVE_INFINITY)
   record('the newest part drawn', { ms: shownFirst - askedFirst, longTasks: newest })
   record('the whole copy drawn', { ms: shownAll - askedAll, longTasks: whole })
+  record('the long frames', { askedFirst, askedAll, frames: await ctx!.page.evaluate(() => (window as unknown as { __frames: unknown[] }).__frames) })
   const withWhole = await figures('with the whole copy on view')
   record('the memory of the whole copy on view', { open: mb(withWhole - before) })
   expect(Math.max(0, ...newest), 'the longest task while the newest part was drawn').toBeLessThanOrEqual(LONG_TASK_MS)
