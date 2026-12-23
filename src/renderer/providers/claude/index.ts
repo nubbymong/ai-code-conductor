@@ -40,6 +40,13 @@ export const claudeDescriptor: RendererProviderDescriptor = {
   localSignInTab: true,
   // 2.1.3-beta.42 (PARI42 PR 4, D28): on another machine its launch opens its own list for a pick (main's package: resumeArgs).
   remoteConversationList: true,
+  // #875: the four Terminal switches reach its sessions (main's package reads each one at a launch).
+  terminalSettings: {
+    classicTerminalCopyPaste: true,
+    clickableQuestions: true,
+    disableBackgroundTasks: true,
+    startClaudeInPowerShell: true,
+  },
   // Claude Code's footer says "Update installed ... restart to
   // apply" once it has updated itself; 2.1.3-beta.34 (Restart session v2):
   // the status line's one Restart then says the update is waiting, on every
