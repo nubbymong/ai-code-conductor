@@ -7,7 +7,8 @@
  * terminals (no assistant, no session helper) are restored from a seeded list,
  * and each prints more numbered lines than it keeps. The window's typed-array
  * bytes are read settled at the narrow width (A), after one round of wide and
- * narrow (B) and after ten rounds (C), each tab shown at each width. A
+ * narrow (B) and after ten rounds (C); only the first tab is on screen, the
+ * others follow by themselves (the one rule of terminal widths). A
  * terminal's lines are typed arrays, so they are in Runtime.getHeapUsage's
  * backingStorageSize, read after two forced collections: that is the figure
  * judged. The fault is worked out from the run itself: terminals x lines kept x
@@ -25,6 +26,12 @@
  * once the typed arrays hold the lines and have stopped growing (what a hidden
  * tab holds back is written on its own time).
  *
+ * The second test counts the sizes main is given, a start's and each resize, for
+ * four restored tabs, one with its GitHub panel open: each tab gets one width,
+ * showing one sends nothing, and at a page zoom of 1.25 each gets one more.
+ * That nothing more is sent is read as no new size for a few seconds: the tabs
+ * off screen follow a second after a width has held.
+ *
  * Widths: the window is set to each size and the page is also laid out at it
  * (a runner's screen can be smaller than the size asked), as other specs do.
  *
@@ -41,6 +48,11 @@ import { TERMINAL_SCROLLBACK_LINES } from '../../src/shared/terminal-scrollback'
 
 const TERMINALS = 3
 const IDS = Array.from({ length: TERMINALS }, (_, i) => `memory-e2e-${i + 1}`)
+/** The four tabs of the second test; the second has its GitHub panel open. */
+const FOUR = Array.from({ length: 4 }, (_, i) => `width-e2e-${i + 1}`)
+const PANEL_TAB = FOUR[1]
+/** No new size for this long: the tabs off screen have had their turn. */
+const QUIET_SIZES_MS = 4_000
 const COLORS = ['#89b4fa', '#a6e3a1', '#f9e2af']
 /** The window widths: the narrow one is the app's own minimum. */
 const NARROW_WIDTH = 1280
@@ -87,17 +99,18 @@ function fillScript(): string {
   ].join('\n')
 }
 
-/** Three plain terminals to restore, the first shown. */
-function seed(dataDir: string): void {
+/** Plain terminals to restore, the first shown; `panel` names one whose GitHub panel is open. */
+function seed(dataDir: string, ids: string[] = IDS, panel?: string): void {
   const work = path.join(dataDir, 'work')
   fs.mkdirSync(work, { recursive: true })
   fs.writeFileSync(path.join(work, 'fill.js'), fillScript())
-  const sessions = IDS.map((id, i) => ({
-    id, label: `Memory ${i + 1}`, workingDirectory: work, color: COLORS[i], sessionType: 'local', provider: 'claude', shellOnly: true,
+  const sessions = ids.map((id, i) => ({
+    id, label: `Memory ${i + 1}`, workingDirectory: work, color: COLORS[i % COLORS.length], sessionType: 'local', provider: 'claude', shellOnly: true,
+    ...(id === panel ? { githubIntegration: { enabled: true, autoDetected: false } } : {}),
   }))
   const config = path.join(dataDir, 'resources', 'CONFIG')
   fs.mkdirSync(config, { recursive: true })
-  fs.writeFileSync(path.join(config, 'session-state.json'), JSON.stringify({ sessions, activeSessionId: IDS[0], savedAt: Date.now() }, null, 2))
+  fs.writeFileSync(path.join(config, 'session-state.json'), JSON.stringify({ sessions, activeSessionId: ids[0], savedAt: Date.now() }, null, 2))
 }
 
 /** The window at this width on the primary display, shown, and the page laid out at it. */
@@ -111,9 +124,46 @@ async function setWidth(width: number): Promise<void> {
   await expect.poll(() => page.evaluate(() => window.innerWidth), { message: `the page is ${width} px wide`, timeout: 15_000 }).toBe(width)
 }
 
-/** The sizes each session was last sent, as main receives them. */
-const sizes = (): Promise<Record<string, { cols: number; rows: number }>> =>
-  ctx!.app.evaluate(() => ({ ...((globalThis as Record<string, unknown>).__memorySizes as Record<string, { cols: number; rows: number }>) }))
+interface Given { id: string; cols: number; rows: number; how: 'start' | 'resize' }
+
+/** Every size main is given from here on, in order: each start's (pty:spawn) and each resize. */
+async function recordSizes(): Promise<void> {
+  await ctx!.app.evaluate(({ ipcMain }) => {
+    const all: Array<{ id: string; cols: number; rows: number; how: 'start' | 'resize' }> = []
+    ;(globalThis as Record<string, unknown>).__givenSizes = all
+    ipcMain.on('pty:resize', (_e, id: string, cols: number, rows: number) => { all.push({ id, cols, rows, how: 'resize' }) })
+    // A start's size is in its options: the handler main registered is called on, unchanged.
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (e: unknown, ...args: unknown[]) => unknown> })._invokeHandlers
+    const spawn = handlers.get('pty:spawn')
+    if (!spawn) throw new Error('main has no pty:spawn handler to read a start\'s size from')
+    handlers.set('pty:spawn', (e, ...args) => {
+      const [id, options] = args as [string, { cols?: number; rows?: number } | undefined]
+      all.push({ id, cols: options?.cols ?? 0, rows: options?.rows ?? 0, how: 'start' })
+      return spawn(e, ...args)
+    })
+  })
+}
+
+const given = (): Promise<Given[]> => ctx!.app.evaluate(() => [...((globalThis as Record<string, unknown>).__givenSizes as Given[])])
+
+/** The size each session was last given. */
+const sizes = async (): Promise<Record<string, { cols: number; rows: number }>> =>
+  Object.fromEntries((await given()).map((s) => [s.id, { cols: s.cols, rows: s.rows }]))
+
+/** The widths a session was given, in order, a repeat left out. */
+const widthsOf = (all: Given[], id: string): number[] =>
+  all.filter((s) => s.id === id).map((s) => s.cols).filter((cols, i, list) => i === 0 || cols !== list[i - 1])
+
+/** Waits until main has been given no size for QUIET_SIZES_MS. */
+async function noMoreSizes(): Promise<void> {
+  let count = -1
+  let since = 0
+  await expect.poll(async () => {
+    const now = (await given()).length
+    if (now !== count) { count = now; since = Date.now() }
+    return Date.now() - since >= QUIET_SIZES_MS
+  }, { message: `no new size for ${QUIET_SIZES_MS} ms`, timeout: 60_000, intervals: [500] }).toBe(true)
+}
 
 async function show(id: string): Promise<void> {
   await ctx!.page.locator(`[data-session-id="${id}"]`).click()
@@ -176,11 +226,7 @@ test('ten widenings and narrowings leave the window\'s memory where it was', asy
   test.setTimeout(20 * 60_000)
   ctx = await launchIsolatedApp({ seedExtra: seed })
   const { app, page } = ctx
-  await app.evaluate(({ ipcMain }) => {
-    const seen: Record<string, { cols: number; rows: number }> = {}
-    ;(globalThis as Record<string, unknown>).__memorySizes = seen
-    ipcMain.on('pty:resize', (_e, id: string, cols: number, rows: number) => { seen[id] = { cols, rows } })
-  })
+  await recordSizes()
   await setWidth(NARROW_WIDTH)
 
   // Each session's output, listened for before any of them starts: whether it has
@@ -233,19 +279,17 @@ test('ten widenings and narrowings leave the window\'s memory where it was', asy
   const a = await figures('A settled at the narrow width')
 
   const wide: Record<string, number> = {}
+  const beforeRounds = (await given()).length
+  // The first tab stays on screen; the others take the width by themselves.
   const toWidth = async (width: number): Promise<void> => {
     await setWidth(width)
-    for (const id of IDS) {
-      await show(id)
-      await expect.poll(async () => {
-        const cols = (await sizes())[id]?.cols
-        return cols !== undefined && (width === WIDE_WIDTH ? cols > narrow[id] : cols === narrow[id])
-      }, { message: `${id} takes the ${width === WIDE_WIDTH ? 'wide' : 'narrow'} width`, timeout: 30_000 }).toBe(true)
-      if (width === WIDE_WIDTH) wide[id] = (await sizes())[id].cols
-      await settled()
-    }
-    // The next width is set with the first tab on screen.
-    await show(IDS[0])
+    await expect.poll(async () => {
+      const now = await sizes()
+      return IDS.every((id) => now[id] !== undefined && (width === WIDE_WIDTH ? now[id].cols > narrow[id] : now[id].cols === narrow[id]))
+        && new Set(IDS.map((id) => now[id].cols)).size === 1
+    }, { message: `every tab takes the ${width === WIDE_WIDTH ? 'wide' : 'narrow'} width, the ones off screen too`, timeout: 60_000 }).toBe(true)
+    if (width === WIDE_WIDTH) for (const id of IDS) wide[id] = (await sizes())[id].cols
+    await settled()
   }
 
   let b = 0
@@ -255,6 +299,8 @@ test('ten widenings and narrowings leave the window\'s memory where it was', asy
     if (round === 1) b = await figures('B after one round of wide and narrow')
   }
   const c = await figures(`C after ${ROUNDS} rounds`)
+  const inRounds = (await given()).slice(beforeRounds)
+  record('sizes given in the rounds', Object.fromEntries(IDS.map((id) => [id, { sizes: inRounds.filter((x) => x.id === id).length, widthChanges: widthsOf(inRounds, id).length }])))
 
   const held = IDS.reduce((sum, id) => sum + TERMINAL_SCROLLBACK_LINES * narrow[id] * BYTES_PER_CELL, 0)
   const fault = IDS.reduce((sum, id) => sum + TERMINAL_SCROLLBACK_LINES * (wide[id] - narrow[id]) * BYTES_PER_CELL, 0)
@@ -274,4 +320,68 @@ test('ten widenings and narrowings leave the window\'s memory where it was', asy
   expect.soft(b - a, `B - A (${mb(b - a)}) under ${mb(allowed)} of the ${mb(fault)} the wide lines would take`).toBeLessThan(allowed)
   expect.soft(c - b, `C - B (${mb(c - b)}) under ${mb(allowed)}`).toBeLessThan(allowed)
   expect(markMissed, 'the line storage said settled at every step').toBe(false)
+})
+
+/** The window at this size on the primary display, shown; the page takes what the window gives it, so a page zoom counts. */
+async function setWindow(width: number, height: number): Promise<void> {
+  const app = ctx!.app
+  const area = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
+  const win = await app.browserWindow(ctx!.page)
+  await win.evaluate((w, b) => { w.setBounds(b); w.show() }, { x: area.x, y: area.y, width: Math.min(width, area.width), height: Math.min(height, area.height) })
+}
+
+const setZoom = async (factor: number): Promise<void> => {
+  const win = await ctx!.app.browserWindow(ctx!.page)
+  await win.evaluate((w, f) => w.webContents.setZoomFactor(f), factor)
+}
+
+/** Each tab shown once, the first last: no size may follow. */
+async function showEach(tag: string): Promise<void> {
+  const before = (await given()).length
+  for (const id of [...FOUR.slice(1), FOUR[0]]) {
+    await show(id)
+    await noMoreSizes()
+    expect((await given()).slice(before), `${tag}: showing ${id} sends no size`).toEqual([])
+  }
+}
+
+test('four restored tabs get one width each, one with a panel open, and showing one sends none', async () => {
+  test.setTimeout(6 * 60_000)
+  await closeIsolatedApp(ctx)
+  cdp = null
+  ctx = await launchIsolatedApp({ seedExtra: (dir) => seed(dir, FOUR, PANEL_TAB) })
+  const { page } = ctx
+  await recordSizes()
+  await setWindow(WIDE_WIDTH, HEIGHT)
+
+  const prompt = page.getByRole('dialog', { name: /Resume previous sessions/i })
+  await expect(prompt).toBeVisible({ timeout: 30_000 })
+  await prompt.getByRole('button', { name: 'Resume' }).click()
+  await page.locator('[data-testid="panel-tab-running"]').click()
+  await expect(page.locator('.session-card')).toHaveCount(FOUR.length, { timeout: 60_000 })
+  // The restore starts every tab by itself.
+  await expect.poll(async () => new Set((await given()).filter((s) => s.how === 'start').map((s) => s.id)).size,
+    { message: 'every restored tab has started', timeout: 90_000 }).toBe(FOUR.length)
+  await noMoreSizes()
+
+  const restored = await given()
+  record('restored: sizes given', restored)
+  for (const id of FOUR) expect(widthsOf(restored, id), `${id}: one width from its start on`).toHaveLength(1)
+  const cols = (all: Given[], id: string): number => widthsOf(all, id).at(-1)!
+  expect(cols(restored, PANEL_TAB), 'premise: the tab with a panel has fewer columns').toBeLessThan(cols(restored, FOUR[0]))
+  await showEach('zoom 1')
+
+  const scale = await page.evaluate(() => window.devicePixelRatio)
+  await setZoom(1.25)
+  await expect.poll(() => page.evaluate(() => window.devicePixelRatio), { message: 'premise: the page is zoomed', timeout: 15_000 }).toBeGreaterThan(scale)
+  await expect.poll(async () => {
+    const all = await given()
+    return FOUR.every((id) => cols(all, id) < cols(restored, id))
+  }, { message: 'every tab takes the zoomed width', timeout: 60_000 }).toBe(true)
+  await noMoreSizes()
+  const zoomed = (await given()).slice(restored.length)
+  record('zoom 1.25: sizes given', zoomed)
+  for (const id of FOUR) expect(widthsOf(zoomed, id), `${id}: one new width at the zoom`).toHaveLength(1)
+  await showEach('zoom 1.25')
+  await setZoom(1)
 })
