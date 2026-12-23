@@ -13,9 +13,10 @@ const join = (...screens: number[][]) => {
 }
 
 describe('the screens of earlier lines, joined', () => {
-  it('screens that share a row, or follow each other, give every number once', () => {
-    const j = join(run(1, 10), run(10, 19), run(20, 29), [], run(25, 29))
-    expect([j.problem, j.seen]).toEqual([null, run(1, 29)])
+  it('screens that share a row, or follow each other, give every number once; the last screen may share more', () => {
+    const j = join(run(1, 10), run(10, 19), run(20, 29), [])
+    j.add(run(25, 34), true)
+    expect([j.problem, j.seen]).toEqual([null, run(1, 34)])
   })
 
   it('a block written twice is a fault, on one screen or across two', () => {
