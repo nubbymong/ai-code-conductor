@@ -277,7 +277,6 @@ export function noteScreenQuestion(sid: string, reading: ScreenQuestionReading, 
     if (list.length === 0) push(sid, false)
   }
   if (reading.composer) state.start = false
-  if (reading.composer || reading.shows === 'none') state.unheard = false
   const hooked = list.filter((q) => q.kind !== 'screen')
   // A run's own start is read until its composer is seen. A session this app did not start is read as a waiting question is,
   // never for as long as nobody is there: what says neither counts, and a question seen waits for a key or an event.

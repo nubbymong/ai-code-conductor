@@ -45,9 +45,8 @@ export interface QuestionWatchState {
   /** The run's composer has not been seen yet (a CLI that asks before its first
    *  hook). */
   start: boolean
-  /** A session this app did not start, until a hook tells of a question (or a
-   *  reading shows its composer or no question): a question on its screen may
-   *  be one no event will tell of. */
+  /** A session this app did not start, until a hook tells of a question: a
+   *  question on its screen may be one no event will tell of. */
   unheard?: boolean
   /** One screen without a question, while more than one was open. */
   noneOnce: boolean
