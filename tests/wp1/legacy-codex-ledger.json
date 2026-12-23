@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "76ee0cf07fae3f7832bc792b33c231133a227cc5f3b166d1406e3bd58722d06b",
-  "manifestHead": "10281f2fb328ba60bc17a7aa748846e195067d99",
+  "manifestPathDigest": "2c9c2bc33622743d286fcc392ac0566477f9929fc49cf553007233fed4120559",
+  "manifestHead": "7669ed2c016d643a150f2535bf8946414665bc24",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -3993,6 +3993,18 @@
       "adaptsTests": [
         "tests/unit/providers/codex/spawn.test.ts"
       ]
+    },
+    {
+      "path": "src/main/providers/codex/start-files.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P14"
+      ],
+      "category": "LAUNCH",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 TOML43 PR 1 (#879): reads what the config.toml files a new session loads already say of its effort and approver, so that a launch line can leave out a -c they give (WP1.68); tests/unit/providers/codex/config-files.test.ts",
+      "note": ""
     },
     {
       "path": "src/main/providers/codex/telemetry.ts",
@@ -11891,6 +11903,19 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.43 #876 test (tests/unit/providers/codex/codex-npm-kept.test.ts): each way Codex is installed on Windows by each kind of start: the launch, the relay and the manager's kept count, over made-up installs; nothing is started (WP1.68)",
       "note": "created by 2.1.3-beta.43 lane KEEP43 (#876, #878)"
+    },
+    {
+      "path": "tests/unit/providers/codex/config-files.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 TOML43 PR 1 (#879): which -c keys a launch line leaves out where config.toml says the same, and that a file is read only where a key could be left off, on a local drive (WP1.68); tests/unit/providers/codex/config-files.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/providers/codex/conversation-carry-folders.test.ts",
