@@ -214,10 +214,24 @@ describe('first-run setup: installing Claude Code from the setup screen', () => 
     const probes = setup.probeCli.mock.calls.length
     await click('setup-cli-install-retry')
     expect(setup.probeCli.mock.calls.length).toBe(probes + 1)
-    // An ended command is not killed on the way out.
-    await click('setup-cli-install-back')
+    // Its id is let go of on the way out, ended or not: main keeps a copy of what its terminal was sent (#848).
     expect(pty.kill).not.toHaveBeenCalled()
+    await click('setup-cli-install-back')
+    expect(pty.kill.mock.calls).toEqual([[id]])
     expect(byTest('setup-cli-missing')).not.toBeNull()
+  })
+
+  it('the command ends with Claude Code found: setup goes on, and the ended terminal\'s id is let go of, once', async () => {
+    await renderMissing()
+    const id = await startInstall(NATIVE)
+    setup.probeCli.mockResolvedValue({ installed: true, path: 'C:\\Users\\u\\.local\\bin\\claude.exe', probe: 'PATH walk' })
+    await act(async () => { exits.get(id)!(0) })
+    await settle()
+    expect(byTest('setup-cli-install')).toBeNull()
+    expect(pty.kill.mock.calls).toEqual([[id]])
+    await act(async () => { root.unmount() })
+    expect(pty.kill.mock.calls).toEqual([[id]])
+    root = createRoot(container)
   })
 
   it('a command that ends with code 0 is not said to have failed', async () => {
@@ -272,12 +286,13 @@ describe('first-run setup: installing Claude Code from the setup screen', () => 
     expect(byTest('setup-cli-install-retry')).toBeNull()
     expect(byTest('setup-cli-install-stop')).toBeNull()
     expect(setup.spawnCliSetup).not.toHaveBeenCalled()
-    // The install ends: setup checks again by itself and goes on, nothing stopped.
+    // The install ends: setup checks again by itself and goes on, nothing stopped before it ended.
+    expect(pty.kill).not.toHaveBeenCalled()
     await act(async () => { exits.get(id)!(0) })
     await settle()
     expect(byTest('setup-cli-install')).toBeNull()
     expect(setup.spawnCliSetup).toHaveBeenCalledTimes(1)
-    expect(pty.kill).not.toHaveBeenCalled()
+    expect(pty.kill.mock.calls).toEqual([[id]])
   })
 
   it('Windows: the screen says the installer can be quiet, that setup checks again by itself when it ends, when to press Check again, and that Back stops the install; never "press Back" at a prompt', async () => {

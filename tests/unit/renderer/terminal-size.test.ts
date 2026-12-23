@@ -664,6 +664,37 @@ describe('a tab shown with another renderer than the one measured', () => {
   })
 })
 
+// Whether the measure fits the tab is checked when the size is taken, not only when it is asked: the wait for the parse can be long, and the
+// display's scale or the way the terminal is drawn can change in it (#848).
+describe('the measure stops fitting while a tab just shown waits for its size', () => {
+  /** `two` shown with output unparsed; `change` happens in the wait; then the parse comes. */
+  async function changedInTheWait(change: (two: Fake) => void): Promise<Fake> {
+    const [, two] = await twoTabs()
+    two.holding = true
+    showTab(two)
+    await changed()
+    sent.mockClear()
+    change(two)
+    release(two)
+    return two
+  }
+
+  it('the display scale changed: its pane is fitted at the new cell, not at the columns of the old measure', async () => {
+    const two = await changedInTheWait((f) => {
+      Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 1.25 })
+      f.term._core._renderService.dimensions.css.cell.width = 7.2
+    })
+    expect([two.term.cols, two.term.rows]).toEqual([cols(1918, 7.2), 27])
+    expect(sentFor('t2')[0]).toEqual(['t2', cols(1918, 7.2), 27])
+  })
+
+  it('WebGL was lost: its pane is fitted at the DOM renderer\'s cell', async () => {
+    const two = await changedInTheWait((f) => drawsDom(f, 9))
+    expect([two.term.cols, two.term.rows]).toEqual([cols(1918, 9), 27])
+    expect(sentFor('t2')[0]).toEqual(['t2', cols(1918, 9), 27])
+  })
+})
+
 describe('what the rule does that no test above tells apart', () => {
   it('a tab shown inside the second in which it is still owed its width takes it', async () => {
     const [, two] = await twoTabs()
@@ -760,5 +791,13 @@ describe('the size main was last told', () => {
     two.remove()
     one.remove()
     expect([sizes.sent('t2'), sizes.sent('t1')]).toEqual([undefined, { cols: 238, rows: 27 }])
+  })
+})
+
+describe('a nudge is marked, a size is not (#848)', () => {
+  it('passes the mark only for a nudge', () => {
+    sizes.send('s-1', 80, 23, true)
+    sizes.send('s-1', 80, 24)
+    expect(sent.mock.calls).toEqual([['s-1', 80, 23, true], ['s-1', 80, 24]])
   })
 })

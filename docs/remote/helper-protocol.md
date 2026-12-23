@@ -1607,25 +1607,12 @@ has seen; a gap is logged, and noted on the session if a hook event was lost.
   have nothing to show sends the tab's size when it comes due. The replay is
   shown in one piece: the cancel
   character, the attribute reset and one line of its own, "[Earlier output
-  of this terminal is no longer held, so it is not shown.]", then only the
-  last of the replay that the tab's scrollback keeps (10,000 lines less a
-  screen and that line's own rows, cut at the start of a line, or inside a
-  line that alone takes as many or more, or that only empty rows follow; for
-  a replay written at the holder's size into a narrower tab, fewer, since each
-  row rewraps into up to ceil(holder columns / (tab columns less 1)) rows at
-  the fit), so that line is not pushed out of reach. With the tab at the
-  holder's size, or the replay written at that size (2.1.3-beta.15), and
-  nothing shown before (2.1.3-beta.13), that line is written on the row above
-  the tab's last row and the kept text starts on the last row, where the
-  console's cursor was; one clear of the scrollback (CSI 3 J), put in at the
-  start of a row a line feed made, then drops the empty rows that were above
-  that line once they have left the screen, so that line is the tab's first
-  row. What the part left out did to the
-  terminal goes across the cut: the alternate screen, left before that line
-  (and before the attribute reset) whenever that part switched to it or from
-  it, and the input modes it set.
-  Rows are counted as xterm.js counts them; what a program draws on the
-  alternate screen takes none, and the cut never lands there. Once the
+  of this terminal is no longer held, so it is not shown.]", then all of the
+  replay the holder still holds (2.1.3-beta.43: the tab keeps 1,000 lines on
+  screen, the app keeps the newest 8 MiB of the text it sends the window, in
+  memory only, and draws the earlier lines from that copy when the user
+  scrolls to the top; ADR-071). The line right after the notice can start
+  part-way through. Nothing is cut and the cursor is not moved. Once the
   replay is shown and the program still runs, it asks the program to redraw
   (probe P19): on the console built into Windows by one resize at the tab's
   own size (that console draws its whole screen again on any resize, from its
@@ -1635,8 +1622,7 @@ has seen; a gap is logged, and noted on the session if a hook event was lost.
   src/renderer/components/terminal/consoleRepaint.ts); on node-pty's
   bundled ConPTY, macOS and Linux by a resize one row shorter and, 300 ms
   later, back to the tab's size. A replay still coming in at the 2 s cap shows
-  what had arrived, and the rest follows untrimmed: the one case where that
-  line can still go out of reach. The screen in use and the input modes the
+  what had arrived, and the rest follows. The screen in use and the input modes the
   program set before `ring_start` are not restored yet.
 
 ## 12 Strict validation and budgets

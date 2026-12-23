@@ -3128,22 +3128,20 @@ describe('the 2.1.3-beta.12 known issues', () => {
   const warningCount = 'While Codex shows a warning count on the line under its prompt'
   const movedKey = 'With Codex 0.157.1 or 0.170.0, when your Codex config moves the shortcuts key'
 
-  it('a held terminal shown again from the middle of its output quotes the notice the app writes, then the last of the output the tab keeps, with its workaround', () => {
+  it('a held terminal shown again from the middle of its output quotes the notice the app writes, then all the helper still holds, with its workaround', () => {
     const p = para(held)!
-    const notice = src('main', 'session-helper', 'helper-pty.ts').match(/const EARLIER_OUTPUT_NOT_SHOWN = '([^']+)'/)![1]
-    // The tab's scrollback is what helper-pty.ts shows of the replay after the notice.
-    expect(p).toContain(`its tab first shows the line ${notice}, then the last of the output the helper still holds that the tab can keep (a tab keeps ${TERMINAL_SCROLLBACK_LINES.toLocaleString('en-US')} lines), and the program in it, if it is still running, is asked to draw its screen again.`)
-    // A program started inside what is held keeps its screen and modes across the trim (replay-tail.ts), so only an earlier one is drawn on the normal screen.
+    const notice = src('shared', 'earlier-output.ts').match(/export const EARLIER_NOT_HELD = '([^']+)'/)![1]
+    // #848: nothing is cut here; the tab keeps its own lines and draws the earlier ones on scrolling up.
+    expect(p).toContain(`its tab first shows the line ${notice}, then all of the output the helper still holds, and the program in it, if it is still running, is asked to draw its screen again. A tab keeps ${TERMINAL_SCROLLBACK_LINES.toLocaleString('en-US')} lines on screen, and scrolling to the top draws the earlier ones.`)
+    // A program started inside what is held keeps its screen and modes, so only an earlier one is drawn on the normal screen.
     expect(p).toContain('A full-screen program in it, such as an editor, that started before the output the helper still holds is then drawn on the terminal\'s normal screen instead of its own full screen until you start it again')
     // Narrowed in 2.1.3-beta.13: at the terminal's size the first kept line is whole.
     // 2.1.3-beta.15: a tab that does not get to that size has the kept output
     // written at it, then is fitted to its own; the shapes the console repaint aligner leaves as before are named.
     expect(p).toContain('On Windows, the tab first takes the size the terminal had (it waits up to about 3 seconds for that); when it does not get there (the window\'s size changed between the two runs), the kept output is written at that size and the tab is then fitted to its own.')
-    expect(p).toContain('Either way the first kept line starts at the start of a line, right under the notice, and a Windows console\'s long lines come back whole, unless the program in it has the cursor hidden or draws its own screen, or a command longer than one row is typed at its prompt (measured on Windows 11 build 22621).')
     expect(p).not.toContain('can come back broken')
-    expect(p).not.toContain('The line right after the notice can start part-way')
-    // 2.1.3-beta.13 fix round: the cases where the first line starts part-way at any size, on any system.
-    expect(p).toContain('The line right after the notice can still start part-way, with a few stray characters, on any system: when the output the helper still holds takes fewer rows than the tab keeps (nothing is cut then, and it is shown from the first character still held), when a single line is longer than the tab keeps, or when the notice shows in a terminal that was already showing output because the app fell behind.')
+    // #848: nothing is cut and the cursor is not moved, so the line under the notice and the first screen can be off.
+    expect(p).toContain('The line right after the notice can start part-way, with a few stray characters, and on Windows the first screen after it can have a row out of its place: the app cannot tell where the console\'s cursor was at the first byte still held.')
     expect(p).toContain('Workaround: quit the full-screen program and start it again.')
     expect(body('machines')).toContain('what a held terminal shows when its earlier output is no longer held')
   })
@@ -3182,8 +3180,8 @@ describe('the 2.1.3-beta.12 sweep', () => {
   // Guide and the notes cannot keep saying 30 seconds after HOLD changes.
   const holdSeconds = () => root('helper', 'src', 'relay.rs').match(/pub const HOLD: Duration = Duration::from_secs\((\d+)\);/)![1]
 
-  it('the Machines section says a held terminal shown again past the last 2 MiB shows one line, then the last of its output the tab keeps, and is asked to redraw', () => {
-    expect(body('machines')).toContain('nothing is typed into it again. When it printed more than the last 2 MiB the helper keeps, the tab first shows one line saying its earlier output is no longer held, then the last of its output that the tab can keep, and its program, if it is still running, is asked to draw its screen again.')
+  it('the Machines section says a held terminal shown again past the last 2 MiB shows one line, then all the helper still holds, and is asked to redraw', () => {
+    expect(body('machines')).toContain('nothing is typed into it again. When it printed more than the last 2 MiB the helper keeps, the tab first shows one line saying its earlier output is no longer held, then all of its output the helper still holds, and its program, if it is still running, is asked to draw its screen again.')
   })
 
   it('the Machines section says a held session keeps its tools through a dropped connection, with the relay\'s own answer', () => {

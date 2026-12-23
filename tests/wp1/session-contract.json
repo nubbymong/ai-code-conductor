@@ -315,6 +315,10 @@
         ]
       }
     },
+    "earlierOutput": {
+      "holdIn": "src/main/session-copy.ts",
+      "stores": {}
+    },
     "browserView": {
       "holdIn": "src/main/webview-manager.ts",
       "stores": {

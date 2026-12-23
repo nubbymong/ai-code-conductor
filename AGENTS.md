@@ -114,7 +114,7 @@ npm run test         # both
 - A screen element a user can see or touch (button, menu item, switch, field, hover, status mark, right-click, drag) is on the feature map (`src/shared/feature-map`): change it, change its map element in the same PR, or `tests/unit/architecture/feature-map.test.ts` fails and prints the element to add (a count of unmapped sites only goes down). See `docs/agent-conventions.md` ("Feature map")
 - Never use `\u{...}` Unicode escapes in JSX - esbuild doesn't support them. Use `String.fromCodePoint()` or SVG
 - PTY writes: only chunk large pastes (>256B). Never queue all writes - causes severe input lag
-- xterm.js scrollback: keep at 10000 max. Higher values cause ~1GB RAM per terminal
+- xterm.js scrollback: a terminal keeps 1,000 lines (`TERMINAL_SCROLLBACK_LINES`); earlier ones are drawn from main's copy of what it was sent into a second terminal of 10,000 lines (ADR-071). Do not raise either: a higher live scrollback costs up to ~1GB of RAM per terminal
 
 ## Testing
 

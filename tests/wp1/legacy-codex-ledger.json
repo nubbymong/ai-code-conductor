@@ -15433,6 +15433,16 @@
       "note": ""
     },
     {
+      "path": "tests/unit/renderer/terminalview-earlier-lines.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.43: test: the real TerminalView with a stand-in reader: what the tab gives the reader of its earlier lines, when they are let go of, and the row at their top, which a Codex session has as a Claude Code one does (WP1.2); tests/unit/renderer/terminalview-earlier-lines.test.tsx",
+      "note": "matched since it mounts a Codex session; no Codex code path"
+    },
+    {
       "path": "tests/unit/renderer/terminalview-program-right-press.test.tsx",
       "predicates": [
         "P13"

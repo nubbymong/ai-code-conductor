@@ -336,6 +336,23 @@ describe('closeTab is killPty with close, then the closed mark', () => {
   })
 })
 
+// #848, #849: the sandbox setup's Stop ends a run of a tab that stays on screen and may start again.
+describe('what the app log keeps of a tab', () => {
+  it('a Stop leaves it, so the tab\'s next start is its second; a close keeps nothing of it', async () => {
+    const facts = await import('../../../src/main/log-facts')
+    const stays = sid('stays')
+    facts.noteStart(stays, { config: 'Shop site', machine: 'local' })
+    await start('Claude Code', stays)
+    closeTab(stays, true)
+    expect(facts.lastStartOf(stays)).toBe(1)
+    const goes = sid('goes')
+    facts.noteStart(goes, { config: 'Shop site', machine: 'local' })
+    await start('Claude Code', goes)
+    closeTab(goes)
+    expect(facts.lastStartOf(goes)).toBeUndefined()
+  })
+})
+
 describe('the pty:kill handler: a close is closeTab, a Restart is killPty with restart', () => {
   it('a close walks the tab\'s close once; a Restart never does, and marks the Restart', async () => {
     const id = sid('handler')
@@ -387,7 +404,7 @@ describe('no sweep reaches it', () => {
     })
     expect(callers).toEqual([['src/main/ipc/pty-handlers.ts', 1]])
     const handlers = fs.readFileSync(path.join(ROOT, 'src', 'main', 'ipc', 'pty-handlers.ts'), 'utf8')
-    expect(handlers).toMatch(/if \(reason === 'restart'\) killPty\(sessionId, \{ reason: 'restart' \}\)\s+else closeTab\(sessionId\)/)
+    expect(handlers).toMatch(/if \(reason === 'restart'\) killPty\(sessionId, \{ reason: 'restart' \}\)\s+else closeTab\(sessionId, reason === 'stop'\)/)
     for (const rel of ['pty-manager.ts', 'index.ts', 'ipc/update-handlers.ts']) {
       const file = path.join(ROOT, 'src', 'main', rel)
       if (fs.existsSync(file)) expect(fs.readFileSync(file, 'utf8'), rel).not.toMatch(/close-tab|\bcloseTab\b/)

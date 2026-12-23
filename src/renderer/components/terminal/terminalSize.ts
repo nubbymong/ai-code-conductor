@@ -101,7 +101,7 @@ export interface TerminalSizes {
   /** Whether `id`'s terminal is writing its replay at the holder's size still (drawAt), so main has not been told its own size (2.1.3-beta.43). */
   replaying(id: string): boolean
   /** Tell main a size: the one place of the window that does. The rows-only nudges use it with the terminal's own columns. */
-  send(id: string, cols: number, rows: number): void
+  send(id: string, cols: number, rows: number, nudge?: boolean): void
   /** The size main was last told for `id`. */
   sent(id: string): { cols: number; rows: number } | undefined
   /** The columns the rule gives the tab `id`'s terminals on screen, or null before the first measure. */
@@ -240,9 +240,11 @@ export function createTerminalSize(opts: { idle?: (step: () => void) => () => vo
     const s = lastSent.get(id)
     return !s || (s.cols === cols && s.rows === rows)
   }
-  const send = (id: string, cols: number, rows: number): void => {
+  const send = (id: string, cols: number, rows: number, nudge?: boolean): void => {
     lastSent.set(id, { cols, rows })
-    window.electronAPI.pty.resize(id, cols, rows)
+    // A nudge is no size of the tab's terminal: main's copy of what the tab was sent keeps the terminal's (#848).
+    if (nudge) window.electronAPI.pty.resize(id, cols, rows, true)
+    else window.electronAPI.pty.resize(id, cols, rows)
   }
   /** Main is told the terminal's size, where it differs from what it was told (or `even` so). */
   const sendTerm = (e: Entry, even = false): void => {
@@ -299,7 +301,12 @@ export function createTerminalSize(opts: { idle?: (step: () => void) => () => vo
       const size = () => ({ cols: e.key === keyOf(e) ? term.cols : ruleCols(id) ?? term.cols, rows: fitAddon.proposeDimensions?.()?.rows ?? term.rows })
       const now = size()
       if (now.cols === term.cols && now.rows === term.rows && sameAsSent(id, now.cols, now.rows)) { e.key = keyOf(e); keepReads(e); return }
-      take(e, () => { const at = size(); resizeTerm(e, at.cols, at.rows) })
+      // Whether the measure still fits is asked again when the size is taken: the scale or the renderer can change in the wait.
+      take(e, () => {
+        if (!measureFits(e) || measure?.renderer !== e.m.renderer()) { fitTerm(e); return }
+        const at = size()
+        resizeTerm(e, at.cols, at.rows)
+      })
       return
     }
     // The DOM renderer's cell moves with the columns: asked again with nothing changed, the FitAddon can say a column more or less.

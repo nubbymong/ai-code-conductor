@@ -91,13 +91,14 @@ export function forRun<T>(run: Run | null | undefined, body: () => T): T {
   return within(tab, factsForEnd(tab, run), body)
 }
 
-/** The tab's close: each run of it keeps the account it is on, then nothing more is kept of the tab. */
-export function forTabClose<T>(tab: unknown, body: () => T): T {
+/** The tab's close: each run of it keeps the account it is on, then nothing more is kept of the tab. With `tabStays`
+ *  (the run is stopped and the tab stays on screen, where it may start again) what is kept of the tab stays. */
+export function forTabClose<T>(tab: unknown, body: () => T, tabStays = false): T {
   if (typeof tab !== 'string') return body()
   noteRunsAccount(tab)
   try {
     return body()
   } finally {
-    noteTabClosed(tab)
+    if (!tabStays) noteTabClosed(tab)
   }
 }

@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { spawnPty, writePty, resizePty, killPty, holdsCodexLaunchLease, codexLaunchLeaseTaken, beginSpawnPreparation, isSessionLiveOrStarting, SSHOptions, getKeptCodexConversation, getKeptCodexConversationSource, codexRunEnded, codexConversationHeldElsewhere, endAgentRunsInFolder } from '../pty-manager'
 import type { CodexLaunch } from '../pty-manager'
 import { closeTab } from '../sessions/close-tab'
+import { beginCopy, copyGap, copyHolderSize, copyOf, copySize } from '../session-copy'
 import { partOf } from '../sessions/session-directory'
 import { noteUserKeys } from '../sessions/run-input'
 import type { LaunchedRunPart } from '../providers/types'
@@ -36,8 +37,8 @@ import { readConfig } from '../config-manager'
 import { collectCommandSecrets } from '../command-secrets'
 import { bindSshToSavedConfig, argSecretAllowed, findSavedConfig } from '../spawn-credential-binding'
 import { logWarn } from '../debug-logger'
-import { IPC, ptyReplayAtHolderSizeChannel } from '../../shared/ipc-channels'
-import { setHeldLinkNotice, setHeldTerminalLostNotice, setLinkRetryNotice, setReplayAtHolderSizeNotice, type HandReconnect } from '../session-helper/helper-pty'
+import { IPC, ptyEarlierChannel, ptyReplayAtHolderSizeChannel } from '../../shared/ipc-channels'
+import { setHeldLinkNotice, setHeldTerminalLostNotice, setLinkRetryNotice, setReplayAtHolderSizeNotice, setReplayGapNotice, type HandReconnect } from '../session-helper/helper-pty'
 import { heldTerminalForItsTab, keptForItsTab, keptTabClosed, keptTabShown, keptTabsComingBack, keptTabsRestored } from '../sessions/kept-launches'
 import { getPtyIntegrityMonitor } from '../services/pty-integrity-monitor'
 import type { PtyIntegrityReport } from '../../shared/service-health'
@@ -872,6 +873,11 @@ function startAsked(options: { ssh?: RendererSSHOptions; configLabel?: string; p
   }
 }
 
+/** A size of a terminal from the window, else `d`: a whole number from 1 to 10,000. */
+function sizeOr(n: unknown, d: number): number {
+  return typeof n === 'number' && Number.isInteger(n) && n > 0 && n <= 10_000 ? n : d
+}
+
 export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void {
   // 2.1.3-beta.9: on Windows, ssh.exe is looked for
   // off the event loop from here on: now, every SSH_PROGRAM_RECHECK_MS, after
@@ -879,6 +885,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   // runs that answer while it is under SSH_PROGRAM_KEEP_MS old, and walks
   // PATH in place as before otherwise (ssh-program.ts).
   startSshProgramLookup()
+
+  // #848: a take-over's replay that came after a gap is said to the copy too.
+  setReplayGapNotice((sessionId) => copyGap(sessionId))
 
   // 2.1.3-beta.15, plan section C8 (planned for beta.14): a restored terminal
   // whose tab is at another size than its holder is told that size and its
@@ -889,6 +898,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const win = getWindow()
     if (!win || win.isDestroyed()) return false
     win.webContents.send(ptyReplayAtHolderSizeChannel(sessionId), notice)
+    // #848: the copy draws that chunk at the holder's size too (the word that the old screen is over is no size).
+    if (!('over' in notice)) copyHolderSize(sessionId, notice)
     return true
   })
 
@@ -1880,6 +1891,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
 
   ipcMain.handle('pty:spawn', (_event, sessionId: string, options?: Parameters<typeof spawnSession>[2]) => forStart(sessionId, startAsked(options), async () => {
     const claim: SpawnClaim = {}
+    // #848: the window starts an empty terminal here, so the copy of what it is sent starts empty, before any line of
+    // this start. A spawn with no size is given pty-manager's own.
+    if (sessionIdSchema.safeParse(sessionId).success) beginCopy(sessionId, sizeOr(options?.cols, 120), sizeOr(options?.rows, 30))
     try {
       // S34: only a spawn pty-manager took says
       // its saved arguments were left out.
@@ -1908,17 +1922,21 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     writePty(sessionId, data)
   })
 
-  ipcMain.on('pty:resize', (_event, sessionId: string, cols: number, rows: number) => {
+  // #848: `nudge` is true for the shorter size of a repaint nudge only, which is no size of the window's terminal.
+  ipcMain.on('pty:resize', (_event, sessionId: string, cols: number, rows: number, nudge?: unknown) => {
     resizePty(sessionId, cols, rows)
+    if (sizeOr(cols, 0) > 0 && sizeOr(rows, 0) > 0) copySize(sessionId, cols, rows, nudge === true)
   })
 
   ipcMain.on('pty:kill', (_event, sessionId: string, reason?: unknown) => {
     // P3.16a round 2 (Q5): a Restart's kill (its next process follows) is not
     // the session's end; any other kill is a close: the tab's close (plan
     // S2.5.2, closeTab: its run's end as a close, then what the tab holds).
-    // Only the exact string 'restart' is a Restart's.
+    // Only the exact string 'restart' is a Restart's. 'stop' (the sandbox
+    // setup's Stop) is a close whose tab stays on screen: what the window showed
+    // for it is kept (release-table.ts, staysWithTab).
     if (reason === 'restart') killPty(sessionId, { reason: 'restart' })
-    else closeTab(sessionId)
+    else closeTab(sessionId, reason === 'stop')
     // 2.1.3-beta.17 A2: a remote tab whose start failed is over already, so killPty does not reach it.
     // 2.1.3-beta.19: a Restart keeps the path the tab started on; a close forgets it.
     forgetRemoteHelperTab(sessionId, reason === 'restart')
@@ -1974,6 +1992,20 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     if (!fromApp(e)) return
     const parsed = sessionIdSchema.safeParse(id)
     if (parsed.success) keptTabShown(parsed.data)
+  })
+
+  // #848: a tab's earlier lines (session-copy.ts), in parts then the end, on the tab's own channel. All in one turn,
+  // so no output of the session comes between them: a chunk the window gets after the end is not in them. The app's
+  // window only, and a tab it has (a copy is there from the tab's spawn until its close).
+  ipcMain.on(IPC.PTY_EARLIER, (e, id: unknown, all?: unknown) => {
+    if (!fromApp(e)) return
+    const parsed = sessionIdSchema.safeParse(id)
+    if (!parsed.success) return
+    const copy = copyOf(parsed.data, all === true)
+    if (!copy) return
+    const channel = ptyEarlierChannel(parsed.data)
+    for (const part of copy.parts) e.sender.send(channel, { kind: 'part', ...part })
+    e.sender.send(channel, { kind: 'end', word: copy.word, alternate: copy.alternate })
   })
 
   ipcMain.on(IPC.PTY_INTEGRITY_REPORT, (_event, report: PtyIntegrityReport) => {

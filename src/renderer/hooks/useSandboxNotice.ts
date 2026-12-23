@@ -29,7 +29,7 @@ export interface SandboxNoticePorts {
 }
 
 const realPorts: SandboxNoticePorts = {
-  stop: (sessionId) => { window.electronAPI.pty.kill(sessionId) },
+  stop: (sessionId) => { window.electronAPI.pty.kill(sessionId, 'stop') },
   restart: (sessionId) => {
     const session = useSessionStore.getState().sessions.find((s) => s.id === sessionId)
     if (session) restartSessionNow(session)

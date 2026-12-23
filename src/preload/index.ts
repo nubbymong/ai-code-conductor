@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { IPC, ptyDataChannel, ptyExitChannel, ptyPlanModeNoteChannel, ptyReplayAtHolderSizeChannel, ptyUsualPathNoteChannel } from '../shared/ipc-channels'
+import { IPC, ptyDataChannel, ptyEarlierChannel, ptyExitChannel, ptyPlanModeNoteChannel, ptyReplayAtHolderSizeChannel, ptyUsualPathNoteChannel } from '../shared/ipc-channels'
 import { REMOTE_ROUTE_NOTE_MAX } from '../shared/remote-machines'
 import { USAGE_MACHINE_KEY_MAX } from '../shared/service-health'
 import { readHelperUpdateNotice } from '../shared/helper-update'
@@ -372,10 +372,15 @@ export interface ElectronAPI {
     submitCommand: (args: { sessionId: string; command: CliBarCommand }) => Promise<SubmitTextResult>
     // No submitImage since 2.1.3-beta.22: pty:submitPrompt carries no image
     // path (ADR-032).
-    resize: (sessionId: string, cols: number, rows: number) => void
+    /** `nudge`: this size is one the window sends to make the program draw again (not the tab's own). */
+    resize: (sessionId: string, cols: number, rows: number, nudge?: boolean) => void
+    /** Asks main for a tab's earlier lines (#848); they come on `onEarlier` (shared/earlier-output.ts). The newest
+     *  part of them, or all with `all`. */
+    earlier: (sessionId: string, all?: boolean) => void
+    onEarlier: (sessionId: string, callback: (message: unknown) => void) => () => void
     /** P3.16a round 2 (Q5): `'restart'` when a Restart ends the process (its
      *  next one follows), so its exit is not the session's end. */
-    kill: (sessionId: string, reason?: 'restart') => void
+    kill: (sessionId: string, reason?: 'restart' | 'stop') => void
     /** The tabs Resume restored, and a tab shown and
      *  starting now: a session an update kept for a restored tab not on
      *  screen waits for that tab until it is shown (B1d: each restored tab
@@ -1428,9 +1433,11 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.send(IPC.PTY_WRITE, sessionId, data),
     submitPrompt: (args: { sessionId: string; text: string }, onWaiting?: (drop: () => void) => void) => invokeSubmit<PromptButtonResult>(IPC.PTY_SUBMIT_PROMPT, args, onWaiting),
     submitCommand: (args: { sessionId: string; command: CliBarCommand }, onWaiting?: () => void) => invokeSubmit<SubmitTextResult>(IPC.PTY_SUBMIT_COMMAND, args, onWaiting),
-    resize: (sessionId, cols, rows) =>
-      ipcRenderer.send(IPC.PTY_RESIZE, sessionId, cols, rows),
-    kill: (sessionId, reason) => (reason === 'restart' ? ipcRenderer.send(IPC.PTY_KILL, sessionId, 'restart') : ipcRenderer.send(IPC.PTY_KILL, sessionId)),
+    resize: (sessionId, cols, rows, nudge) =>
+      (nudge ? ipcRenderer.send(IPC.PTY_RESIZE, sessionId, cols, rows, true) : ipcRenderer.send(IPC.PTY_RESIZE, sessionId, cols, rows)),
+    earlier: (sessionId, all) => ipcRenderer.send(IPC.PTY_EARLIER, sessionId, ...(all === true ? [true] : [])),
+    onEarlier: (sessionId, callback) => onChannel(ptyEarlierChannel(sessionId), callback),
+    kill: (sessionId, reason) => (reason === 'restart' || reason === 'stop' ? ipcRenderer.send(IPC.PTY_KILL, sessionId, reason) : ipcRenderer.send(IPC.PTY_KILL, sessionId)),
     tabsRestored: (tabs) => ipcRenderer.send(IPC.PTY_TABS_RESTORED, tabs),
     tabsComingBack: (sessionIds) => ipcRenderer.send(IPC.PTY_TABS_COMING_BACK, sessionIds),
     tabShown: (sessionId) => ipcRenderer.send(IPC.PTY_TAB_SHOWN, sessionId),
