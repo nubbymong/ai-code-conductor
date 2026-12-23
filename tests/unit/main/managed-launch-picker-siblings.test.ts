@@ -535,8 +535,8 @@ describe('which launch folders the disk is asked about', () => {
 describe('comparing a sibling with the folders already known', () => {
   const UNC_TARGET = '\\\\ccc-gate-test-host.invalid\\share\\wt-resume'
 
-  // Mutation to prove this can fail: ask the disk for the real paths of a
-  // network path too (drop the network-path check in sameFolder).
+  // Mutation to prove this can fail: drop the network-path check in
+  // `askFolder` (a launch folder on a network path is then asked about).
   it('on Windows, a sibling whose name differs only in case from a resume target on a network path: no real path is asked, and the sibling is gated on its own', async () => {
     const looked: string[] = []
     const asked: string[] = []
@@ -554,6 +554,23 @@ describe('comparing a sibling with the folders already known', () => {
       clean: [],
       leftOut: [{ dir: twin, result: { status: 'not-scanned', reason: 'network-path' } }],
     })
+  })
+
+  // Real paths are asked only for two folders whose own gate answered clean,
+  // and the gate never finds a network path clean (it reads none). The gate and
+  // the record of its answers are the launch's own here.
+  // Mutation to prove this can fail: answer `clean` for a network path in the
+  // gate.
+  it('the launch\'s own gate never finds a network path clean, so no real path is asked for one or for its name in other capitals', async () => {
+    const looked: string[] = []
+    const twin = UNC_TARGET.toUpperCase()
+    // The launch gates its own folders first, as pty-manager does.
+    await gateManagedLaunch(UNC_TARGET)
+    const r = await gatePickerSiblingDirs(['C:\\Repo\\Main', UNC_TARGET], [twin], undefined, 'win32',
+      async (p) => { looked.push(p); return p.toLowerCase() }, async () => true)
+    expect(looked).toEqual([])
+    expect(r.clean).toEqual([])
+    expect(r.leftOut).toEqual([{ dir: twin, result: { status: 'not-scanned', reason: 'network-path' } }])
   })
 
   // A drive that stopped answering: the gate has just timed out on the folder,
