@@ -90,6 +90,8 @@ interface Real {
   held: Array<() => void>
   /** What the fit says, for a terminal on screen. */
   target: { cols: number; rows: number }
+  /** Its tab put in front, or left. */
+  show(on: boolean): void
 }
 
 /** A real terminal the rule sizes. `mark`: 'real' (xterm's own callback), 'held'
@@ -101,7 +103,7 @@ function real(id: string, opts: { cols: number; shown?: boolean; mark?: 'real' |
   const resize = term.resize.bind(term)
   term.resize = (c: number, rows: number) => { r.calls.push(`resize ${c}x${rows}`); resize(c, rows) }
   const write = opts.write ?? ((chunk: string, parsed?: () => void) => term.write(chunk, parsed))
-  const shown = opts.shown ?? false
+  let shown = opts.shown ?? false
   const mark = opts.mark ?? 'real'
   r.queue = createHiddenOutputQueue({
     write: (chunk, parsed) => { r.calls.push(`write ${chunk}`); write(chunk, parsed) },
@@ -114,7 +116,8 @@ function real(id: string, opts: { cols: number; shown?: boolean; mark?: 'real' |
     isVisible: () => shown,
   })
   const pane = document.createElement('div')
-  if (!shown) pane.style.display = 'none'
+  r.show = (on) => { shown = on; pane.style.display = on ? 'block' : 'none' }
+  r.show(shown)
   pane.style.width = '900px'
   pane.style.height = '480px'
   row.appendChild(pane)
@@ -123,7 +126,8 @@ function real(id: string, opts: { cols: number; shown?: boolean; mark?: 'real' |
     term,
     fitAddon: {
       fit: () => { if (shown) term.resize(r.target.cols, r.target.rows) },
-      proposeDimensions: () => (shown ? r.target : undefined),
+      // The FitAddon on a pane with no size answers numbers that are none.
+      proposeDimensions: () => (shown ? r.target : { cols: NaN, rows: NaN }),
     },
     pane,
     shown: () => shown,
@@ -328,5 +332,40 @@ describe('while the parse is waited for', () => {
     await vi.advanceTimersByTimeAsync(1000)
     await parse()
     expect(writes[0], 'the output before the paint is written first, so the paint was looked for').toBe('x')
+  })
+})
+
+describe('a terminal left while its size waits for the parse, on the real xterm', () => {
+  const resizes = (r: Real): string[] => r.calls.filter((c) => c.startsWith('resize'))
+
+  it('on screen, left before its fit is taken: it takes the new width and main is told', async () => {
+    const two = real('t2', { cols: 120, shown: true, mark: 'held' })
+    const one = front(rowFor(120))
+    await changed()
+    two.queue.push('some output')
+    one.layout(rowFor(80))
+    two.target = { cols: 80, rows: 24 }
+    await changed()
+    two.show(false)
+    two.held.splice(0).forEach((cb) => cb())
+    expect(resizes(two)).toEqual(['resize 80x24'])
+    expect(two.term.cols).toBe(80)
+    expect(sent.mock.calls.filter((c) => c[0] === 't2')).toEqual([['t2', 80, 24]])
+  })
+
+  it('owed a width, shown and left again before it is taken: it takes it, and xterm is never given rows that are no number', async () => {
+    const two = real('t2', { cols: 120, mark: 'held' })
+    const one = front(rowFor(120))
+    one.layout(rowFor(80))
+    await changed()
+    two.queue.push('some output')
+    two.show(true)
+    two.target = { cols: 80, rows: 24 }
+    await changed()
+    two.show(false)
+    two.held.splice(0).forEach((cb) => cb())
+    expect(resizes(two)).toEqual(['resize 80x24'])
+    expect(two.term.cols).toBe(80)
+    expect(sent.mock.calls.filter((c) => c[0] === 't2')).toEqual([['t2', 80, 24]])
   })
 })

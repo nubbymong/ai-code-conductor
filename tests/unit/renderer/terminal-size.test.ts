@@ -71,7 +71,7 @@ interface Fake {
   renderer: 'webgl' | 'dom'
   state: 'shown' | 'hidden' | 'behind'
   cell: number
-  /** Held: the rule's wait for the terminal's parse, until the test lets it go. */
+  /** Held: the rule's wait for the terminal's parse, until the test lets it go. The last one asked for, as the queue keeps it. */
   held: Array<() => void>
   holding: boolean
   remove: () => void
@@ -93,7 +93,11 @@ function terminal(id: string, opts: { state?: Fake['state']; cols?: number; rows
     rows: opts.rows ?? 24,
     element,
     options: { scrollback: 10_000, fontFamily: 'fake', fontSize: 14 },
-    resize(cols: number, rows: number) { this.cols = cols; this.rows = rows; draw(cols) },
+    resize(cols: number, rows: number) {
+      // As xterm does.
+      if (!Number.isInteger(cols) || !Number.isInteger(rows)) throw new Error('This API only accepts integers')
+      this.cols = cols; this.rows = rows; draw(cols)
+    },
     _core: { _renderService: { dimensions: { css: { cell: { width: cell, height: ROW } } }, clear() {} } },
   }
   draw(term.cols)
@@ -110,7 +114,8 @@ function terminal(id: string, opts: { state?: Fake['state']; cols?: number; rows
       pane,
       shown: () => f.state === 'shown',
       renderer: () => f.renderer,
-      settle: (then: () => void) => { if (f.holding) f.held.push(then); else then() },
+      // The queue keeps one waiter: a later ask takes the place of the one that waits.
+      settle: (then: () => void) => { if (f.holding) f.held = [then]; else then() },
     } satisfies SizeMember,
   })
   place(f)
@@ -498,5 +503,66 @@ describe('while the terminal\'s parse is waited for', () => {
     for (const go of one.held.splice(0)) go()
     expect(sent).not.toHaveBeenCalled()
     expect(one.term.cols).toBe(238)
+  })
+})
+
+/** The word of the parse comes: the size that waited is taken. */
+function release(f: Fake): void {
+  f.holding = false
+  for (const go of f.held.splice(0)) go()
+}
+/** A tab in front at 238 columns and a second one, hidden, both at the width. */
+async function twoTabs(): Promise<[Fake, Fake]> {
+  const one = terminal('t1')
+  const two = terminal('t2', { state: 'hidden' })
+  start(one)
+  running(two)
+  await vi.advanceTimersByTimeAsync(1000)
+  runAllIdle()
+  return [one, two]
+}
+
+describe('a tab left while its size waits for the parse', () => {
+  it('the tab in front, left before its fit is taken, takes the new width all the same and main is told', async () => {
+    const [one, two] = await twoTabs()
+    sent.mockClear()
+    one.holding = true
+    layout({ width: 1300 })
+    await changed()
+    showTab(two)
+    release(one)
+    expect([one.term.cols, one.term.rows]).toEqual([cols(1300), 27])
+    expect(sentFor('t1')).toEqual([['t1', cols(1300), 27]])
+  })
+
+  it('a tab owed a width, shown and left again before it is taken, still takes it, and is never asked for rows xterm refuses', async () => {
+    const [one, two] = await twoTabs()
+    layout({ width: 1300 })
+    await changed()
+    sent.mockClear()
+    two.holding = true
+    showTab(two)
+    await changed()
+    showTab(one)
+    release(two)
+    expect([two.term.cols, two.term.rows]).toEqual([cols(1300), 24])
+    expect(sentFor('t2')).toEqual([['t2', cols(1300), 24]])
+  })
+
+  it('a replay drawn while nothing on screen was measured at the scale of now leaves the tab owed its width', async () => {
+    const [one, two] = await twoTabs()
+    // Another pane in front of the first tab, then the window on a display of another scale, narrower.
+    one.state = 'hidden'
+    Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 1.25 })
+    layout({ width: 1300 })
+    await changed()
+    sizes.drawAt('t2', { cols: 103, rows: 27 }, (parsed) => parsed())
+    expect(two.term.cols).toBe(238)
+    // Back on the first display: the measure fits again and the tab takes the width.
+    Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 1 })
+    await changed()
+    await vi.advanceTimersByTimeAsync(1000)
+    runAllIdle()
+    expect(two.term.cols).toBe(cols(1300))
   })
 })
