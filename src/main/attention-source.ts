@@ -254,8 +254,9 @@ function dropWaitingMark(sid: string): void {
  *  A question no hook tells of (a CLI's, before its conversation starts) is
  *  raised and ended by the screen alone; so is one on the screen of a session
  *  this app did not start, where the CLI's prompt is not and while no hook has
- *  told of one (#871), and an event that tells of it then stands in its place. A question of the hooks is over once a
- *  screen that had shown a question shows none; a screen that shows one leaves
+ *  told of one (#871), and an event that tells of it then takes its place at
+ *  once. A question of the hooks is over once a screen that had shown a
+ *  question shows none; a screen that shows one leaves
  *  every question as it was. With more than one open, the next is shown once the
  *  first is answered, so they end only when one more reading, a moment later and
  *  whether or not more was drawn, shows none either. A question no reading has
@@ -435,8 +436,8 @@ export function routeAttentionEvent(e: HookEvent, opts: AttentionSourceOptions =
     }
   }
 
-  // A question on the screen is answered by the screen alone.
-  const left = before.filter((q) => q.kind === 'screen' || !over(q))
+  // A question on the screen is answered by the screen alone; an event that asks one takes its place at once.
+  const left = before.filter((q) => (q.kind === 'screen' ? !asks : !over(q)))
   const answered = left.length < before.length
   if (asks) {
     left.push({ ...asks, seq: ++raised })
