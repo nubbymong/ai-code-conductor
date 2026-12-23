@@ -83,7 +83,6 @@ vi.mock('../../../src/renderer/hooks/useWatchdogSubscription', () => ({ useWatch
 vi.mock('../../../src/renderer/hooks/useAccountIdentitySubscription', () => ({ useAccountIdentitySubscription: () => {} }))
 vi.mock('../../../src/renderer/hooks/useActiveTabEffect', () => ({ useActiveTabEffect: () => {} }))
 vi.mock('../../../src/renderer/hooks/useCursorLayerVisibility', () => ({ useCursorLayerVisibility: () => {} }))
-vi.mock('../../../src/renderer/utils/inputDiagnostics', () => ({ installInputDiagnostics: () => () => {}, describeBytes: () => '' }))
 vi.mock('../../../src/renderer/utils/resumePicker', () => ({ shouldUseResumePicker: () => false }))
 
 // What main says and prints, by who listens. The app listens for a machine's helper update once, so these are never emptied between cases.
@@ -112,7 +111,6 @@ const spawn = vi.fn(async (_id: string, _opts: Record<string, unknown>) => ({}))
     tabsRestored: vi.fn(),
     tabsComingBack: vi.fn(),
   },
-  inputDebug: { enabled: vi.fn(async () => false), log: vi.fn() },
   clipboard: { readText: vi.fn(async () => '') },
   ssh: { onSessionInfo: vi.fn(() => () => {}), onFlowState: (id: string, cb: (msg: Record<string, unknown>) => void) => subscribe(flowListeners, { id, cb }) },
   machines: { remote: { onHelperUpdate: (cb: (n: Record<string, unknown>) => void) => subscribe(updateListeners, cb) } },
