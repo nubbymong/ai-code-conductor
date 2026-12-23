@@ -38,6 +38,9 @@
  *   every build). Stand-in figures (a week of two causes, one raised; a freeze
  *   of 24 s) answer the panel, as main answers them; the view the user chose is
  *   not saved by the press (the settings file is read back).
+ * - services-slow-two-machines-dark.png (2.1.3-beta.43): the same press at 1280
+ *   by 720 with two added machines whose cards arrive after the panel is shown:
+ *   the line whole in the box, the fade off.
  * - statuses-lost-disconnected-, -reconnecting-, -not-reporting-, -long-names-,
  *   -two-machines- and -two-machines-folded- (dark and light, each at 1600 and at
  *   1280; 2.1.3-beta.40, lane STAT40): the lost-session part of the AICC group in
@@ -337,6 +340,25 @@ function helpers(): Record<string, unknown> {
     }],
   }
 }
+
+/** Two added machines with a helper's figures, as main holds them: with This computer's card the column is taller
+ *  than the box a 1280 by 720 window leaves. */
+function twoMachines(): { state: Record<string, unknown>; helpers: Record<string, unknown> } {
+  const now = Date.now()
+  const base = helpers() as { machines: Array<Record<string, unknown>> }
+  const added = [['e2e-build-box', 'Build box'], ['e2e-lab-box', 'Lab box']]
+  return {
+    state: {
+      ...NO_MACHINES,
+      machines: added.map(([did, name]) => ({
+        did, kind: 'linux', os: 'Linux', arch: 'x86-64', reachable: true, label: name, name, hostName: name, target: 'dev@host:22',
+        checked: true, lastCheck: { at: now - 60_000, ok: true }, helperVersion: '0.4.0', inUse: 0,
+      })),
+    },
+    helpers: { ...base, machines: [...base.machines, ...added.map(([id]) => ({ ...base.machines[0], id }))] },
+  }
+}
+const NO_MACHINES = { available: true, bundled: { ok: false, why: 'not in this test' }, machines: [], candidates: [] }
 
 const MACHINE_READ = {
   machine: 'this-computer', at: 1, helper: { cpu: 30, mem: 76 * MB },
@@ -644,6 +666,47 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await panel().screenshot({ path: path.join(OUT, 'services-slow-now-light.png') })
     await theme('dark')
     await slowRows(null)
+  })
+
+  // 2.1.3-beta.43 (#850): the cards arrive after the panel is shown, each answer held back 20 ms, and the line
+  // still ends whole in the box.
+  test('Slow with two added machines at 1280 by 720: once the cards are drawn the week line stands whole in the box, the fade off, and focused', async () => {
+    test.setTimeout(60_000)
+    await shut()
+    await size(1280, 720)
+    const two = twoMachines()
+    await answer(
+      { 'machines:status': status('ready'), 'serviceHealth:helpers': two.helpers, 'machines:remote:state': two.state },
+      { 'machines:status': 20, 'serviceHealth:helpers': 20, 'machines:remote:state': 20 },
+    )
+    const now = Date.now()
+    const freezes = [{ at: now - 3 * 60_000 - 24_000, ms: 24_000, kind: 'main', what: 'readFileSync of settings.json', short: 'readFileSync', report: 'froze 24 s' }]
+    await slowRows({ freezes, weekTotal: { times: 1, ms: 24_000 } })
+    await expect(pill().locator('.cap-word[data-on]')).toHaveText('Slow', { timeout: 15_000 })
+    await pill().click()
+    await expect(panel()).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
+    await expect(panel().locator('[data-helper]')).toHaveCount(3, { timeout: 15_000 })
+    const line = panel().locator('[data-testid="services-week"]')
+    const where = () => page().evaluate(() => {
+      const sc = document.querySelector('[data-testid="svc-main-scroll"]')!
+      const box = sc.getBoundingClientRect()
+      const wk = document.querySelector('[data-testid="services-week"]')!.getBoundingClientRect()
+      return { inside: wk.top >= box.top - 0.5 && wk.bottom <= box.bottom + 0.5, fade: sc.hasAttribute('data-more') }
+    })
+    // The column is taller than the box, so there was something to scroll.
+    expect(await panel().locator('[data-testid="svc-main-scroll"]').evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
+    await expect.poll(where, { timeout: 5_000 }).toEqual({ inside: true, fade: false })
+    // And it stays so once the rows have finished unfolding.
+    await page().waitForTimeout(600)
+    expect(await where()).toEqual({ inside: true, fade: false })
+    await expect(line).toBeFocused()
+    record('slow-two-machines', await where())
+    await away()
+    await panel().screenshot({ path: path.join(OUT, 'services-slow-two-machines-dark.png') })
+    await answer({ 'serviceHealth:helpers': helpers(), 'machines:remote:state': NO_MACHINES })
+    await slowRows(null)
+    await shut()
+    await size(1600, 1000)
   })
 
   // 2.1.3-beta.40 (lane STAT40): the lost-session part. A terminal number no real terminal reaches, so the
