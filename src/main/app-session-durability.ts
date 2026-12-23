@@ -62,9 +62,6 @@ export function createAppSessionDurability(): SessionDurability {
       getExactResumeTarget: (id) => getTranscriptBinder()?.getExactResumeTarget(id) ?? null,
       getLatestTranscriptPath: (id) => getTranscriptBinder()?.getLatestTranscriptPath(id) ?? null,
       isExactBindSourceActive,
-      // No binder (logging off at start): a session with no
-      // bind is never given the target it was last saved with.
-      isBinderAvailable: () => getTranscriptBinder() !== null,
       // A session's last exact bind this run, kept after
       // its CLI exits or while a Restart's next run has not bound yet.
       getLastExactResumeTarget: (id) => getTranscriptBinder()?.getLastExactResumeTarget(id) ?? null,

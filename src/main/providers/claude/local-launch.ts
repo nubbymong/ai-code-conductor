@@ -13,7 +13,6 @@ import { writeLocalSessionMcpConfig, writeLocalSessionSettings } from '../../hoo
 import { takeKey } from '../../sessions/session-directory'
 import { resumableTarget } from '../../restart-resume-target'
 import { resumeUnlessFresh } from '../../fresh-conversation'
-import { getTranscriptBinder } from '../../logging/logging-service'
 import { ensureCompanionDir, nodeFsCompanionDeps } from '../../logging/companion-dir'
 import { claudeProjectDirName } from '../../logging/transcript-discovery'
 import { AGENTS_ENV, agentsEnvValue, agentsRef, askPromptEnvValue, fitOpeningText, startsAsExe } from '../../terminal-launch-line'
@@ -90,15 +89,7 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
   const persistedTarget = options?.resume
   const selfCapturedTarget = resumeTargetTaken(sessionId)
   const effectiveTarget = resumableTarget(sessionId, resumeUnlessFresh(options, persistedTarget ?? selfCapturedTarget)) // never a conversation another live tab is on
-  // FIX 3: `discoveryOn` (binder present == logging on) gates ONLY the
-  // self-captured path — that path's target ORIGINATES from the binder, so
-  // without it there is nothing to capture. The app-relaunch path uses the
-  // PERSISTED options.resume + on-disk file checks and needs no binder, so
-  // logging-off users still get exact-resume on relaunch. (When the target
-  // is self-captured the binder is inherently present anyway.)
-  const usingPersisted = !!persistedTarget
-  const discoveryOn = usingPersisted || !!getTranscriptBinder()
-  if (effectiveTarget && (options?.provider ?? OWN_ID) === OWN_ID && discoveryOn) {
+  if (effectiveTarget && (options?.provider ?? OWN_ID) === OWN_ID) {
     // FIX 1 + FIX 2: the cwd/path existence gate lives in the pure, tested
     // resolveResumeLaunch() helper. It stats the RAW captured cwd directly
     // (no homedir-fallback resolver), so a DELETED worktree → null → fall

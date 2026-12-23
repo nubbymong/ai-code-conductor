@@ -799,15 +799,13 @@ export const REMOVED_ACCOUNT_REFUSAL = 'This session\'s Claude account is no lon
  * here (the branch consumes it later, once), and its cwd is expanded exactly
  * as `resolveResumeLaunch` will expand it, so the gate and the launch spell
  * the same directory. Mirrors the branch's own conditions: a Claude provider,
- * not a plain shell, and a target that either was persisted or has a
- * transcript binder to have come from.
+ * not a plain shell, and a target.
  */
 function managedLaunchGateDirs(sessionId: string, resolvedCwd: string, options: SpawnPtyOptions | undefined): string[] {
   const dirs = [resolvedCwd]
   if (options?.shellOnly || options?.ssh || (options?.provider ?? 'claude') !== 'claude') return dirs
   const target = resumeUnlessFresh(options, options?.resume ?? resumeTargetOf(sessionId)) // a new conversation gates no target folder
   if (!target?.cwd) return dirs
-  if (!options?.resume && !getTranscriptBinder()) return dirs
   const resumeCwd = expandResumeTargetCwd(target.cwd, os.homedir())
   if (resumeCwd !== resolvedCwd) dirs.push(resumeCwd)
   return dirs

@@ -39,13 +39,6 @@ export interface ResumeEnrichDeps {
    */
   isExactBindSourceActive: () => boolean
   /**
-   * Is a transcript binder running (logging was on at
-   * start)? With none, no session is ever bound, so main never learns that one
-   * moved to another conversation, and a session with no bind is not given the
-   * target it was last saved with. Absent: treated as no binder.
-   */
-  isBinderAvailable?: () => boolean
-  /**
    * The transcript path of the session's latest EXACT bind
    * this app run, kept after the bind itself is gone (the CLI exited or
    * crashed with the tab still open, or a Restart's next run has not bound
@@ -282,11 +275,11 @@ function previousClaudeTargets(previous: SessionState | null | undefined): Map<s
  *
  * A session with no exact bind this run (a restored session before its first
  * bind) is saved with what it carries: its own target, else the one it was
- * last saved with, the latter only while a binder runs and the hooks setting
- * is on, so that its first move would normally reach main as a bind. The
- * setting is no proof that the hooks deliver: a restored session whose hooks
- * and status line never report can still be saved with the conversation it
- * was restored on after a move main never saw. With logging off at start, or
+ * last saved with, the latter only while the hooks setting is on, so that its
+ * first move would normally reach main as a bind (the binder is made with
+ * Logging on or off). The setting is no proof that the hooks deliver: a
+ * restored session whose hooks and status line never report can still be saved
+ * with the conversation it was restored on after a move main never saw. With
  * the hooks off, a record with no target of its own is saved with none, as
  * before #104.
  *
@@ -303,8 +296,8 @@ function previousClaudeTargets(previous: SessionState | null | undefined): Map<s
  * start for a file an older version wrote (session-restore-newest.ts).
  *
  * FAIL-SAFE throughout:
- *   - A null binder (logging disabled) leaves each record with what it
- *     carries (one tab per conversation still applies).
+ *   - A session with no bind keeps what its record carries (one tab per
+ *     conversation still applies).
  *   - Shell-only sessions are skipped; non-Claude (Codex) sessions never read
  *     the binder, which only tracks local Claude transcripts: P3.5 stamps them
  *     from their provider's kept conversation (getProviderResumeTarget), a
@@ -399,10 +392,11 @@ export function enrichSessionStateWithResumeTargets(
       // No exact bind this run (a restored session before its first bind), or
       // one that names no conversation: a record with a target of its own
       // keeps it as it is. One with none takes the one it was last saved with,
-      // but only while a binder runs and the hooks setting is on, so that the
-      // session's first move would normally reach main as a bind and from then
-      // on decide above. Otherwise the record keeps none, as before #104.
-      if (!ownTarget && carried && deps.isBinderAvailable?.() === true && deps.isExactBindSourceActive()) {
+      // but only while the hooks setting is on, so that the session's first
+      // move would normally reach main as a bind (the binder is there with
+      // Logging on or off) and from then on decide above. Otherwise the record
+      // keeps none, as before #104.
+      if (!ownTarget && carried && deps.isExactBindSourceActive()) {
         s.resumeUuid = carried.uuid
         s.resumeCwd = carried.cwd
       }
