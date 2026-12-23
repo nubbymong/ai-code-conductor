@@ -430,11 +430,12 @@ describe('the prompt could not be read for part of the wait (lane L7f, review ro
     expect(h.infos).toContain(`[clipboard-paste] ${id}: no new placeholder seen on its holder's screen, ${BLIND_LOG}`)
   })
 
-  it('a press from outside the terminal (a sentence) with the same: no sentence typed, and nothing said', async () => {
+  it('a press from outside the terminal (a sentence) with the same: no sentence typed, and the stop is said', async () => {
     const { id, run } = tab(new FakeRun())
     h.counts.set(id, [0, -1, -1, -1, 0])
-    expect(await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, SENTENCE))).paste)).toEqual({ outcome: 'placeholder' })
+    expect(await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, SENTENCE))).paste)).toEqual({ outcome: 'sentence-not-sent' })
     expect(run.writes).toEqual([CTRL_V])
+    expect(h.infos.some((m) => m.endsWith('; the sentence was not sent'))).toBe(true)
   })
 
   it('the reading before the key fails too, then failed readings after it, then an empty prompt: the start is that empty prompt, and nothing is said', async () => {

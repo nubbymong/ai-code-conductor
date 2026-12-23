@@ -355,10 +355,11 @@ describe('the key was pressed and no placeholder was seen: what the answer says 
     return { ...s.deps, readScreen: () => (s.writes.length === 0 ? s.deps.readScreen() : after(() => s.deps.readScreen())) }
   }
 
-  it('the prompt cannot be read after the key (every read fails): nothing is said', async () => {
+  // Snap owes a sentence: where it stops with no way to tell, it says the sentence was not sent. A plain paste says nothing.
+  it('the prompt cannot be read after the key (every read fails), with a sentence owed: said as not sent', async () => {
     const s = sim({ clipboard: null })
     const deps = readAfterKey(s, () => { throw new Error('the connection closed') })
-    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, deps, OPTS)).toEqual({ outcome: 'placeholder' })
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, deps, OPTS)).toEqual({ outcome: 'sentence-not-sent' })
     expect(datas(s.writes)).toEqual([ESC_V])
   })
 
@@ -385,10 +386,11 @@ describe('the key was pressed and no placeholder was seen: what the answer says 
     expect(datas(s.writes)).toEqual([ESC_V])
   })
 
-  it('the same screen with a sentence says the same, as before', async () => {
+  it('the same screen with a sentence owed is said as not sent', async () => {
     const s = sim({ clipboard: null })
     const deps = readAfterKey(s, () => [plain('  Transcript (ctrl + t to close)'), plain('  user: look at this'), plain('  assistant: I will')])
-    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, deps, OPTS)).toEqual({ outcome: 'placeholder' })
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, deps, OPTS)).toEqual({ outcome: 'sentence-not-sent' })
+    expect(datas(s.writes)).toEqual([ESC_V])
   })
 
   it('the prompt read at the end of the wait, empty, with no picture in it: the session did not show it (no word added)', async () => {
