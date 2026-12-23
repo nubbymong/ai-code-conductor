@@ -363,17 +363,21 @@ const MACHINE_READ = {
   sessions: [{ session: SID_1, cpu: 640, mem: 1229 * MB }, { session: SID_2, cpu: 20, mem: 210 * MB }], unread: 0,
 }
 
+/** The sessions an added machine's helper reports as held (helpers() says two): main lists a line for each link it has
+ *  there, so its read answers a line for each, with figures. The app has no tab there, so they are unnamed. */
+const ADDED_SESSIONS = [{ session: 'pt' + 'c'.repeat(30), cpu: 20, mem: 40 * MB }, { session: 'pt' + 'd'.repeat(30), cpu: 10, mem: 36 * MB }]
+
 /** A machine's read as main answers it, each machine its own: This computer's is MACHINE_READ; an added machine's is a
- *  helper's figures and no session (the app has no tab there). Held back as long as a real read takes. */
+ *  helper's figures and its two sessions. Held back as long as a real read takes. */
 async function machineReads(): Promise<void> {
   await ctx!.app.evaluate(({ ipcMain }, a) => {
     ipcMain.removeHandler('serviceHealth:machineUsage')
     ipcMain.handle('serviceHealth:machineUsage', async (_e, key: string) => {
       await new Promise<void>((resolve) => { setTimeout(resolve, a.wait) })
-      const read = key === 'this-computer' ? a.local : { machine: key, helper: a.local.helper, sessions: [], unread: 0 }
+      const read = key === 'this-computer' ? a.local : { machine: key, helper: a.local.helper, sessions: a.added, unread: 0 }
       return { ...read, at: Date.now() }
     })
-  }, { wait: READ_TAKES_MS, local: MACHINE_READ })
+  }, { wait: READ_TAKES_MS, local: MACHINE_READ, added: ADDED_SESSIONS })
 }
 
 test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 lane SVB)', () => {
