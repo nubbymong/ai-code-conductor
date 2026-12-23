@@ -179,9 +179,8 @@ function parseRollout(text) {
 // first, by the time of its last record; at most MAX_LISTED (Claude's picker
 // lists 20 across its worktrees).
 //
-// Each file is read in pieces: its first line to know whose it is and where,
-// the end of each one that matches to know when it was last used, and the head
-// of only the ones listed, for the model and the first message.
+// Each file is read in pieces: its first line (whose it is, where), the end of
+// a match (when it was last used), the head of a listed one (model, message).
 //
 // P9.8: the head is 256KB. Codex 0.133's session_meta line is 22KB (system
 // prompt) + the first developer wrapper line is another 10KB, so a 32KB head
@@ -243,43 +242,36 @@ function textAt(fd, start, length) {
   const buf = Buffer.alloc(length)
   return buf.toString('utf-8', 0, fs.readSync(fd, buf, 0, length, start))
 }
-// The first line, in one read in the usual case; null when it is longer than
-// the head that is ever read.
-function firstLineOf(fd, size) {
-  for (const bound of [FIRST_LINE_BYTES, ROLLOUT_HEAD_BYTES]) {
-    const text = textAt(fd, 0, Math.min(bound, size))
-    const end = text.indexOf('\n')
-    if (end >= 0) return text.slice(0, end)
-    if (size <= bound) return text
-  }
-  return null
+// The session_meta of the first line, read again where it is a long one.
+function metaOf(fd, size) {
+  const read = (bound) => sessionMetaOf(textAt(fd, 0, Math.min(bound, size)).split('\n', 1)[0])
+  return read(FIRST_LINE_BYTES) || (size > FIRST_LINE_BYTES ? read(ROLLOUT_HEAD_BYTES) : null)
 }
 
-// When a conversation was last used: the time on its last whole record (Codex
-// stamps every one). Read from the end; a line still being written is passed
-// over. The file's own time stands in only where no record gives one: it can
-// be many hours behind.
-function lastUsedAt(fp, fileTime) {
-  const at = withFile(fp, (fd, st) => {
+// The time on the last whole record (Codex stamps every one), read from the
+// end; a line still being written is passed over. Only where none gives a time,
+// the file's own, which can be many hours behind.
+function lastUsedAt(fp) {
+  return withFile(fp, (fd, st) => {
     for (const bound of TAIL_BYTES) {
       const start = Math.max(0, st.size - bound)
       const lines = textAt(fd, start, st.size - start).split('\n')
       // A read that begins inside the file begins inside a line.
       if (start > 0) lines.shift()
       for (let i = lines.length - 1; i >= 0; i--) {
-        let time = NaN
-        try { time = Date.parse(JSON.parse(lines[i]).timestamp) } catch { continue }
-        if (Number.isFinite(time)) return time
+        try {
+          const time = Date.parse(JSON.parse(lines[i]).timestamp)
+          if (Number.isFinite(time)) return time
+        } catch {}
       }
       if (start === 0) break
     }
-    return null
-  })
-  return at === null ? fileTime : at
+    return st.mtimeMs
+  }) || 0
 }
 
 // Every conversation the user started that the walk reaches, newest day folder
-// first, from each file's first line: { fp, mtime, cwd }.
+// first, from each file's first line: { fp, cwd }.
 function* userRollouts(home, maxDays) {
   const sessionsDir = path.join(home, 'sessions')
   if (!isRealFolder(sessionsDir)) return
@@ -289,7 +281,6 @@ function* userRollouts(home, maxDays) {
     // day folder that is a link or junction is not entered.
     if (!realFolderChain(sessionsDir, dayDir)) continue
 
-    // Plain files only: a file link is not read.
     let files
     try {
       files = fs.readdirSync(dayDir, { withFileTypes: true })
@@ -297,22 +288,20 @@ function* userRollouts(home, maxDays) {
         .map((e) => e.name)
     } catch { continue }
 
-    // Newest file first within a day, so the folders asked of the disk first
-    // are the likeliest ones.
+    // Sort newest-first within day by mtime (plain files only: a file link is not read)
     const dayEntries = []
     for (const f of files) {
       const fp = path.join(dayDir, f)
       let st
       try { st = fs.lstatSync(fp) } catch { continue }
-      if (st.isFile()) dayEntries.push({ fp, mtime: st.mtimeMs })
+      if (!st.isFile()) continue
+      dayEntries.push({ fp, mtime: st.mtimeMs })
     }
     dayEntries.sort((a, b) => b.mtime - a.mtime)
 
-    for (const { fp, mtime } of dayEntries) {
-      const line = withFile(fp, (fd, st) => firstLineOf(fd, st.size))
-      const meta = line === null ? null : sessionMetaOf(line)
-      if (!meta || !startedByUser(meta)) continue
-      yield { fp, mtime, cwd: String(meta.cwd || '') }
+    for (const { fp } of dayEntries) {
+      const meta = withFile(fp, (fd, st) => metaOf(fd, st.size))
+      if (meta && startedByUser(meta)) yield { fp, cwd: String(meta.cwd || '') }
     }
   }
 }
@@ -320,7 +309,7 @@ function* userRollouts(home, maxDays) {
 // The MAX_LISTED used last of `matches`: every one is compared before any is
 // cut, and only the listed ones' heads are read.
 function listLastUsed(matches) {
-  for (const m of matches) m.lastUsed = lastUsedAt(m.fp, m.mtime)
+  for (const m of matches) m.lastUsed = lastUsedAt(m.fp)
   matches.sort((a, b) => b.lastUsed - a.lastUsed)
   const listed = []
   for (const m of matches) {
@@ -440,7 +429,7 @@ async function walkRolloutsAsync(home, maxDays, where, platform, deps) {
         if (recordedReal) wt = worktrees.find((w) => samePath(realOf.get(w.path) || w.path, recordedReal, plat))
       }
     }
-    if (wt) matches.push({ fp: found.fp, mtime: found.mtime, wt })
+    if (wt) matches.push({ fp: found.fp, wt })
   }
 
   return listLastUsed(matches)

@@ -74,16 +74,6 @@ function relayPathUsable(p: unknown, win32: boolean): p is string {
  *  another machine shares; named here as before. */
 export { codexRelayEntries }
 
-function withRelay(args: readonly string[], at: number, relay: HeldToolRelay): string[] {
-  return [...args.slice(0, at), ...codexRelayEntries(relay), ...args.slice(at + 6)]
-}
-
-/** The Codex the resume list starts, by every spelling of its variable (on
- *  Windows a name in any case is the same variable). */
-function pickerExecutables(env: HeldToolLaunch['env']): string[] {
-  return Object.keys(env).filter((k) => k.toUpperCase() === PICKER_EXECUTABLE_ENV).map((k) => env[k]).filter((v): v is string => typeof v === 'string')
-}
-
 /**
  * The launch's argument list with its `conductor` server started as the
  * helper's relay, or why the launch keeps its loopback route (see
@@ -99,7 +89,7 @@ export function codexHeldToolLaunch(sessionId: string, launch: HeldToolLaunch, r
   const at = loopbackAt(launch.args, sessionId)
   if (at < 0) return { refused: 'no-tools' }
   if (!usable) return { refused: 'unsafe-path' }
-  // The resume list hands its flags on through cmd.exe when Codex is such a launcher.
-  if (win32 && pickerExecutables(launch.env).some((exe) => WIN_BATCH_NAME_RE.test(exe))) return { refused: 'cmd-line' }
-  return { args: withRelay(launch.args, at, relay) }
+  // The resume list hands its flags on through cmd.exe when Codex, named by its variable, is such a launcher.
+  if (win32 && Object.entries(launch.env).some(([k, v]) => k.toUpperCase() === PICKER_EXECUTABLE_ENV && WIN_BATCH_NAME_RE.test(v ?? ''))) return { refused: 'cmd-line' }
+  return { args: [...launch.args.slice(0, at), ...codexRelayEntries(relay), ...launch.args.slice(at + 6)] }
 }

@@ -530,8 +530,7 @@ export const CODEX_OPEN_ELSEWHERE_ENV = 'CCC_CODEX_OPEN_ELSEWHERE'
 /** What the resume picker adds to a conversation it resumes, as a JSON list
  *  (scripts/lib/codex-resume-picker-lib.js resumeWords reads it). */
 export const CODEX_RESUME_WORDS_ENV = 'CCC_CODEX_RESUME_WORDS'
-/** What the resume picker puts before every argument of the Codex it starts
- *  (codex-start.ts: node's script for an npm install), as a JSON list. */
+/** What the resume picker puts before the Codex arguments (codex-start.ts), as a JSON list. */
 export const CODEX_LEAD_ARGS_ENV = 'CCC_CODEX_EXECUTABLE_ARGS'
 export const CODEX_OPEN_ELSEWHERE_MAX = 64
 
@@ -577,8 +576,7 @@ export function codexCmdExeTarget(shim: string, args: readonly string[], env: Re
  *  slashes of either kind). A batch launcher is never started there. */
 const CMD_EXE_NETWORK_FOLDER_RE = /^[\\/]{2}/
 /** Why a launch through a batch launcher in such a folder is refused (the
- *  resume picker says the same, scripts/lib/codex-resume-picker-lib.js). An
- *  npm or pnpm install is not one (codex-start.ts). */
+ *  resume picker says the same, scripts/lib/codex-resume-picker-lib.js). */
 export const CODEX_NETWORK_FOLDER_REFUSAL = 'Cannot start Codex in a network folder through this codex.cmd or codex.bat: open the folder from a mapped drive letter, or install the standalone Codex.'
 
 /** Refuses, with the reason, a launch that would start a batch launcher
@@ -936,10 +934,8 @@ function buildCodexSpawnCommand(opts: SpawnOptions, part: CodexSpawnPart, sandbo
   const tools = readConductorToolSwitches()
   const conductorOn = tools.master
   const mcpPort = conductorOn ? getConductorMcpPort() : 0
-  // #876: how that Codex is started (codex-start.ts): an npm or pnpm codex.cmd
-  // as node with the package's own entry. Only another batch file goes through
-  // cmd.exe. The hook command still goes by what was found (`launcher`), so it
-  // stays the one the user has already reviewed.
+  // #876 (codex-start.ts): only another batch file goes through cmd.exe. The hook
+  // command goes by what was found (`launcher`): the one the user has reviewed.
   const start = codexStartOf(executable, launch.env, () => resolveNodeExe({ env: launch.env, platform: process.platform }))
   const launcher = win32 && /\.(cmd|bat)$/i.test(executable)
   const viaCmdExe = win32 && /\.(cmd|bat)$/i.test(start.file)
@@ -1145,11 +1141,11 @@ function buildCodexSpawnCommand(opts: SpawnOptions, part: CodexSpawnPart, sandbo
     if (pickerScript && !nodeExe) logInfo(`[codex-spawn] ${opts.sessionId}: ${CODEX_RESUME_LIST_SKIPPED_NO_NODE}`)
     if (pickerScript && nodeExe) {
       // The picker starts the same proven executable as this launch would
-      // (never its own lookup); through cmd.exe under the same rules, and
-      // refused here where it would be. Its
-      // line may resume a conversation (`resume <id>` before the flags). The
-      // picker itself (node) starts in any folder; where it would start the
-      // npm launcher in a network folder, it refuses that with the reason.
+      // (never its own lookup), through cmd.exe under the same rules, and
+      // refused here where it would be. Its line may resume a conversation
+      // (`resume <id>` before the flags). The picker itself (node) starts in
+      // any folder; where it would start a batch launcher in a network folder,
+      // it refuses that with the reason.
       if (viaCmdExe) codexCmdExeTarget(executable, ['resume', '00000000-0000-0000-0000-000000000000', ...resumeRights, ...flags], env)
       const pickerEnv = { ...env }
       // #852: what the picker adds to a conversation it resumes; a new one it

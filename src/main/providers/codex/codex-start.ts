@@ -1,15 +1,9 @@
 /**
- * How a found Codex is started on Windows (#876): a program, and the arguments
- * that go before Codex's own.
- *
- * codex.exe is itself. The codex.cmd that npm or pnpm writes runs node with the
- * package's own entry, so that is what is started: the arguments stay a list,
- * cmd.exe reads none of them, and a held session's Conductor tools can go
- * through its holder. The launcher is known by its exact text (the forms npm's
- * and pnpm's writers make) and by the Codex package standing where that text
- * points, both read from disk; it is never run to find out. Any other batch
- * file (a hand-written wrapper, or Volta's, which starts cmd.exe itself) is
- * answered as it is, and the caller starts it through cmd.exe.
+ * How a found Codex is started on Windows (#876). The codex.cmd npm or pnpm
+ * writes is started as node with the package's own entry, so its arguments stay
+ * a list cmd.exe never reads. It is known by its exact text and by the Codex
+ * package standing where that points, both read from disk, never run. Any other
+ * file is started as it is.
  */
 import * as fs from 'fs'
 import * as path from 'path'
@@ -80,13 +74,9 @@ function isCodexEntry(script: string): boolean {
   }
 }
 
-/**
- * How `executable` (the Codex the session's account proved) is started with
- * `env`, the session's own environment. The node is the one the launcher would
- * take: node.exe beside it, else the first on the session's PATH
- * (`nodeOnPath`). Where the launcher is not one of the known ones, the package
- * is not whole or no node is found, the file itself is answered.
- */
+/** How `executable` is started with `env`, the session's own environment. The
+ *  node is the launcher's own choice: beside it, else on the session's PATH.
+ *  Without a known form, a whole package and a node: the file itself. */
 export function codexStartOf(executable: string, env: Readonly<Record<string, string | undefined>>, nodeOnPath: () => string | null, platform: NodeJS.Platform = process.platform): CodexStart {
   const itself: CodexStart = { file: executable, args: [] }
   if (platform !== 'win32' || path.win32.basename(executable).toLowerCase() !== 'codex.cmd') return itself

@@ -57,6 +57,18 @@ describe('the picker lists every worktree\'s conversations, with links (row 32)'
     expect((await lib.walkRolloutsAsync(fresh, 30, '/srv/demo', 'linux')).map((c) => c.id)).toEqual([ID1])
   })
 
+  it('never lists a rollout that is itself a link to a file', async (ctx) => {
+    const outside = temp('file-target')
+    const home = temp('home')
+    const now = new Date()
+    rollout(outside, now, ID1, '/srv/demo', 'elsewhere')
+    const rel = join('sessions', String(now.getUTCFullYear()), String(now.getUTCMonth() + 1).padStart(2, '0'), String(now.getUTCDate()).padStart(2, '0'))
+    mkdirSync(join(home, rel), { recursive: true })
+    // A file link needs a privilege Windows does not always give.
+    try { symlinkSync(join(outside, rel, `rollout-x-${ID1}.jsonl`), join(home, rel, `rollout-x-${ID1}.jsonl`), 'file') } catch { ctx.skip(); return }
+    expect(await lib.walkRolloutsAsync(home, 30, '/srv/demo', 'linux')).toEqual([])
+  })
+
   it('never lists a conversation reached through a link or junction at the year, month or day level (thesis 4)', async () => {
     const outside = temp('outside')
     const now = new Date()
