@@ -293,7 +293,7 @@ describe('a canvas note main holds for a turn says so in its tab', () => {
     useSessionStore.setState({ sessions: [{ id: SID, label: 'a', provider: 'codex', sessionType: 'local', createdAt: 1 } as never] } as never)
     usePasteHintStore.setState({ hints: {}, notices: {}, held: {}, queued: {} })
     setupCodexMarkerNoticeListener()
-    const tell = (over: boolean) => act(async () => { waits.forEach((cb) => cb({ sessionId: SID, over })) })
+    const tell = (over: boolean) => act(async () => { waits.forEach((cb) => cb({ sessionId: SID, line: 'a line', canvasId: 'c', over })) })
     await tell(false)
     expect(usePasteHintStore.getState().notices[SID]).toBeDefined()
     await tell(true)
@@ -301,6 +301,24 @@ describe('a canvas note main holds for a turn says so in its tab', () => {
     await tell(false)
     expect(usePasteHintStore.getState().notices[SID]).toBeDefined()
     await push({ sessionId: SID, canvasId: 'c', line: 'a line', reason: 'session-gone' })
+    expect(usePasteHintStore.getState().notices[SID]).toBeUndefined()
+  })
+
+  it('[host] two notes that wait: the end of one leaves the word for the other', async () => {
+    const waits: Array<(w: unknown) => void> = []
+    ;(window as any).electronAPI.canvas.onAgentMarkerWaiting = (cb: (w: unknown) => void) => { waits.push(cb); return () => {} }
+    useSessionStore.setState({ sessions: [{ id: SID, label: 'a', provider: 'codex', sessionType: 'local', createdAt: 1 } as never] } as never)
+    usePasteHintStore.setState({ hints: {}, notices: {}, held: {}, queued: {} })
+    setupCodexMarkerNoticeListener()
+    const tell = (line: string, over: boolean) => act(async () => { waits.forEach((cb) => cb({ sessionId: SID, line, canvasId: 'c', over })) })
+    await tell('one', false)
+    await tell('two', false)
+    await tell('two', true)
+    expect(usePasteHintStore.getState().notices[SID]).toBeDefined()
+    // A note that ends and never said it waits takes no other's word.
+    await push({ sessionId: SID, canvasId: 'c', line: 'three', reason: 'too-tall' })
+    expect(usePasteHintStore.getState().notices[SID]).toBeDefined()
+    await tell('one', true)
     expect(usePasteHintStore.getState().notices[SID]).toBeUndefined()
   })
 })

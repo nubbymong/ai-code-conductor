@@ -392,6 +392,17 @@ describe('queueClaudeMarkerLine', () => {
     expect(told).toEqual(['s1', 'over'])
   })
 
+  it('one given back to the queue says it still waits, not that it is over', async () => {
+    vi.useFakeTimers()
+    T.setClaudeMarkerHoldAgain(() => true)
+    T.setClaudeMarkerSender((ask) => { queueMicrotask(() => T.resolveClaudeMarkerAnswer({ requestId: ask.requestId, ok: false, reason: 'held' })); return true })
+    const told: boolean[] = []
+    T.queueClaudeMarkerLine('s1', 'one', () => true, undefined, undefined, undefined, (over?: boolean) => told.push(over === true))
+    T.noteClaudeMarkerTurnBegun('s1')
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(told).toEqual([false])
+  })
+
   it('a marker whose run ended, or whose session was forgotten, is never typed', async () => {
     vi.useFakeTimers()
     const r = renderer()
