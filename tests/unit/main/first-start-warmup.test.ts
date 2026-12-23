@@ -216,9 +216,12 @@ describe('the first-start warm-up (ADR-025)', () => {
       startWorker: (req) => { started.push(req.file); return { result: Promise.resolve(ok), stop: () => {} } },
       ...over,
     }).deps)
+    // As given: the path is refused before anything of it is read from the disk.
+    const realpath = vi.fn(async (p: string) => p)
     for (const p of ['C:\\x\\claude.exe:other.exe', '\\\\host\\share\\a:b\\claude.exe']) {
-      expect(await answering().warm(p, ENV), p).toEqual({ outcome: 'skipped', reason: 'refused-path' })
+      expect(await answering({ realpath }).warm(p, ENV), p).toEqual({ outcome: 'skipped', reason: 'refused-path' })
     }
+    expect(realpath).not.toHaveBeenCalled()
     const linked = answering({ realpath: async () => 'C:\\x\\y.exe:z.exe' })
     expect(await linked.warm(EXE, ENV)).toEqual({ outcome: 'skipped', reason: 'refused-path' })
     expect(started).toEqual([])
