@@ -11,7 +11,9 @@
   shows no box, the user sends a prompt, or the session ends. No typing gate
   reads it, so buttons and broadcasts type as before.
 - A session the app did not start (after an update, or attached to on another
-  machine) raises it from its screen alone.
+  machine) raises it from its screen alone, where the box is drawn at the first
+  reading. After an update in the middle of a turn, between the refusal and the
+  box, it is missed.
 - A prompt Claude Code makes itself (a task reporting back) forgets nothing.
   On another machine a prompt comes without its text, so after a sub-agent's
   refusal no prompt forgets it there; the run's end does.
