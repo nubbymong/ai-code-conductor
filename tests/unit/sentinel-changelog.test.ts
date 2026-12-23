@@ -66,6 +66,16 @@ describe('fetchChangelog: only the changelog itself, within a deadline (PR 4, th
     expect(said()).not.toContain('Access denied')
   })
 
+  it('any other answer closes its connection at once; its body is not read on with no deadline [host]', async () => {
+    let closed = 0
+    net(() => new Response(new ReadableStream({
+      start(c) { c.enqueue(new TextEncoder().encode('<html><body>Proxy authentication required</body></html>')) },
+      cancel() { closed++ },
+    }), { status: 407 }))
+    expect(await fetchChangelog()).toBeNull()
+    expect(closed).toBe(1)
+  })
+
   it('the file as it is today fits several times over [host]', async () => {
     const grown = 'x'.repeat(4 * 1024 * 1024)
     net(reply(grown))
