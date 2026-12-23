@@ -58,7 +58,7 @@ describe('the bundled file', () => {
   // set "revision" in the file to today's date (YYYYMMDD, higher than the
   // one pinned), then pin the new revision and the digest the failure prints.
   it('its revision is raised with every edit (the content is pinned beside the revision)', () => {
-    const PINNED = { revision: 20261222, digest: '966e17a1df015f7141dcc25fef39b512ca72b3cd48804de4cdb38c8ff8d3026f' }
+    const PINNED = { revision: 20261223, digest: '1e4c7d6e345d10b13d5b75ef61cfc8dc666c7ed2b0be7b1bc70d2d415e2f605b' }
     const { revision, ...content } = bundledJson as Loose
     const digest = createHash('sha256').update(JSON.stringify(content)).digest('hex')
     expect({ revision, digest }, 'resources/model-registry.json changed: raise its "revision" to today\'s date, then pin the new revision and digest here').toEqual(PINNED)
@@ -100,13 +100,13 @@ describe('the bundled file', () => {
   })
 
   it('agrees with the model list shipped beside it: nothing missing, nothing called retired', () => {
-    // The list shipped with this build was copied before Fable 5.2 was in
-    // it, so the entry is marked as carried deliberately (articleExempt)
-    // until that list is refreshed from the article.
+    // Two entries are kept on purpose beside the shipped list, and marked so
+    // (articleExempt): the fast mode of Opus 4.8, which is not a model of its
+    // own on the source page, and Sonnet 4.5, which the page lists as retired.
     const r = evaluateModelCoverage(bundled, snapshotJson as never)
     expect(r.missing).toEqual([])
     expect(r.extra).toEqual([])
-    expect(bundled.models.find((m) => m.id === 'claude-fable-5-2')?.articleExempt).toBe(true)
+    expect(bundled.models.filter((m) => m.articleExempt).map((m) => m.id)).toEqual(['claude-opus-4-8-fast', 'claude-sonnet-4-5'])
   })
 })
 

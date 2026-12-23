@@ -1157,7 +1157,7 @@ describe('release-gate shipped fixture', () => {
   const registry = JSON.parse(readFileSync(DEFAULT_REGISTRY_PATH, 'utf-8'))
 
   it('the fixture is well-formed: source, fetch date, and unique claude-* ids', () => {
-    expect(expected.source).toMatch(/^https:\/\/support\.claude\.com\//)
+    expect(expected.source).toMatch(/^https:\/\/platform\.claude\.com\/docs\//)
     expect(expected.fetchedAt).toMatch(/^\d{4}-\d{2}-\d{2}$/)
     const ids = expected.models.map((m: { id: string }) => m.id)
     expect(ids.length).toBeGreaterThan(0)

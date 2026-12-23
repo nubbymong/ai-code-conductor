@@ -217,7 +217,8 @@ describe('a notice whose model the registry does not cover (O8)', () => {
     const s = await sentinel([notice('claude-opus-6')])
     await s.sentinelStartupCheck()
     const f = snap(s).findings.find((x) => x.id === 'models:missing:claude-opus-6')!
-    expect(f.evidence).toContain(`read online from ${ARTICLE}`)
+    const { MODEL_ARTICLE_URL } = await import('../../../src/main/sentinel/sentinel-model-article')
+    expect(f.evidence).toContain(`read online from ${MODEL_ARTICLE_URL}`)
     expect(f.evidence).not.toContain('just now')
     expect(f.createdAt).toBe(Date.parse('2026-10-05T09:00:00Z'))
     const saved = JSON.parse(fs.readFileSync(path.join(dir, 'sentinel', 'sentinel-state.json'), 'utf-8')).findings as Array<{ id: string; evidence: string }>

@@ -98,11 +98,13 @@ describe('the family choices mean the 5.6 models', () => {
     }
   })
 
-  it('the two new entries are carried beside the article copy, which does not list them', () => {
+  it('the two 5.6 entries are in the list shipped beside the registry, with no exemption', () => {
     const coverage = evaluateModelCoverage(reg, snapshotJson as never)
     expect(coverage.ok).toBe(true)
-    expect(coverage.extra.map((m) => m.id)).not.toContain('claude-opus-5-6')
-    expect(coverage.extra.map((m) => m.id)).not.toContain('claude-sonnet-5-6')
+    for (const id of ['claude-opus-5-6', 'claude-sonnet-5-6']) {
+      expect(coverage.covered.map((m) => m.id), id).toContain(id)
+      expect(reg.models.find((m) => m.id === id)?.articleExempt, id).toBeUndefined()
+    }
   })
 })
 

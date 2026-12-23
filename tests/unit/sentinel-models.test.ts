@@ -9,7 +9,7 @@ import {
   staleModelFindingIds,
   retiredModelNoticeIds,
 } from '../../src/main/sentinel/sentinel-models'
-import { parseArticleModelIds, parseModelStatusTable, offeredModels, MIN_PLAUSIBLE_IDS } from '../../src/main/sentinel/sentinel-model-article'
+import { parseArticleModelIds, parseModelStatusTable, offeredModels, MIN_PLAUSIBLE_IDS, MODEL_ARTICLE_URL } from '../../src/main/sentinel/sentinel-model-article'
 import type { ModelRegistry, ExpectedModelSet } from '../../src/shared/model-registry'
 import type { FindingStatus } from '../../src/shared/sentinel-types'
 import baselineJson from '../../resources/model-registry.json'
@@ -202,6 +202,8 @@ describe('the model page is read as its status table (#844)', () => {
   it('the list shipped with this build is this page\'s list: every model not retired, of a family the app offers', () => {
     expect(offeredModels(PAGE).filter((m) => m.state !== 'retired').map((m) => m.id))
       .toEqual(EXPECTED_MODEL_SET.models.map((m) => m.id))
+    // And it says it is that page's: the one the app reads.
+    expect(EXPECTED_MODEL_SET.source).toBe(MODEL_ARTICLE_URL)
   })
 
   it('raises nothing against the shipped registry: the page as it is today is no news', () => {
