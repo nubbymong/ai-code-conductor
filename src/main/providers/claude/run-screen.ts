@@ -438,7 +438,8 @@ export interface ClaudePasteNotSeen {
  * Where it cannot tell (the prompt's pictures fell, a prompt was sent after
  * the key, the start was read only after the key and already held a picture,
  * the prompt could not be read), it answers `placeholder`: nothing more is
- * typed and nothing is said.
+ * typed and nothing is said. A sentence still owed then, with no prompt sent
+ * after the key, answers `sentence-not-sent`: the stop is said.
  */
 export async function pasteClaudeClipboard(key: string, sentence: string | null, opts: { placeholderWaitMs: number; enterDelayMs: number }, typing: RunScreenTyping, deps: ClaudeClipboardDeps): Promise<RunScreenClipboardResult> {
   if (!typing.live()) return { outcome: 'session-gone' }
@@ -501,7 +502,8 @@ export async function pasteClaudeClipboard(key: string, sentence: string | null,
         if (why && pasteKeyTakenWhy(why)) return { outcome: 'no-placeholder', why }
       }
       if (deps.seen) deps.seen.unsure = true
-      return { outcome: 'placeholder' }
+      // A sentence still owed, and the user sent nothing themselves: the stop is said.
+      return { outcome: sentence !== null && !sent ? 'sentence-not-sent' : 'placeholder' }
     }
   }
   if (sentence === null) return { outcome: 'placeholder' }
@@ -585,7 +587,7 @@ function logNotSeen(sessionId: string, held: boolean, notSeen: ClaudePasteNotSee
  *  after the key that already held a picture (when neither of those), a part
  *  of the wait in which the prompt could not be read, and why the last
  *  reading found none. */
-function logUnsure(sessionId: string, held: boolean, seen: ClaudePasteSeen, notSeen: ClaudePasteNotSeen | undefined): void {
+function logUnsure(sessionId: string, held: boolean, seen: ClaudePasteSeen, notSeen: ClaudePasteNotSeen | undefined, owed: boolean): void {
   const where = held ? 'its holder\'s screen' : 'its terminal view'
   const parts: string[] = []
   if (seen.fell) parts.push(`its pictures went from ${seen.fell.from} to ${seen.fell.to}`)
@@ -593,7 +595,7 @@ function logUnsure(sessionId: string, held: boolean, seen: ClaudePasteSeen, notS
   if (!seen.fell && !seen.sent && seen.late) parts.push(`the first reading after the key already showed ${seen.late} ${seen.late === 1 ? 'picture' : 'pictures'}`)
   if (seen.blind) parts.push('the prompt could not be read for part of the wait')
   if (notSeen) parts.push(claudeScreenWhyLog(notSeen.why, notSeen))
-  logInfo(`[clipboard-paste] ${sessionId}: no new placeholder seen on ${where}, and it cannot be told whether the picture arrived: ${parts.join('; ')}`)
+  logInfo(`[clipboard-paste] ${sessionId}: no new placeholder seen on ${where}, and it cannot be told whether the picture arrived: ${parts.join('; ')}${owed ? '; the sentence was not sent' : ''}`)
 }
 
 /** The app's hook events, as session-signals/hooks.ts hands every consumer
@@ -683,7 +685,7 @@ async function claudeClipboard(sessionId: string, key: string, sentence: string 
     } else if (result.outcome === 'no-placeholder') {
       logNotSeen(sessionId, held, reading.notSeen())
     } else if (seen.unsure) {
-      logUnsure(sessionId, held, seen, reading.notSeen())
+      logUnsure(sessionId, held, seen, reading.notSeen(), result.outcome === 'sentence-not-sent')
     }
     return result
   } finally {

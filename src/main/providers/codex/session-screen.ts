@@ -713,7 +713,8 @@ function draftPlaceholders(draft: string | null): number {
  * 3. polls for Codex's image placeholder alone in the ready composer within
  *    `placeholderWaitMs` (nothing more typed, nothing taken back:
  *    `no-placeholder` when the prompt is read and holds no new picture;
- *    #880: `placeholder`, so nothing is said, when it cannot be told);
+ *    #880: when it cannot be told, `placeholder`, so nothing is said, or with
+ *    a sentence owed `sentence-not-sent`, so the stop is said);
  * 4. the sentence, after a space, through the submit primitive past the
  *    placeholder (codexScreenPastPlaceholder): Enter only once the screen
  *    shows the placeholder and the whole sentence. Not confirmed: nothing
@@ -818,8 +819,8 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
       let draft: string | null = null
       try { draft = codexComposerDraft(shot.lines, models) } catch { draft = null }
       if (draft !== null && draftPlaceholders(draft) <= before) return { outcome: 'no-placeholder' }
-      try { deps.log?.('the wait for the picture ended with no composer to tell by; nothing said') } catch { /* a log line never breaks the rule */ }
-      return { outcome: 'placeholder' }
+      try { deps.log?.(`the wait for the picture ended with no composer to tell by; ${sentence === null ? 'nothing said' : 'the sentence was not sent'}`) } catch { /* a log line never breaks the rule */ }
+      return { outcome: sentence === null ? 'placeholder' : 'sentence-not-sent' }
     }
   }
 
