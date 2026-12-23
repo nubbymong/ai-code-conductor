@@ -676,3 +676,34 @@ describe('what the system does by itself', () => {
     expect(w.window.getBounds()).toEqual(HOME_BOUNDS)
   })
 })
+
+describe('a change of resolution on the window\'s own screen', () => {
+  // Read in CI on Windows: the system fits the window itself, and a move on top of that changes where the system puts
+  // it when the resolution comes back (a second resize on the way).
+  const SMALL = screenOf(LARGE.id, 'Large', 1920, 1280, 720)
+  const resolution = (w: World, to: HomeDisplay, window: Rect) => {
+    w.screen.displays = [PANEL, to]
+    w.window.systemMoves(window)
+    w.screen.emit('display-metrics-changed', {}, to, ['bounds', 'workArea'])
+  }
+
+  it('a screen with no room for the window\'s place leaves it where the system fitted it, and home waits for the room', async () => {
+    const w = await world()
+    resolution(w, SMALL, { x: 1929, y: 1, width: 1280, height: 720 })
+    const q = w.ask()
+    await w.run(CHANGE_CAP_MS)
+    expect(q.done).toBe(true)
+    expect(w.window.sets).toEqual([])
+    await w.run(30_000)
+    resolution(w, LARGE, { x: 1920, y: -8, width: 2560, height: 1448 })
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.sets).toEqual([HOME_BOUNDS])
+  })
+
+  it('one the system left out of reach is brought inside it', async () => {
+    const w = await world()
+    resolution(w, SMALL, { x: 3_100, y: 690, width: 1280, height: 720 })
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.sets).toEqual([{ x: 1920, y: 0, width: 1280, height: 680 }])
+  })
+})
