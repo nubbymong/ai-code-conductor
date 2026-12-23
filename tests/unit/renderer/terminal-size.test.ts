@@ -200,6 +200,7 @@ describe('the hidden tabs follow the one in front, one after another, 1 s after 
   it('a tab in front at 238 columns and five hidden at 677 all end at 238', async () => {
     const hidden = [2, 3, 4, 5, 6].map((n) => terminal(`t${n}`, { state: 'hidden', cols: 677 }))
     hidden.forEach(running)
+    for (const f of hidden) f.fits.mockClear()
     const front = terminal('t1')
     start(front)
     expect(front.term.cols).toBe(238)
@@ -267,6 +268,7 @@ describe('showing a tab sends no new width', () => {
     await vi.advanceTimersByTimeAsync(1000)
     runAllIdle()
     sent.mockClear()
+    two.fits.mockClear()
     const given = two.term.cols
     layout({ panel: PANEL })
     showTab(two)
@@ -437,6 +439,21 @@ describe('while the terminal\'s parse is waited for', () => {
     sent.mockClear()
     for (const go of one.held.splice(0)) go()
     expect(sent.mock.calls).toEqual([['t1', cols(1600), 27]])
+  })
+
+  it('a tab shown while its turn still waits for the parse takes the width it was owed', async () => {
+    const two = terminal('t2', { state: 'hidden' })
+    running(two)
+    start(terminal('t1'))
+    two.holding = true
+    await vi.advanceTimersByTimeAsync(1000)
+    runAllIdle()
+    expect(two.term.cols).toBe(80)
+    showTab(two)
+    await changed()
+    for (const go of two.held.splice(0)) go()
+    expect([two.term.cols, two.term.rows]).toEqual([238, 27])
+    expect(sentFor('t2').at(-1)).toEqual(['t2', 238, 27])
   })
 
   it('a terminal removed while its turn is waited for takes no size and sends none', async () => {

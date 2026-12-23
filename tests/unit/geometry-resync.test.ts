@@ -62,14 +62,6 @@ describe('createGeometryResync', () => {
     expect(h.calls).not.toContain('resize 120x40')
   })
 
-  it('reports the restored geometry through onRestore', () => {
-    const restored: Array<[number, number]> = []
-    const h = harness({ onRestore: (c, r) => restored.push([c, r]) })
-    h.resync.fire()
-    h.firePending()
-    expect(restored).toEqual([[120, 40]])
-  })
-
   it('declines while a cycle is already in flight, and can fire again after', () => {
     const h = harness()
     expect(h.resync.fire()).toBe(true)

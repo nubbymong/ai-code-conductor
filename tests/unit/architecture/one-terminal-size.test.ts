@@ -29,7 +29,7 @@ const SETUP = 'src/renderer/components/SetupDialog.tsx'
 
 const SENDS = /\bpty\s*\??\.\s*resize\s*(?:\?\.\s*)?\(/
 const FITS = /\.fit\s*(?:\?\.\s*)?\(\s*\)/
-const KEEPS = /\b(?:lastSent(?:Cols|Rows)?|shownSizes|shownSizeListeners|onShownSize|noteShownSize|lastShownSize)\b|new\s+Map\s*<[^>]*\{\s*cols\b/
+const KEEPS = /\b(?:lastSent(?:Cols|Rows|Size)|shownSizes|shownSizeListeners|onShownSize|noteShownSize|lastShownSize)\b|new\s+Map\s*<[^>]*\{\s*cols\b/
 
 /** The text with its comments out: block comments, and line comments that
  *  start a line or follow a space (a `//` inside a string such as a URL has no
@@ -89,6 +89,7 @@ describe('one rule gives every terminal its size', () => {
     expect(KEEPS.test('let lastSentCols: number | null = null')).toBe(true)
     expect(KEEPS.test('const sizes = new Map<string, { cols: number; rows: number }>()')).toBe(true)
     expect(KEEPS.test('const xs = new Map<string, number>()')).toBe(false)
+    expect(KEEPS.test('let lastSent: string | null = null')).toBe(false)
     expect(code('// window.electronAPI.pty.resize(x)\nconst url = "https://x"')).toBe('\nconst url = "https://x"')
   })
 })

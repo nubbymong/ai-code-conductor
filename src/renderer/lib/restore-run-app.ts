@@ -1,9 +1,9 @@
 /**
  * The app's one restore runner (2.1.3-beta.42, WAIT42 PR 7, #825): lib/restore-run.ts wired to the stores, and nothing else.
  *
- *   start    a tab behind the one in front is begun the way the old Start the rest began it: its size is the front tab's (noteShownSize, so its
- *            view fits to lastShownSize and nothing is resized at the user's first click), and useStartNowStore.start lays it out behind the front
- *            tab so its own view builds its terminal and spawns exactly as at a first click. No other way to start a CLI exists here.
+ *   start    a tab behind the one in front is begun the way the old Start the rest began it: useStartNowStore.start lays it out behind the front
+ *            tab so its own view builds its terminal and spawns exactly as at a first click, at the width the one rule of terminal widths gives it
+ *            (components/terminal/terminalSize.ts), so nothing is resized at the user's first click. No other way to start a CLI exists here.
  *   read     ready = the spawn answered, its link is live and, for a session that runs a CLI, its first output has come; or it cannot start by
  *            rule (Not started). A tab whose last start reached nothing is unreached; a start that opened a question for the user is an ask.
  *            A CLI tab that has printed nothing yet but whose machine main says has answered (a session-helper tab's first attach) is answered.
@@ -15,7 +15,7 @@
  * It tests no assistant by name: the account question is the view's own predicate (sessionLaunch), the sign-in question is the launch step's (launchAccount).
  */
 import { useSyncExternalStore } from 'react'
-import { createRestoreRunner, type Reading, type RestoreRunner, type RestoreView, type RunDeps, type Size } from './restore-run'
+import { createRestoreRunner, type Reading, type RestoreRunner, type RestoreView, type RunDeps } from './restore-run'
 import { useSessionStore } from '../stores/sessionStore'
 import { useTabLinkStore, isStartAwaited } from '../stores/tabLinkStore'
 import { useAccountGateStore } from '../stores/accountGateStore'
@@ -23,10 +23,8 @@ import { useLaunchAckStore } from '../stores/launchAckStore'
 import { useRemoteSignInStore } from '../stores/remoteSignInStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useProviderAccountsStore } from '../stores/providerAccountsStore'
-import { useLogsStore } from '../stores/useLogsStore'
-import { useWebviewStore } from '../stores/webviewStore'
-import { useExcalidrawStore } from '../stores/excalidrawStore'
-import { noteShownSize, lastShownSize, onShownSize, useStartNowStore } from '../components/terminal/coveredPane'
+import { useStartNowStore } from '../components/terminal/coveredPane'
+import { terminalSize } from '../components/terminal/terminalSize'
 import { hasSpawned, onSpawned } from '../ptyTracker'
 import { shouldGateAccountChoice } from '../utils/sessionLaunch'
 import { resolveLaunchAccount, launchStep, providerOffForLaunch, launchStepRunsHere } from '../utils/launchAccount'
@@ -160,19 +158,8 @@ function readStart(id: string, s: NonNullable<ReturnType<typeof sessionOf>>): 'p
   return 'ready'
 }
 
-/** Whether two tabs' panes have the same shape: the same tab column, no side panel open on either. (A partner pane is local to the session pane's
- *  view and is closed on every restored tab; nothing restored has one open.) */
-export function sameShapeTabs(a: string, b: string): boolean {
-  const open = (id: string): boolean =>
-    useLogsStore.getState().bySessionId[id]?.isOpen === true
-    || useWebviewStore.getState().bySessionId[id]?.isOpen === true
-    || useExcalidrawStore.getState().bySessionId[id]?.isOpen === true
-  return !open(a) && !open(b)
-}
-
-/** Begin the tab behind the one in front: at the front tab's size when its pane has the same shape. */
-export function startRestoredTab(id: string, size: Size | undefined): void {
-  if (size) noteShownSize(id, size.cols, size.rows)
+/** Begin the tab behind the one in front; its view takes the rule's width. */
+export function startRestoredTab(id: string): void {
   useStartNowStore.getState().start([id])
 }
 
@@ -204,7 +191,7 @@ function watchTabs(ids: readonly string[], fn: () => void): () => void {
   offs.push(useLaunchAckStore.subscribe(fn))
   offs.push(useRemoteSignInStore.subscribe(fn))
   offs.push(onSpawned(fn))
-  offs.push(onShownSize(fn))
+  offs.push(terminalSize.onMeasured(fn))
   return () => { for (const off of offs) off(); stopHearing(ids) }
 }
 
@@ -214,8 +201,7 @@ const deps: RunDeps = {
   clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
   read: readTab,
   start: startRestoredTab,
-  frontSize: (id) => lastShownSize(id),
-  sameShape: sameShapeTabs,
+  sized: () => terminalSize.measured(),
   machineOf: machineKeyOf,
   wouldAsk: wouldAskTab,
   watch: watchTabs,

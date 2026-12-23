@@ -106,7 +106,8 @@ import { reconcileRefusedMultiSpawn } from '../utils/refusedMultiSpawn'
 import { isConfigLaunchBlocked, useLaunchGateSettings, restartLaunchRefusal } from '../hooks/useLaunchConfig'
 import { useConfigStore } from '../stores/configStore'
 import { generateId } from '../utils/id'
-import { useTerminalSizeWaitStore, useStartNowStore, noteShownSize, lastShownSize } from './terminal/coveredPane'
+import { useTerminalSizeWaitStore, useStartNowStore } from './terminal/coveredPane'
+import { terminalSize } from './terminal/terminalSize'
 import { isFrontCovered } from '../stores/restoreCoverStore'
 
 // Re-export for consumers
@@ -768,7 +769,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
 
     let term: Terminal | null = null
     let fitAddon: FitAddon | null = null
-    let resizeObserver: ResizeObserver | null = null
+    /** #848: takes this terminal out of the rule of terminal sizes. */
+    let unregisterSize: (() => void) | null = null
     let unsubData: (() => void) | null = null
     let unsubExit: (() => void) | null = null
     let unsubSpawnEnd: (() => void) | null = null
@@ -876,18 +878,15 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     // when the generation changes.
     const integrityGeneration = generateId()
     let bytesReceived = 0, bytesWritten = 0, strippedBytes = 0, ptyResizeCount = 0
-    let lastSentCols: number | null = null, lastSentRows: number | null = null
     // 2.1.3-beta.15, plan section C8 (planned for beta.14): a restored terminal
     // whose tab did not reach its holder's size is told that size and the
     // length of its next chunk, its replay (replayAt). That chunk is written
-    // with the terminal at the holder's size, and the terminal is fitted to
-    // the tab once xterm has parsed it (replayFitOwed until then: no other
-    // fit runs, and no size goes to main).
+    // with the terminal at the holder's size, and the terminal takes the rule's
+    // size once xterm has parsed it (terminalSize.drawAt: no other size goes to
+    // main until then).
     let replayAt: ReplayAtHolderSize | null = null
-    let replayFitOwed = false
     let unsubReplayAt: (() => void) | null = null
     let reportTimer: ReturnType<typeof setTimeout> | null = null
-    let resizeDebounce: ReturnType<typeof setTimeout> | null = null
     // Post-resume settle nudge (resume terminal corruption). A `claude --resume`
     // replays the whole prior transcript in one giant burst; on ConPTY that can
     // leave Claude's TUI and xterm disagreeing about geometry/viewport by a row,
@@ -913,10 +912,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       if (reportTimer) return
       reportTimer = setTimeout(() => {
         reportTimer = null
+        const size = terminalSize.sent(sessionId)
         window.electronAPI.ptyIntegrity?.report({
           sessionId,
           bytesReceived, bytesWritten, strippedBytes,
-          cols: lastSentCols ?? 0, rows: lastSentRows ?? 0,
+          cols: size?.cols ?? 0, rows: size?.rows ?? 0,
           resizeCount: ptyResizeCount,
           generation: integrityGeneration,
         })
@@ -929,6 +929,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     // run, so the line is lost instead.
     const writeAppLine = (line: string) => {
       try {
+        hiddenOutput?.noteWrite()
         if (consoleRepaint) consoleRepaint.write(`${line}\r\n`)
         else term?.writeln(line)
       } catch (err) { console.warn('[TerminalView] xterm refused a line', err) }
@@ -1286,12 +1287,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         resizePty: (c, r) => {
           ptyResizeCount += 1
           consoleRepaint?.noteResize()
-          try { window.electronAPI.pty.resize(sessionId, c, r) } catch { /* main gone */ }
+          try { terminalSize.send(sessionId, c, r) } catch { /* main gone */ }
         },
         refresh: () => { try { term?.refresh(0, (term?.rows ?? 1) - 1) } catch { /* disposed */ } },
         settleStrong: () => repainter?.settleStrong(),
         isBusy: () => resumeNudgeShrunk,
-        onRestore: (c, r) => { lastSentCols = c; lastSentRows = r },
       })
       unregisterRepainter = registerRepainter(sessionId, {
         settleStrong: (quietMs, intervalMs) => repainter?.settleStrong(quietMs, intervalMs),
@@ -1354,6 +1354,34 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
 
       terminalRef.current = term
       fitAddonRef.current = fitAddon
+      // #848: from here the one rule of terminal sizes gives this terminal its size and tells main of it
+      // (terminal/terminalSize.ts); nothing in this view fits it or sizes its PTY by itself.
+      unregisterSize = terminalSize.add({
+        id: sessionId,
+        term,
+        fitAddon,
+        pane: container,
+        shown: () => isActiveRef.current,
+        renderer: () => (webglHandleRef.current?.isActive() ? 'webgl' : 'dom'),
+        settle: (then) => { if (hiddenOutput) hiddenOutput.settle(then); else then() },
+        before: () => {
+          ptyResizeCount += 1
+          // ConPTY repaints the pane on resize: redraw output, not activity.
+          // Grace the pill so it doesn't flash (RC8); the main process arms
+          // the moon's grace in its own resize handler. (The resume-nudge and
+          // geometryResync sends deliberately skip this: they fire in
+          // already-streaming flows where the pill is lit anyway.)
+          noteActivityGrace(sessionId)
+          // The console's paint at the new size follows.
+          consoleRepaint?.noteResize()
+        },
+        after: () => {
+          reportIntegrity()
+          // xterm recreates / resizes the cursor canvas after a resize;
+          // re-stamp the inline hide so the caret stays gone.
+          hideClaudeCursorLayer()
+        },
+      })
       // Tell the theme-observer effect the terminal is live now so it
       // can attach the MutationObserver — refs alone don't trigger
       // effects, this state flip does.
@@ -1418,27 +1446,12 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           requestAnimationFrame(fitAndSpawn)
           return
         }
-        try { fitAddon.fit() } catch { /* ignore */ }
-        // Fitted behind a pane in front (it waited for a size and is not on
-        // screen): no WebGL renderer, so the fit is the DOM renderer's narrower
-        // one. It takes the size it last had on screen, when it had one, so it
-        // starts at the size the user comes back to (terminal/coveredPane.ts).
-        const waitedBehind = useTerminalSizeWaitStore.getState().waiting[sessionId] === true && !isActiveRef.current
-        const shownSize = waitedBehind ? lastShownSize(sessionId) : undefined
-        if (shownSize && (shownSize.cols !== term.cols || shownSize.rows !== term.rows)) {
-          try { term.resize(shownSize.cols, shownSize.rows) } catch { /* ignore */ }
-        }
+        // #848: fitted by the rule. A tab starting behind another pane takes
+        // the width it will be shown at, and its own pane's rows.
+        terminalSize.firstFit(sessionId, { adopted: hasSpawned(sessionId) })
         // Fitted at its pane's size: it waits no more, and has nothing left to be started for (terminal/coveredPane.ts).
         useTerminalSizeWaitStore.getState().set(sessionId, false)
         useStartNowStore.getState().done(sessionId)
-        // Seed the integrity geometry from the initial (font-aware) fit so the
-        // first throttled report carries the real cols/rows instead of 0 — and
-        // so the ResizeObserver's "changed" guard has a correct baseline.
-        if (term.cols > 0 && term.rows > 0) {
-          lastSentCols = term.cols; lastSentRows = term.rows
-          if (isActiveRef.current) noteShownSize(sessionId, term.cols, term.rows)
-        }
-
         if (!hasSpawned(sessionId) && !adoptedStartEnded) {
           // Shown and starting now (or asking which account
           // first): a session an update kept for this tab waits from here
@@ -1487,8 +1500,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             }
             useSessionStore.getState().updateSession(sessionId, { neverStarted: undefined })
           }
-          const cols = term.cols
-          const rows = term.rows
+          /** The terminal this view starts its PTY at the size of. */
+          const fitted = term
           // Prefer the custom work name so a restored/pre-named session's log
           // carries the name from its first run (#119 rename → logs durability).
           const configLabel = session?.customName?.trim() || session?.label || 'default'
@@ -1713,6 +1726,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             useTabLinkStore.getState().set(sessionId, linkAtStart(useTabLinkStore.getState().links[sessionId], reattaches))
             exitHold.begin()
             noteStartIssued(sessionId, spawnToken)
+            // #848: the size the terminal has now (the window may have moved
+            // while an account was asked about); the rule keeps what was sent.
+            const { cols, rows } = fitted
+            terminalSize.spawned(sessionId, cols, rows)
             window.electronAPI.pty
               .spawn(sessionId, { cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session?.remoteVia === 'helper' ? 'helper' : undefined, shellOnly, plainTerminal, ...(remoteAccountSignIn ? { remoteAccountSignIn } : {}), ...(localAccountSignIn ? { localAccountSignIn } : {}), elevated, terminalOptions, configId, configLabel, useResumePicker, ...(freshConversation ? { freshConversation: true } : {}), ...attachOnlyOption(attachOnlyMark, { keptOnMachine: !!ssh && session?.remoteVia === 'helper', shellOnly: !!shellOnly, signIn: !!remoteAccountSignIn || !!localAccountSignIn }), legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, profileId: resolvedProfileId, resume, askPrompt, ...(startFrom ? { startFrom: true } : {}), isAsk: session?.kind === 'ask', ...account, ...rights?.request })
               .then((result) => {
@@ -2191,53 +2208,27 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // covered.
       hiddenOutput = createHiddenOutputQueue({
         write: writeOutput,
+        // #848: xterm's word that it has parsed what it was given, without
+        // the follow and repaint work of output.
+        mark: (parsed) => {
+          if (consoleRepaint) consoleRepaint.write('', parsed)
+          else if (term) term.write('', parsed)
+          else parsed()
+        },
         isVisible: () => isActiveRef.current || useSessionStore.getState().activeSessionId === sessionId,
       })
       hiddenOutputRef.current = hiddenOutput
 
-      // Once the replay is parsed, the terminal is fitted
-      // to the tab and the tab's size goes to main, even when it is the size
-      // last sent: main sends the holder nothing until it hears it.
-      const fitAfterReplay = (): void => {
-        if (disposed || !fitAddon || !term) return
-        try { fitAddon.fit() } catch { /* ignore */ }
-        const cols = term.cols, rows = term.rows
-        if (cols > 0 && rows > 0) {
-          lastSentCols = cols
-          lastSentRows = rows
-          if (isActiveRef.current) noteShownSize(sessionId, cols, rows)
-          ptyResizeCount += 1
-          noteActivityGrace(sessionId)
-          // The console's paint at the tab's size follows.
-          consoleRepaint?.noteResize()
-          window.electronAPI.pty.resize(sessionId, cols, rows)
-          reportIntegrity()
-        }
-        hideClaudeCursorLayer()
-      }
       // The replay, written with the terminal at its holder's size, the size
-      // its console's output was made for; xterm rewraps it to the tab's size
-      // at the fit. Anything queued goes first, and output after it is
-      // written after it, so it is parsed after the fit.
+      // its console's output was made for; then the rule's size, which main is
+      // told even when it is the size last sent: main sends the holder nothing
+      // until it hears it. Anything queued goes first, and output after it is
+      // written after it.
       const writeAtHolderSize = (filtered: string, at: ReplayAtHolderSize): void => {
-        hiddenOutput?.flush()
-        replayFitOwed = true
-        let fitted = false
-        const fit = (): void => {
-          if (fitted) return
-          fitted = true
-          replayFitOwed = false
-          fitAfterReplay()
-        }
-        try {
-          term?.resize(at.cols, at.rows)
-          writeOutput(filtered, fit, true)
-        } catch (err) {
-          // xterm refused it (about 50 MB waiting to be parsed): the fit and
-          // the tab's size still follow.
-          console.warn('[TerminalView] xterm refused the replay at its holder\'s size', err)
-          fit()
-        }
+        terminalSize.drawAt(sessionId, at, (parsed) => {
+          hiddenOutput?.noteWrite()
+          writeOutput(filtered, parsed, true)
+        })
       }
       unsubReplayAt = window.electronAPI.pty.onReplayAtHolderSize?.(sessionId, (notice) => { replayAt = readReplayAtHolderSize(notice) }) ?? null
 
@@ -2281,7 +2272,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
               ptyResizeCount += 2
               resumeNudgeShrunk = true
               consoleRepaint?.noteResize()
-              window.electronAPI.pty.resize(sessionId, c, r - 1)
+              terminalSize.send(sessionId, c, r - 1)
               resumeNudgeRestoreTimer = setTimeout(() => {
                 resumeNudgeRestoreTimer = null
                 resumeNudgeShrunk = false
@@ -2291,9 +2282,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 // stomp it — PTY and xterm would disagree until the next resize.
                 const c2 = term.cols, r2 = term.rows
                 consoleRepaint?.noteResize()
-                window.electronAPI.pty.resize(sessionId, c2, r2)
-                lastSentCols = c2
-                lastSentRows = r2
+                terminalSize.send(sessionId, c2, r2)
                 try { term.refresh(0, r2 - 1) } catch { /* disposed mid-nudge */ }
                 reportIntegrity()
               }, 60)
@@ -2397,60 +2386,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         markExited(lost ? lost.line : keptLinkEndsExit(sessionId) ? null : processExitLine(exitCode))
       })
 
-      // The pane's fit, and its size to main when the fit changed it: the
-      // resize observer's, and a committed font change's (lane TFONT, below).
-      const refitToPane = (): void => {
-        // A hidden pane has nothing to fit, and one still
-        // waiting for its first fit would send xterm.js's 80x24 to main. It
-        // is fitted when it is shown (fitAndSpawn, and this observer again).
-        if (!paneHasSize()) return
-        if (disposed || !fitAddon || !term) return
-        // A replay is being written at its holder's size: its own fit
-        // follows it, at the tab's size then.
-        if (replayFitOwed) return
-        try {
-          fitAddon.fit()
-          const cols = term.cols, rows = term.rows
-          // Guard: only resize on a valid, CHANGED geometry (skip failed/no-op fits).
-          if (cols > 0 && rows > 0 && (cols !== lastSentCols || rows !== lastSentRows)) {
-            lastSentCols = cols
-            lastSentRows = rows
-            if (isActiveRef.current) noteShownSize(sessionId, cols, rows)
-            ptyResizeCount += 1
-            // ConPTY repaints the pane on resize — redraw output, not
-            // activity. Grace the pill so it doesn't flash (RC8); the main
-            // process arms the moon's grace in its own resize handler.
-            // (The resume-nudge and geometryResync resizes deliberately skip
-            // this: they fire in already-streaming flows where the pill is
-            // lit anyway, while the main-side grace still covers the moon.)
-            noteActivityGrace(sessionId)
-            consoleRepaint?.noteResize()
-            window.electronAPI.pty.resize(sessionId, cols, rows)
-            reportIntegrity()
-          }
-          // xterm recreates / resizes the cursor canvas after fit;
-          // re-stamp the inline hide so the caret stays gone.
-          hideClaudeCursorLayer()
-        } catch { /* ignore */ }
-      }
-
-      // Handle resize
-      resizeObserver = new ResizeObserver(() => {
-        // Trailing debounce: coalesce resize storms (a ConPTY-reflow aggravator)
-        // into a single fit + resize.
-        if (resizeDebounce) clearTimeout(resizeDebounce)
-        resizeDebounce = setTimeout(() => {
-          resizeDebounce = null
-          refitToPane()
-        }, 80)
-      })
-      resizeObserver.observe(container)
-
       // 2.1.3-beta.37 lane TFONT: a committed terminal font change reaches
       // this open terminal, a local, SSH or helper tab's alike (main routes
-      // the size, as it does the resize observer's). The options that changed
-      // are set on the live terminal, then ONE fit, and ONE size to main when
-      // the fit changed it. The terminal is kept, so its scrollback and its
+      // the size). The options that changed are set on the live terminal, then
+      // the rule fits the one on screen ONCE, and tells main ONE size when the
+      // fit changed it (terminalSize.refit). The terminal is kept, so its scrollback and its
       // cursor are: xterm measures and redraws at the new cell on the option
       // set itself, and its WebGL renderer takes the new font's glyph atlas
       // from its cache then; nothing clears the shared atlas
@@ -2462,9 +2402,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       //   terminal waits for its face (the capped font wait), so the cell measure and the
       //   glyph atlas see the real font.
       // - A pane with no size (a hidden tab) takes the options and sends no
-      //   size: its resize observer sends the new size when it is shown. A
-      //   terminal before its first fit only takes the options: that fit
-      //   measures the new cell, and the PTY starts at its size.
+      //   size: the rule gives it the new width after the one on screen, and
+      //   its rows when it is shown. A terminal before its first fit only takes
+      //   the options: that fit measures the new cell, and the PTY starts at
+      //   its size.
       const applyFontNow = (): void => {
         cancelLiveFontWait = null
         if (disposed || !term) return
@@ -2472,8 +2413,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         if (!setTerminalFontOptions(term.options as unknown as Record<string, unknown>, next)) return
         // xterm resized its canvases for the new cell: the caret stays hidden.
         hideClaudeCursorLayer()
-        if (lastSentCols === null) return
-        refitToPane()
+        terminalSize.refit(sessionId)
       }
       applyFontRef.current = () => {
         if (disposed) return
@@ -2711,14 +2651,13 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       if (parseTimer) clearTimeout(parseTimer)
       if (refreshTimer) clearTimeout(refreshTimer)
       if (reportTimer) clearTimeout(reportTimer)
-      if (resizeDebounce) clearTimeout(resizeDebounce)
       if (resumeNudgeTimer) clearTimeout(resumeNudgeTimer)
       if (resumeNudgeRestoreTimer) clearTimeout(resumeNudgeRestoreTimer)
-      if (resumeNudgeShrunk && lastSentCols && lastSentRows) {
+      if (resumeNudgeShrunk && term) {
         // Unmount raced the 60ms shrink→restore gap: the session's PTY outlives
-        // this view one row short — restore it best-effort with the last real
+        // this view one row short — restore it best-effort with the terminal's
         // geometry so a remount doesn't inherit a desynced terminal.
-        try { window.electronAPI.pty.resize(sessionId, lastSentCols, lastSentRows) } catch { /* main gone */ }
+        try { terminalSize.send(sessionId, term.cols, term.rows) } catch { /* main gone */ }
       }
       disposeKeybindings?.()
       linkHoverRef.current?.dispose()
@@ -2739,7 +2678,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       geometryResync?.dispose()
       repainter?.dispose()
       if (repainterRef.current === repainter) repainterRef.current = null
-      resizeObserver?.disconnect()
+      unregisterSize?.()
       unsubData?.()
       unsubReplayAt?.()
       // Its queued output goes with the terminal.

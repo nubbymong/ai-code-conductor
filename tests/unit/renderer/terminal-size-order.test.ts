@@ -205,6 +205,7 @@ beforeEach(() => {
   useSessionStore.setState({ sessions: [] })
   useGitHubStore.setState({ panelVisible: true, sessionStates: {} })
   row = document.createElement('div')
+  row.style.width = '900px'
   document.body.appendChild(row)
   sizes = createTerminalSize({ idle: (step) => { idles.push(step); return () => {} } })
   sizes.watchRow(row)

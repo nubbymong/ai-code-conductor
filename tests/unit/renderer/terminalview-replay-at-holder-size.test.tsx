@@ -285,15 +285,18 @@ describe("a restored terminal's replay at its holder's size", () => {
     expect(ptyResize).not.toHaveBeenCalled()
   })
 
-  it('a hidden terminal: what it queued is written first, then the replay at the holder\'s size at once, not queued', async () => {
+  it('a hidden terminal: what it queued is written first, and parsed, before the replay is drawn at the holder\'s size, not queued', async () => {
     await mounted(false)
     chunk('queued before\r\n')
     expect(H.calls).toEqual([])
     notice({ cols: 103, rows: 27, length: REPLAY.length })
     chunk(REPLAY)
-    expect(H.calls).toEqual(['write queued before\r\n', 'resize 103x27', `write ${REPLAY}`])
+    // The empty write is xterm's word that it has parsed what it was given (terminalSize.drawAt, #848).
+    expect(H.calls).toEqual(['write queued before\r\n', 'write '])
     parseAll()
-    expect(H.calls.slice(3)).toEqual(['fit 93x27', 'size to main 93x27'])
+    expect(H.calls.slice(2)).toEqual(['resize 103x27', `write ${REPLAY}`])
+    parseAll()
+    expect(H.calls.slice(4)).toEqual(['fit 93x27', 'size to main 93x27'])
   })
 
   it('a view torn down before the replay is parsed fits nothing and sends main no size', async () => {

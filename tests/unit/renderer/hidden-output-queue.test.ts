@@ -25,7 +25,9 @@ function harness(visible = false) {
     isVisible: () => state.visible,
   })
   const parse = () => { const p = pending; pending = []; p.forEach((cb) => cb()) }
-  return { q, writes, tracked, state, parse }
+  /** One write parsed, the oldest: xterm's buffer goes in order. */
+  const parseOne = () => { pending.shift()?.() }
+  return { q, writes, tracked, state, parse, parseOne }
 }
 
 // Date and performance too: the live window after a read runs on
@@ -136,6 +138,36 @@ describe('hiddenOutputQueue', () => {
     h.q.push('c')
     expect(h.writes).toEqual([])
     expect(h.q.prepareScreenRead().behind).toBe(false)
+  })
+})
+
+describe('a size waits for the parse (#848)', () => {
+  it('runs at once when xterm has parsed all it was given, else on its word, and output meanwhile is written after', () => {
+    const h = harness(false)
+    const then = vi.fn(() => h.writes.push('(size)'))
+    h.q.settle(then)
+    expect(then).toHaveBeenCalledTimes(1)
+    h.q.push('a')
+    h.q.settle(then)
+    h.q.push('b')
+    expect(then).toHaveBeenCalledTimes(1)
+    h.parse()
+    expect(h.writes).toEqual(['(size)', 'a', '', '(size)', 'b'])
+  })
+
+  it('output flushed while it waits is parsed before the size too', () => {
+    const h = harness(false)
+    const then = vi.fn(() => h.writes.push('(size)'))
+    h.q.push('a')
+    h.q.settle(then)
+    h.q.push('b')
+    h.q.flush()
+    h.parseOne() // 'a'
+    h.parseOne() // the word that was asked for
+    expect(then, 'b is not parsed yet').not.toHaveBeenCalled()
+    h.parse()
+    expect(then).toHaveBeenCalledTimes(1)
+    expect(h.writes).toEqual(['a', '', 'b', '', '(size)'])
   })
 })
 

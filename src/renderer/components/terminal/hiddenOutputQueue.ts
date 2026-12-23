@@ -37,6 +37,10 @@
  * (quietScreenRead, 2.1.3-beta.31 L5r): the queue and the live window are
  * left as they are, so the tab keeps its batches, and the screen it reads
  * can be up to HIDDEN_OUTPUT_FLUSH_MS old.
+ *
+ * A terminal takes a size only once xterm has parsed all it was given
+ * (#848, `settle`): output made for one width and parsed at another draws a
+ * screen no program drew.
  */
 export const HIDDEN_OUTPUT_FLUSH_MS = 1000
 
@@ -55,6 +59,9 @@ export const SCREEN_READ_LIVE_MS = 3000
  */
 export const PARSE_WAIT_MAX_MS = 5000
 
+/** A size waits at the most this long for xterm to say it has parsed what it was given (#848). */
+export const SETTLE_WAIT_MAX_MS = 500
+
 export interface HiddenOutputQueueOptions {
   /** Writes output to the terminal (the caller's full per-chunk write path:
    *  the follow decision, the write and the repaint scheduling). For a batch
@@ -63,6 +70,9 @@ export interface HiddenOutputQueueOptions {
   /** Whether the terminal's output must be written at once now (it is on
    *  screen, or its screen is read). */
   isVisible: () => boolean
+  /** An empty write whose callback is xterm's word that it has parsed all it
+   *  was given before; none: `write('', parsed)`. */
+  mark?: (parsed: () => void) => void
 }
 
 export interface HiddenOutputQueue {
@@ -71,6 +81,14 @@ export interface HiddenOutputQueue {
   push(chunk: string): void
   /** Write everything queued, now. */
   flush(): void
+  /** Write what is queued, and run `then` once xterm has parsed all it was
+   *  given (at once when it has): output that comes meanwhile stays queued
+   *  and is written after `then`. A later call replaces an earlier one that
+   *  still waits. A write xterm refuses, or no word within
+   *  SETTLE_WAIT_MAX_MS, runs it all the same. */
+  settle(then: () => void): void
+  /** Something was written to the terminal outside this queue. */
+  noteWrite(): void
   /** A screen read is about to happen: write everything queued, and write
    *  each chunk at once for the next SCREEN_READ_LIVE_MS. `behind` is true
    *  while a batch is not yet parsed: the screen read now does not show it.
@@ -125,6 +143,16 @@ export function createHiddenOutputQueue(opts: HiddenOutputQueueOptions): HiddenO
   let warned = false
   /** A batch past PARSE_WAIT_MAX_MS has been logged. */
   let warnedUnparsed = false
+  /** Writes given to xterm, and how many of them it has said it parsed. */
+  let handed = 0
+  let confirmed = 0
+  /** The write the outstanding mark answers for. */
+  let marked = 0
+  /** What waits for the parse (settle). */
+  let waiter: (() => void) | null = null
+  let waitTimer: ReturnType<typeof setTimeout> | null = null
+  /** A size that did not wait out its parse has been logged. */
+  let warnedSettle = false
 
   /** Whether a batch handed over less than PARSE_WAIT_MAX_MS ago is still
    *  not parsed. An older one stops counting (RC1 candidate c). */
@@ -148,8 +176,10 @@ export function createHiddenOutputQueue(opts: HiddenOutputQueueOptions): HiddenO
     const chunk = queued
     queued = ''
     const batch = {}
+    const n = ++handed
     const parsed = (): void => {
       unparsed.delete(batch)
+      confirmed = Math.max(confirmed, n)
     }
     unparsed.set(batch, performance.now())
     try {
@@ -169,11 +199,68 @@ export function createHiddenOutputQueue(opts: HiddenOutputQueueOptions): HiddenO
     }
   }
 
+  const stopWaiting = (): void => {
+    if (waitTimer !== null) clearTimeout(waitTimer)
+    waitTimer = null
+  }
+  /** The parse is in (or is not coming): the size goes, then what is held. */
+  const release = (): void => {
+    const then = waiter
+    if (then === null) return
+    waiter = null
+    stopWaiting()
+    try { then() } catch (err) { console.warn('[hiddenOutputQueue] the size after a parse failed', err) }
+    flush()
+  }
+  const giveUp = (why: string, err?: unknown): void => {
+    if (!warnedSettle) {
+      warnedSettle = true
+      console.warn(`[hiddenOutputQueue] ${why}; the terminal takes its size now`, err ?? '')
+    }
+    confirmed = handed
+    release()
+  }
+  /** An empty write: its callback says that all handed over before it is parsed. */
+  const ask = (): void => {
+    marked = handed
+    const n = handed
+    const parsed = (): void => {
+      confirmed = Math.max(confirmed, n)
+      if (waiter === null || confirmed < marked) return
+      // Written since it was asked (a flush, a line of the app's own): that is parsed first too.
+      if (handed > marked) ask()
+      else release()
+    }
+    try {
+      if (opts.mark) opts.mark(parsed)
+      else opts.write('', parsed)
+    } catch (err) {
+      giveUp('xterm refused a write', err)
+    }
+  }
+  const settle = (then: () => void): void => {
+    if (disposed) return
+    waiter = then
+    flush()
+    if (handed === confirmed) { release(); return }
+    // A mark already out answers for all given so far.
+    if (marked === handed && waitTimer !== null) return
+    stopWaiting()
+    waitTimer = setTimeout(() => giveUp(`no word of a parse within ${SETTLE_WAIT_MAX_MS} ms`), SETTLE_WAIT_MAX_MS)
+    ask()
+  }
+
   return {
     push(chunk) {
       if (disposed) return
+      // Held while a size waits for the parse: written after it, on screen too.
+      if (waiter !== null) {
+        queued += chunk
+        return
+      }
       if (opts.isVisible() || performance.now() < liveUntil) {
         flush()
+        handed++
         opts.write(chunk)
         return
       }
@@ -181,6 +268,10 @@ export function createHiddenOutputQueue(opts: HiddenOutputQueueOptions): HiddenO
       if (timer === null) timer = setTimeout(flush, HIDDEN_OUTPUT_FLUSH_MS)
     },
     flush,
+    settle,
+    noteWrite() {
+      handed++
+    },
     prepareScreenRead() {
       if (disposed) return { behind: false }
       // L5r: a quiet read writes nothing and opens no live window.
@@ -193,6 +284,8 @@ export function createHiddenOutputQueue(opts: HiddenOutputQueueOptions): HiddenO
     },
     dispose() {
       if (timer !== null) { clearTimeout(timer); timer = null }
+      stopWaiting()
+      waiter = null
       queued = ''
       unparsed.clear()
       disposed = true

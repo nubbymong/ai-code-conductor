@@ -4,10 +4,11 @@
  * A plain object with its clock, its readings and its starter given to it: no React, no store, no loop in a component. The tabs the restore has just
  * put in the store go in, one state for the cover comes out (each session waiting, on its way, ready, or kept with a word), and it ends once.
  *
- *   ORDER    the tab that was in front first and alone, until it has its size (it starts by itself: it is the one on screen); then the rest in tab
- *            order, three under way at a time, the front tab counted. Each gets the front tab's size when its pane has the same shape. When the
- *            tab in front is not one of the run's own (a tab already back, as in the second run after a crash) nothing waits for it: the run's tabs
- *            start at once, at its size.
+ *   ORDER    the tab that was in front first and alone, until the one rule of terminal widths has its first measure (#848,
+ *            components/terminal/terminalSize.ts: the front tab starts by itself, it is the one on screen, and its first fit gives the measure);
+ *            then the rest in tab order, three under way at a time, the front tab counted. No start is handed a size: each tab's view takes the
+ *            rule's. When the tab in front is not one of the run's own (a tab already back, as in the second run after a crash) nothing waits
+ *            for it: the run's tabs start at once.
  *   LIMITS   10 s a session, 30 s for the cover. A session that does not come back is KEPT with a word and left as it was: nothing the run started
  *            is cancelled (the deps have no way to stop a start), it goes on and comes back by itself.
  *   UPDATES  while a machine's helper is being updated for a tab, the tab's own 10 s do not count and it holds none of the three places; it has its
@@ -31,8 +32,6 @@
  * terminal and spawns exactly as at a first click.
  */
 
-export interface Size { cols: number; rows: number }
-
 /** What the app knows of a tab now, read from its stores. */
 export type Reading =
   /** Not started, or started and not yet back. */
@@ -55,12 +54,10 @@ export interface RunDeps {
   setTimer: (fn: () => void, ms: number) => unknown
   clearTimer: (handle: unknown) => void
   read: (id: string) => Reading
-  /** Begin the tab's start behind the one in front, as a first click would begin it; with the size it will be shown at, when it is known. */
-  start: (id: string, size: Size | undefined) => void
-  /** The size the front tab was drawn at, once it has been. */
-  frontSize: (id: string) => Size | undefined
-  /** Whether two tabs' panes have the same shape (the same column, no partner pane or side panel open). */
-  sameShape: (a: string, b: string) => boolean
+  /** Begin the tab's start behind the one in front, as a first click would begin it. */
+  start: (id: string) => void
+  /** Whether the rule of terminal widths has its first measure, so a tab started now takes the width it will be shown at. */
+  sized: () => boolean
   /** Which machine a tab is on; null for this computer. */
   machineOf: (id: string) => string | null
   /** The word of what a first click on this tab would ask the user, or null when it asks nothing. */
@@ -383,17 +380,17 @@ class Active {
     }
   }
 
-  /** The tab in front, when it is one of the run's own, alone until it has its size (or has settled); then the rest in tab order, up to three under way. */
+  /** The tab in front, when it is one of the run's own, alone until the rule has its measure (or it has settled); then the rest in tab order, up to three under way. */
   private launch(n: number): void {
     const { deps } = this
     const front = this.recs.find((r) => r.id === this.front)
-    const size = this.front !== null ? deps.frontSize(this.front) : undefined
-    if (front && front.state === 'starting' && size === undefined) {
+    const sized = deps.sized()
+    if (front && front.state === 'starting' && !sized) {
       // A front tab that would ask the user is kept at once: its own view asks (held under the cover), the run goes on without it.
       const word = deps.wouldAsk(front.id)
       if (word) this.keep(front, word, 'asks')
     }
-    const frontAlone = front !== undefined && front.state === 'starting' && size === undefined
+    const frontAlone = front !== undefined && front.state === 'starting' && !sized
     if (frontAlone) return
     const under = (): number => this.recs.filter((r) => r.state === 'starting' && !r.updating).length
     for (const r of this.recs) {
@@ -410,8 +407,7 @@ class Active {
       if (r.machine !== null && !this.machines.has(r.machine)) this.machines.set(r.machine, { state: 'asking', by: r.id })
       r.state = 'starting'
       r.startedAt = n
-      const shaped = size !== undefined && this.front !== null && deps.sameShape(this.front, r.id)
-      deps.start(r.id, shaped ? size : undefined)
+      deps.start(r.id)
     }
   }
 
