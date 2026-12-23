@@ -368,7 +368,7 @@ export const codexDescriptor: RendererProviderDescriptor = {
   copyKeys: ['o'],
   // #875: none of the four Terminal switches reaches it: main's package reads none of them.
   terminalSettings: {
-    classicTerminalCopyPaste: { instead: 'keeps its own mouse: a right click copies a selection there, and can paste' },
+    classicTerminalCopyPaste: { instead: 'takes the mouse itself, unless its own /tui is set to Scrollback' },
     clickableQuestions: { instead: 'has no clickable answers' },
     disableBackgroundTasks: { instead: 'has no such detach; its background commands run as before' },
     startClaudeInPowerShell: { instead: 'starts directly' },

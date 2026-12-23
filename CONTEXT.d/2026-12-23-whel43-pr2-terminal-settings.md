@@ -26,6 +26,7 @@ What changed:
 Nothing in a launch changed.
 
 Known limits: the line for Codex describes a Codex that draws its own screen and
-takes the mouse. An older one that does not is given the app's own right click,
-which follows the copy switch as in any other tab. The label of the session
+takes the mouse. An older one that does not, or one set to Scrollback in its own
+/tui, is given the app's own right click, which follows the copy switch as in any
+other tab; the line says the second. The label of the session
 helper switch still names the two assistants itself.
