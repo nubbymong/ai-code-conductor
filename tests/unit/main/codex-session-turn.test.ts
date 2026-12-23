@@ -188,6 +188,10 @@ describe('a note held in a reply the screen does not show (macOS)', () => {
     codex.endTurn()
     expect([await first, await second]).toEqual([{ delivered: true }, { delivered: true }])
     expect(codex.submitted.map((s) => s.text)).toEqual(['into the turn', 'the first one', 'the second one'])
+    // The later note never typed ahead of the earlier one's turn at the prompt.
+    const beforeTheMessage = codex.sent.slice(0, codex.sent.findIndex((w) => w.includes('into the turn'))).join('')
+    expect(beforeTheMessage).toContain('the first one')
+    expect(beforeTheMessage).not.toContain('the second one')
   }, 30_000)
 })
 
