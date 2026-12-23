@@ -661,8 +661,8 @@ async function runProbe(): Promise<ClaudeCliProbe> {
   // launcher's shell of a fish or PowerShell user is not their own.
   const said = readLoginShellFind(viaLoginShell.out)
   if (said) keepLoginShellPath(said.path, !loginShellWithOwnPath(process.env, os.platform()))
-  // Found: it exited zero, and named a program between the markers.
-  const line = viaLoginShell.line && said ? firstLine(said.found) : null
+  // Found: it named a program between the markers.
+  const line = said ? firstLine(said.found) : null
   if (line) {
     logInfo(`[setup] Claude CLI found: ${line} (${shell} -lc "command -v claude")`)
     return withLoginShellAnswer({ installed: true, path: line, probe: `${shell} -lc 'command -v claude'` }, { found: line })

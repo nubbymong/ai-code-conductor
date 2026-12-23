@@ -527,6 +527,12 @@ describe('a login shell whose profile prints (POSIX)', () => {
     expect(command.endsWith('(exit $s)')).toBe(true)
   })
 
+  it('reads only what the markers hold: a program named there is found, whatever the exit status', async () => {
+    const p = probeClaudeCli()
+    miss(marked('/opt/homebrew/bin/claude', '/usr/bin'))
+    expect(await p).toMatchObject({ installed: true, path: '/opt/homebrew/bin/claude' })
+  })
+
   it('a plain not found stays one, whatever the profile printed, and the PATH it gave is kept', async () => {
     const p = probeClaudeCli()
     miss(`welcome\n${marked('', '/opt/tools:rel:/usr/bin')}`)
