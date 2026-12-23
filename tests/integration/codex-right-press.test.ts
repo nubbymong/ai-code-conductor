@@ -111,6 +111,9 @@ async function startCodex(label: string, extraEnv: Record<string, string>): Prom
     '[model_providers.rightpress]', 'name = "right press check"', `base_url = "http://127.0.0.1:${providerPort}/v1"`, 'env_key = "RIGHT_PRESS_KEY"',
     'wire_api = "responses"', 'request_max_retries = 0', 'stream_max_retries = 0', '',
     '[notice]', 'hide_full_access_warning = true', '',
+    // The offer of a newer model is marked as seen: it can come up after the composer is ready, over the selection
+    // under test (CI run 51337658876).
+    '[notice.model_migrations]', '"gpt-5.5" = "gpt-6-sol"', '',
     `[projects.'${dirs.work}']`, 'trust_level = "trusted"', '',
   ].join('\n'))
   const keep = process.platform === 'win32'
