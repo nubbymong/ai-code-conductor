@@ -44,4 +44,13 @@ describe('the start\'s profile steps run only after the sign-in folders are chec
       expect(callsTo(program, step), `${step} in index.ts`).toHaveLength(1)
     }
   })
+
+  // Mutation to prove this can fail: drop the argument, and the app never takes the sign-in out of the one-time snapshot.
+  it('the start removal is handed the one-time snapshot\'s own removal', () => {
+    const [call] = callsTo(program, 'removeStoredSignInCopies')
+    const options = (call.arguments as Node[])[0]
+    expect(options?.type).toBe('ObjectExpression')
+    const handed = (options.properties as Node[]).map((p) => `${(p.key as { name?: string }).name}: ${(p.value as { name?: string }).name}`)
+    expect(handed).toEqual(['alsoRemove: removeSnapshotSignIns'])
+  })
 })

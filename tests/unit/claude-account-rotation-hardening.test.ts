@@ -145,6 +145,7 @@ import {
   _setRootsForTest, _resetAclStateForTest, createProfile, upsertProfile, getProfileConfigDir, getAccountIdentityDir, backupProfileHomeToCanonical,
   proveAccountIdentityFolder, windowsAclPrincipals, backupProfileHomeToCanonicalOffThread, removeProfileIdentityCredentials,
   flushIdentitySavesAtQuit, _resetIdentitySavesForTest, _setIdentityProofForTest, safeTeardownProfile,
+  removeStoredSignInCopies, _setCredentialFolderRuleForTest,
 } from '../../src/main/account-profiles'
 import type { SaveRequest } from '../../src/main/offthread-save'
 import { runFileJob } from '../helpers/in-process-file-threads'
@@ -549,6 +550,70 @@ describe('the real backup after a rotation', () => {
     h.calls.length = 0
     await expect(proveAccountIdentityFolder(id)).resolves.toBe(true)
     expect(h.calls, 'nothing is read or written, on either thread').toEqual([])
+  })
+
+  describe('the start removal as the app runs it: its own proof, save, folder check and second read', () => {
+    const KEY = '__cccFileThreads'
+    let saved: unknown
+    /** The files the file thread was asked to save. */
+    let saves: string[] = []
+    beforeEach(() => {
+      saved = (globalThis as Record<string, unknown>)[KEY]
+      saves = []
+      const inner = saved as { submit: (j: unknown, d: (a: unknown) => void) => boolean }
+      ;(globalThis as Record<string, unknown>)[KEY] = {
+        submit: (job: { kind: string; file?: string }, done: (a: unknown) => void): boolean => {
+          if (job.kind === 'save') saves.push(String(job.file))
+          return inner.submit(job, done)
+        },
+        shutdown: () => {},
+      }
+      _resetIdentitySavesForTest()
+    })
+    afterEach(() => {
+      ;(globalThis as Record<string, unknown>)[KEY] = saved
+      _resetIdentitySavesForTest()
+      _setCredentialFolderRuleForTest(null)
+    })
+    /** What an earlier version left in an identity folder: the file as Claude Code had it, a token field and all. */
+    function olderIdentity(id: string): string {
+      const file = path.join(getAccountIdentityDir(id), '.claude.json')
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, JSON.stringify({ oauthAccount: { emailAddress: 'a@example.test' }, primaryApiKey: 'made-up-key', mark: 'older' }))
+      return file
+    }
+
+    // Mutations to prove this can fail: the default save answers true and writes nothing; the default proof
+    // answers true and proves nothing; the folder's own check is not run.
+    it('with nothing passed in and the folder rule on, a listed account and an unlisted folder are written again by the file thread, with no program start on the main thread', async () => {
+      const a = createProfile('Synthetic A')
+      upsertProfile({ ...a, accountEmail: 'a@example.test' })
+      const files = [olderIdentity(a.id), olderIdentity('profile-zzz999-abcdef')]
+      _setCredentialFolderRuleForTest(async (dirs) => dirs.map((dir) => {
+        if (!fs.existsSync(dir)) fs.mkdirSync(dir)
+        return { dir, ok: true, detail: 'owner-only' }
+      }))
+      _resetAclStateForTest()
+      h.calls.length = 0
+
+      await expect(removeStoredSignInCopies()).resolves.toEqual({ removed: 0, rewritten: 2, left: 0 })
+
+      for (const file of files) expect(jsonAt(file)).toEqual({ oauthAccount: { emailAddress: 'a@example.test' }, mark: 'older' })
+      expect(h.calls.filter((c) => c.kind === 'sync'), 'no icacls on the main thread').toEqual([])
+      expect([...saves].sort()).toEqual([...files].sort())
+    })
+
+    // Mutation to prove this can fail: write what the first read gave.
+    it('an identity file written while its folder is being proven is the one that is kept', async () => {
+      const a = createProfile('Synthetic A')
+      const file = olderIdentity(a.id)
+      const newer = JSON.stringify({ oauthAccount: { emailAddress: 'a@example.test' }, mark: 'newer' })
+      await expect(removeStoredSignInCopies({
+        prove: async () => { fs.writeFileSync(file, newer); return true },
+        save: (r) => r.now(r.text),
+      })).resolves.toEqual({ removed: 0, rewritten: 0, left: 0 })
+      expect(fs.readFileSync(file, 'utf8')).toBe(newer)
+    })
   })
 
   describe('the access-list program is started on the file thread (FRZ40 pull request 2: one start is 8 to 13 ms on a CI runner)', () => {
