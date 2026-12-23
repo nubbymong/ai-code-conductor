@@ -213,3 +213,81 @@ describe('the exported file is removed', () => {
     expect(gone()).toEqual([])
   })
 })
+
+// An export can fail with the key there (no temp folder, a full disk, a locked
+// file). What reg.exe prints is then taken only where it cannot have been
+// changed: plain ASCII with no question mark. Anything else is not known:
+// never "not set", and never copied.
+describe('a failed export with a value that is not plain', () => {
+  const LEGACY = 'HKCU\\Software\\Claude Command Center'
+  const printed = (key: string, value: Buffer): Buffer =>
+    Buffer.concat([Buffer.from(`\r\n${key}\r\n    DataDirectory    REG_SZ    `), value, Buffer.from('\r\n\r\n')])
+  /** The value's bytes as the recorded run's reg.exe printed them. */
+  const printedValue = (name: string): Buffer => {
+    const bytes = Buffer.from(RECORDED_PRINTED[name], 'base64')
+    const from = bytes.indexOf('REG_SZ    ') + 'REG_SZ    '.length
+    return bytes.subarray(from, bytes.indexOf('\r\n', from))
+  }
+  const logged = async () => {
+    const logger = await import('../../../src/main/debug-logger')
+    return [...vi.mocked(logger.logInfo).mock.calls, ...vi.mocked(logger.logWarn).mock.calls].map((c) => String(c[0]))
+  }
+
+  it('a plain value is taken as printed', async () => {
+    h.prints.set(BRAND, printed(BRAND, Buffer.from('D:\\data')))
+    const { readRegistry } = await load()
+    expect(readRegistry('DataDirectory')).toBe('D:\\data')
+  })
+
+  it.each(['Acute', 'Japanese', 'Stroke'])('%s, as printed: not known, never "not set" and never a legacy key\'s value', async (name) => {
+    h.prints.set(BRAND, printed(BRAND, printedValue(name)))
+    h.prints.set(LEGACY, printed(LEGACY, Buffer.from('D:\\older')))
+    const registry = await load()
+    let thrown: Error | undefined
+    try { registry.readRegistry('DataDirectory') } catch (err) { thrown = err as Error }
+    expect(thrown?.name).toBe('RegistryUnreadableError')
+    expect(h.calls.filter((c) => c[0] === 'add')).toEqual([])
+    const lines = await logged()
+    expect(lines.some((l) => l.includes('export') && l.includes('DataDirectory') && l.includes(BRAND))).toBe(true)
+    expect(lines.filter((l) => l.includes('did not answer'))).toEqual([])
+  })
+
+  it('the start stops with the sentence it has for a registry that did not answer', async () => {
+    h.prints.set(BRAND, printed(BRAND, printedValue('Acute')))
+    const saved = { e2e: process.env.CCC_E2E_DATA_DIR, dev: process.env.CCC_DEV_DATA_DIR }
+    delete process.env.CCC_E2E_DATA_DIR
+    delete process.env.CCC_DEV_DATA_DIR
+    try {
+      vi.resetModules()
+      const paths = await import('../../../src/main/data-paths')
+      expect(paths.dataFoldersUnreadable()).toBe(paths.DATA_FOLDERS_NO_ANSWER)
+    } finally {
+      if (saved.e2e !== undefined) process.env.CCC_E2E_DATA_DIR = saved.e2e
+      if (saved.dev !== undefined) process.env.CCC_DEV_DATA_DIR = saved.dev
+    }
+  })
+
+  it('a read that may answer "absent" reads it as not set for now, and says so', async () => {
+    h.prints.set(BRAND, printed(BRAND, printedValue('Acute')))
+    const { readRegistry } = await load()
+    expect(readRegistry('DataDirectory', 'absent')).toBeNull()
+    expect((await logged()).filter((l) => l.includes('DataDirectory') && l.includes('export'))).toHaveLength(1)
+  })
+
+  it('the migration does not copy it, keeps the original key, and says which value', async () => {
+    const original = 'HKCU\\Software\\Claude Conductor'
+    h.prints.set(original, printed(original, printedValue('Japanese')))
+    const { migrateRegistryKeys } = await load()
+    migrateRegistryKeys()
+    expect(h.calls.filter((c) => c[0] === 'add' || c[0] === 'delete')).toEqual([])
+    expect((await logged()).filter((l) => /Could not copy DataDirectory/.test(l))).toHaveLength(1)
+  })
+
+  it('the migration never writes over a current value that is not known', async () => {
+    h.prints.set(BRAND, printed(BRAND, printedValue('Acute')))
+    h.prints.set(LEGACY, printed(LEGACY, Buffer.from('D:\\older')))
+    const { migrateRegistryKeys } = await load()
+    expect(() => migrateRegistryKeys()).not.toThrow()
+    expect(h.calls.filter((c) => c[0] === 'add')).toEqual([])
+  })
+})
