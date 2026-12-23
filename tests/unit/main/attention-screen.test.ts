@@ -674,6 +674,8 @@ describe('each package reads its own screen', () => {
     }
     expect(await read(APPROVAL)).toEqual({ shows: 'question' })
     expect(await read(COMPOSER)).toEqual({ shows: 'none', composer: true })
+    // A reply that quotes the words of a question, over a prompt that takes keys: the composer is on screen.
+    expect(await read(['  Would you like to run the following command?', '', ...COMPOSER])).toEqual({ shows: 'question', composer: true })
     expect(await read(FOLDER)).toEqual({ shows: 'question', unhooked: true })
     expect(await read([...COMPOSER, '  a row under it', '  and another'])).toEqual({ shows: null, composer: true })
     expect(await read(['just some text'])).toEqual({ shows: null })
@@ -945,5 +947,138 @@ describe.each(ASSISTANTS)('a session this app did not start: %s', (_name, facts,
     await drawn()
     expect(s.marked()).toBe(false)
     s.run(false)
+  })
+})
+
+// #871: the same, through each package's own reading of a screen. A reply that only quotes the words of a question, above a
+// prompt that takes keys, is no question: the CLI's own questions take its prompt's place.
+describe('a session this app did not start, its screen read by its package', () => {
+  const G = String.fromCharCode(0x203a)
+  const D = String.fromCharCode(0xb7)
+  const BULLET = String.fromCharCode(0x2022)
+  const CODEX_FOOTER = `  gpt-6-astra medium ${D} /work/project`
+  const codexReply = (quoted: string): string[] => [`${G} what did you do`, '', `${BULLET} Here is what I found.`, quoted, '', `${G} Explain this codebase`, '', CODEX_FOOTER]
+  /** Each phrase the typing rule reads as a question, as a row of a reply. */
+  const CODEX_PHRASES = [
+    '  Do you trust the contents of this directory?',
+    '  Trust this folder?',
+    '  Press enter to continue',
+    '  Press enter to confirm or esc to go back',
+    '  Would you like to run the following command?',
+    '  Would you like to send input to the existing terminal?',
+    '  Do you want to approve network access?',
+    '  Would you like to grant these permissions?',
+    '  Would you like to make the following edits?',
+    '  The deploy step needs your approval before it runs.',
+    '  Hooks need review',
+    '  1 hook needs review before it can run',
+    '  Press t to trust all',
+    '  Enable full access?',
+    '  Question 1/1 (1 unanswered)',
+    '  enter to submit answer',
+    '  Submit with unanswered questions?',
+    '  Allow the conductor MCP server to run tool "canvas_render"?',
+    '  Set up the Codex agent sandbox',
+    '  1. Try new model',
+  ]
+  const CODEX_COMMAND_APPROVAL = [`${G} remove the stale file`, '', `${BULLET} I will run the command.`, '', '  Would you like to run the following command?', '', '  $ rm stale.txt', '', `${G} 1. Yes, proceed (y)`, '  2. No, and tell Codex what to do differently (esc)', '', '  Press enter to confirm or esc to cancel']
+  const CODEX_TOOL_APPROVAL = [`${G} use the canvas`, '', `${BULLET} Calling conductor.canvas_render({"note":"x"})`, '  Field 1/1', '  Allow the conductor MCP server to run tool "canvas_render"?', `  ${G} 1. Allow                   Run the tool and continue.`, '    4. Cancel                  Cancel this tool call', '  enter to submit | esc to cancel']
+  const POINTER = String.fromCharCode(0x276f)
+  const CLAUDE_PHRASES = [
+    '  Is this a project you created or one you trust?',
+    '  Yes, I trust this folder',
+    '  No, continue without these permissions',
+    '  Do you trust the files in this folder?',
+    '  No, and tell Claude what to do differently',
+    '  WARNING: Loading development channels',
+    '  I am using this for local development',
+    '  Enter to confirm',
+    '  Esc to cancel',
+    '  Do you want to proceed?',
+    `  ${POINTER} 1. Yes`,
+  ]
+
+  function kept(facts: AttentionFacts, read: () => Promise<ScreenQuestionReading | null>) {
+    let reads = 0
+    let mark = false
+    let raised = 0
+    walkCleanup(new Proxy({}, { get: () => () => {} }) as never, SID)
+    openSession(SID)
+    startAttentionSource({
+      assistantOf: () => facts,
+      push: (_s, on) => { if (on) raised++; mark = on },
+      readScreen: async () => { reads++; return read() },
+      setTimer: () => 0 as unknown as ReturnType<typeof setTimeout>,
+      clearTimer: () => {},
+    })
+    return { seen: (): [reads: number, marked: boolean, raised: number] => [reads, mark, raised], key: () => questionScreenKey(SID, '\r') }
+  }
+
+  /** A Codex run's own screen, fed by its output as the app feeds it. */
+  function codex() {
+    const provider = new CodexProvider()
+    const screen = provider.runScreen
+    screen.onRun!(() => {})
+    screen.open(SID, { cols: 130, rows: 30, write: () => {}, current: () => true, clamp: (d) => d })
+    return {
+      ...kept(provider, () => screen.readQuestion!(SID)),
+      show: async (rows: string[]): Promise<void> => { emitSessionOutput(win, SID, '\x1b[2J\x1b[H' + rows.join('\r\n'), { screen }); await later() },
+      end: () => screen.close(SID),
+    }
+  }
+
+  /** Claude Code's screen, as its holder keeps it. */
+  function claude() {
+    const provider = new ClaudeProvider()
+    let rows = screens.READY
+    return {
+      ...kept(provider, () => provider.runScreen!.readQuestion!(SID, async () => ({ cols: 120, rows: rows.length, cut: false, title: null, lines: rows }))),
+      show: async (next: typeof rows): Promise<void> => { rows = next; await drawn() },
+    }
+  }
+
+  it.each(CODEX_PHRASES)('Codex: an answer that quotes "%s" above a ready prompt raises nothing and is read once', async (phrase) => {
+    const s = codex()
+    await s.show(codexReply(phrase))
+    watchKeptScreen(SID)
+    await s.show(codexReply(phrase))
+    s.key()
+    await s.show(codexReply(phrase))
+    expect(s.seen()).toEqual([1, false, 0])
+    s.end()
+  })
+
+  it.each(CLAUDE_PHRASES)('Claude Code: an answer that quotes "%s" above a ready prompt raises nothing and is read once', async (phrase) => {
+    const s = claude()
+    const reply = [screens.plain(`${BULLET} Here is what I found.`), screens.plain(phrase), screens.plain(''), ...screens.READY]
+    await s.show(reply)
+    watchKeptScreen(SID)
+    await s.show(reply)
+    s.key()
+    await s.show(reply)
+    expect(s.seen()).toEqual([1, false, 0])
+  })
+
+  it.each([['a command', CODEX_COMMAND_APPROVAL], ['a tool', CODEX_TOOL_APPROVAL]])('Codex: the approval of %s raises Needs you, and its answer ends it', async (_what, approval) => {
+    const s = codex()
+    await s.show(approval)
+    watchKeptScreen(SID)
+    await later()
+    expect(s.seen().slice(1)).toEqual([true, 1])
+    s.key()
+    await s.show(codexReply('Done.'))
+    expect(s.seen().slice(1)).toEqual([false, 1])
+    s.end()
+  })
+
+  it('Claude Code: a permission it asks for raises Needs you, and its answer ends it', async () => {
+    const s = claude()
+    await s.show(screens.TOOL_QUESTION)
+    watchKeptScreen(SID)
+    await later()
+    expect(s.seen().slice(1)).toEqual([true, 1])
+    s.key()
+    await s.show(screens.READY)
+    expect(s.seen().slice(1)).toEqual([false, 1])
   })
 })
