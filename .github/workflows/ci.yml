@@ -1886,6 +1886,18 @@ jobs:
         if: ${{ !cancelled() && steps.press_bin.outcome == 'success' }}
         run: node tests/integration/codex-conformance-ci.mjs own-home check "${{ runner.temp }}/own-codex-home.txt"
 
+      # FLT43: how this leg's Codex writes its sign-in file when the file or its
+      # folder is in each state (tests/live/codex-sign-in-file.live.mjs; a made-up
+      # key, no account). It comes after the checks of the runner's own Codex
+      # home: its last case uses the default home.
+      - name: "The Codex sign-in file: the real CLI, a made-up key"
+        if: ${{ !cancelled() && runner.os == 'Windows' && matrix.cli != 'rc' && steps.bin.outcome == 'success' }}
+        env:
+          CCC_CODEX_CONFORMANCE_BIN: ${{ steps.bin.outputs.bin }}
+          CCC_CODEX_CONFORMANCE_VERSION: ${{ steps.ver.outputs.version }}
+          CCC_CODEX_CONFORMANCE_OUT: ${{ runner.temp }}/codex-conformance
+        run: node tests/live/codex-sign-in-file.live.mjs
+
       - name: Upload the help captures and the run report
         if: always()
         uses: actions/upload-artifact@v7
