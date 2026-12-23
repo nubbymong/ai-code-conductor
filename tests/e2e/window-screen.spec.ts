@@ -7,13 +7,16 @@
  * 'will-resize' and the rest, every 'input-event' the web contents reports and
  * the list of displays, each with its time. It also reads which input events
  * the system makes by itself when it moves a window under a still pointer.
- * The list is printed and uploaded. Nothing is judged in this part.
+ * The list is printed and uploaded. At its end, after screen events stated by
+ * the test, it holds that a window moved with no drag is put back by the app,
+ * with one resize: this is where the app's own putting back is shown.
  *
  * The second part fills twelve plain terminals and changes the real resolution
  * twice (Windows only), with a CPU profile of the main process and of the page
- * and the freeze record's line of the change, printed and uploaded. It holds
- * that the window ends where the user had left it, and that the record has its
- * line; the profile and the line are read for the pull request.
+ * and the freeze record's line of the change, printed and uploaded. It shows
+ * what a change costs and that the record has its line. It does not show the
+ * putting back: when a resolution comes back, Windows puts the window back
+ * itself.
  *
  * It CHANGES THE SCREEN'S RESOLUTION and MOVES THE POINTER, so it runs only in
  * the window-screen job (ci.yml), which sets WINDOW_SCREEN_CI=1. Anywhere else
@@ -36,6 +39,12 @@ const TERMINALS = 12
 const SESSION_IDS = Array.from({ length: TERMINALS }, (_, i) => `screen-e2e-${i + 1}`)
 /** Where the user leaves the window in the second part. */
 const LEFT_AT = { x: 100, y: 80, width: 1400, height: 850 }
+/** Where the window is held before the screen events the test states, and
+ *  where the test then moves it. */
+const HELD_AT = { x: 160, y: 130, width: 1400, height: 850 }
+const MOVED_TO = { x: 120, y: 100, width: 1200, height: 800 }
+/** Long enough for a place to be the window's home: 10 s after any screen event, and 2 s held. */
+const HOME_SURE_MS = 12_000
 
 test.describe.configure({ timeout: 240_000 })
 test.skip(!IN_CI, 'changes the screen and the pointer: the window-screen CI job only')
@@ -118,6 +127,14 @@ async function placeWindow(bounds: { x: number; y: number; width: number; height
   }, { id: winId, bounds })
 }
 
+async function windowBounds(): Promise<{ x: number; y: number; width: number; height: number }> {
+  return ctx!.app.evaluate(({ BrowserWindow }, id) => BrowserWindow.fromId(id)!.getBounds(), winId)
+}
+
+/** Two places within a pixel or two of each other. */
+const isAt = (a: { x: number; y: number; width: number; height: number }, b: typeof a): boolean =>
+  (['x', 'y', 'width', 'height'] as const).every((key) => Math.abs(a[key] - b[key]) <= 2)
+
 async function primarySize(): Promise<{ width: number; height: number }> {
   return ctx!.app.evaluate(({ screen }) => screen.getPrimaryDisplay().size)
 }
@@ -166,19 +183,37 @@ test.describe('the order of the events', () => {
       expect(await primarySize(), 'premise: the screen did change back').toEqual(WIDE)
     }
 
-    // The same events stated by the test, on both systems: the display list does
-    // not change, so this reads only what the app is told and in what order.
+    // The same events stated by the test, on both systems, and the window moved
+    // with no drag event while the change settles, as a system moves it.
+    await placeWindow({ x: 200, y: 150, width: 1300, height: 800 })
+    await placeWindow(HELD_AT)
+    await pause(HOME_SURE_MS)
+    const home = await windowBounds()
     await startReading()
-    for (const [ev, changed] of [['display-removed', undefined], ['display-added', undefined], ['display-metrics-changed', ['bounds']]] as const) {
-      await ctx!.app.evaluate(({ screen }, { ev, changed }) => {
-        ;(screen as unknown as NodeJS.EventEmitter).emit(ev, {}, screen.getPrimaryDisplay(), changed)
-      }, { ev, changed: changed as string[] | undefined })
+    for (const ev of ['display-removed', 'display-added'] as const) {
+      await ctx!.app.evaluate(({ screen }, ev) => {
+        ;(screen as unknown as NodeJS.EventEmitter).emit(ev, {}, screen.getPrimaryDisplay())
+      }, ev)
       await pause(1_000)
     }
-    await placeWindow({ x: 120, y: 100, width: 1200, height: 800 })
-    await pause(2_000)
-    say('events-stated-by-the-test', await readLines())
-    expect((await readLines()).some((l) => String(l.what).startsWith('screen ')), 'premise: the stated events arrived').toBe(true)
+    // The last event and the move in one turn: the change cannot settle between them.
+    const moved = await ctx!.app.evaluate(({ screen, BrowserWindow }, { id, to }) => {
+      ;(screen as unknown as NodeJS.EventEmitter).emit('display-metrics-changed', {}, screen.getPrimaryDisplay(), ['bounds'])
+      const w = BrowserWindow.fromId(id)!
+      w.setBounds(to)
+      return w.getBounds()
+    }, { id: winId, to: MOVED_TO })
+    expect(isAt(moved, home), 'premise: the window did move').toBe(false)
+    await expect.poll(async () => isAt(await windowBounds(), home), { timeout: 30_000, message: 'the app put the window back' }).toBe(true)
+    await pause(3_000)
+    expect(isAt(await windowBounds(), home), 'and it stays there').toBe(true)
+    const lines = await readLines()
+    say('events-stated-by-the-test', lines)
+    expect(lines.some((l) => String(l.what).startsWith('screen ')), 'premise: the stated events arrived').toBe(true)
+    // The test's move and the app's one putting back: no other size on the way.
+    const resizes = lines.filter((l) => l.what === 'window resize')
+    say('events-stated-resizes', resizes)
+    expect(resizes, 'one resize for the move of the test, one for the putting back').toHaveLength(2)
   })
 })
 
@@ -283,7 +318,7 @@ test.describe('twelve full terminals', () => {
 
   test.afterAll(close)
 
-  test('a change of resolution and back: the window comes home, and what it cost is recorded', async () => {
+  test('a change of resolution and back: the window ends where it was left, and what it cost is recorded', async () => {
     const page = ctx!.page
     const left = await (await ctx!.app.browserWindow(page)).evaluate((w) => w.getBounds())
     await page.evaluate(() => {
@@ -321,7 +356,7 @@ test.describe('twelve full terminals', () => {
     say('twelve-terminals-freeze-record', freezeLines())
 
     for (const key of ['x', 'y', 'width', 'height'] as const) {
-      expect(Math.abs(ended[key] - left[key]), `the window came home: ${key}`).toBeLessThanOrEqual(2)
+      expect(Math.abs(ended[key] - left[key]), `the window is where it was left: ${key}`).toBeLessThanOrEqual(2)
     }
     expect(freezeLines().some((l) => l.kind === 'display'), 'the change wrote its line in the freeze record').toBe(true)
   })
