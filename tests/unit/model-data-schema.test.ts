@@ -101,13 +101,15 @@ describe('the bundled file', () => {
   })
 
   it('agrees with the model list shipped beside it: nothing missing, nothing called retired', () => {
-    // Two entries are kept on purpose beside the shipped list, and marked so
+    // One entry is kept on purpose beside the shipped list, and marked so
     // (articleExempt): the fast mode of Opus 4.8, which is not a model of its
-    // own on the source page, and Sonnet 4.5, which the page lists as retired.
+    // own on the source page. Sonnet 4.5, which the page lists as retired, is
+    // kept for its name and price and offered nowhere (pickable false).
     const r = evaluateModelCoverage(bundled, snapshotJson as never)
     expect(r.missing).toEqual([])
     expect(r.extra).toEqual([])
-    expect(bundled.models.filter((m) => m.articleExempt).map((m) => m.id)).toEqual(['claude-opus-4-8-fast', 'claude-sonnet-4-5'])
+    expect(bundled.models.filter((m) => m.articleExempt).map((m) => m.id)).toEqual(['claude-opus-4-8-fast'])
+    expect(bundled.models.filter((m) => m.pickable === false && m.id.startsWith('claude-')).map((m) => m.id)).toEqual(['claude-sonnet-4-5'])
   })
 })
 
