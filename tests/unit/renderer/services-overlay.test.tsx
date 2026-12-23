@@ -331,17 +331,23 @@ describe('Advanced: every item open, and the second column', () => {
     expect(panelOf(c).getAttribute('data-view')).toBe('simple')
   })
 
-  it('the second column: today\'s freezes, and no block of the terminals, the Watchdog or events, whatever the snapshot holds', async () => {
-    mockApi({ diag: { ...DIAG, freezes: [{ at: NOW - 60_000, ms: 8_800, kind: 'main', what: 'ipc session:save', short: 'ipc session:save', report: 'r1' }] } })
+  it('Advanced is one column: the week\'s line below the two sections, none in Simple, and no block of the terminals, the Watchdog or events', async () => {
+    mockApi({ diag: { ...DIAG, weekTotal: { times: 3, ms: 9_000 }, freezes: [{ at: NOW - 60_000, ms: 8_800, kind: 'main', what: 'ipc session:save', short: 'ipc session:save', report: 'r1' }] } })
     const c = await render()
+    expect(c.querySelector('[data-testid="services-week"]')).toBeNull()
     await click(c.querySelector('[data-testid="services-view-advanced"]'))
-    const adv = c.querySelector('[data-testid="services-advanced"]') as HTMLElement
-    expect(Array.from(adv.querySelectorAll('.svc-label-t')).map((e) => e.textContent)).toEqual(['Freezes today'])
-    expect(text(adv)).not.toMatch(/sess-abc|Watchdog|PTY|Event log/)
+    const scroll = c.querySelector('[data-testid="svc-main-scroll"]') as HTMLElement
+    const line = c.querySelector('[data-testid="services-week"]') as HTMLElement
+    expect(Array.from(scroll.children).map((el) => el.getAttribute('aria-label'))).toEqual(['App', 'Session helpers', 'This week'])
+    expect(c.querySelector('[data-testid="services-advanced"]')).toBeNull()
+    expect(c.querySelector('[data-testid="services-freezes"]')).toBeNull()
+    expect(text(line)).toBe('This weekTimes3Length9.0sCopy')
+    expect(text(panelOf(c))).not.toMatch(/sess-abc|Watchdog|PTY|Event log|Freezes today/)
     // A click on a card: its light on.
     await click(card(c, 'dev-lab-pi-0001'))
     expect(card(c, 'dev-lab-pi-0001').getAttribute('aria-current')).toBe('true')
     await click(c.querySelector('[data-testid="services-view-simple"]'))
+    expect(c.querySelector('[data-testid="services-week"]')).toBeNull()
   })
 
   // The Session helper row is This computer's card. Its Up is the one the

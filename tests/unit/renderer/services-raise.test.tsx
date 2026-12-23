@@ -247,6 +247,23 @@ describe('the Services part of the title bar', () => {
       expect(drawn()).toEqual([])
     })
 
+    it('the line marks them, with no row drawn: the line is all of This week the page has', async () => {
+      const p = await mountPill(raised(), () => {}, true, undefined, true, 'advanced')
+      const line = container!.querySelector('[data-testid="services-week"]')!
+      expect(line.querySelectorAll('.svc-kv-i')).toHaveLength(2)
+      expect(container!.querySelector('.svc-tbl, [data-raised], [data-raised-mark]')).toBeNull()
+      expect(seenList()).toEqual([CAUSE])
+      expect(said(p.btn())).toBeNull()
+    })
+
+    it('a cause raised while the page is open in Simple is not marked', async () => {
+      const p = await mountPill(snap(), () => {}, true, undefined, true, 'simple')
+      await p.push(raised())
+      expect(drawn()).toEqual([])
+      expect(seenList()).toEqual([])
+      expect(said(p.btn())).toBe('Slow')
+    })
+
     it('a raised cause whose row This week does not draw is not seen, however open Services is', async () => {
       // Never sent by main (it keeps the raised rows first); the rule is that it takes the row to be drawn.
       const p = await mountPill(raised({ week: [WEEK[1]] }), () => {}, true, undefined, true, 'advanced')
@@ -265,7 +282,7 @@ describe('the Services part of the title bar', () => {
       expect(said(p.btn())).toBe('Slow')
     })
 
-    it('opened from the mark with an older seen cause above a new one: the scroll goes to the new one, and the saving of it comes after the scroll', async () => {
+    it('opened from the mark with an older seen cause and a new one: the line is scrolled to, and both are seen as it is shown', async () => {
       const scroll = vi.fn()
       ;(Element.prototype as any).scrollIntoView = scroll
       const both = raised({ raise: [WEEK[0].cause, WEEK[1].cause] })
@@ -275,9 +292,7 @@ describe('the Services part of the title bar', () => {
       expect(seenList()).toEqual([WEEK[0].cause])
       requestWeekFocus()
       await p.show(true)
-      expect(scroll).toHaveBeenCalledTimes(1)
-      expect((scroll.mock.contexts[0] as Element).textContent).toContain(WEEK[1].cause)
-      // It is drawn as it is scrolled to: now it is seen, and the part is quiet.
+      expect(scroll.mock.contexts).toEqual([container!.querySelector('[data-testid="services-week"]')])
       expect(seenList()).toEqual([WEEK[0].cause, WEEK[1].cause])
       expect(said(p.btn())).toBeNull()
     })
@@ -474,14 +489,13 @@ describe('Slow now, from today\'s freezes (STAT40)', () => {
     expect(takeWeekFocus()).toBe(false)
   })
 
-  it('a press asks Services to open at Freezes today, not This week, and asks it once', async () => {
+  it('a press asks Services to open at the week\'s line, for a slow freeze as for a raised cause, and asks it once', async () => {
     const onOpen = vi.fn()
-    const p = await mountPill(slowSnap({ week: WEEK, raise: [WEEK[0].cause] }), onOpen)
+    const p = await mountPill(slowSnap(), onOpen)
     await act(async () => { p.btn().click() })
     expect(onOpen).toHaveBeenCalledTimes(1)
+    expect(takeWeekFocus()).toBe(true)
     expect(takeWeekFocus()).toBe(false)
-    expect(takeFreezesFocus()).toBe(true)
-    expect(takeFreezesFocus()).toBe(false)
   })
 
   it('a press for a raised cause alone still asks for This week', async () => {
@@ -519,36 +533,35 @@ describe('Slow now, from today\'s freezes (STAT40)', () => {
       return container
     }
 
-    it('opens Advanced at Freezes today, without changing the view the user chose', async () => {
+    it('opens Advanced with the week\'s line in view and focused, for a freeze that is slow now, without changing the view the user chose', async () => {
       useSettingsStore.getState().hydrate(stored({ servicesView: 'simple' }))
       const scroll = vi.fn()
       ;(Element.prototype as any).scrollIntoView = scroll
-      requestFreezesFocus()
+      requestWeekFocus()
       const c = await mountPanel(slowSnap())
       expect(viewOf(c)).toBe('advanced')
-      expect((scroll.mock.contexts[0] as Element).getAttribute('data-testid')).toBe('services-freezes')
+      const line = c.querySelector('[data-testid="services-week"]')!
+      expect(scroll.mock.contexts).toEqual([line])
+      expect(document.activeElement).toBe(line)
       expect((window as any).electronAPI.config.save).not.toHaveBeenCalled()
       expect(useSettingsStore.getState().settings.servicesView).toBe('simple')
-      expect(takeFreezesFocus()).toBe(false)
+      expect(takeWeekFocus()).toBe(false)
     })
 
-    it('a stable build lists the freezes in Advanced: they are on every build', async () => {
+    it('a stable build has the week\'s line in Advanced: it is on every build', async () => {
       useSettingsStore.getState().hydrate(stored({ servicesView: 'advanced' }))
-      const c = await mountPanel(slowSnap())
-      expect(c.querySelector('[data-testid="services-freezes"]')).not.toBeNull()
+      const c = await mountPanel(slowSnap({ weekTotal: { times: 1, ms: 25_000 } }))
+      expect(c.querySelector('[data-testid="services-week"]')!.textContent).toContain('25s')
     })
 
-    it('asked for This week it still goes to This week', async () => {
+    it('with a freeze slow now and a cause raised it goes to the one line', async () => {
       useSettingsStore.getState().hydrate(stored({ servicesView: 'simple' }))
       const scroll = vi.fn()
       ;(Element.prototype as any).scrollIntoView = scroll
       requestWeekFocus()
       const c = await mountPanel(slowSnap({ week: WEEK, raise: [WEEK[0].cause] }))
       expect(viewOf(c)).toBe('advanced')
-      // To This week: the raised row in it.
-      const target = scroll.mock.contexts[0] as Element
-      expect(target.closest('[data-testid="services-week"]')).not.toBeNull()
-      expect(target.hasAttribute('data-raised')).toBe(true)
+      expect(scroll.mock.contexts).toEqual([c.querySelector('[data-testid="services-week"]')])
     })
   })
 })
@@ -574,20 +587,16 @@ describe('Services opened from a raise', () => {
     return container
   }
 
-  it('opens Advanced at This week, without changing the view the user chose', async () => {
+  it('opens Advanced with the week\'s line in view and focused, without changing the view the user chose', async () => {
     useSettingsStore.getState().hydrate(stored({ servicesView: 'simple' }))
     const scroll = vi.fn()
     ;(Element.prototype as any).scrollIntoView = scroll
     requestWeekFocus()
     const c = await mountPanel(snap({ week: WEEK, raise: [WEEK[0].cause] }))
     expect(viewOf(c)).toBe('advanced')
-    expect(c.querySelector('[data-testid="services-week"]')).not.toBeNull()
-    expect(scroll).toHaveBeenCalled()
-    // The raised row itself is the one scrolled to (#827), not only the section's head.
-    const target = scroll.mock.contexts[0] as Element
-    expect(target.hasAttribute('data-raised')).toBe(true)
-    expect(target.textContent).toContain(WEEK[0].cause)
-    expect(target.closest('[data-testid="services-week"]')).not.toBeNull()
+    const line = c.querySelector('[data-testid="services-week"]')!
+    expect(scroll.mock.contexts).toEqual([line])
+    expect(document.activeElement).toBe(line)
     expect((window as any).electronAPI.config.save).not.toHaveBeenCalled()
     expect(useSettingsStore.getState().settings.servicesView).toBe('simple')
   })
