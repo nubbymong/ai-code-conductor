@@ -2756,9 +2756,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     if (!isActive) return
     const lay = (): void => { readerPaneRef.current?.place(); earlierSaidRef.current?.() }
     lay()
-    const laid = requestAnimationFrame(lay)
+    // No frame is asked for before the terminal is built: there is nothing to lay, and no reader to tell.
+    const laid = earlierRef.current ? requestAnimationFrame(lay) : null
     earlierRef.current?.shownAgain()
-    return () => cancelAnimationFrame(laid)
+    return () => { if (laid !== null) cancelAnimationFrame(laid) }
   }, [isActive])
 
   const machines = useHostAccountsStore((s) => s.machines)
