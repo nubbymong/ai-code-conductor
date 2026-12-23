@@ -82,8 +82,8 @@ describe('a tab of another machine that is not shown, after its helper was updat
 })
 
 describe('App lays a tab that starts now out whatever is in front of its terminal', () => {
-  it('its partner terminal too: the session\'s own view is the one that waits', () => {
+  it('its partner terminal too, the shown tab as well as a hidden one: the session\'s own view is the one that waits', () => {
     const app = readFileSync(join(process.cwd(), 'src/renderer/App.tsx'), 'utf8').replace(/\r\n/g, '\n')
-    expect(app).toContain('const mainStartsBehind = startsNow || (altPaneShowing && !isShowingPartner && sizeWaits[session.id] === true)')
+    expect(app).toContain('const mainStartsBehind = sizeWaits[session.id] === true && (startNow[session.id] === true || (altPaneShowing && !isShowingPartner))')
   })
 })
