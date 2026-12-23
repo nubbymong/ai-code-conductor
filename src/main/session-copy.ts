@@ -172,14 +172,19 @@ export function copyOf(sessionId: string, all = true): ({ parts: EarlierPart[] }
   return { parts, word: c.word, alternate: midLine && parts.length > 0 ? fromLineStart(parts[0], alternate, tail) : alternate }
 }
 
-/** Text that starts part-way through a line can start inside a sequence: it starts at the next line, where there is one.
- *  The alternate screen after what was cut off the front is answered, read with the last of the text before it, where
- *  such a sequence began. */
+/** Text that starts part-way through a line can start inside a sequence: it starts at the next line, where there is one,
+ *  and with no line end in it, after the rest of a switch or a reset that began before it. The alternate screen after
+ *  what was cut off the front is answered, read with the last of the text before it, where such a sequence began. */
 function fromLineStart(first: EarlierPart, alternate: boolean, tail: string): boolean {
-  const end = first.text.indexOf('\n')
-  if (end < 0) return alternate
-  const head = first.text.slice(0, end + 1)
-  first.text = first.text.slice(end + 1)
+  let cut = first.text.indexOf('\n') + 1
+  if (cut === 0) {
+    const begun = /\x1b(?:\[[0-?]*[ -/]*)?$/.exec(tail)?.[0]
+    const whole = begun && /^\x1b(?:\[[0-?]*[ -/]*[@-~]|c)/.exec(begun + first.text.slice(0, TAIL_CHARS))?.[0]
+    if (!begun || !whole) return alternate
+    cut = whole.length - begun.length
+  }
+  const head = first.text.slice(0, cut)
+  first.text = first.text.slice(cut)
   return altAfter(alternate, tail + head)
 }
 

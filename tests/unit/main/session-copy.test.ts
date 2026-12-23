@@ -281,6 +281,17 @@ describe('the alternate screen switch that left with the oldest block', () => {
     expect(copyOf(id)!.alternate).toBe(false)
   })
 
+  it('and with no line end in what is kept, the rest of the cut switch is taken off the front and read', () => {
+    const id = tab()
+    const enter = '\x1b[?1049h\r\n'
+    const half = '\x1b[?10'
+    copyOutput(id, `${enter}${'p'.repeat(COPY_BLOCK_BYTES - enter.length - half.length)}${half}`)
+    copyOutput(id, `49l${'p'.repeat(COPY_BLOCK_BYTES - 3)}`)
+    for (let i = 0; i < PAST_ONE_TAB && copyOf(id)!.word !== 'dropped'; i++) copyOutput(id, 'p'.repeat(COPY_BLOCK_BYTES))
+    expect(parts(id)[0].text.startsWith('ppp'), 'the text does not start inside the switch').toBe(true)
+    expect(copyOf(id)!.alternate).toBe(false)
+  })
+
   it('and so is one cut where the newest part starts', () => {
     const id = tab()
     cutInTwo(id)
