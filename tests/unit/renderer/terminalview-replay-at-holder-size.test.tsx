@@ -49,7 +49,7 @@ const H = vi.hoisted(() => {
     getSelection() { return '' }
     resize(cols: number, rows: number) { this.cols = cols; this.rows = rows; calls.push(`resize ${cols}x${rows}`) }
     write(data: string, cb?: () => void) { calls.push(`write ${data}`); if (cb) parsed.push(cb) }
-    writeln() {}
+    writeln(data: string) { calls.push(`line ${data}`) }
     dispose() {}
   }
   const sessionState: any = { sessions: [] as any[], activeSessionId: 's-1', updateSession: () => {} }
@@ -57,7 +57,7 @@ const H = vi.hoisted(() => {
   const tokens = new Map<string, number>()
   const counter = { last: 0 }
   /** Each channel's callback the view subscribed, by name. */
-  const subs: { data?: (d: string) => void; replayAt?: (n: unknown) => void; ro?: () => void } = {}
+  const subs: { data?: (d: string) => void; replayAt?: (n: unknown) => void; ro?: () => void; exit?: (code: number) => void } = {}
   return { MockTerminal, calls, parsed, sessionState, spawned, tokens, counter, subs }
 })
 
@@ -152,7 +152,7 @@ const ptyResize = vi.fn((_id: string, cols: number, rows: number) => { H.calls.p
     resize: ptyResize,
     spawn,
     onData: vi.fn((_id: string, cb: (d: string) => void) => { H.subs.data = cb; return () => { H.subs.data = undefined } }),
-    onExit: vi.fn(() => () => {}),
+    onExit: vi.fn((_id: string, cb: (code: number) => void) => { H.subs.exit = cb; return () => { H.subs.exit = undefined } }),
     onReplayAtHolderSize: vi.fn((_id: string, cb: (n: unknown) => void) => { H.subs.replayAt = cb; return () => { H.subs.replayAt = undefined } }),
   },
   inputDebug: { enabled: vi.fn(async () => false), log: vi.fn() },
@@ -297,6 +297,21 @@ describe("a restored terminal's replay at its holder's size", () => {
     expect(H.calls.slice(2)).toEqual(['resize 103x27', `write ${REPLAY}`])
     parseAll()
     expect(H.calls.slice(4)).toEqual(['fit 93x27', 'size to main 93x27'])
+  })
+
+  it('a program that ends while its replay waits for the parse: its line comes after the replay and after what followed it', async () => {
+    await mounted(false)
+    chunk('queued before\r\n')
+    notice({ cols: 103, rows: 27, length: REPLAY.length })
+    chunk(REPLAY)
+    chunk('PS> ')
+    await act(async () => { H.subs.exit!(0); await microtasks() })
+    parseAll()
+    parseAll()
+    const written = H.calls.filter((c) => c.startsWith('write ') || c.startsWith('line ')).filter((c) => c !== 'write ')
+    expect(written.slice(0, 3)).toEqual(['write queued before\r\n', `write ${REPLAY}`, 'write PS> '])
+    expect(written).toHaveLength(4)
+    expect(written[3]).toMatch(/^line /)
   })
 
   it('a view torn down before the replay is parsed fits nothing and sends main no size', async () => {

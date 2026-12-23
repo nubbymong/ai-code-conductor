@@ -317,3 +317,42 @@ describe('a read of a hidden terminal screen', () => {
     expect(h.writes).toEqual(['a'])
   })
 })
+
+describe('a replay that waits for the parse keeps its place (#848)', () => {
+  it('a flush or a screen read writes nothing received after it before it, and the screen read is behind', () => {
+    const h = harness(false)
+    h.q.push('before')
+    h.q.settle(() => h.writes.push('(replay)'), true)
+    h.q.push('after')
+    h.q.flush()
+    h.state.visible = true
+    h.q.push(' and more')
+    h.parseOne() // 'before'
+    expect(h.q.prepareScreenRead().behind).toBe(true)
+    expect(h.writes).toEqual(['before', ''])
+    h.parse()
+    expect(h.writes).toEqual(['before', '', '(replay)', 'after and more'])
+  })
+
+  it('drain writes it now, then what followed: a line of the app\'s own comes after all that was received', () => {
+    const h = harness(false)
+    h.q.push('before')
+    h.q.settle(() => h.writes.push('(replay)'), true)
+    h.q.push('after')
+    h.q.drain()
+    expect(h.writes).toEqual(['before', '', '(replay)', 'after'])
+    h.parse()
+    expect(h.writes).toEqual(['before', '', '(replay)', 'after'])
+  })
+
+  it('a second replay, or a size, does not take the place of one that waits: it is written first, in its order', () => {
+    const h = harness(false)
+    h.q.push('a')
+    h.q.settle(() => h.writes.push('(replay 1)'), true)
+    h.q.push('b')
+    h.q.settle(() => h.writes.push('(replay 2)'), true)
+    h.parse()
+    h.parse()
+    expect(h.writes.filter((w) => w !== '')).toEqual(['a', '(replay 1)', 'b', '(replay 2)'])
+  })
+})

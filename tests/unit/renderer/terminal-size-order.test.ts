@@ -369,3 +369,19 @@ describe('a terminal left while its size waits for the parse, on the real xterm'
     expect(sent.mock.calls.filter((c) => c[0] === 't2')).toEqual([['t2', 80, 24]])
   })
 })
+
+describe('nothing received after a replay is written before it', () => {
+  it.each([
+    ['a screen read', (q: HiddenOutputQueue) => { q.prepareScreenRead() }],
+    ['a tab shown', (q: HiddenOutputQueue) => { q.flush() }],
+  ])('%s while the replay waits for the parse of what came before', async (_what, during) => {
+    const two = real('t2', { cols: 100, mark: 'held' })
+    front(rowFor(100))
+    two.queue.push('BEFORE')
+    sizes.drawAt('t2', { cols: 120, rows: 24 }, (parsed) => { two.queue.noteWrite(); two.calls.push('write REPLAY'); two.term.write('REPLAY', parsed) })
+    two.queue.push('AFTER')
+    during(two.queue)
+    for (let i = 0; i < 5; i++) { two.held.splice(0).forEach((cb) => cb()); await parse() }
+    expect(two.calls.filter((c) => c.startsWith('write'))).toEqual(['write BEFORE', 'write REPLAY', 'write AFTER'])
+  })
+})
