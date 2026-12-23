@@ -4,15 +4,19 @@
   attached to on another machine) has its screen read for a question, for every
   assistant that reads its screen. It raises Needs you once, only the screen
   ends it, and a hook event that tells of the same question takes its place at
-  once. One door (`watchKeptScreen`, question-watch.ts), asked by the local
+  once, but for Claude Code's notice, which names no call. One door
+  (`watchKeptScreen`, question-watch.ts), asked by the local
   take-over (launch-bindings.ts) and by the start of a tab on another machine
   that attached (remote-helper/signals.ts, which both attach places go through).
 - A screen raises only where the assistant's prompt is not on it. A reply that
   quotes a question's words above a ready prompt is no question. Codex's reading
   says when its composer is still under such words, also while its tool servers
   start (codex-screen.ts `codexQuestionReading`); Claude Code's says when a
-  prompt box is drawn, whatever the screen reads as, so a question drawn under
-  an earlier frame's box raises nothing. What the app may type into is unchanged.
+  prompt box is drawn, whatever the screen reads as but for a view of the
+  history, so a question drawn under an earlier frame's box raises nothing.
+  Codex's start-up row says its composer is on screen also with no such words,
+  so an answered folder question's mark ends at it. What the app may type into
+  is unchanged.
   Left: a slash-command list or the shortcuts list standing in Codex's footer's
   place under such words still raises.
 - Such a screen is read as a waiting question's is, never for as long as nobody

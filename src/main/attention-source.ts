@@ -255,8 +255,9 @@ function dropWaitingMark(sid: string): void {
  *  raised and ended by the screen alone; so is one on the screen of a session
  *  this app did not start, where the CLI's prompt is not and while no hook has
  *  told of one (#871), and an event that tells of it then takes its place at
- *  once. A question of the hooks is over once a screen that had shown a
- *  question shows none; a screen that shows one leaves
+ *  once (a notice does not: it names no call and repeats a question kept). A
+ *  question of the hooks is over once a screen that had shown a question
+ *  shows none; a screen that shows one leaves
  *  every question as it was. With more than one open, the next is shown once the
  *  first is answered, so they end only when one more reading, a moment later and
  *  whether or not more was drawn, shows none either. A question no reading has
