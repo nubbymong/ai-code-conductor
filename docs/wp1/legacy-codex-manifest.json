@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-23T12:50:32.464Z",
-  "head": "a89bbbef35ddd5929d2b2e85e290ca1d4700b4a0",
-  "tree": "cc80ba955d36bbe32944aa82fd6557e00d9fbb2c",
+  "generatedAt": "2026-12-23T13:37:57.695Z",
+  "head": "8bf0d1f5d4666539055a74e066ffcfe9abbf5927",
+  "tree": "4220fa843ccff2313fec792bc2d5572b72df7191",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6302,
+  "trackedFileCount": 6304,
   "excludedFileCount": 1165,
-  "scannedFileCount": 5137,
+  "scannedFileCount": 5139,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1401,
-  "pathDigest": "1f05461ecef449e7da216b5ab4009052c5ce2006ac4f7ed38ad2c4cf869772cf",
+  "matchedPathCount": 1402,
+  "pathDigest": "76ee0cf07fae3f7832bc792b33c231133a227cc5f3b166d1406e3bd58722d06b",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -5480,7 +5480,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 76
+      "lineCount": 77
     },
     {
       "path": "tests/integration/codex-rights-lib.test.ts",
@@ -10808,6 +10808,13 @@
         "P13"
       ],
       "lineCount": 176
+    },
+    {
+      "path": "tests/unit/scripts/whole-json-lines.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
     },
     {
       "path": "tests/unit/sentinel-account-message.test.ts",

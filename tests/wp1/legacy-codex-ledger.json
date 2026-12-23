@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "1f05461ecef449e7da216b5ab4009052c5ce2006ac4f7ed38ad2c4cf869772cf",
-  "manifestHead": "a89bbbef35ddd5929d2b2e85e290ca1d4700b4a0",
+  "manifestPathDigest": "76ee0cf07fae3f7832bc792b33c231133a227cc5f3b166d1406e3bd58722d06b",
+  "manifestHead": "8bf0d1f5d4666539055a74e066ffcfe9abbf5927",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -15980,6 +15980,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.11 CI work: the watch script's version rules, the de-duplication, the dispatch and the reading of the rc legs, with npm, gh, the files and the clock injected (WP1.71); tests/unit/scripts/upstream-cli-watch.test.ts",
       "note": "P04 is a false hit: `.codex` is the property of the table of CLIs, not a Codex home; P13: Codex is one of the two CLIs the watch checks, as a name and a version string; no Codex behaviour is exercised"
+    },
+    {
+      "path": "tests/unit/scripts/whole-json-lines.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 test (tests/unit/scripts/whole-json-lines.test.ts): the real-CLI suite's reader of its hook recorder's file takes only whole lines; no legacy Codex code path (WP1.68)",
+      "note": "created by the GOAL43P1, LOGV43P2 and LIBS43P1 integration"
     },
     {
       "path": "tests/unit/sentinel-account-message.test.ts",
