@@ -243,3 +243,51 @@ describe('a machine that does not answer in time is said once', () => {
     expect(lines).toHaveLength(2)
   })
 })
+
+// 2.1.3-beta.43 (#850): the Services page reads every card as it opens, so a user who opens and shuts it
+// asks often. What that costs is bounded here, on the made-up machine a crowded card stands for.
+describe('forty sessions on one machine, the page opened ten times in five seconds', () => {
+  const forty = (o: { silent?: number } = {}) => Array.from({ length: 40 }, (_, i) => link(`rm${String(i).padStart(30, '0')}`, 'dev-1', [A1, A2], { silent: i === o.silent }))
+  const asked = (links: Fake[]) => links.reduce((n, l) => n + l.reads, 0)
+
+  it('there are never two readings of the machine at once, and a reading asks at most eighty times', async () => {
+    const links = forty()
+    const r = createMachineUsageReader({ links: () => links, now: () => 1 })
+    const answers: Array<Promise<unknown>> = []
+    let most = 0
+    // An opening every 500 ms, while the last reading may still run (each takes the 400 ms gap).
+    for (let i = 0; i < 10; i++) {
+      const before = asked(links)
+      answers.push(r.read('dev-1'))
+      // A second ask in the same moment joins it.
+      answers.push(r.read('dev-1'))
+      await vi.advanceTimersByTimeAsync(500)
+      most = Math.max(most, asked(links) - before)
+    }
+    await Promise.all(answers)
+    expect(most).toBe(80)
+    expect(asked(links)).toBe(10 * 80)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('an opening during a reading sends nothing, and one link that never answers costs the one deadline and leaves its dash', async () => {
+    const links = forty({ silent: 7 })
+    const r = createMachineUsageReader({ links: () => links, now: () => 1 })
+    const first = r.read('dev-1')
+    const answers = [first]
+    let done = false
+    void first.then(() => { done = true })
+    for (let i = 0; i < 9; i++) {
+      await vi.advanceTimersByTimeAsync(300)
+      answers.push(r.read('dev-1'))
+    }
+    // 2.7 s on: still the one reading, the answering links asked twice and the silent one once.
+    expect([done, asked(links)]).toEqual([false, 39 * 2 + 1])
+    await vi.advanceTimersByTimeAsync(USAGE_READ_DEADLINE_MS - 2_700)
+    const got = await first
+    expect(await Promise.all(answers)).toEqual(Array.from({ length: 10 }, () => got))
+    expect([got.unread, got.sessions[7]]).toEqual([1, { session: links[7].holder.session, cpu: null, mem: null }])
+    expect(got.sessions.filter((s) => s.cpu !== null)).toHaveLength(39)
+    expect([asked(links), vi.getTimerCount()]).toEqual([79, 0])
+  })
+})
