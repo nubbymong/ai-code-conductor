@@ -13,7 +13,7 @@ type Call = { name: string; namespace?: string; arguments: string }
 type Stand = {
   listen: () => Promise<number>
   close: () => Promise<void>
-  release: (run: string, call?: 'command' | 'tool' | 'question' | 'plan') => boolean
+  release: (run: string, call?: 'command' | 'tool' | 'question' | 'plan' | 'goal') => boolean
   held: (run: string) => boolean
 }
 const { createModelStandIn, scriptedCall } = require_('../../../helper/probes/p11-model-stand-in.cjs') as {
@@ -200,5 +200,32 @@ describe('what a request says of its tools and of the calls it answers', () => {
     expect(first.callOutputs).toEqual(['call_p11_7'])
     expect(second.callOutputs).toEqual([])
     expect(second.toolNames).toEqual(['tool_search'])
+  })
+})
+
+// #880: gpt-6 models send their tools in an `additional_tools` input item (Codex's "responses lite"), with none at the top.
+describe('a request that carries its tools in its input', () => {
+  const lite = (url: string, run: string) => fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'p11', input: [
+      { type: 'additional_tools', role: 'developer', tools: [...TOOLS, { type: 'function', name: 'create_goal' }] },
+      { role: 'user', content: [{ type: 'input_text', text: `p11 probe ${run} go` }] },
+    ] }),
+  })
+
+  it('is a turn: listed by name, held, and released with a call of one of them (create_goal included)', async () => {
+    const { stand, url, events } = await start(true)
+    const turn = collect(await lite(url, 'hold-lite-1'))
+    await until(() => turn.text().includes('response.created'))
+    expect(stand.held('hold-lite-1')).toBe(true)
+    const request = events.find((e) => e.ev === 'request')!
+    expect(request.kind).toBe('turn')
+    expect(request.toolNames).toEqual(['exec_command', 'request_user_input', 'update_plan', 'mcp__p11tool:p11_touch', 'create_goal'])
+    expect(stand.release('hold-lite-1', 'goal')).toBe(true)
+    await turn.finished
+    const call = /"name":"create_goal","arguments":"(.*?)"}/.exec(turn.text())
+    expect(call).not.toBeNull()
+    expect(JSON.parse(JSON.parse(`"${call![1]}"`))).toEqual({ objective: 'p11 keep the notes short' })
   })
 })
