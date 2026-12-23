@@ -17,7 +17,7 @@
 // names Claude Code, the PATH that shell builds (the launcher then starts
 // with it, still in the terminal, so .bashrc or .zshrc adds to it too). So
 // the login shell is asked: a login shell outside the sh family for the
-// PATH it builds (LOGIN_SHELL_PATH_COMMAND, as the launch asks it, then a
+// PATH it builds (loginShellPathAsync, the launch's own question, then a
 // search of it here); the sh-family launcher `-l -c` for `command -v` of the
 // program, as the CLI check asks it for claude (claude-cli-probe.ts
 // runProbe), with any alias or function of its name cleared first (they
@@ -38,12 +38,12 @@
 // found.
 import { execFile, type ChildProcess } from 'child_process'
 import {
-  extractLoginShellPath,
+  execInOwnSession,
   findOnPosixPath,
   findOnPosixPathAsync,
-  LOGIN_SHELL_PATH_COMMAND,
-  LOGIN_SHELL_PATH_TIMEOUT_MS,
-  loginShellRun, execInOwnSession, type LoginShellExec,
+  loginShellPathAsync,
+  loginShellRun,
+  type LoginShellExec,
   loginShellWithOwnPath,
   shFamilyLoginShell,
 } from '../../login-shell'
@@ -66,8 +66,8 @@ const SYSTEM_PROGRAM_FOLDERS = ['/usr/local/bin', '/usr/bin', '/bin']
  *  press waits for the questions only while the program is not found in
  *  this process. Each settles by its timeout plus the grace at the latest,
  *  so a press waits at most 12 s for a sh-family user's two questions, and
- *  at most 21 s when a login shell outside the sh family is asked for its
- *  PATH first (LOGIN_SHELL_PATH_TIMEOUT_MS, 8 s). */
+ *  at most 20 s when a login shell outside the sh family is asked for its
+ *  PATH first (loginShellPathAsync, 8 s in all). */
 export const LOGIN_SHELL_TOOL_TIMEOUT_MS = 5000
 /** How long after its timeout a question whose shell ignores SIGTERM is
  *  waited for before the shell is killed (SIGKILL) and the question settles.
@@ -177,15 +177,6 @@ export function askLoginShell(shell: string, command: string, env: Env, o: Login
   })
 }
 
-/** The PATH `shell`, a login shell outside the sh family, builds: the
- *  launch's question (LOGIN_SHELL_PATH_COMMAND, its timeout), asked through
- *  askLoginShell so it settles as the other questions do; null when it gave
- *  none. */
-async function ownShellPathAsked(shell: string, env: Env): Promise<string | null> {
-  const out = await askLoginShell(shell, LOGIN_SHELL_PATH_COMMAND, env, { timeoutMs: LOGIN_SHELL_PATH_TIMEOUT_MS })
-  return out === null ? null : extractLoginShellPath(out)
-}
-
 /** What the check reads, beside the platform and the environment (seams for
  *  the tests; each defaults to the real one). */
 export interface ClaudeClipboardToolSeams {
@@ -210,7 +201,8 @@ export async function loginShellToolAnswer(tool: ClaudeLinuxClipboardTool, env: 
   const own = loginShellWithOwnPath(env as NodeJS.ProcessEnv, platform)
   if (own) {
     let path: string | null = null
-    try { path = await (seams.ownShellPath ?? ownShellPathAsked)(own, env) } catch { path = null }
+    const ownShellPath = seams.ownShellPath ?? ((shell: string, e: Env) => loginShellPathAsync(shell, e as NodeJS.ProcessEnv))
+    try { path = await ownShellPath(own, env) } catch { path = null }
     if (path && (await findOnPosixPathAsync(tool, path, seams.runnableAsync)) !== null) return 'found'
   }
   const ask: LoginShellQuestion = seams.ask ?? ((shell, command, e, interactive) => askLoginShell(shell, command, e, { interactive }))

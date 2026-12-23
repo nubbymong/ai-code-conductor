@@ -481,31 +481,30 @@ describe('the runner each question goes through (R2-F1, R2-N1)', () => {
     expect(spawnMock.mock.calls.map((c) => [c[1], (c[2] as { detached?: boolean }).detached])).toEqual([[['-l', '-i', '-c', XCLIP], true]])
   })
 
-  it('a login shell outside the sh family: the same question, the launch\'s timeout, the grace, then killed, so a press always settles (R2-N1)', async () => {
+  it('a login shell outside the sh family is asked for its PATH as the launch asks it (fish interactive first), within one limit, so a press always settles (R2-N1)', async () => {
     vi.useFakeTimers()
     try {
-      const kills: string[] = []
-      const calls: Array<{ file: string; args: string[]; timeout: number }> = []
-      execFileMock.mockImplementationOnce(((file: string, args: string[], opts: { timeout: number }) => {
-        calls.push({ file, args, timeout: opts.timeout })
-        return { kill: (s?: string) => { kills.push(String(s)); return true } }
-      }) as never)
+      // No pid: the child's own kill is used, so nothing signals a process group.
+      const child = fakeChild(undefined)
+      const record = child.kill
+      child.kill = (s?: string | number) => { record(s); queueMicrotask(() => { child.emit('exit', null, s); child.emit('close', null, s) }); return true }
+      spawnMock.mockImplementationOnce((() => child) as never)
+      execFileMock.mockImplementationOnce(((_f: string, _a: string[], _o: unknown, cb: Cb) => { queueMicrotask(() => cb(Object.assign(new Error('timed out'), { killed: true }) as never, '')); return { kill: () => true } }) as never)
       const asked: boolean[] = []
-      let settled: boolean | undefined
       const p = tools.claudeClipboardToolMissing('linux', x11('/usr/bin', { SHELL: '/usr/bin/fish' }), {
         runnable: () => false,
         runnableAsync: async () => false,
         ask: async (_s, _c, _e, interactive) => { asked.push(interactive === true); return `${END}\n` },
       })
-      void p.then((v) => { settled = v })
       await vi.advanceTimersByTimeAsync(LOGIN_SHELL_PATH_TIMEOUT_MS)
-      expect(settled, 'still waiting for its answer').toBeUndefined()
-      expect(kills).toEqual([])
-      await vi.advanceTimersByTimeAsync(1000)
-      expect(kills).toEqual(['SIGKILL'])
-      vi.useRealTimers()
       expect(await p, 'no PATH from it; both sh-family questions a plain miss').toBe(true)
-      expect(calls).toEqual([{ file: '/usr/bin/fish', args: ['-l', '-c', LOGIN_SHELL_PATH_COMMAND], timeout: LOGIN_SHELL_PATH_TIMEOUT_MS }])
+      expect(spawnMock.mock.calls.map((c) => [c[0], c[1]])).toEqual([['/usr/bin/fish', ['-l', '-i', '-c', LOGIN_SHELL_PATH_COMMAND]]])
+      expect(child.kills).toEqual(['SIGKILL'])
+      const plain = execFileMock.mock.calls.map((c) => {
+        const o = c[2] as { timeout: number; killSignal: string }
+        return [c[0], c[1], o.timeout, o.killSignal]
+      })
+      expect(plain).toEqual([['/usr/bin/fish', ['-l', '-c', LOGIN_SHELL_PATH_COMMAND], LOGIN_SHELL_PATH_TIMEOUT_MS - 5000, 'SIGKILL']])
       expect(asked).toEqual([false, true])
     } finally {
       vi.useRealTimers()
