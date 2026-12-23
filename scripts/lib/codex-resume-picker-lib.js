@@ -73,10 +73,11 @@ function sessionMetaOf(line) {
 }
 // #878: whether the user started this conversation; Codex writes a rollout for
 // its sub-agents and itself too. `source` is a word for the user (cli, vscode,
-// exec) and an object for those; `thread_source`, where written, is "user". An
-// older record with neither is the user's. The app reads by this rule too.
+// exec) or a client's own name ({ custom }), another object for those;
+// `thread_source`, where written, is "user". An older record with neither is
+// the user's. The app reads by this rule too.
 function startedByUser(meta) {
-  if (meta.source !== null && typeof meta.source === 'object') return false
+  if (meta.source !== null && typeof meta.source === 'object' && typeof meta.source.custom !== 'string') return false
   return meta.thread_source === undefined || meta.thread_source === null || meta.thread_source === 'user'
 }
 
