@@ -12,6 +12,7 @@ import { describe, it, expect, afterAll, vi } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
+import fsDefault from 'node:fs'
 import type { CodexOptions } from '../../../../src/shared/types'
 import { flatLaunch } from '../../../helpers/flat-launch'
 
@@ -41,6 +42,8 @@ function put(dir: string, name: string, text: string): void {
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(file, text)
 }
+/** Makes `dir` a repository as Codex takes one: a .git folder that holds HEAD. */
+const repo = (dir: string): void => put(dir, '.git/HEAD', 'ref: refs/heads/main\n')
 const toml = (effort?: string, reviewer?: string): string =>
   `${effort ? `model_reasoning_effort = "${effort}"\n` : ''}${reviewer ? `approvals_reviewer = "${reviewer}"\n` : ''}`
 
@@ -50,7 +53,7 @@ function place(account: string | null, project?: string): { home: string; cwd: s
   const home = path.join(base, 'home')
   const cwd = path.join(base, 'repo')
   fs.mkdirSync(home)
-  fs.mkdirSync(path.join(cwd, '.git'), { recursive: true })
+  repo(cwd)
   if (account !== null) put(home, 'config.toml', account)
   if (project !== undefined) put(cwd, '.codex/config.toml', project)
   return { home, cwd }
@@ -111,6 +114,33 @@ describe('what the files a new session reads say', () => {
     put(path.join(p.cwd, 'a'), '.codex/config.toml', toml(undefined, 'auto_review'))
     expect(codexStartFilesSay(p.home, deep)).toEqual({})
   })
+  it('a .git folder with no HEAD is not the root: the search goes on to the folder above', () => {
+    const p = place(toml('high', 'user'), toml('low'))
+    const inner = path.join(p.cwd, 'inner')
+    fs.mkdirSync(path.join(inner, '.git'), { recursive: true })
+    expect(codexStartFilesSay(p.home, inner)).toEqual({ reviewer: 'user' })
+  })
+  it('a .git that is a file is the root, as a worktree has it', () => {
+    const p = place(toml('high', 'user'), toml('low'))
+    const inner = path.join(p.cwd, 'inner')
+    put(inner, '.git', 'gitdir: ../elsewhere\n')
+    expect(codexStartFilesSay(p.home, inner)).toEqual({ effort: 'high', reviewer: 'user' })
+  })
+  it('a .git that cannot be looked at is passed by, as Codex passes it by', () => {
+    const p = place(toml('high', 'user'), toml('low'))
+    const inner = path.join(p.cwd, 'inner')
+    repo(inner)
+    const real = fsDefault.statSync
+    const spy = vi.spyOn(fsDefault, 'statSync').mockImplementation(((file: fs.PathLike, ...rest: unknown[]) => {
+      if (String(file) === path.join(inner, '.git')) throw Object.assign(new Error('EACCES'), { code: 'EACCES' })
+      return (real as (...a: unknown[]) => unknown)(file, ...rest)
+    }) as typeof fsDefault.statSync)
+    try {
+      expect(codexStartFilesSay(p.home, inner)).toEqual({ reviewer: 'user' })
+    } finally {
+      spy.mockRestore()
+    }
+  })
   it('in no repository the start folder\'s file alone', () => {
     const base = temp()
     const home = path.join(base, 'home')
@@ -123,7 +153,7 @@ describe('what the files a new session reads say', () => {
   it('the account\'s own folder is not read as a project\'s', () => {
     const base = temp()
     const cwd = path.join(base, 'repo')
-    fs.mkdirSync(path.join(cwd, '.git'), { recursive: true })
+    repo(cwd)
     const home = path.join(cwd, '.codex')
     put(home, 'config.toml', toml('high'))
     expect(codexStartFilesSay(home, cwd)).toEqual({ effort: 'high' })
