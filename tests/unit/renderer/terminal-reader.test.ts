@@ -411,6 +411,42 @@ describe('a take-over after a gap', () => {
   }, 60_000)
 })
 
+// A terminal taken over at another size than its holder's: its replay is written at the holder's size and the tab put back (TerminalView.tsx). The
+// reader takes such a chunk the same way, while it is being drawn and once it is on view.
+describe('a replay at its holder\'s size that comes after the copy\'s end', () => {
+  it('is drawn in the reader at that size and put back, as a terminal resized, written and resized back has it', async () => {
+    const t = tab()
+    for (let at = 1; at < 3000; at += 100) t.print(numbered(at, at + 99, 40))
+    const holder = { cols: 120, rows: 24 }
+    // The line wraps in the tab and not at the holder's size, so the step up and the write after it land elsewhere at the tab's own width.
+    const replay = (word: string): string => `${'w'.repeat(100)}\x1b[1A\r${word}\x1b[1B\r\n`
+    let came = false
+    t.state.onYield = () => {
+      if (came) return
+      came = true
+      t.reader.output(replay('WHILE'), holder)
+    }
+    const shown = await t.open()
+    t.state.onYield = null
+    expect(came, 'premise: the first replay came while the reader was being drawn').toBe(true)
+    t.reader.output(replay('AFTER'), holder)
+    for (const term of [t.live, t.standard]) {
+      for (const word of ['WHILE', 'AFTER']) {
+        await parsed(term)
+        term.resize(holder.cols, holder.rows)
+        term.write(replay(word))
+        await parsed(term)
+        term.resize(80, 24)
+      }
+    }
+    await until(() => lines(shown).some((l) => l.includes('AFTER')))
+    await parsed(shown)
+    expect(lines(shown)).toEqual(lines(t.standard))
+    expect([shown.cols, shown.rows]).toEqual([80, 24])
+    t.release()
+  })
+})
+
 describe('the row "Earlier in this conversation"', () => {
   it('stands at the reader\'s top after a gap, on a line of its own, and not on a plain terminal', async () => {
     const t = tab()
