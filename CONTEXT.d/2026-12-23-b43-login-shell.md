@@ -51,6 +51,25 @@ read by `tests/live/posix-launch-path.live.ts`, which the macOS and Linux Test
 jobs run with fish and a pinned nvm.fish, in a home folder of its own. That
 check was written with this change and was never run against the old code.
 
+Its nine cases passed on both (CI run
+https://github.com/nubbymong/ai-code-conductor/actions/runs/51421760171, at
+3b524a4b9, all 22 jobs green). What it read, macOS (zsh) / Ubuntu (bash):
+
+- `fish -l -c` gives nvm's folder: no / no. `fish -l -i -c`: yes / yes.
+- The first line of `-lc "command -v claude"`: a line the profile printed, on
+  both. Claude Code with its own folder alone on PATH exits 127 on both.
+- `-l -c` finds a claude set up only in the rc file: no / no.
+- A claude that is nowhere: the plain question 8 ms / 20 ms, both questions
+  22 ms / 52 ms. These homes have next to nothing in their rc files; on a real
+  one a miss costs what that file takes to load, at most 8 s.
+- An rc file that waits for input: 8015 ms / 8002 ms, no process left. One
+  that starts another shell: 38 ms / 53 ms.
+- `bash -l -c "exit 0"` runs `.bash_logout`: yes / yes; the app's question
+  does not.
+
+The runners carry their own node on the login PATH, so finding a node set up
+only in an rc file is shown by the unit tests, not by this check.
+
 Not checked: an app opened from a real Dock or desktop launcher; PowerShell or
 nushell as the login shell on a real machine.
 
