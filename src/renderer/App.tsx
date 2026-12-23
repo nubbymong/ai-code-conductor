@@ -472,9 +472,9 @@ export default function App() {
   // 2.1.3-beta.19 fix round: terminal views waiting for a size to start in
   // (a Restart with another pane in front): terminal/coveredPane.ts.
   const sizeWaits = useTerminalSizeWaitStore((s) => s.waiting)
-  // 2.1.3-beta.42 (#825): the tabs the restore run starts now, without showing
-  // them (terminal/coveredPane.ts). The restore notice's Start the rest, the
-  // store's first user, is gone.
+  // The tabs asked to start now, without showing them (terminal/coveredPane.ts):
+  // the restore run's (2.1.3-beta.42, #825) and those the app restarts itself
+  // (#877). The restore notice's Start the rest, the store's first user, is gone.
   const startNow = useStartNowStore((s) => s.ids)
   const anyStartsNow = sessions.some((s) => tabStartsNow(s.id, s.id === activeSessionId, startNow, sizeWaits))
   const activeSession = sessions.find((s) => s.id === activeSessionId)

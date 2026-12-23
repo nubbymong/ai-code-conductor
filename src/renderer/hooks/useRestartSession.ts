@@ -156,8 +156,9 @@ export function restartSessionNow(session: Session, overrides?: Partial<Session>
   else forgetAttachOnly(session.id)
   // Kill the old PTY (also clears spawn tracker so new one will spawn). A
   // Restart's kill (P3.16a round 2, Q5): main does not take the exit as the
-  // session's end, so a Restart pressed in the partner view, whose main
-  // starts again only when its view is shown, logs no "session ended".
+  // session's end, so a Restart pressed in the partner view logs no "session
+  // ended", whether the main view then starts at once behind the partner or,
+  // when its start would ask the user something, only when it is shown.
   killSessionPty(session.id, { restart: true, ...(options?.keepPartner ? { keepPartner: true } : {}) })
   // Mark the resume picker, unless this provider's plain "Restart" does not
   // open it (canvas F7). Either way main resumes the conversation the
