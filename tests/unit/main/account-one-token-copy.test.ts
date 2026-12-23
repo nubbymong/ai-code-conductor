@@ -280,7 +280,13 @@ describe('the start removes the copies an earlier version kept', () => {
       return real(p, o)
     }) as typeof fs.rmSync)
 
+    h.lines.length = 0
     expect(await profiles.removeStoredSignInCopies()).toEqual({ removed: 1, rewritten: 0, left: 1 })
+    // One line for all of it, with counts: no line of its own for the one that stayed, and no path or account.
+    expect(h.lines).toHaveLength(1)
+    expect(h.lines[0]).toContain('removed 1 ')
+    expect(h.lines[0]).toContain('1 could not be done')
+    for (const named of [a, b, base]) expect(h.lines[0]).not.toContain(named)
     expect(fs.existsSync(copyOf(b))).toBe(false)
     held.mockRestore()
     expect(await profiles.removeStoredSignInCopies()).toEqual({ removed: 1, rewritten: 0, left: 0 })
