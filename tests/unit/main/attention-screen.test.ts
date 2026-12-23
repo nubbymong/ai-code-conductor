@@ -1056,6 +1056,19 @@ describe.each(ASSISTANTS)('a session this app did not start: %s', (_name, facts,
     }
   })
 
+  // A holder that comes late over a slow link can hand over the request and its answer in one go, before the next reading.
+  it('an event that tells of the question takes the screen\'s place at once: its answer ends the mark, whatever is read next', async () => {
+    const s = kept()
+    s.shows(Q)
+    watchKeptScreen(SID)
+    await drawn()
+    expect(s.marked()).toBe(true)
+    s.shows(NEITHER)
+    s.send(...asked(), call('PostToolUse'))
+    await drawn()
+    expect([s.marked(), pendingQuestions.has(SID)]).toEqual([false, false])
+  })
+
   it('an event reads the screen for a mark of the screen\'s own, drawn before the event or after it', async () => {
     const s = kept()
     s.shows(Q)
