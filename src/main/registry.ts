@@ -393,9 +393,6 @@ function addValue(values: KeyValues, name: string, raw: string, exact = true): v
   if (name && value) values.set(name.toLowerCase(), { name, value: exact ? value : null })
 }
 
-/** The largest export read: the app's keys hold a few short values. */
-const REG_EXPORT_MAX_BYTES = 1 << 20
-
 /** Earlier keys found not there in this run, and not asked for again: the app
  *  never makes one. */
 const missingKeys = new Set<string>()
@@ -412,10 +409,8 @@ function readKey(key: string, limitMs: number = REG_LIMIT_MS): KeyValues | null 
   const file = path.join(os.tmpdir(), `aicc-reg-${process.pid}-${randomBytes(8).toString('hex')}.reg`)
   try {
     runReg(['export', `HKCU\\${key}`, file, '/y'], limitMs)
-    if (fs.statSync(file).size <= REG_EXPORT_MAX_BYTES) {
-      const values = exportedValues(fs.readFileSync(file), key)
-      if (values) return values
-    }
+    const values = exportedValues(fs.readFileSync(file), key)
+    if (values) return values
   } catch (err) {
     if (err instanceof RegistryTimeoutError) throw err
   } finally {

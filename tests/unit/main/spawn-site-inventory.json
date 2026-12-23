@@ -313,7 +313,7 @@
   "src/main/registry.ts :: execFileSync(systemTool('reg.exe')": {
    "count": 1,
    "how": "system-folder",
-   "reason": "reg.exe by its full path in the system folder (systemTool), arguments as a list, no shell."
+   "reason": "reg.exe by its full path in the system folder (systemTool), arguments as a list, no shell: query, add, delete, and export of one of the app's keys to a file of its own name in the temp folder, read and removed at once (registry.ts readKey)."
   },
   "src/main/remote-helper/ssh-exec.ts :: execFile(sshPath()": {
    "count": 1,
