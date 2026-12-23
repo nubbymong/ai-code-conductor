@@ -55,7 +55,7 @@ import { writeSessionInput, dropTmuxCopyModeBelief } from './terminal/tmuxWheelS
 import { usePasteHintStore, type TabNoticeInput } from '../stores/pasteHintStore'
 import type { PromptButtonResult, SubmitNotDeliveredReason, SubmitNotSentWhy } from '../../shared/types'
 import { claudeNotReadyWhyOf, type ClaudeNotReadyWhy } from '../../shared/claude-screen'
-import { BROADCAST_SIDES, broadcastTargets, broadcastTargetsOn, broadcastPrompt, broadcastNote, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, savedBroadcastSide, tallyBroadcast, announcementText, leftOutOf, missedCount, resendIdsOf, submitNotSentWhyOf, waitingName, newBroadcast, type Broadcast, type BroadcastSide, type BroadcastTally } from '../lib/commandBroadcast'
+import { BROADCAST_SIDES, broadcastTargets, broadcastTargetsOn, broadcastPrompt, broadcastNote, loneMissName, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, savedBroadcastSide, tallyBroadcast, announcementText, leftOutOf, missedCount, resendIdsOf, submitNotSentWhyOf, waitingName, newBroadcast, type Broadcast, type BroadcastSide, type BroadcastTally } from '../lib/commandBroadcast'
 import { IN_THE_WAY_WORDS, PARTNER_NOT_TYPED, TOAST_MS, TOAST_WORDS, partnerNotTyped, sentWithout, waitingFor } from '../lib/tab-toast-words'
 import { partnerFor, placeApplies, tabIsFar, PLACE_WORDS } from '../lib/command-place'
 import { SHOWS_IN_WORDS } from '../lib/shows-in-words'
@@ -582,7 +582,8 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
    * a miss, behind that one's toast.
    */
   const sayBroadcast = (tally: BroadcastTally, text: string, keepCopy: boolean, cast?: Broadcast) => {
-    const note = broadcastNote(tally, tally.waits.length ? waitingName(useSessionStore.getState().sessions, tally.waits) : undefined)
+    const open = useSessionStore.getState().sessions
+    const note = broadcastNote(tally, tally.waits.length ? waitingName(open, tally.waits) : undefined, loneMissName(open, tally))
     const store = usePasteHintStore.getState()
     const origin = cast?.origin ?? 'broadcast'
     const older = !!cast && latestBroadcast.get(sessionId) !== cast

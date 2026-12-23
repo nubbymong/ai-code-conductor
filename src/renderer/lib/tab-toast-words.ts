@@ -153,6 +153,9 @@ export const sentAndTyped = (sent: number, typed: number): string => `Sent to ${
  *  mockup's "Review 1" is a canvas review's own number
  *  (canvasDecisionWords). */
 export const notDeliveredTo = (n: number): string => `Not delivered to ${sessionsWord(n)}`
+/** #888: the same, where it was exactly one: by the name on its tab, so nobody takes it for the tab they are reading.
+ *  A long one is cut where the toast cuts its words. */
+export const notDeliveredToName = (name: string): string => `Not delivered to ${name}`
 
 /** Why a session got nothing, one cause for each answer (lib/commandBroadcast
  *  missCauseOf). */
