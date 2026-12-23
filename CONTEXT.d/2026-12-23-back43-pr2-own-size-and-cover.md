@@ -12,9 +12,14 @@
   that offers no screen reads cannot say its size: such a tab counts as before,
   at the first thing it shows.
 - A tab is back when its session's screen is drawn at its own size and its card
-  has the status it had. The screen of the old width, and what is written while
-  the terminal draws it, no longer count, unless it comes after main has
-  stopped waiting for the tab's size (3 s): that counts once the write ends.
+  has the status it had. A screen written at its old width, and whatever comes
+  before main says that screen is over, do not count. Main says it once, on the
+  channel that told the tab of the screen: all of it has been sent (it comes in
+  two pieces when it takes more than 2 s to arrive) and the tab's size has gone
+  to the program, or the terminal is over and no more of it can come. What comes
+  after that word while the tab still writes the screen counts once the write
+  ends. The window keeps no clock of its own for this. A holder that says no
+  end of its replay: the first thing it sends is taken as the whole screen.
 - A Terminal only tab whose plain terminal the helper holds is waited for too:
   main's answer to the start says it was taken over, and the run reads a tab
   just after its start is marked, not before the start is noted as awaited.
@@ -53,4 +58,7 @@
 - ADR-009: the start's answer (pty:spawn) now says a held plain terminal was
   taken over, as it did for a kept agent session: one boolean, on a flag the
   window already sends. No preload, tool server, launch argument, credential or
-  updater code changes.
+  updater code changes. The adversarial pass over the release candidate takes
+  this part too, with part 1's: the start's answer in src/main/ipc, a remote
+  holder's size, which now reaches the window's terminal (held to 1 to 1000 in
+  main and in the window), and the new word main sends on the notice channel.
