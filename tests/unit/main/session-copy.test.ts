@@ -139,6 +139,19 @@ describe('the sizes of the window\'s terminal', () => {
     expect(parts(id)[1].at).toBe(1_000_000 + COPY_REPAINT_MS)
   })
 
+  it('a size whose first text comes after the repaint window begins no sized block: the text carries its own time', () => {
+    const id = tab(80, 24)
+    copyOutput(id, 'a')
+    passed(10)
+    copySize(id, 132, 50, false)
+    passed(COPY_REPAINT_MS)
+    copyOutput(id, 'b')
+    expect(parts(id)[1]).toMatchObject({ text: 'b', cols: 132, rows: 50, sized: false, at: 1_000_010 + COPY_REPAINT_MS })
+    passed(1)
+    copyOutput(id, 'c')
+    expect(parts(id).map((p) => p.text)).toEqual(['a', 'bc'])
+  })
+
   it('a size with no output after it makes no block; the newest is the one the next block takes', () => {
     const id = tab(80, 24)
     for (let i = 0; i < 50; i++) copySize(id, 80 + i, 24, false)
