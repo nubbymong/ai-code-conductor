@@ -974,3 +974,21 @@ describe('what an input costs while the window is where it belongs', () => {
     expect(read).not.toHaveBeenCalled()
   })
 })
+
+describe('a place owed to a minimised window', () => {
+  it('a window minimised over one change and shown again during the next is not taken for away afterwards', async () => {
+    const w = await world()
+    await screenOff(w)
+    w.window.minimized = true
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+    w.screen.emit('display-metrics-changed', {}, PANEL, ['bounds'])
+    await w.run(500)
+    w.window.minimized = false
+    w.window.emit('restore')
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual(HOME_BOUNDS)
+    // At home again: the window's own place is the one to save.
+    expect(w.home.awayHome()).toBeNull()
+  })
+})
