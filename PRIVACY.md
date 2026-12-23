@@ -337,9 +337,10 @@ over the app's SSH connection.
 The spelling check in the app's text boxes downloads no dictionary. On macOS
 and Windows the system's own spelling checker does the checking. The address the
 app's browser engine would otherwise fetch a dictionary from is set to one that
-no server can have, so on Windows a language the system has no checker for is
-not checked, and on Linux, where checking would need a download, the spelling
-check is off.
+no server can have, so on Windows, for a language the system has no checker for,
+only that address can be asked for, nothing comes back and the language is not
+checked. On Linux, where checking would need a download, the spelling check is
+off and no address is asked for.
 
 If you ask the app to run an install or update command for Claude Code or Codex
 (Run it for me), it types that command into a visible terminal tab, and the
