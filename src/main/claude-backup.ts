@@ -2,7 +2,8 @@
 // One-time safety snapshot of the user's REAL Claude config, taken before the
 // multi-account feature touches anything, so their settings can be got back.
 // It holds no sign-in: the sign-in file is not copied, and the identity file is
-// written without its token fields. Claude Code keeps the sign-in itself.
+// written without its token fields. Claude Code keeps the sign-in itself. At
+// start, a snapshot an earlier version made is brought to the same.
 // Strictly READ-ONLY on the real home: it only reads OUT of ~/.claude(.json)
 // into a separate backup dir, never writes/deletes the source.
 import fs from 'node:fs'
@@ -10,7 +11,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { logInfo, logWarn } from './debug-logger'
 import { getResourcesDirectory } from './ipc/setup-handlers'
-import { mkdirSecure, hardenCredentialDir, stripIdentityTokens } from './account-profiles'
+import { mkdirSecure, hardenCredentialDir, stripIdentityTokens, atomicWriteSecure, proveFolderOffThread, rewriteWithoutTokenFields } from './account-profiles'
+import type { SaveRequest } from './offthread-save'
 
 /** Claude Code's sign-in file: never copied into the snapshot. */
 const SIGN_IN_FILE = '.credentials.json'
@@ -122,24 +124,53 @@ export function backupRealClaudeOnce(opts?: { homeDir?: string; resourcesDir?: s
   }
 }
 
-/** The sign-in file a snapshot an earlier version made still holds, in `initial/`
- *  and in a left-over `initial.tmp`: removed by its exact path, and nothing else
- *  of the snapshot. Never through a link (each folder down to it must be a plain
- *  one), and this computer's own sign-in file is not touched. Off the main
- *  thread. */
-export async function removeSnapshotSignIns(resourcesDir?: string): Promise<{ removed: number; left: number }> {
+/** Whether each of `folders` is there as a plain folder, never a link. */
+async function plainFolders(folders: string[]): Promise<boolean> {
+  try {
+    const found = await Promise.all(folders.map((folder) => fs.promises.lstat(folder)))
+    return found.every((stat) => stat.isDirectory())
+  } catch { return false }
+}
+
+/** What a snapshot an earlier version made still holds of a sign-in, in `initial/`
+ *  and in a left-over `initial.tmp`: the sign-in file is removed by its exact path,
+ *  then an identity file that still holds a token field is written again without
+ *  it, as an account's identity copy is (rewriteWithoutTokenFields). Nothing else
+ *  of the snapshot changes. Never through a link (each folder down to a file must
+ *  be a plain one), and this computer's own sign-in is not touched. Off the main
+ *  thread. `deps`: a test passes its own. */
+export async function removeSnapshotSignIns(
+  resourcesDir?: string,
+  deps: { prove?: (dir: string) => Promise<boolean>; save?: (request: SaveRequest) => boolean } = {},
+): Promise<{ removed: number; rewritten: number; left: number }> {
+  const prove = deps.prove ?? proveFolderOffThread
   let removed = 0
+  let rewritten = 0
   let left = 0
   const root = backupRoot(resourcesDir)
-  for (const snapshot of ['initial', 'initial.tmp']) {
-    const folders = [root, path.join(root, snapshot), path.join(root, snapshot, '.claude')]
-    const file = path.join(folders[2], SIGN_IN_FILE)
-    try {
-      const found = await Promise.all(folders.map((folder) => fs.promises.lstat(folder)))
-      if (!found.every((stat) => stat.isDirectory())) continue
-      await fs.promises.lstat(file)
-    } catch { continue }
+  const snapshots: string[] = []
+  // Every sign-in file first, before anything here waits on a folder's proof.
+  for (const name of ['initial', 'initial.tmp']) {
+    const snapshot = path.join(root, name)
+    if (!(await plainFolders([root, snapshot]))) continue
+    snapshots.push(snapshot)
+    const claudeDir = path.join(snapshot, '.claude')
+    const file = path.join(claudeDir, SIGN_IN_FILE)
+    if (!(await plainFolders([claudeDir]))) continue
+    try { await fs.promises.lstat(file) } catch { continue }
     try { await fs.promises.unlink(file); removed++ } catch { left++ }
   }
-  return { removed, left }
+  for (const snapshot of snapshots) {
+    const done = await rewriteWithoutTokenFields(snapshot, {
+      save: deps.save,
+      prove: () => prove(snapshot),
+      now: (text) => {
+        mkdirSecure(snapshot)
+        atomicWriteSecure(path.join(snapshot, '.claude.json'), text, 0o600)
+      },
+    })
+    if (done === 'rewritten') rewritten++
+    else if (done === 'left') left++
+  }
+  return { removed, rewritten, left }
 }

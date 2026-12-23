@@ -1754,8 +1754,17 @@ export function provenFolderForOffThreadSave(dir: string): { identity: string | 
  */
 export async function proveAccountIdentityFolder(id: string): Promise<boolean> {
   try {
-    if (!isValidProfileId(id)) return false
-    const dir = getAccountIdentityDir(id)
+    return isValidProfileId(id) && await proveFolderOffThread(getAccountIdentityDir(id))
+  } catch {
+    return false
+  }
+}
+
+/** `dir` made owner-only and proven off the main thread, as proveAccountIdentityFolder
+ *  says of an identity folder; also the one-time snapshot's folder (claude-backup.ts).
+ *  Never rejects. */
+export async function proveFolderOffThread(dir: string): Promise<boolean> {
+  try {
     mkdirSecure(dir)
     if (!IS_POSIX && windowsAclPrincipals().length === 0) return true
     const hardened = await hardenCredentialDirOffThread(dir, { readBackAfterWrite: true })
@@ -4120,35 +4129,53 @@ export interface StoredSignInCleanup {
   prove?: (id: string) => Promise<boolean>
   /** Hands a file to be saved: true once written or handed on. */
   save?: (request: SaveRequest) => boolean
-  /** What else kept a copy of a sign-in: the one-time snapshot (claude-backup.ts). */
-  alsoRemove?: () => Promise<{ removed: number; left: number }>
+  /** What else kept a sign-in: the one-time snapshot (claude-backup.ts). */
+  alsoRemove?: () => Promise<{ removed: number; rewritten: number; left: number }>
 }
 
-/** One account's identity copy written again without its token fields. Nothing is
- *  checked, proven or written for one that holds none. The folder is checked and
- *  proven off the main thread, and the write is a job of the file thread. */
-async function rewriteIdentityCopy(id: string, prove: (id: string) => Promise<boolean>, save: (r: SaveRequest) => boolean): Promise<'none' | 'rewritten' | 'left'> {
-  const dir = getAccountIdentityDir(id)
+/** The `.claude.json` in `dir` written again without its token fields, where it holds
+ *  one: an account's identity copy, and the one-time snapshot's (claude-backup.ts).
+ *  Nothing is proven or written for one that holds none, and nothing goes through a
+ *  link at the folder or the file. `prove` makes the folder owner-only off the main
+ *  thread and the write is a job of the file thread; `now` is the write on this
+ *  thread, taken only where no proof can be had. */
+export async function rewriteWithoutTokenFields(dir: string, steps: {
+  prove: () => Promise<boolean>
+  now: (text: string) => void
+  save?: (request: SaveRequest) => boolean
+}): Promise<'none' | 'rewritten' | 'left'> {
+  const save = steps.save ?? ((r: SaveRequest) => identitySaves.save(r))
   try {
     if ((await identityCopyToRewrite(dir)) === null) return 'none'
-    // The folder's own check (Windows), as before any write into it. Asked straight:
-    // checkProfileCredentialFolders waits for the start's steps, which this runs among.
-    const rule = credentialFolderRule()
-    if (rule) await checkHomesAnswering([getProfileConfigDir(id)], rule)
-    if (!(await prove(id))) return 'left'
-    // Read again: a session's backup may have written it while the folder was proven.
+    if (!(await steps.prove())) return 'left'
+    // Read again: the file may have been written while the folder was proven (a session's backup).
     const text = await identityCopyToRewrite(dir)
     if (text === null) return 'none'
     let taken = true
     const written = save({
       file: path.join(dir, '.claude.json'), text, mode: IS_POSIX ? CRED_FILE_MODE : null, keep: false,
       lost: () => { taken = false },
-      now: (t) => { writeCanonicalIdentity(id, { claudeJson: t }); return true },
+      now: (t) => { steps.now(t); return true },
     })
     return written && taken ? 'rewritten' : 'left'
   } catch {
     return 'left'
   }
+}
+
+/** One account's identity copy (rewriteWithoutTokenFields). */
+async function rewriteIdentityCopy(id: string, prove: (id: string) => Promise<boolean>, save?: (r: SaveRequest) => boolean): Promise<'none' | 'rewritten' | 'left'> {
+  return rewriteWithoutTokenFields(getAccountIdentityDir(id), {
+    save,
+    prove: async () => {
+      // The folder's own check (Windows), as before any write into it. Asked straight:
+      // checkProfileCredentialFolders waits for the start's steps, which this runs among.
+      const rule = credentialFolderRule()
+      if (rule) await checkHomesAnswering([getProfileConfigDir(id)], rule)
+      return prove(id)
+    },
+    now: (claudeJson) => writeCanonicalIdentity(id, { claudeJson }),
+  })
 }
 
 /** At start, after the folder checks: what earlier versions kept of a sign-in in
@@ -4160,12 +4187,11 @@ async function rewriteIdentityCopy(id: string, prove: (id: string) => Promise<bo
  *     before anything here waits;
  *   - an identity `.claude.json` that still holds a token field is written again
  *     without it (rewriteIdentityCopy);
- *   - what else kept a copy (`alsoRemove`) is removed.
+ *   - what else kept a sign-in (`alsoRemove`) has it taken out.
  *  What cannot be done is tried again at the next start. One log line, with counts
  *  only. The start does not wait for it. */
 export async function removeStoredSignInCopies(opts: StoredSignInCleanup = {}): Promise<{ removed: number; rewritten: number; left: number }> {
   const prove = opts.prove ?? proveAccountIdentityFolder
-  const save = opts.save ?? ((r: SaveRequest) => identitySaves.save(r))
   let removed = 0
   let rewritten = 0
   let left = 0
@@ -4178,12 +4204,13 @@ export async function removeStoredSignInCopies(opts: StoredSignInCleanup = {}): 
     else left++
   }
   for (const id of ids) {
-    const done = await rewriteIdentityCopy(id, prove, save)
+    const done = await rewriteIdentityCopy(id, prove, opts.save)
     if (done === 'rewritten') rewritten++
     else if (done === 'left') left++
   }
   const other = await opts.alsoRemove?.()
   removed += other?.removed ?? 0
+  rewritten += other?.rewritten ?? 0
   left += other?.left ?? 0
   if (removed > 0 || rewritten > 0 || left > 0) {
     const log = left > 0 ? logWarn : logInfo

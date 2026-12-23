@@ -81,8 +81,9 @@ each machine you added. On Windows a registry key keeps the app's settings.
 - one snapshot of this computer's own Claude Code settings, taken once before
   the app sets up accounts: your Claude Code identity file, written without its
   token fields, and the files directly inside your `.claude` folder except the
-  sign-in file. From a snapshot an earlier version made, the sign-in file is
-  removed when the app starts; the rest of it stays as it was taken
+  sign-in file. From a snapshot an earlier version made, the app removes the
+  sign-in file when it starts and writes the identity file again without its
+  token fields; the rest of it stays as it was taken
 - one sign-in folder for each Codex account you add (see "Codex accounts and
   sign-ins" below)
 - a small note for each Codex conversation you move to another Codex account
