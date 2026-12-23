@@ -3,7 +3,7 @@ import { DotsButton, type MenuAt } from '../ui/ItemMenu'
 import { MachineMark } from '../MachineMark'
 import { WaitEdge } from '../ui/Waiting'
 import { SLOW_WORD } from '../../lib/week-raise'
-import type { DiagnosticsSnapshot, ServiceHealth } from '../../../shared/service-health'
+import type { DiagnosticsSnapshot, ServiceHealth, WeekTotal } from '../../../shared/service-health'
 import {
   HELPER_ACTION, KEEPS_INLINE_MAX, SPARK_H, SPARK_W, clockText, freezeLengthText, freezesCopyText, relaunchOf, restartOf, serviceFigures, serviceReason, serviceState, sparkPaths, weekCopyText, weekLengthText,
   type Figure, type HelperCardModel, type ItemState, type UsageGroupModel,
@@ -246,6 +246,24 @@ export function HelperCard({ c, busy, onAct, usage, ...p }: ItemProps & { c: Hel
         </div>
         {use && <UsageBlock id={`svc-use-${use.slug}`} testId={`svc-helper-${use.slug}-usage`} open={use.open} at={use.at} groups={use.groups} />}
       </div>
+    </div>
+  )
+}
+
+/** The week in one line (2.1.3-beta.43, #850, the approved Services v2): This week, then the total main counted, never
+ *  the rows' (Times, and Length in the hot colour when there was one), and one Copy (`onCopyText`, absent: none is
+ *  drawn) that puts the week's rows and then each of today's freezes with its report on the clipboard. An empty place
+ *  is still being read, a dash was not read. It can be given focus: the panel does when it is opened from Slow. */
+export function WeekLine({ snap, onCopyText }: { snap: DiagnosticsSnapshot | null; onCopyText?: (text: string) => void }) {
+  const total = snap?.weekTotal
+  const text = [weekCopyText(snap?.week ?? []), freezesCopyText(snap?.freezes ?? [])].filter(Boolean).join('\n\n')
+  const figure = (value: (t: WeekTotal) => string) => (total === undefined ? '' : total === null ? '-' : value(total))
+  return (
+    <div className="svc-tray svc-wk" role="group" aria-label="This week" data-testid="services-week" tabIndex={-1}>
+      <span className="svc-use-l">This week</span>
+      <FigureCell f={{ k: 'Times', v: figure((t) => String(t.times)), title: 'Times' }} />
+      <FigureCell f={{ k: 'Length', v: figure((t) => (t.ms > 0 ? weekLengthText(t.ms) : '0s')), title: 'Length', hot: !!total && total.ms > 0 }} />
+      {onCopyText && <button type="button" className="svc-act" aria-label="Copy this week" data-testid="services-week-copy" disabled={text === ''} onClick={() => onCopyText(text)}>Copy</button>}
     </div>
   )
 }

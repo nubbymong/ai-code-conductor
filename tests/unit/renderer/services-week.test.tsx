@@ -215,7 +215,8 @@ describe('the week in one line', () => {
   it('Copy gives the causes, then each of today\'s freezes with its report, newest first', () => {
     const press = (snap: DiagnosticsSnapshot) => {
       const onCopy = vi.fn()
-      act(() => { copy(line(snap, onCopy)).click() })
+      const button = copy(line(snap, onCopy))
+      act(() => { button.click() })
       return onCopy.mock.calls.map((c) => c[0])
     }
     expect(press({ ...base, week: WEEK, freezes: TODAY, weekTotal: TOTAL })).toEqual([`${weekCopyText(WEEK)}\n\nr3\n\nr2`])

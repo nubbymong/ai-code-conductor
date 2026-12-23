@@ -9,7 +9,7 @@ export const SERVICES_FEATURES = [
   {
     id: 'services.state',
     name: 'Services overlay',
-    files: [R + 'components/ConductorServicesPanel.tsx'],
+    files: [R + 'components/ConductorServicesPanel.tsx', R + 'components/services/ServicesParts.tsx'],
     knowledge: ['services'],
     guide: [],
     tour: [],
@@ -17,6 +17,10 @@ export const SERVICES_FEATURES = [
       {
         id: 'services.state.open-logs', name: 'Open logs folder', anchor: { testid: 'services-open-logs' }, kinds: ['action'],
         does: 'Opens the folder the app log is in', calls: ['DEBUG_OPEN_FOLDER'],
+      },
+      {
+        id: 'services.state.week-copy', name: 'Copy', anchor: { testid: 'services-week-copy' }, kinds: ['action'],
+        does: "Copies the week's causes and today's freezes with their reports",
       },
     ],
   },

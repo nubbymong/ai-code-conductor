@@ -136,6 +136,13 @@ export const SERVICES_CSS = `
 .svc-panel .svc-act:hover { background: color-mix(in srgb, var(--text-primary) 15%, var(--surface-raised)); }
 .svc-panel .svc-act:disabled { opacity: .45; cursor: default; }
 
+/* The week in one line (Services v2): its label, its two figures and one Copy, below the two sections. */
+.svc-panel .svc-wk { flex-direction: row; align-items: center; gap: 16px; height: 30px; margin-top: 12px; padding: 0 5px 0 7px; white-space: nowrap; }
+.svc-panel .svc-wk :is(.svc-use-l, .svc-kv-i) { flex: none; }
+.svc-panel .svc-wk .svc-use-l { line-height: 16px; }
+.svc-panel .svc-wk .svc-act { margin-left: auto; }
+.svc-panel .svc-wk:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; }
+
 /* A machine's helper: one card each, its machine's mark set into the surface. */
 .svc-panel .svc-cards { display: flex; flex-direction: column; gap: 6px; }
 .svc-panel .svc-card {

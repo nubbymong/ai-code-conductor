@@ -196,6 +196,13 @@ export interface WeekRow {
   isNew?: true
 }
 
+/** The week's freezes in all (2.1.3-beta.43, #850): every freeze of the seven days, counted before the rows are cut to
+ *  WEEK_ROWS_MAX. A background process's hot hours are no freeze and are not in it. */
+export interface WeekTotal {
+  times: number
+  ms: number
+}
+
 export interface DiagnosticsSnapshot {
   capturedAt: number
   services: ServiceHealth[]
@@ -205,14 +212,16 @@ export interface DiagnosticsSnapshot {
   freezes?: FreezeEntry[]
   /** The last run's hang, when it left one: on every build. */
   hang?: HangNotice
-  /** The week's causes, longest first, at most 8 (2.1.3-beta.40): betas only. */
+  /** The week's causes, longest first, at most 8 (2.1.3-beta.40; every build from beta.43). */
   week?: WeekRow[]
+  /** The week's total: absent while main reads the freeze files, null when they could not all be read. */
+  weekTotal?: WeekTotal | null
   /** The causes in `week` that repeat (3 times or 60 s in it) or a background process over 5 % of a
    *  core for 6 hours, counted from the running build's own freezes and hours alone (2.1.3-beta.42; `week`
    *  lists every build's): the Services part of the title bar says Slow for one whose row it has not shown. */
   raise?: string[]
-  /** Set once main has read the week's files at its start: `week` and `raise` are then whole, so a
-   *  cause that is not in `raise` has left it (until then they hold only what came in live). */
+  /** Set once main has read the week's files at its start, on a build that raises (a beta): `week` and `raise`
+   *  are then whole, so a cause that is not in `raise` has left it (until then they hold only what came in live). */
   weekRead?: true
 }
 
